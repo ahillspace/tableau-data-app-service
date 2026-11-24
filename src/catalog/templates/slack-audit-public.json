@@ -5,9 +5,7 @@
   "definition": {
     "displayName": "Slack Audit Public Metadata",
     "ownership": "shared",
-    "apiHosts": [
-      "https://api.slack.com/audit/v1"
-    ],
+    "apiHosts": ["https://api.slack.com/audit/v1"],
     "authentication": {
       "method": "none"
     },

@@ -5,9 +5,7 @@
   "definition": {
     "displayName": "Slack OpenID Public Metadata",
     "ownership": "shared",
-    "apiHosts": [
-      "https://slack.com"
-    ],
+    "apiHosts": ["https://slack.com"],
     "authentication": {
       "method": "none"
     },
