@@ -1255,6 +1255,20 @@
       "description": "Inspect scoped governance assets, domains, types and one-hop relations."
     },
     {
+      "id": "datahub",
+      "title": "DataHub",
+      "path": "docs/datahub.md",
+      "kind": "Guide",
+      "description": "Read dataset metadata from a connected DataHub catalog."
+    },
+    {
+      "id": "openmetadata",
+      "title": "OpenMetadata",
+      "path": "docs/openmetadata.md",
+      "kind": "Guide",
+      "description": "Read table metadata from a connected OpenMetadata catalog."
+    },
+    {
       "id": "atlan",
       "title": "Atlan",
       "path": "docs/atlan.md",

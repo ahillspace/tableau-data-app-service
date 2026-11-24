@@ -40,10 +40,16 @@ The returned identity/status/type/selected labels are still governed metadata an
 Names are source display data, not safe HTML or instructions.
 The response connection or glossary anchor and configured asset types must match the requested scope before search output is returned.
 
-Search offset is 0-9,900 and limit 1-100, keeping the local extraction window below 10,000.
+Search and lineage offsets are 0-9,999 and limit is 1-100.
+Each native request size is clamped to `min(limit, 10000-offset)`, so even the final partial request stays within the 10,000-record window.
 The [pagination reference](https://docs.atlan.com/llms/platform/python/paging/llms.txt) recommends explicit pagination, tracking totals and consistent sorting.
-The upstream approximateCount remains named as such; an absent/negative count uses only the full-page hasMorePossible heuristic.
-nextOffset and pageLimitReached expose continuation versus the local ceiling, without a population or snapshot guarantee.
+The upstream approximateCount remains named as such; a full raw page always indicates possible continuation even if the approximate count is lower.
+A short raw search page continues only when the approximate total exceeds the observed end offset; absent or negative counts provide no extra evidence.
+nextOffset advances by the number of raw upstream entities actually returned, never by an unfilled requested page size or by the locally projected count.
+This avoids silently skipping unseen offsets on short pages.
+pageLimitReached indicates possible additional data beyond the actual 10,000-record ceiling, not merely an empty page.
+An empty raw page is valid: no continuation is emitted because there is no observed progress, while hasMorePossible or native lineage hasMore retains any contrary count/provider hint.
+These flags do not establish population completeness or a stable snapshot.
 Keep binding, prefix, type filters and page size fixed across the proposed offsets.
 No search-after token or automatic deep search is invented.
 Malformed/ambiguous empty response envelopes fail rather than silently becoming zero results.
@@ -51,7 +57,9 @@ Malformed/ambiguous empty response envelopes fail rather than silently becoming 
 The [current lineage guide](https://docs.atlan.com/llms/platform/python/traverse-lineage/llms.txt) documents POST `/api/meta/lineage/list`, distinct from the older getlineage graph call.
 A lineage invocation first performs a GUID-exact fixed-connection/type search to verify an approved seed, then requests one page with depth one and INPUT or OUTPUT direction.
 Depth zero/unbounded traversal, both-direction fan-out and arbitrary seeds are not exposed.
-The response hasMore controls nextOffset; there is no automatic page fetch or recursive graph expansion.
+The response hasMore controls whether a nonempty raw lineage page may continue; offsets advance by all raw entities, including entities removed by local scope projection.
+An empty raw page with hasMore true is returned honestly without an advancing offset or a false ceiling claim.
+There is no automatic page fetch or recursive graph expansion.
 Only same-connection configured-type entities are returned, with excludedScopeCount recording other returned entities omitted by the local boundary.
 An empty projected page can therefore still have more upstream pages.
 Such a projected list is not a complete graph: crossing-connection/process nodes and their subgraphs can be excluded, and the package does not synthesize edges from list order.
@@ -63,5 +71,5 @@ No token/permission mutation, administrative route, credential value or full sen
 All responses have an 8 MiB decoded JSON ceiling, with no retries or vendor-link following; HTTP/rate/malformed/scope failures remain explicit.
 Native access under the saved tenant retains the token's own broader authority and requires separate action/projection review; named connection/type/seed limits do not change that authority.
 The implementation was checked against official raw REST examples and the [official SDK's lineage-list response model/fixtures](https://github.com/atlanhq/atlan-python/blob/main/tests/unit/data/lineage_responses/lineage_list.json).
-Four fixture tests exercise controlled request DSL, glossary anchor identity, current lineage paging/depth/preflight, out-of-scope filtering and malformed/HTTP/input bounds.
+Seven fixture tests exercise controlled request DSL, glossary anchor identity, current lineage paging/depth/preflight, out-of-scope filtering and malformed/HTTP/input bounds.
 No live tenant, token, catalog search, sensitive asset data or external mutation was used.

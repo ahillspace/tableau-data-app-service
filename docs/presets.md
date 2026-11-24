@@ -192,6 +192,8 @@ The same commands work before the operator creates a connection definition.
 | eBay Sell | [Seller inventory and marketplace traffic](ebay-sell.md) |
 | Collibra | [Governance assets and relations](collibra.md) |
 | Atlan | [Asset search and lineage](atlan.md) |
+| DataHub | [Dataset catalog metadata](datahub.md) |
+| OpenMetadata | [Table catalog metadata](openmetadata.md) |
 | STAC | [Earth Search and Planetary Computer imagery metadata](stac.md) |
 | Google Merchant API | [Product status and commerce performance](google-merchant.md) |
 | Google Play Developer Reporting | [Daily Android app quality metrics](google-play-reporting.md) |

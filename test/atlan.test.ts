@@ -71,7 +71,7 @@ test("Atlan Bearer template/discovery and fixed connection/type prefix search se
   assert.equal(body.dsl.track_total_hits, true);
   assert.ok(JSON.stringify(body.dsl.query).includes(options.connectionQualifiedName));
   assert.ok(JSON.stringify(body.dsl.query).includes("name.keyword"));
-  assert.equal(p.output.nextOffset, 25);
+  assert.equal(p.output.nextOffset, 1);
   assert.ok(!JSON.stringify(p.output).includes("omit-this"));
 });
 test("Atlan glossary scope uses actual __glossary filter/anchor qualified name and strips term definitions", async () => {
@@ -130,7 +130,7 @@ test("Atlan current lineage list is depth1/approved-seed preflight, bounded page
   assert.equal(body.size, 25);
   assert.equal(body.from, 0);
   assert.equal(p.output.excludedScopeCount, 1);
-  assert.equal(p.output.nextOffset, 25);
+  assert.equal(p.output.nextOffset, 2);
   assert.equal((p.output.entities as unknown[]).length, 1);
   assert.ok(!JSON.stringify(p.output).includes("Outside"));
 });
@@ -150,4 +150,101 @@ test("Atlan malformed/identity/scope/page-budget/HTTP failures do not fan out or
   await assert.rejects(call(0, [{}], undefined, 429), { code: "provider-rate-limited" });
   assert.throws(() => provider.operations[0]!.input.parse({ query: { match_all: {} } }));
   assert.throws(() => provider.operations[0]!.input.parse({ offset: 10000 }));
+});
+
+test("Atlan every emitted boundary offset is accepted and final requests stay inside 10k", async () => {
+  for (const n of [0, 2]) {
+    const input = { offset: 9900, limit: 25, seedGuid: guid, direction: "INPUT" };
+    const args = n === 0 ? { offset: input.offset, limit: input.limit } : input;
+    const page =
+      n === 0
+        ? { entities: [entity], approximateCount: 12000 }
+        : { entities: [entity], hasMore: true };
+    const p = await call(n, n === 0 ? [page] : [{ entities: [entity] }, page], args);
+    assert.equal(p.output.nextOffset, 9901);
+    assert.ok(
+      provider.operations[n]!.input.safeParse({ ...args, offset: p.output.nextOffset }).success,
+    );
+    const final = await call(n, n === 0 ? [page] : [{ entities: [entity] }, page], {
+      ...args,
+      offset: 9999,
+    });
+    assert.equal(final.output.nextOffset, null);
+    assert.equal(final.output.pageLimitReached, true);
+    const body = JSON.parse(final.requests[n === 0 ? 0 : 1]!.body as string);
+    assert.equal(n === 0 ? body.dsl.size : body.size, 1);
+  }
+});
+
+test("Atlan short/final partial pages advance by observed raw records, not requested size or projected count", async () => {
+  const other = {
+    ...entity,
+    guid: "00000000-0000-4000-8000-000000000002",
+    attributes: { connectionQualifiedName: "other" },
+  };
+  for (const n of [0, 2]) {
+    const args = {
+      offset: 9997,
+      limit: 25,
+      ...(n === 2 ? { seedGuid: guid, direction: "INPUT" } : {}),
+    };
+    const page =
+      n === 0
+        ? { entities: [entity, { ...entity, guid: other.guid }], approximateCount: 12000 }
+        : { entities: [entity, other], hasMore: true };
+    const p = await call(n, n === 0 ? [page] : [{ entities: [entity] }, page], args);
+    assert.equal(p.output.nextOffset, 9999);
+    assert.equal(p.output.pageLimitReached, false);
+    if (n === 2) {
+      assert.equal(p.output.excludedScopeCount, 1);
+      assert.equal((p.output.entities as unknown[]).length, 1);
+    }
+    const next = await call(
+      n,
+      n === 0
+        ? [{ entities: [entity], approximateCount: 12000 }]
+        : [{ entities: [entity] }, { entities: [entity], hasMore: true }],
+      { ...args, offset: p.output.nextOffset },
+    );
+    assert.equal(next.output.nextOffset, null);
+    assert.equal(next.output.pageLimitReached, true);
+    const sent = JSON.parse(p.requests[n === 0 ? 0 : 1]!.body as string);
+    assert.equal(n === 0 ? sent.dsl.size : sent.size, 3);
+    assert.equal(n === 0 ? sent.dsl.from : sent.from, 9997);
+  }
+});
+test("Atlan valid empty/short pages and approximate totals differ from malformed responses", async () => {
+  const empty = await call(0, [{ entities: [], approximateCount: 12000 }], {
+    offset: 9900,
+    limit: 25,
+  });
+  assert.equal(empty.output.nextOffset, null);
+  assert.equal(empty.output.hasMorePossible, true);
+  assert.equal(empty.output.pageLimitReached, false);
+  const terminal = await call(0, [{ entities: [entity], approximateCount: 1 }], {
+    offset: 0,
+    limit: 25,
+  });
+  assert.equal(terminal.output.hasMorePossible, false);
+  const underestimated = await call(0, [{ entities: [entity], approximateCount: 0 }], {
+    offset: 0,
+    limit: 1,
+  });
+  assert.equal(underestimated.output.nextOffset, 1);
+  const noCount = await call(0, [{ entities: [entity] }], { offset: 0, limit: 25 });
+  assert.equal(noCount.output.nextOffset, null);
+  const emptyLineage = await call(2, [{ entities: [entity] }, { entities: [], hasMore: true }]);
+  assert.equal(emptyLineage.output.hasMore, true);
+  assert.equal(emptyLineage.output.nextOffset, null);
+  assert.equal(emptyLineage.output.pageLimitReached, false);
+  await assert.rejects(call(2, [{ entities: [entity] }, { hasMore: true }]), {
+    code: "provider-invalid-response",
+  });
+  await assert.rejects(
+    call(0, [{ entities: [entity, { ...entity, guid: "00000000-0000-4000-8000-000000000002" }] }], {
+      offset: 9999,
+      limit: 25,
+    }),
+    { code: "provider-invalid-response" },
+  );
 });

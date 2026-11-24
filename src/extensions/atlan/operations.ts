@@ -16,7 +16,7 @@ const options = z.strictObject({
   lineageStartGuids: z.array(guid).max(50).default([]),
 });
 const paging = {
-  offset: z.int().min(0).max(9900).default(0),
+  offset: z.int().min(0).max(9999).default(0),
   limit: z.int().min(1).max(100).default(25),
 };
 const attrs = z.object({
@@ -107,6 +107,7 @@ async function search(
   glossary: boolean,
   exactGuid?: string,
 ) {
+  const size = Math.min(i.limit, 10000 - i.offset);
   const scope = glossary ? o.glossaryQualifiedName : o.connectionQualifiedName;
   if (!scope) missing();
   const filters: unknown[] = [
@@ -118,13 +119,13 @@ async function search(
   if (exactGuid) filters.push({ term: { __guid: exactGuid } });
   const p = parse(
     z.object({
-      entities: z.array(entity).max(i.limit),
+      entities: z.array(entity).max(size),
       approximateCount: z.int().optional(),
     }),
     await post(c, o, "/api/meta/search/indexsearch", {
       dsl: {
         from: i.offset,
-        size: i.limit,
+        size,
         track_total_hits: true,
         query: { bool: { filter: filters } },
         sort: [{ __guid: { order: "asc" } }],
@@ -145,16 +146,16 @@ async function search(
   )
     mismatch();
   if (p.entities.some((e) => e.status !== undefined && e.status !== "ACTIVE")) mismatch();
+  const observedEnd = i.offset + p.entities.length;
+  // Counts are approximate: a full page remains evidence of possible continuation.
   const more =
-    p.approximateCount !== undefined && p.approximateCount >= 0
-      ? i.offset + p.entities.length < p.approximateCount
-      : p.entities.length === i.limit;
+    p.entities.length === size ||
+    (p.approximateCount !== undefined && p.approximateCount > observedEnd);
   return {
     ...p,
-    nextOffset:
-      more && p.entities.length > 0 && i.offset + i.limit < 10000 ? i.offset + i.limit : null,
+    nextOffset: more && p.entities.length > 0 && observedEnd < 10000 ? observedEnd : null,
     hasMorePossible: more,
-    pageLimitReached: more && (p.entities.length === 0 || i.offset + i.limit >= 10000),
+    pageLimitReached: more && observedEnd >= 10000,
   };
 }
 export const atlanProvider: ProviderPackage = {
@@ -219,24 +220,21 @@ export const atlanProvider: ProviderPackage = {
         if (!o.connectionQualifiedName || !o.lineageStartGuids.includes(i.seedGuid)) missing();
         const seed = await search(c, o, { offset: 0, limit: 1 }, false, i.seedGuid);
         if (seed.entities.length !== 1 || seed.entities[0]!.guid !== i.seedGuid) mismatch();
+        const size = Math.min(i.limit, 10000 - i.offset);
         const p = parse(
-          z.object({ entities: z.array(entity).max(i.limit), hasMore: z.boolean() }),
+          z.object({ entities: z.array(entity).max(size), hasMore: z.boolean() }),
           await post(c, o, "/api/meta/lineage/list", {
             guid: i.seedGuid,
             depth: 1,
             direction: i.direction,
             from: i.offset,
-            size: i.limit,
+            size,
             attributes: ["name", "connectionQualifiedName"],
             excludeMeanings: true,
             excludeClassifications: true,
           }),
         );
-        if (
-          (p.hasMore && p.entities.length === 0) ||
-          new Set(p.entities.map((e) => e.guid)).size !== p.entities.length
-        )
-          invalid();
+        if (new Set(p.entities.map((e) => e.guid)).size !== p.entities.length) invalid();
         if (p.entities.some((e) => e.depth !== undefined && (e.depth < 0 || e.depth > 1)))
           invalid();
         const entities = p.entities.filter(
@@ -251,8 +249,11 @@ export const atlanProvider: ProviderPackage = {
           entities,
           excludedScopeCount: p.entities.length - entities.length,
           hasMore: p.hasMore,
-          nextOffset: p.hasMore && i.offset + i.limit < 10000 ? i.offset + i.limit : null,
-          pageLimitReached: p.hasMore && i.offset + i.limit >= 10000,
+          nextOffset:
+            p.hasMore && p.entities.length > 0 && i.offset + p.entities.length < 10000
+              ? i.offset + p.entities.length
+              : null,
+          pageLimitReached: p.hasMore && i.offset + p.entities.length >= 10000,
         };
       },
     }),

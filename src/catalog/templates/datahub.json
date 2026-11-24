@@ -1,0 +1,16 @@
+{
+  "id": "datahub",
+  "name": "DataHub scoped dataset metadata",
+  "description": "Replace tenant.invalid with the exact approved DataHub HTTPS origin exposing /api/graphql. Seal a least-privilege preissued DataHub access token separately.",
+  "definition": {
+    "displayName": "DataHub",
+    "ownership": "shared",
+    "apiHosts": ["https://tenant.invalid"],
+    "authentication": { "method": "static" },
+    "credentialPlacement": { "kind": "bearer" },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

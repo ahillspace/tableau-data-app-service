@@ -1,0 +1,20 @@
+{
+  "id": "openmetadata",
+  "name": "OpenMetadata catalog reporting",
+  "description": "Dedicated least-privilege bot JWT for bounded schema/table metadata reads, not ingestion or sample data.",
+  "definition": {
+    "displayName": "OpenMetadata catalog reporting",
+    "ownership": "personal",
+    "apiHosts": ["https://replace-openmetadata.example.com/api/v1"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

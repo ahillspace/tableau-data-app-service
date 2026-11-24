@@ -65,6 +65,7 @@ import crossref from "./templates/crossref.json" with { type: "json" };
 import databricksOauth from "./templates/databricks-oauth.json" with { type: "json" };
 import databricksPat from "./templates/databricks-pat.json" with { type: "json" };
 import datadogApiKeys from "./templates/datadog-api-keys.json" with { type: "json" };
+import datahub from "./templates/datahub.json" with { type: "json" };
 import dbtCloud from "./templates/dbt-cloud.json" with { type: "json" };
 import dbtCloudDiscovery from "./templates/dbt-cloud-discovery.json" with { type: "json" };
 import deeplFree from "./templates/deepl-free.json" with { type: "json" };
@@ -207,6 +208,7 @@ import openaiUsage from "./templates/openai-usage.json" with { type: "json" };
 import openalex from "./templates/openalex.json" with { type: "json" };
 import openaq from "./templates/openaq.json" with { type: "json" };
 import openfema from "./templates/openfema.json" with { type: "json" };
+import openmetadata from "./templates/openmetadata.json" with { type: "json" };
 import openrouter from "./templates/openrouter.json" with { type: "json" };
 import opensearchBasic from "./templates/opensearch-basic.json" with { type: "json" };
 import opensearchJwt from "./templates/opensearch-jwt.json" with { type: "json" };
@@ -605,6 +607,8 @@ export const templates = loadCatalog([
   ebaySellOauth,
   collibra,
   atlan,
+  datahub,
+  openmetadata,
   stacEarthSearch,
   stacPlanetaryComputer,
   googleMerchantOauth,

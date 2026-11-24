@@ -43,6 +43,7 @@ import { contentfulProvider } from "./contentful/operations.ts";
 import { crossrefProvider } from "./crossref/operations.ts";
 import { databricksProvider } from "./databricks/operations.ts";
 import { datadogProvider } from "./datadog/operations.ts";
+import { datahubProvider } from "./datahub/operations.ts";
 import { dbtcloudProvider } from "./dbt-cloud/operations.ts";
 import { deeplProvider } from "./deepl/operations.ts";
 import { discordProvider } from "./discord/operations.ts";
@@ -115,6 +116,7 @@ import { openaiUsageProvider } from "./openai-usage/operations.ts";
 import { openalexProvider } from "./openalex/operations.ts";
 import { openaqProvider } from "./openaq/operations.ts";
 import { openfemaProvider } from "./openfema/operations.ts";
+import { openmetadataProvider } from "./openmetadata/operations.ts";
 import { openrouterProvider } from "./openrouter/operations.ts";
 import { opensearchProvider } from "./opensearch/operations.ts";
 import { oraclefusionProvider } from "./oracle-fusion/operations.ts";
@@ -177,6 +179,8 @@ export const builtInProviders: readonly ProviderPackage[] = [
   googleMerchantProvider,
   stacProvider,
   atlanProvider,
+  datahubProvider,
+  openmetadataProvider,
   collibraProvider,
   ebaySellProvider,
   appStoreConnectProvider,
