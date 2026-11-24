@@ -78,7 +78,7 @@ The Legal Holds reference uses plural `legalHolds` in its scope summary but sing
 A null named-operation ID means this package supplies no named helper; native routing remains available when an authorized definition permits the destination.
 It does not mean a viewer has the required Slack entitlement or permission.
 
-- Audit Logs `/schemas` and `/actions` are public metadata GET endpoints and remain native-only here.
+- Audit Logs `/schemas` and `/actions` are available as anonymous named operations through a separate public definition; see [public metadata](slack-public.md).
   Audit Logs itself is read-only and does not expose message contents.
 - SCIM offers resource metadata GETs plus user/group create (`POST`), update (`PATCH`, `PUT`) and delete (`DELETE`) endpoints.
   User deletion deactivates a user; group deletion removes the group.

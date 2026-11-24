@@ -8,12 +8,13 @@ import { validateDefinition } from "../src/connections/validation.ts";
 import type { Definition } from "../src/contracts/operator.ts";
 import type { ProviderRequest } from "../src/extensions/provider.ts";
 import { slackEnterpriseOperations } from "../src/extensions/slack/enterprise.ts";
+import { slackPublicOperations } from "../src/extensions/slack/public.ts";
 import surfaces from "../src/extensions/slack/surfaces.json" with { type: "json" };
 import { slackIncomingWebhook } from "../src/extensions/slack/webhook.ts";
 import { ServiceError } from "../src/platform/errors.ts";
 
 const operation = (name: string) => {
-  const found = [...slackEnterpriseOperations, slackIncomingWebhook].find(
+  const found = [...slackEnterpriseOperations, ...slackPublicOperations, slackIncomingWebhook].find(
     (entry) => entry.name === name,
   );
   assert.ok(found, name);
@@ -246,7 +247,7 @@ test("Slack supplemental surfaces link only implemented named operations", () =>
     if (surface.namedOperation) operation(surface.namedOperation);
     assert.ok(surface.source.startsWith("https://docs.slack.dev/"));
   }
-  for (const op of [...slackEnterpriseOperations, slackIncomingWebhook])
+  for (const op of [...slackEnterpriseOperations, ...slackPublicOperations, slackIncomingWebhook])
     assert.ok(
       surfaces.endpoints.some((entry) => entry.namedOperation === op.name),
       op.name,

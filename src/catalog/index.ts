@@ -115,6 +115,7 @@ import lokiBearer from "./templates/loki-bearer.json" with { type: "json" };
 import looker from "./templates/looker.json" with { type: "json" };
 import lookerOauth from "./templates/looker-oauth.json" with { type: "json" };
 import mailchimp from "./templates/mailchimp.json" with { type: "json" };
+import metaMarketing from "./templates/meta-marketing.json" with { type: "json" };
 import metabaseApiKey from "./templates/metabase-api-key.json" with { type: "json" };
 import microsoftEntraReporting from "./templates/microsoft-entra-reporting.json" with {
   type: "json",
@@ -185,10 +186,12 @@ import servicenowOauthToken from "./templates/servicenow-oauth-token.json" with 
 import shopify from "./templates/shopify.json" with { type: "json" };
 import slackActions from "./templates/slack-actions.json" with { type: "json" };
 import slackAudit from "./templates/slack-audit.json" with { type: "json" };
+import slackAuditPublic from "./templates/slack-audit-public.json" with { type: "json" };
 import slackBot from "./templates/slack-bot.json" with { type: "json" };
 import slackCommands from "./templates/slack-commands.json" with { type: "json" };
 import slackIncomingWebhook from "./templates/slack-incoming-webhook.json" with { type: "json" };
 import slackInteractivity from "./templates/slack-interactivity.json" with { type: "json" };
+import slackOpenidPublic from "./templates/slack-openid-public.json" with { type: "json" };
 import slackScim from "./templates/slack-scim.json" with { type: "json" };
 import slackStatus from "./templates/slack-status.json" with { type: "json" };
 import slackUser from "./templates/slack-user.json" with { type: "json" };
@@ -207,6 +210,7 @@ import supabasePublishableKey from "./templates/supabase-publishable-key.json" w
 };
 import supabaseSecretKey from "./templates/supabase-secret-key.json" with { type: "json" };
 import supabaseUserJwt from "./templates/supabase-user-jwt.json" with { type: "json" };
+import tableau from "./templates/tableau.json" with { type: "json" };
 import terraformEnterpriseToken from "./templates/terraform-enterprise-token.json" with {
   type: "json",
 };
@@ -216,11 +220,14 @@ import trinoBasic from "./templates/trino-basic.json" with { type: "json" };
 import trinoBearer from "./templates/trino-bearer.json" with { type: "json" };
 import twilioMessagingBasic from "./templates/twilio-messaging-basic.json" with { type: "json" };
 import usgs from "./templates/usgs.json" with { type: "json" };
+import webexOauth from "./templates/webex-oauth.json" with { type: "json" };
 import worldbank from "./templates/worldbank.json" with { type: "json" };
 import xero from "./templates/xero.json" with { type: "json" };
 import youtubeOauth from "./templates/youtube-oauth.json" with { type: "json" };
 import zendeskOauth from "./templates/zendesk-oauth.json" with { type: "json" };
 import zendeskToken from "./templates/zendesk-token.json" with { type: "json" };
+import zoomAdminOauth from "./templates/zoom-admin-oauth.json" with { type: "json" };
+import zoomOauth from "./templates/zoom-oauth.json" with { type: "json" };
 
 const templateSchema = z.strictObject({
   id: z.string().regex(/^[a-z][a-z0-9-]{0,62}$/),
@@ -450,6 +457,13 @@ export const templates = loadCatalog([
   cohere,
   mistral,
   huggingfaceHub,
+  tableau,
+  zoomOauth,
+  zoomAdminOauth,
+  webexOauth,
+  slackAuditPublic,
+  slackOpenidPublic,
+  metaMarketing,
   googleServiceAccount,
   apiKey,
   oauth2,

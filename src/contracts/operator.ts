@@ -100,6 +100,13 @@ export type Authentication =
       response: TokenResponseConfig;
     }
   | { method: "signed_jwt_direct"; jwt: JwtClaims }
+  | {
+      method: "tableau_pat";
+      apiVersion: string;
+      siteContentUrl: string;
+      siteId: string;
+      sessionCacheSeconds: number;
+    }
   | { method: "static" }
   | { method: "none" };
 export type RequestValue =
@@ -215,6 +222,7 @@ export type DefinitionView = Definition & {
   connectionCounts: { connected: number; needsAuthorization: number; disconnected: number };
 };
 export type CredentialInput =
+  | { kind: "tableau-pat"; name: string; secret: string }
   | { kind: "token"; value: string }
   | { kind: "basic"; username: string; password: string }
   | {

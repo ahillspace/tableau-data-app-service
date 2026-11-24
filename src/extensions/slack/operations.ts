@@ -5,6 +5,7 @@ import { API_MAJOR, defineOperation, type ProviderPackage } from "../provider.ts
 import { slackAnalyticsExport } from "./analytics.ts";
 import { slackEnterpriseOperations } from "./enterprise.ts";
 import reference from "./index-data.json" with { type: "json" };
+import { slackPublicOperations } from "./public.ts";
 import { slackReportOperations } from "./reports.ts";
 import { slackReportUpload } from "./upload.ts";
 import { slackIncomingWebhook } from "./webhook.ts";
@@ -288,6 +289,7 @@ export const slackProvider: ProviderPackage = {
           (method.name === "admin.analytics.getFile" ? slackAnalyticsExport : operation(method)),
       ),
     ...slackEnterpriseOperations,
+    ...slackPublicOperations,
     slackIncomingWebhook,
     slackReportUpload,
   ],

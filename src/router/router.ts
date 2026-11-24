@@ -281,6 +281,15 @@ export class NativeRouter {
         privateHosts: lease.definition.privateHosts,
       });
       observe?.finish(true);
+      if (response.status === 401 && request.credentials !== "omit" && lease.rejectSession) {
+        try {
+          await lease.rejectSession();
+        } catch {
+          this.#log.warn("Rejected provider session could not be cleared", {
+            definitionId: lease.definition.id,
+          });
+        }
+      }
       return {
         host: chosen.url.host,
         elapsed: performance.now() - started,

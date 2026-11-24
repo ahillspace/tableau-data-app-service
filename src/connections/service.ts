@@ -3,7 +3,7 @@ import type { ConnectResult } from "../contracts/operator.ts";
 import { isOperator } from "../identity/directory.ts";
 import { actorOf, identityKey, type Principal, type SignInSession } from "../identity/types.ts";
 import { writeAudit } from "../persistence/audit.ts";
-import { type Db, transaction } from "../persistence/database.ts";
+import { type Db, type Tx, transaction } from "../persistence/database.ts";
 import type { Clock } from "../platform/clock.ts";
 import { invalid, notFound, ServiceError } from "../platform/errors.ts";
 import type { Log } from "../platform/log.ts";
@@ -29,6 +29,7 @@ import {
   replaceConnection,
   sealCredential,
 } from "./store.ts";
+import { signInTableau, signOutTableau } from "./tableau-pat.ts";
 import type {
   ConnectionDefinition,
   CredentialLease,
@@ -239,23 +240,30 @@ export class ConnectionService {
             ? auth.jwt.audience
             : "",
       ]);
-      const valid = credential.expiresAt
-        ? Date.parse(credential.expiresAt) -
-            Math.min(
-              REFRESH_SKEW_MS,
-              "jwt" in auth ? (auth.jwt.ttlSeconds * 1000) / 10 : REFRESH_SKEW_MS,
-            ) >
-          now.getTime()
-        : !!credential.accessToken;
+      const valid =
+        auth.method === "tableau_pat"
+          ? Boolean(
+              credential.accessToken &&
+                credential.cacheUntil &&
+                Date.parse(credential.cacheUntil) > now.getTime(),
+            )
+          : credential.expiresAt
+            ? Date.parse(credential.expiresAt) -
+                Math.min(
+                  REFRESH_SKEW_MS,
+                  "jwt" in auth ? (auth.jwt.ttlSeconds * 1000) / 10 : REFRESH_SKEW_MS,
+                ) >
+              now.getTime()
+            : !!credential.accessToken;
       if ((!generated || credential.derivedKey === cacheKey) && valid)
-        return { lease: leaseFor(d, row.id, credential) };
+        return { lease: this.#sessionLease(d, row.id, credential) };
       const refresh = auth.method === "authorization_code";
       if (refresh && !credential.refreshToken) {
         if (
           credential.accessToken &&
           (!credential.expiresAt || Date.parse(credential.expiresAt) > now.getTime())
         )
-          return { lease: leaseFor(d, row.id, credential) };
+          return { lease: this.#sessionLease(d, row.id, credential) };
         await tx
           .updateTable("connections")
           .set({ status: "needs-authorization", disconnect_reason: "expired", updated_at: now })
@@ -265,7 +273,26 @@ export class ConnectionService {
       }
       const operation = refresh ? "refresh" : "exchange";
       try {
-        if (auth.method === "signed_jwt_direct") {
+        if (auth.method === "tableau_pat") {
+          if (credential.input?.kind !== "tableau-pat") throw checkoutError("not-connected");
+          const session = await signInTableau(
+            this.#outbound,
+            d,
+            auth,
+            credential.input,
+            AbortSignal.any([signal, AbortSignal.timeout(TOKEN_TIMEOUT_MS)]),
+          );
+          if (!session) return this.#rejectGrant(tx, id, row.id, operation);
+          account = { id: session.userId, name: null };
+          credential = {
+            input: credential.input,
+            accessToken: session.token,
+            derivedKey: cacheKey,
+            cacheUntil: new Date(
+              this.#clock.now().getTime() + auth.sessionCacheSeconds * 1000,
+            ).toISOString(),
+          };
+        } else if (auth.method === "signed_jwt_direct") {
           if (credential.input?.kind !== "jwt") throw checkoutError("not-connected");
           credential = {
             ...credential,
@@ -350,19 +377,7 @@ export class ConnectionService {
               : auth.response;
           const reading = readTokens(config, response, this.#clock.now());
           if (reading.kind === "error") {
-            if (reading.rejectsGrant) {
-              await tx
-                .updateTable("connections")
-                .set({
-                  status: "needs-authorization",
-                  disconnect_reason: `${operation}-rejected`,
-                  updated_at: this.#clock.now(),
-                })
-                .where("id", "=", row.id)
-                .execute();
-              this.#failure(id, operation);
-              return { rejected: true };
-            }
+            if (reading.rejectsGrant) return this.#rejectGrant(tx, id, row.id, operation);
             throw new ServiceError(
               502,
               `${operation}-${reading.definitive ? "failed" : "uncertain"}`,
@@ -395,14 +410,69 @@ export class ConnectionService {
           })
           .where("id", "=", row.id)
           .execute();
-        return { lease: leaseFor(d, row.id, credential) };
+        return { lease: this.#sessionLease(d, row.id, credential) };
       } catch (error) {
         this.#failure(id, operation);
         throw error;
       }
     });
-    if (!result.lease) throw checkoutError("needs-authorization");
+    if (!("lease" in result) || !result.lease) throw checkoutError("needs-authorization");
     return result.lease;
+  }
+  async #rejectGrant(
+    tx: Tx,
+    definitionId: string,
+    connectionId: string,
+    operation: "refresh" | "exchange",
+  ) {
+    await tx
+      .updateTable("connections")
+      .set({
+        status: "needs-authorization",
+        disconnect_reason: `${operation}-rejected`,
+        updated_at: this.#clock.now(),
+      })
+      .where("id", "=", connectionId)
+      .execute();
+    this.#failure(definitionId, operation);
+    return { rejected: true } as const;
+  }
+  #sessionLease(
+    d: ConnectionDefinition,
+    id: string,
+    credential: StoredCredential,
+  ): CredentialLease {
+    const lease = leaseFor(d, id, credential);
+    if (d.authentication.method !== "tableau_pat" || !credential.accessToken) return lease;
+    // A delayed 401 from another replica may arrive after a replacement session was acquired.
+    const { accessToken, derivedKey } = credential;
+    lease.rejectSession = async () =>
+      transaction(this.#db, async (tx) => {
+        const row = await tx
+          .selectFrom("connections")
+          .select("sealed")
+          .where("id", "=", id)
+          .where("status", "=", "connected")
+          .forUpdate()
+          .executeTakeFirst();
+        if (!row?.sealed) return;
+        const current = openCredential(this.#sealer, id, row.sealed);
+        if (
+          current.accessToken !== accessToken ||
+          current.derivedKey !== derivedKey ||
+          current.input?.kind !== "tableau-pat"
+        )
+          return;
+        await tx
+          .updateTable("connections")
+          .set({
+            sealed: JSON.stringify(sealCredential(this.#sealer, id, { input: current.input })),
+            updated_at: this.#clock.now(),
+          })
+          .where("id", "=", id)
+          .execute();
+      });
+    return lease;
   }
   #failure(id: string, operation: "refresh" | "exchange"): void {
     try {
@@ -474,9 +544,13 @@ export class ConnectionService {
               oauth: d.ownership === "personal" && d.authentication.method === "authorization_code",
               credential:
                 d.ownership === "personal" &&
-                ["static", "jwt_bearer", "signed_jwt_exchange", "signed_jwt_direct"].includes(
-                  d.authentication.method,
-                ),
+                [
+                  "static",
+                  "jwt_bearer",
+                  "signed_jwt_exchange",
+                  "signed_jwt_direct",
+                  "tableau_pat",
+                ].includes(d.authentication.method),
             },
             status:
               d.authentication.method === "none"
@@ -955,15 +1029,25 @@ export class ConnectionService {
       return { definition: d, sealed: row.sealed };
     });
     if (!ended) return false;
-    if (ended.definition.revocation) {
+    if (ended.definition.revocation || ended.definition.authentication.method === "tableau_pat") {
       try {
-        await configuredRequest(
-          this.#outbound,
-          ended.definition,
-          ended.definition.revocation,
-          openCredential(this.#sealer, id, ended.sealed),
-          AbortSignal.timeout(5000),
-        );
+        const credential = openCredential(this.#sealer, id, ended.sealed);
+        if (ended.definition.authentication.method === "tableau_pat") {
+          if (credential.accessToken)
+            await signOutTableau(
+              this.#outbound,
+              ended.definition,
+              ended.definition.authentication,
+              credential.accessToken,
+            );
+        } else if (ended.definition.revocation)
+          await configuredRequest(
+            this.#outbound,
+            ended.definition,
+            ended.definition.revocation,
+            credential,
+            AbortSignal.timeout(5000),
+          );
       } catch {
         await writeAudit(this.#db, {
           actor,

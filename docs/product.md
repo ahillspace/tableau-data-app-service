@@ -39,7 +39,7 @@ It does not secure Data Apps, and it does not impose practices on how an app is 
 
 - Once a provider is connected, its native API is available to Data Apps through the service.
   The service does not gate requests by capability or scope.
-- Definitions select authorization_code, client_credentials, jwt_bearer, signed_jwt_direct, static or none from one shared protocol engine.
+- Definitions select a credential acquisition method from the shared [protocol engine](provider-protocol.md), including browser or machine OAuth, signed JWTs, Tableau site sign-in and static credentials.
   Grant acquisition, OAuth client authentication and native credential placement are separate.
 - [Catalog templates](presets.md) prefill independent definitions, including token mappings, account lookup, revocation, JSON credential import and inbound verification.
   A provider that uses existing protocol features can use a data-only definition.
@@ -60,13 +60,14 @@ It does not secure Data Apps, and it does not impose practices on how an app is 
 - Every replica picks up definition changes through one installation revision number in Postgres, checked at most once a second before a checkout.
 - A failed operation on a personal connection never falls back to a shared connection.
 - A Data App lists the definitions its viewer's site may use, with each one's ownership mode, how it can be set up and the viewer's connection status, and decides what setup, if any, to show.
-- A Data App can send a typed personal static or JWT credential through the generic SDK interface, however the app obtained it.
+- A Data App can send a typed owner credential, including a static token, signing credential or Tableau PAT, through the generic SDK interface.
   The service seals and stores it, and never returns it.
 - One OAuth callback route serves every definition, keyed by the authorization `state`.
 
 ### Identity and operators
 
-- Tableau is used only to verify identity.
+- The installation uses Tableau to verify identity.
+  Optional Tableau reporting connections use separately configured site credentials.
 - An identity is a Tableau deployment, a site and a user on that site, never a username alone.
   The same username on two sites is two identities, which can carry very different assurance, for example a password site and a single sign-on site.
 - Every operator is named explicitly by site and user.
@@ -111,7 +112,8 @@ It does not secure Data Apps, and it does not impose practices on how an app is 
 - Tableau Cloud is supported.
 - Tableau Desktop is supported.
   Desktop runs Data Apps in an embedded Chromium browser, so it uses the same sign-in and request paths as Cloud.
-- Tableau Server is not supported.
+- Tableau Server is not a supported Data App host.
+  An operator may configure an external Tableau Server reporting connection.
 
 ### Native routing
 

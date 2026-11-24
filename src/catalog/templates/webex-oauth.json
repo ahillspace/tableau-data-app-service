@@ -1,0 +1,50 @@
+{
+  "id": "webex-oauth",
+  "name": "Cisco Webex OAuth",
+  "description": "User-authorized Webex rooms, meeting metadata and host attendance reporting.",
+  "definition": {
+    "ownership": "personal",
+    "scopes": ["spark:rooms_read", "meeting:schedules_read", "meeting:participants_read"],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false,
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "displayName": "Cisco Webex OAuth",
+    "authentication": {
+      "method": "authorization_code",
+      "authorizationEndpoint": "https://webexapis.com/v1/authorize",
+      "tokenEndpoint": "https://webexapis.com/v1/access_token",
+      "clientAuthentication": {
+        "method": "client_secret_post",
+        "clientId": "YOUR_CLIENT_ID"
+      },
+      "pkce": "none",
+      "scopeParameter": {
+        "name": "scope",
+        "separator": " "
+      },
+      "response": {
+        "format": "json",
+        "rules": {
+          "successStatuses": [200],
+          "rejectedGrant": [
+            {
+              "path": ["error"],
+              "equals": "invalid_grant"
+            }
+          ]
+        },
+        "mapping": {
+          "accessToken": ["access_token"],
+          "refreshToken": ["refresh_token"],
+          "expiresIn": ["expires_in"],
+          "scope": ["scope"],
+          "scopeSeparator": " "
+        }
+      }
+    },
+    "apiHosts": ["https://webexapis.com/v1"]
+  }
+}

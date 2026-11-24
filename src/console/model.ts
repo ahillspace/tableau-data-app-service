@@ -13,6 +13,7 @@ export const METHODS: Authentication["method"][] = [
   "jwt_bearer",
   "signed_jwt_exchange",
   "signed_jwt_direct",
+  "tableau_pat",
   "static",
   "none",
 ];
@@ -89,6 +90,14 @@ export function defaultAuthentication(method: Authentication["method"]): Authent
           rules: { successStatuses: [201] },
           mapping: { accessToken: ["token"], expiresAt: ["expires_at"] },
         },
+      };
+    case "tableau_pat":
+      return {
+        method,
+        apiVersion: "3.30",
+        siteContentUrl: "",
+        siteId: "",
+        sessionCacheSeconds: 1800,
       };
     case "signed_jwt_direct":
       return { method, jwt };
@@ -215,6 +224,8 @@ export function serializeSecret(fields: Record<string, string | boolean>): {
   const hasOtherInput = [
     value,
     multiline,
+    text("patName"),
+    text("patSecret"),
     text("username"),
     text("password"),
     text("accessKeyId"),
@@ -240,6 +251,12 @@ export function serializeSecret(fields: Record<string, string | boolean>): {
     return { secrets: { [destination]: input } };
   }
   switch (text("kind")) {
+    case "tableau-pat":
+      if (!text("patName") || !text("patSecret"))
+        throw new FormError("credential", "Enter the Tableau token name and secret.");
+      return {
+        credential: { kind: "tableau-pat", name: text("patName"), secret: text("patSecret") },
+      };
     case "aws": {
       const accessKeyId = text("accessKeyId"),
         secretAccessKey = text("secretAccessKey"),

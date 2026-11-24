@@ -34,6 +34,7 @@ export const authenticationMethods = [
   "jwt_bearer",
   "signed_jwt_exchange",
   "signed_jwt_direct",
+  "tableau_pat",
 ] as const satisfies readonly Authentication["method"][];
 
 export const placementKinds = [

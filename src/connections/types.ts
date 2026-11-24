@@ -16,12 +16,14 @@ export type StoredCredential = {
   refreshToken?: string;
   expiresAt?: string;
   derivedKey?: string;
+  cacheUntil?: string;
 };
 export type OutgoingRequest = { method?: string; target: string; headers: [string, string][] };
 export type CredentialLease = {
   definition: ConnectionDefinition;
   connectionId: string | null;
   apply(request: OutgoingRequest): void;
+  rejectSession?(): Promise<void>;
   sign?(
     url: URL,
     request: OutgoingRequest,

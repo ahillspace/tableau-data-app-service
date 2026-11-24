@@ -1,0 +1,25 @@
+{
+  "id": "tableau",
+  "name": "Tableau site reporting PAT",
+  "description": "Independent per-viewer Tableau PAT-to-site session; never reuse the TDAS deployment/operator identity. Replace server, exact site and version before connection.",
+  "definition": {
+    "displayName": "Tableau reporting site",
+    "ownership": "personal",
+    "apiHosts": ["https://tableau.invalid/api/3.30/sites/11111111-1111-4111-8111-111111111111"],
+    "authentication": {
+      "method": "tableau_pat",
+      "apiVersion": "3.30",
+      "siteContentUrl": "YOUR_SITE_CONTENT_URL",
+      "siteId": "11111111-1111-4111-8111-111111111111",
+      "sessionCacheSeconds": 1800
+    },
+    "credentialPlacement": {
+      "kind": "header",
+      "name": "X-Tableau-Auth"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

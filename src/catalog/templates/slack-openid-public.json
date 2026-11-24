@@ -1,0 +1,22 @@
+{
+  "id": "slack-openid-public",
+  "name": "Slack OpenID Public Metadata",
+  "description": "Anonymous Slack protocol metadata; no workspace records, credentials, or authentication grants.",
+  "definition": {
+    "displayName": "Slack OpenID Public Metadata",
+    "ownership": "shared",
+    "apiHosts": [
+      "https://slack.com"
+    ],
+    "authentication": {
+      "method": "none"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

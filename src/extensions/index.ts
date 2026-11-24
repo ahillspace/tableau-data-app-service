@@ -62,6 +62,7 @@ import { linkedinMarketingProvider } from "./linkedin-marketing/operations.ts";
 import { lokiProvider } from "./loki/operations.ts";
 import { lookerProvider } from "./looker/operations.ts";
 import { mailchimpProvider } from "./mailchimp/operations.ts";
+import { metamarketingProvider } from "./meta-marketing/operations.ts";
 import { metabaseProvider } from "./metabase/operations.ts";
 import { microsoftgraphProvider } from "./microsoft-graph/operations.ts";
 import { mistralProvider } from "./mistral/operations.ts";
@@ -106,21 +107,28 @@ import { snowflakeProvider } from "./snowflake/operations.ts";
 import { socrataProvider } from "./socrata/operations.ts";
 import { squareProvider } from "./square/operations.ts";
 import { stripeProvider } from "./stripe/operations.ts";
+import { tableauProvider } from "./tableau/operations.ts";
 import { terraformProvider } from "./terraform/operations.ts";
 import { treasuryProvider } from "./treasury/operations.ts";
 import { trelloProvider } from "./trello/operations.ts";
 import { trinoProvider } from "./trino/operations.ts";
 import { twilioProvider } from "./twilio/operations.ts";
 import { usgsProvider } from "./usgs/operations.ts";
+import { webexProvider } from "./webex/operations.ts";
 import { worldbankProvider } from "./worldbank/operations.ts";
 import { xeroProvider } from "./xero/operations.ts";
 import { youtubeProvider } from "./youtube/operations.ts";
 import { zendeskProvider } from "./zendesk/operations.ts";
+import { zoomProvider } from "./zoom/operations.ts";
 
 /** Import trusted provider packages and Job handlers here to enable them for this deployment. */
 export function installedExtensions(): Extensions {
   return new Extensions({
     providerPackages: [
+      metamarketingProvider,
+      webexProvider,
+      zoomProvider,
+      tableauProvider,
       huggingfacehubProvider,
       mistralProvider,
       cohereProvider,

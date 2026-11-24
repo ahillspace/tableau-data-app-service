@@ -169,6 +169,16 @@ const authentication = z
       ),
     }),
     z.strictObject({ method: z.literal("signed_jwt_direct"), jwt }),
+    z.strictObject({
+      method: z.literal("tableau_pat"),
+      apiVersion: z.string().regex(/^\d{1,2}\.\d{1,3}$/),
+      siteContentUrl: z
+        .string()
+        .max(255)
+        .refine((value) => !/[\/\\?#\x00-\x1f\x7f]/u.test(value), "site-content-url"),
+      siteId: z.guid().transform((value) => value.toLowerCase()),
+      sessionCacheSeconds: z.int().min(120).max(14400).default(1800),
+    }),
     z.strictObject({ method: z.literal("static") }),
     z.strictObject({ method: z.literal("none") }),
   ])
@@ -419,6 +429,7 @@ export const credentialSchema = z.discriminatedUnion("kind", [
       (v) => Boolean(v.sessionToken) === Boolean(v.expiresAt),
       "Temporary AWS credentials require a session token and expiry",
     ),
+  z.strictObject({ kind: z.literal("tableau-pat"), name: text, secret }),
   z.strictObject({ kind: z.literal("token"), value: secret }),
   z.strictObject({
     kind: z.literal("basic"),
@@ -541,6 +552,25 @@ export function validateDefinition(
     const d = parsed.data;
     if (d.authentication.method === "client_credentials" && d.ownership !== "shared")
       errors.push({ path: "ownership", rule: "client-credentials-shared-only" });
+    if (d.authentication.method === "tableau_pat") {
+      const { siteId, apiVersion } = d.authentication;
+      const base = new URL(d.apiHosts[0]!);
+      if (
+        d.apiHosts.length !== 1 ||
+        base.hostname.includes("*") ||
+        base.pathname !== `/api/${apiVersion}/sites/${siteId}`
+      )
+        errors.push({ path: "apiHosts", rule: "exact-tableau-site-base" });
+      if (
+        d.credentialPlacement.kind !== "header" ||
+        d.credentialPlacement.name.toLowerCase() !== "x-tableau-auth" ||
+        d.credentialPlacement.prefix
+      )
+        errors.push({ path: "credentialPlacement", rule: "tableau-session-header" });
+      if (d.scopes.length) errors.push({ path: "scopes", rule: "tableau-pat-site-permissions" });
+      if (d.revocation || d.accountLookup)
+        errors.push({ path: "authentication", rule: "tableau-managed-session" });
+    }
     if (d.credentialPlacement.kind === "aws-sigv4") {
       const { service, region } = d.credentialPlacement;
       if (d.authentication.method !== "static")

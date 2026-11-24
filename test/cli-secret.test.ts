@@ -144,6 +144,38 @@ test("tdas secret uses actual write-only API for stdin/file/value/clear and repo
     const savedGateway = (await (await f.call("/v1/admin/definitions/gateway")).json()).definition;
     assert.equal(savedGateway.version, previousVersion);
     assert.equal(savedGateway.credential.set, true);
+    const tableauSite = "aaaaaaaa-1234-4567-8899-aaaaaaaaaaaa";
+    const tableau = await f.call("/v1/admin/definitions", {
+      body: {
+        id: "tableau-site",
+        displayName: "Tableau site",
+        ownership: "shared",
+        apiHosts: ["https://tableau.invalid/api/3.30/sites/" + tableauSite],
+        credentialPlacement: { kind: "header", name: "X-Tableau-Auth" },
+        authentication: {
+          method: "tableau_pat",
+          apiVersion: "3.30",
+          siteContentUrl: "",
+          siteId: tableauSite,
+          sessionCacheSeconds: 600,
+        },
+        audience: [f.siteId],
+      },
+    });
+    assert.equal(tableau.status, 201);
+    assert.equal(
+      await run(
+        ["tableau-site", "credential"],
+        JSON.stringify({ name: "synthetic-cli-pat", secret: "synthetic-tableau-secret" }),
+      ),
+      0,
+    );
+    assert.equal(JSON.parse(out.join("\n")).definition.setup.state, "ready");
+    assert.ok(![...out, ...err].join("\n").includes("synthetic-cli-pat"));
+    assert.equal(
+      await run(["tableau-site", "credential"], JSON.stringify({ name: "synthetic-cli-pat" })),
+      1,
+    );
     const aws = await f.call("/v1/admin/definitions", {
       body: {
         id: "athena",

@@ -158,6 +158,11 @@ The same commands work before the operator creates a connection definition.
 | Power BI | [Workspace inventory, semantic model queries and refreshes](powerbi.md) |
 | PagerDuty | [Incident reporting, analytics and service inventory](pagerduty.md) |
 | Datadog | [Metrics, events and log reporting](datadog.md) |
+| Tableau | [Site-scoped inventory and personal access tokens](tableau.md) |
+| Meta Marketing | [Ad accounts, campaigns and insights](meta-marketing.md) |
+| Slack public metadata | [Audit vocabulary and OpenID metadata](slack-public.md) |
+| Cisco Webex | [Rooms, meetings and attendance](webex.md) |
+| Zoom | [Meeting occurrences, attendance, recording metadata and account reports](zoom.md) |
 | Cohere | [Embeddings and document reranking](cohere.md) |
 | Mistral AI | [Chat, structured responses and embeddings](mistral.md) |
 | Hugging Face Hub | [Public model and dataset metadata](huggingface-hub.md) |

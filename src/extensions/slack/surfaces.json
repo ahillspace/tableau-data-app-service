@@ -18,8 +18,8 @@
       "method": "GET",
       "path": "/schemas",
       "apiHost": "https://api.slack.com/audit/v1",
-      "namedOperation": null,
-      "authentication": "Anonymous endpoint; shipped audit definition still uses its stored Bearer",
+      "namedOperation": "slack.audit.schemas.list",
+      "authentication": "Anonymous; use the separate slack-audit-public definition with authentication none",
       "availability": "Audit Logs product requires Enterprise; schemas/actions are public metadata; logs are read only.",
       "source": "https://docs.slack.dev/reference/audit-logs-api/methods-actions-reference/",
       "nativeRouting": "Requires a definition allowing this concrete API base; named operation availability is separate."
@@ -29,8 +29,8 @@
       "method": "GET",
       "path": "/actions",
       "apiHost": "https://api.slack.com/audit/v1",
-      "namedOperation": null,
-      "authentication": "Anonymous endpoint; shipped audit definition still uses its stored Bearer",
+      "namedOperation": "slack.audit.actions.list",
+      "authentication": "Anonymous; use the separate slack-audit-public definition with authentication none",
       "availability": "Audit Logs product requires Enterprise; schemas/actions are public metadata; logs are read only.",
       "source": "https://docs.slack.dev/reference/audit-logs-api/methods-actions-reference/",
       "nativeRouting": "Requires a definition allowing this concrete API base; named operation availability is separate."
@@ -331,6 +331,28 @@
       "availability": "A Slack app with incoming webhooks enabled and a webhook installed for the chosen channel.",
       "source": "https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks/",
       "nativeRouting": "POST to the connection root. The service supplies the sealed path at dispatch."
+    },
+    {
+      "domain": "openid",
+      "method": "GET",
+      "path": "/.well-known/openid-configuration",
+      "apiHost": "https://slack.com",
+      "namedOperation": "slack.openid.configuration.get",
+      "authentication": "Anonymous",
+      "availability": "Public protocol metadata only; no credential grants or identity assertion.",
+      "source": "https://docs.slack.dev/authentication/sign-in-with-slack/",
+      "nativeRouting": "Fixed public endpoint; discovered URLs are returned as metadata and never followed."
+    },
+    {
+      "domain": "openid",
+      "method": "GET",
+      "path": "/openid/connect/keys",
+      "apiHost": "https://slack.com",
+      "namedOperation": "slack.openid.keys.list",
+      "authentication": "Anonymous",
+      "availability": "Public protocol metadata only; no credential grants or identity assertion.",
+      "source": "https://docs.slack.dev/authentication/sign-in-with-slack/",
+      "nativeRouting": "Fixed public endpoint; discovered URLs are returned as metadata and never followed."
     }
   ],
   "inbound": [

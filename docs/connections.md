@@ -14,6 +14,7 @@ Shared types are in [contracts](contracts.md) and the finite protocol schema is 
 | `jwt_bearer` | Signed JWT assertion exchanged at the configured token endpoint. | Shared or personal connection key. |
 | `signed_jwt_exchange` | A signed JWT authenticates a POST that issues a token with an absolute expiry. | Shared or personal connection key. |
 | `signed_jwt_direct` | Signed JWT used directly on the native request. | Shared or personal connection key. |
+| `tableau_pat` | Sealed PAT name and secret sign in to one exact Tableau site. | Shared or personal connection. |
 | `static` | Write-only token, credential pair or AWS signing credentials. | Shared or personal connection. |
 | `none` | No credential. | No connection required. |
 
@@ -42,6 +43,7 @@ This prevents a personal service-account import from overwriting the application
 
 ```ts
 type CredentialInput =
+  | { kind: "tableau-pat"; name: string; secret: string }
   | { kind: "token"; value: string }
   | { kind: "basic"; username: string; password: string }
   | { kind: "aws"; accessKeyId: string; secretAccessKey: string; sessionToken?: string; expiresAt?: string }

@@ -228,7 +228,9 @@ export class DefinitionStore {
       actions.push("connect");
     if (
       d.ownership === "shared" &&
-      ["static", "jwt_bearer", "signed_jwt_exchange", "signed_jwt_direct"].includes(a.method)
+      ["static", "jwt_bearer", "signed_jwt_exchange", "signed_jwt_direct", "tableau_pat"].includes(
+        a.method,
+      )
     )
       actions.push("set-credential");
     return {

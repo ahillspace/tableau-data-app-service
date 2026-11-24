@@ -133,6 +133,11 @@ These documents specify the current service contract.
 | [Cohere](cohere.md) | Embed text and rerank documents with model and billing metadata. |
 | [Mistral AI](mistral.md) | Complete text or structured chat and embed documents. |
 | [Hugging Face Hub](huggingface-hub.md) | Search public model and dataset metadata and inspect individual records. |
+| [Tableau](tableau.md) | Report on projects, workbooks, views and datasources at a verified Tableau site. |
+| [Zoom](zoom.md) | Read past meeting instances, participants, recording metadata and account reports. |
+| [Cisco Webex](webex.md) | Read rooms, meetings and host-authorized attendance. |
+| [Meta Marketing](meta-marketing.md) | Read ad accounts, campaigns and attributed advertising insights. |
+| [Slack public metadata](slack-public.md) | Read audit actions, event schemas and OpenID signing metadata. |
 | [Operator console](console.md) | Optional two-tab UI, shared operator transport and failure states. |
 | [Metrics](metrics.md) | Minute counts, merged histograms, freshness, boundedness and loss semantics. |
 | [Routing](routing.md) | Native request forwarding, streaming and destination checks. |

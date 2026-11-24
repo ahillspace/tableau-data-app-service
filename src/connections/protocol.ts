@@ -85,7 +85,10 @@ export function normalizeCredential(
     input = imported.data;
   }
   const method = definition.authentication.method;
-  if (method === "static") {
+  if (method === "tableau_pat") {
+    if (input.kind !== "tableau-pat")
+      throw invalid([{ path: "credential.kind", rule: "tableau-pat" }]);
+  } else if (method === "static") {
     if (input.kind === "aws" && input.expiresAt && Date.parse(input.expiresAt) <= now.getTime())
       throw invalid([{ path: "credential.expiresAt", rule: "future-aws-expiry" }]);
     const basic = requiresCredentialPair(definition.credentialPlacement);
@@ -173,7 +176,7 @@ export function createJwt(
   return `${signingInput}.${signature.toString("base64url")}`;
 }
 
-async function readBody(body: Readable, format: "json" | "form"): Promise<unknown> {
+export async function readProtocolBody(body: Readable, format: "json" | "form"): Promise<unknown> {
   const chunks: Buffer[] = [];
   let size = 0;
   try {
@@ -323,7 +326,10 @@ export async function tokenRequest(
       signal,
       privateHosts: definition.privateHosts,
     });
-    return { status: response.status, body: await readBody(response.body, auth.response.format) };
+    return {
+      status: response.status,
+      body: await readProtocolBody(response.body, auth.response.format),
+    };
   }
   const body = new URLSearchParams({
     ...auth.tokenParameters,
@@ -386,7 +392,7 @@ export async function tokenRequest(
     refresh && auth.method === "authorization_code"
       ? (auth.refreshResponse ?? auth.response)
       : auth.response;
-  return { status: response.status, body: await readBody(response.body, config.format) };
+  return { status: response.status, body: await readProtocolBody(response.body, config.format) };
 }
 
 export async function configuredRequest(
@@ -437,7 +443,7 @@ export async function configuredRequest(
     signal,
     privateHosts: definition.privateHosts,
   });
-  const value = await readBody(response.body, "json");
+  const value = await readProtocolBody(response.body, "json");
   if (!responseAccepted(response.status, value, config.response))
     throw new ServiceError(
       502,

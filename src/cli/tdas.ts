@@ -350,11 +350,13 @@ async function run(argv: string[], deps: CliDeps): Promise<void> {
           credential = {
             ...parsed,
             kind:
-              definition.credentialPlacement.kind === "aws-sigv4"
-                ? "aws"
-                : requiresCredentialPair(definition.credentialPlacement)
-                  ? "basic"
-                  : "jwt",
+              definition.authentication.method === "tableau_pat"
+                ? "tableau-pat"
+                : definition.credentialPlacement.kind === "aws-sigv4"
+                  ? "aws"
+                  : requiresCredentialPair(definition.credentialPlacement)
+                    ? "basic"
+                    : "jwt",
           } as CredentialInput;
         }
       }

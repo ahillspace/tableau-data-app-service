@@ -1,0 +1,22 @@
+{
+  "id": "slack-audit-public",
+  "name": "Slack Audit Public Metadata",
+  "description": "Anonymous Slack protocol metadata; no workspace records, credentials, or authentication grants.",
+  "definition": {
+    "displayName": "Slack Audit Public Metadata",
+    "ownership": "shared",
+    "apiHosts": [
+      "https://api.slack.com/audit/v1"
+    ],
+    "authentication": {
+      "method": "none"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

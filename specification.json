@@ -72,6 +72,13 @@
       "description": "Native Slack API examples for reporting and collaboration."
     },
     {
+      "id": "slack-public",
+      "title": "Slack public metadata",
+      "path": "docs/slack-public.md",
+      "kind": "Guide",
+      "description": "Read audit event schemas, action names and OpenID signing metadata."
+    },
+    {
       "id": "slack-enterprise",
       "title": "Slack organization reporting",
       "path": "docs/slack-enterprise.md",
@@ -889,6 +896,34 @@
       "path": "docs/huggingface-hub.md",
       "kind": "Guide",
       "description": "Search public model and dataset metadata and inspect individual records."
+    },
+    {
+      "id": "tableau",
+      "title": "Tableau",
+      "path": "docs/tableau.md",
+      "kind": "Guide",
+      "description": "Report on projects, workbooks, views and datasources at a verified Tableau site."
+    },
+    {
+      "id": "zoom",
+      "title": "Zoom",
+      "path": "docs/zoom.md",
+      "kind": "Guide",
+      "description": "Read past meeting instances, participants, recording metadata and account reports."
+    },
+    {
+      "id": "webex",
+      "title": "Cisco Webex",
+      "path": "docs/webex.md",
+      "kind": "Guide",
+      "description": "Read rooms, meetings and host-authorized attendance."
+    },
+    {
+      "id": "meta-marketing",
+      "title": "Meta Marketing",
+      "path": "docs/meta-marketing.md",
+      "kind": "Guide",
+      "description": "Read ad accounts, campaigns and attributed advertising insights."
     },
     {
       "id": "routing",

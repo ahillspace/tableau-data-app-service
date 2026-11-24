@@ -539,7 +539,7 @@ export class Service {
     })();
   }
 
-  /** Stores this user's static credential for a personal definition. */
+  /** Stores the signed-in user's write-only credential for a personal definition. */
   async setCredential(definitionId: string, credential: CredentialInput): Promise<Definition> {
     return (
       await this.call<{ definition: Definition }>(

@@ -1,0 +1,54 @@
+{
+  "id": "zoom-oauth",
+  "name": "Zoom oauth",
+  "description": "Zoom confidential user authorization-code OAuth; administrator reporting requires separate account permission.",
+  "definition": {
+    "ownership": "personal",
+    "scopes": [
+      "meeting:read:list_past_instances",
+      "meeting:read:list_past_participants",
+      "cloud_recording:read:list_user_recordings"
+    ],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false,
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "displayName": "Zoom oauth",
+    "authentication": {
+      "method": "authorization_code",
+      "authorizationEndpoint": "https://zoom.us/oauth/authorize",
+      "tokenEndpoint": "https://zoom.us/oauth/token",
+      "clientAuthentication": {
+        "method": "client_secret_basic",
+        "clientId": "YOUR_CLIENT_ID"
+      },
+      "pkce": "none",
+      "scopeParameter": {
+        "name": "scope",
+        "separator": " "
+      },
+      "response": {
+        "format": "json",
+        "rules": {
+          "successStatuses": [200],
+          "rejectedGrant": [
+            {
+              "path": ["error"],
+              "equals": "invalid_grant"
+            }
+          ]
+        },
+        "mapping": {
+          "accessToken": ["access_token"],
+          "refreshToken": ["refresh_token"],
+          "expiresIn": ["expires_in"],
+          "scope": ["scope"],
+          "scopeSeparator": " "
+        }
+      }
+    },
+    "apiHosts": ["https://api.zoom.us/v2"]
+  }
+}

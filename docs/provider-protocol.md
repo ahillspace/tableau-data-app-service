@@ -53,6 +53,7 @@ type Authentication =
       jwt: Omit<JwtClaims, "audience"> & { audience?: string; backdateSeconds?: number };
       response: TokenResponse }
   | { method: "signed_jwt_direct"; jwt: JwtClaims }
+  | { method: "tableau_pat"; apiVersion: string; siteContentUrl: string; siteId: string; sessionCacheSeconds: number }
   | { method: "static" }
   | { method: "none" };
 ```
@@ -85,6 +86,12 @@ This method requires an `expiresAt` response selector for an absolute timestamp 
 Missing, invalid and past timestamps fail the exchange.
 A response mapping may specify either `expiresAt` or `expiresIn`.
 Only signed_jwt_direct permits selectedOrigin as audience; JWT bearer and private_key_jwt use an explicit configured audience.
+A `tableau_pat` definition uses one exact versioned site API base and places its minted session in `X-Tableau-Auth`.
+The operator sets a local session cache limit of 120 to 14,400 seconds with a default of 1,800.
+A provider 401 discards only the session used on that request, preserving the original response and allowing the next explicit request to acquire a new session.
+Sign-in rejection with Tableau code 401001 requires the connection owner to replace or correct their setup.
+Explicit disconnect drops local access and attempts to sign out the last cached session.
+See [Tableau reporting](tableau.md) for sites, permissions and upstream expiry.
 Static Basic placement takes a structured username/password credential and encodes it once according to HTTP Basic rules.
 Static `basic-api-key` placement accepts one raw sealed token and sends it as the HTTP Basic username with an empty password.
 The service encodes the username and trailing colon at dispatch and replaces any caller-supplied Authorization header.

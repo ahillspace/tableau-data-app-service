@@ -1,0 +1,20 @@
+{
+  "id": "meta-marketing",
+  "name": "meta-marketing reporting",
+  "description": "Read-only named advertising metadata/reporting with separately obtained sealed access token.",
+  "definition": {
+    "displayName": "meta-marketing",
+    "ownership": "shared",
+    "apiHosts": ["https://graph.facebook.com/v27.0"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}
