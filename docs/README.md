@@ -104,6 +104,12 @@ These documents specify the current service contract.
 | [Prometheus](prometheus.md) | Fixed instant and range PromQL reports with typed samples. |
 | [Loki](loki.md) | Fixed instant and range LogQL metric reports. |
 | [Buildkite](buildkite.md) | Pipeline builds, job metadata and artifact inventories. |
+| [Dremio Software](dremio.md) | Read bounded SQL job status and results. |
+| [Trino](trino.md) | Submit a reporting query and follow coordinator result pages. |
+| [Contentful](contentful.md) | Read published content and delivery changes. |
+| [Sanity](sanity.md) | Query published documents in a selected dataset. |
+| [OECD](oecd.md) | Discover datasets and read selected SDMX observations. |
+| [U.S. Treasury Fiscal Data](treasury.md) | Read federal debt and Treasury statement data. |
 | [Operator console](console.md) | Optional two-tab UI, shared operator transport and failure states. |
 | [Metrics](metrics.md) | Minute counts, merged histograms, freshness, boundedness and loss semantics. |
 | [Routing](routing.md) | Native request forwarding, streaming and destination checks. |

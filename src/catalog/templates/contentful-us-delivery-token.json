@@ -1,0 +1,20 @@
+{
+  "id": "contentful-us-delivery-token",
+  "name": "Contentful US published delivery",
+  "description": "Read-only published content delivery token; no preview or management origins.",
+  "definition": {
+    "displayName": "Contentful US delivery",
+    "ownership": "personal",
+    "apiHosts": ["https://cdn.contentful.com"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

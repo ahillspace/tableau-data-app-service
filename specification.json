@@ -688,6 +688,48 @@
       "description": "Pipeline builds, job metadata and artifact inventories."
     },
     {
+      "id": "dremio",
+      "title": "Dremio Software",
+      "path": "docs/dremio.md",
+      "kind": "Guide",
+      "description": "Read bounded SQL job status and results."
+    },
+    {
+      "id": "trino",
+      "title": "Trino",
+      "path": "docs/trino.md",
+      "kind": "Guide",
+      "description": "Submit a reporting query and follow coordinator result pages."
+    },
+    {
+      "id": "contentful",
+      "title": "Contentful",
+      "path": "docs/contentful.md",
+      "kind": "Guide",
+      "description": "Read published content and delivery changes."
+    },
+    {
+      "id": "sanity",
+      "title": "Sanity",
+      "path": "docs/sanity.md",
+      "kind": "Guide",
+      "description": "Query published documents in a selected dataset."
+    },
+    {
+      "id": "oecd",
+      "title": "OECD",
+      "path": "docs/oecd.md",
+      "kind": "Guide",
+      "description": "Discover datasets and read selected SDMX observations."
+    },
+    {
+      "id": "treasury",
+      "title": "U.S. Treasury Fiscal Data",
+      "path": "docs/treasury.md",
+      "kind": "Guide",
+      "description": "Read federal debt and Treasury statement data."
+    },
+    {
       "id": "routing",
       "title": "Routing",
       "path": "docs/routing.md",

@@ -1,0 +1,20 @@
+{
+  "id": "trino-basic",
+  "name": "Trino password authentication",
+  "description": "Replace tenant.invalid with one exact trusted HTTPS coordinator API base and bind operator-defined read reports.",
+  "definition": {
+    "displayName": "Trino password authentication",
+    "ownership": "personal",
+    "apiHosts": ["https://tenant.invalid/v1"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "basic"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

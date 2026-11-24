@@ -16,11 +16,13 @@ import { ckanProvider } from "./ckan/operations.ts";
 import { clickhouseProvider } from "./clickhouse/operations.ts";
 import { cloudflareProvider } from "./cloudflare/operations.ts";
 import { confluenceProvider } from "./confluence/operations.ts";
+import { contentfulProvider } from "./contentful/operations.ts";
 import { databricksProvider } from "./databricks/operations.ts";
 import { datadogProvider } from "./datadog/operations.ts";
 import { dbtcloudProvider } from "./dbt-cloud/operations.ts";
 import { deeplProvider } from "./deepl/operations.ts";
 import { docusignProvider } from "./docusign/operations.ts";
+import { dremioProvider } from "./dremio/operations.ts";
 import { dropboxProvider } from "./dropbox/operations.ts";
 import { eiaProvider } from "./eia/operations.ts";
 import { elasticsearchProvider } from "./elasticsearch/operations.ts";
@@ -54,6 +56,7 @@ import { mulesoftProvider } from "./mulesoft/operations.ts";
 import { newrelicProvider } from "./newrelic/operations.ts";
 import { notionProvider } from "./notion/operations.ts";
 import { nwsProvider } from "./nws/operations.ts";
+import { oecdProvider } from "./oecd/operations.ts";
 import { oktaProvider } from "./okta/operations.ts";
 import { openmeteoProvider } from "./open-meteo/operations.ts";
 import { openaiProvider } from "./openai/operations.ts";
@@ -69,6 +72,7 @@ import { qdrantProvider } from "./qdrant/operations.ts";
 import { quickBooksOnlineProvider } from "./quickbooks-online/operations.ts";
 import { redashProvider } from "./redash/operations.ts";
 import { salesforceProvider } from "./salesforce/operations.ts";
+import { sanityProvider } from "./sanity/operations.ts";
 import { searchConsoleProvider } from "./search-console/operations.ts";
 import { segmentProvider } from "./segment/operations.ts";
 import { sendgridProvider } from "./sendgrid/operations.ts";
@@ -80,7 +84,9 @@ import { smartsheetProvider } from "./smartsheet/operations.ts";
 import { snowflakeProvider } from "./snowflake/operations.ts";
 import { socrataProvider } from "./socrata/operations.ts";
 import { stripeProvider } from "./stripe/operations.ts";
+import { treasuryProvider } from "./treasury/operations.ts";
 import { trelloProvider } from "./trello/operations.ts";
+import { trinoProvider } from "./trino/operations.ts";
 import { twilioProvider } from "./twilio/operations.ts";
 import { usgsProvider } from "./usgs/operations.ts";
 import { worldbankProvider } from "./worldbank/operations.ts";
@@ -92,6 +98,12 @@ import { zendeskProvider } from "./zendesk/operations.ts";
 export function installedExtensions(): Extensions {
   return new Extensions({
     providerPackages: [
+      treasuryProvider,
+      oecdProvider,
+      sanityProvider,
+      contentfulProvider,
+      trinoProvider,
+      dremioProvider,
       buildkiteProvider,
       lokiProvider,
       prometheusProvider,

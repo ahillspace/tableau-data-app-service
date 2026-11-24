@@ -27,6 +27,12 @@ import clickhouse from "./templates/clickhouse.json" with { type: "json" };
 import cloudflare from "./templates/cloudflare.json" with { type: "json" };
 import confluenceCloud from "./templates/confluence-cloud.json" with { type: "json" };
 import confluenceCloudOauth from "./templates/confluence-cloud-oauth.json" with { type: "json" };
+import contentfulEuDeliveryToken from "./templates/contentful-eu-delivery-token.json" with {
+  type: "json",
+};
+import contentfulUsDeliveryToken from "./templates/contentful-us-delivery-token.json" with {
+  type: "json",
+};
 import databricksOauth from "./templates/databricks-oauth.json" with { type: "json" };
 import databricksPat from "./templates/databricks-pat.json" with { type: "json" };
 import datadogApiKeys from "./templates/datadog-api-keys.json" with { type: "json" };
@@ -36,6 +42,7 @@ import deeplFree from "./templates/deepl-free.json" with { type: "json" };
 import deeplPro from "./templates/deepl-pro.json" with { type: "json" };
 import docusignDemo from "./templates/docusign-demo.json" with { type: "json" };
 import docusignProduction from "./templates/docusign-production.json" with { type: "json" };
+import dremioAccessToken from "./templates/dremio-access-token.json" with { type: "json" };
 import dropbox from "./templates/dropbox.json" with { type: "json" };
 import eia from "./templates/eia.json" with { type: "json" };
 import elasticsearchApiKey from "./templates/elasticsearch-api-key.json" with { type: "json" };
@@ -109,6 +116,7 @@ import newrelicUsUserKey from "./templates/newrelic-us-user-key.json" with { typ
 import notionIntegration from "./templates/notion-integration.json" with { type: "json" };
 import nws from "./templates/nws.json" with { type: "json" };
 import oauth2 from "./templates/oauth2.json" with { type: "json" };
+import oecd from "./templates/oecd.json" with { type: "json" };
 import okta from "./templates/okta.json" with { type: "json" };
 import openMeteo from "./templates/open-meteo.json" with { type: "json" };
 import openMeteoCustomer from "./templates/open-meteo-customer.json" with { type: "json" };
@@ -134,6 +142,9 @@ import quickbooksOnlineSandbox from "./templates/quickbooks-online-sandbox.json"
 import redashQueryKey from "./templates/redash-query-key.json" with { type: "json" };
 import redashUserKey from "./templates/redash-user-key.json" with { type: "json" };
 import salesforce from "./templates/salesforce.json" with { type: "json" };
+import sanityPublishedReadToken from "./templates/sanity-published-read-token.json" with {
+  type: "json",
+};
 import segment from "./templates/segment.json" with { type: "json" };
 import segmentEu from "./templates/segment-eu.json" with { type: "json" };
 import sendgridApiKey from "./templates/sendgrid-api-key.json" with { type: "json" };
@@ -163,7 +174,10 @@ import supabasePublishableKey from "./templates/supabase-publishable-key.json" w
 };
 import supabaseSecretKey from "./templates/supabase-secret-key.json" with { type: "json" };
 import supabaseUserJwt from "./templates/supabase-user-jwt.json" with { type: "json" };
+import treasury from "./templates/treasury.json" with { type: "json" };
 import trello from "./templates/trello.json" with { type: "json" };
+import trinoBasic from "./templates/trino-basic.json" with { type: "json" };
+import trinoBearer from "./templates/trino-bearer.json" with { type: "json" };
 import twilioMessagingBasic from "./templates/twilio-messaging-basic.json" with { type: "json" };
 import usgs from "./templates/usgs.json" with { type: "json" };
 import worldbank from "./templates/worldbank.json" with { type: "json" };
@@ -358,6 +372,14 @@ export const templates = loadCatalog([
   lokiBasic,
   lokiBearer,
   buildkite,
+  dremioAccessToken,
+  trinoBasic,
+  trinoBearer,
+  contentfulUsDeliveryToken,
+  contentfulEuDeliveryToken,
+  sanityPublishedReadToken,
+  oecd,
+  treasury,
   googleServiceAccount,
   apiKey,
   oauth2,

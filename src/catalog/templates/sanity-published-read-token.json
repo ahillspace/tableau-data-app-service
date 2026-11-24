@@ -1,0 +1,20 @@
+{
+  "id": "sanity-published-read-token",
+  "name": "Sanity published content reporting",
+  "description": "Replace tenant.invalid with the exact project API origin; read token and published perspective only.",
+  "definition": {
+    "displayName": "Sanity published reporting",
+    "ownership": "personal",
+    "apiHosts": ["https://tenant.invalid/v2025-02-19"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

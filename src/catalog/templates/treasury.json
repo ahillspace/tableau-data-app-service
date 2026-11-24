@@ -1,0 +1,20 @@
+{
+  "id": "treasury",
+  "name": "TREASURY public reporting",
+  "description": "Bounded anonymous official economic data reporting.",
+  "definition": {
+    "displayName": "TREASURY",
+    "ownership": "shared",
+    "apiHosts": ["https://api.fiscaldata.treasury.gov/services/api/fiscal_service"],
+    "authentication": {
+      "method": "none"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

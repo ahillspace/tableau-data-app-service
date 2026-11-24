@@ -118,6 +118,12 @@ The same commands work before the operator creates a connection definition.
 | Energy Information Administration | [Energy series, facets and observations](eia.md) |
 | CircleCI | [Pipelines, workflows, jobs and artifacts](circleci.md) |
 | Prometheus | [Instant and range metric queries](prometheus.md) |
+| Dremio Software | [SQL jobs and result pages](dremio.md) |
+| Trino | [Reporting queries and coordinator pages](trino.md) |
+| Contentful | [Published entries and delivery changes](contentful.md) |
+| Sanity | [Published dataset documents](sanity.md) |
+| OECD | [SDMX datasets and observations](oecd.md) |
+| U.S. Treasury Fiscal Data | [Federal debt and Treasury statements](treasury.md) |
 | Loki | [Log-derived metric queries](loki.md) |
 | Buildkite | [Pipeline builds, jobs and artifact metadata](buildkite.md) |
 | Fivetran | [Connection metadata, schemas and sync history](fivetran.md) |

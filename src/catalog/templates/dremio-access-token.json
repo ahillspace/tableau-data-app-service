@@ -1,0 +1,20 @@
+{
+  "id": "dremio-access-token",
+  "name": "Dremio Software access token",
+  "description": "Replace tenant.invalid with one exact trusted HTTPS coordinator API base and bind operator-defined read reports.",
+  "definition": {
+    "displayName": "Dremio Software access token",
+    "ownership": "personal",
+    "apiHosts": ["https://tenant.invalid/api/v3"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}
