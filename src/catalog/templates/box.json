@@ -1,0 +1,36 @@
+{
+  "id": "box",
+  "name": "Box OAuth",
+  "description": "Connect a Box user through read-oriented OAuth with expiring access tokens and single-use rotating refresh tokens.",
+  "definition": {
+    "displayName": "Box",
+    "ownership": "personal",
+    "apiHosts": ["https://api.box.com/2.0"],
+    "credentialPlacement": { "kind": "bearer" },
+    "authentication": {
+      "method": "authorization_code",
+      "authorizationEndpoint": "https://account.box.com/api/oauth2/authorize",
+      "tokenEndpoint": "https://api.box.com/oauth2/token",
+      "clientAuthentication": { "method": "client_secret_post", "clientId": "YOUR_CLIENT_ID" },
+      "pkce": "none",
+      "scopeParameter": { "name": "scope", "separator": " " },
+      "response": {
+        "format": "json",
+        "rules": {
+          "successStatuses": [200],
+          "success": [{ "path": ["refresh_token"], "exists": true }],
+          "rejectedGrant": [{ "path": ["error"], "equals": "invalid_grant" }]
+        },
+        "mapping": {
+          "accessToken": ["access_token"],
+          "refreshToken": ["refresh_token"],
+          "expiresIn": ["expires_in"]
+        }
+      }
+    },
+    "scopes": ["root_readonly"],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

@@ -6,12 +6,15 @@ import anthropic from "./templates/anthropic.json" with { type: "json" };
 import apiKey from "./templates/api-key.json" with { type: "json" };
 import asanaOauth from "./templates/asana-oauth.json" with { type: "json" };
 import asanaPat from "./templates/asana-pat.json" with { type: "json" };
+import box from "./templates/box.json" with { type: "json" };
 import confluenceCloud from "./templates/confluence-cloud.json" with { type: "json" };
 import confluenceCloudOauth from "./templates/confluence-cloud-oauth.json" with { type: "json" };
 import databricksOauth from "./templates/databricks-oauth.json" with { type: "json" };
 import databricksPat from "./templates/databricks-pat.json" with { type: "json" };
+import datadogApiKeys from "./templates/datadog-api-keys.json" with { type: "json" };
 import fred from "./templates/fred.json" with { type: "json" };
 import github from "./templates/github.json" with { type: "json" };
+import githubOauth from "./templates/github-oauth.json" with { type: "json" };
 import gitlab from "./templates/gitlab.json" with { type: "json" };
 import googleBigquery from "./templates/google-bigquery.json" with { type: "json" };
 import googleServiceAccount from "./templates/google-service-account.json" with { type: "json" };
@@ -30,6 +33,7 @@ import mulesoftPlatform from "./templates/mulesoft-platform.json" with { type: "
 import notionIntegration from "./templates/notion-integration.json" with { type: "json" };
 import oauth2 from "./templates/oauth2.json" with { type: "json" };
 import openai from "./templates/openai.json" with { type: "json" };
+import powerbi from "./templates/powerbi.json" with { type: "json" };
 import salesforce from "./templates/salesforce.json" with { type: "json" };
 import servicenowBasic from "./templates/servicenow-basic.json" with { type: "json" };
 import servicenowOauthToken from "./templates/servicenow-oauth-token.json" with { type: "json" };
@@ -128,6 +132,10 @@ export const templates = loadCatalog([
   shopify,
   confluenceCloud,
   confluenceCloudOauth,
+  githubOauth,
+  datadogApiKeys,
+  powerbi,
+  box,
   googleServiceAccount,
   apiKey,
   oauth2,

@@ -1835,3 +1835,52 @@ test("JWT subjects from literals, issuers and omission accept input without a su
   assert.equal(provider.count("/token"), 0);
   provider.assertComplete();
 });
+
+test("GitHub OAuth sends PKCE and client authentication in the form exchange and decodes granted comma-separated scopes", async (t) => {
+  const { h, provider } = await fixture(t);
+  const template = templates.find((x) => x.id === "github-oauth");
+  assert.ok(template);
+  const auth = template.definition.authentication;
+  assert.ok(auth?.method === "authorization_code");
+  assert.equal(auth.authorizationEndpoint, "https://github.com/login/oauth/authorize");
+  assert.equal(auth.tokenEndpoint, "https://github.com/login/oauth/access_token");
+  await h.create(
+    h.definition("github-oauth", {
+      authentication: {
+        ...auth,
+        authorizationEndpoint: provider.origin + "/authorize",
+        tokenEndpoint: provider.origin + "/token",
+        clientAuthentication: { method: "client_secret_post", clientId: CLIENT },
+      },
+      scopes: ["read:user", "public_repo"],
+      secrets: { clientSecret: SECRET },
+    }),
+  );
+  const flow = await beginOAuth(h, "github-oauth");
+  assert.equal(flow.url.searchParams.get("scope"), "read:user public_repo");
+  assert.equal(flow.url.searchParams.get("code_challenge_method"), "S256");
+  provider.expect(
+    "/token",
+    (r) => {
+      assert.equal(r.headers.accept, "application/json");
+      const form = new URLSearchParams(r.body.toString());
+      assert.equal(form.get("grant_type"), "authorization_code");
+      assert.equal(form.get("client_secret"), SECRET);
+      assert.equal(
+        createHash("sha256").update(form.get("code_verifier")!).digest("base64url"),
+        flow.url.searchParams.get("code_challenge"),
+      );
+    },
+    { json: { access_token: TOKEN, token_type: "bearer", scope: "public_repo,read:user" } },
+  );
+  assert.equal((await flow.finish()).status, 200);
+  provider.expect("/native", (r) => assert.equal(r.headers.authorization, "Bearer " + TOKEN));
+  assert.equal((await h.native("github-oauth")).status, 200);
+  const row = await h.db
+    .selectFrom("connections")
+    .select("scopes")
+    .where("definition_id", "=", "github-oauth")
+    .executeTakeFirstOrThrow();
+  assert.deepEqual(row.scopes, ["public_repo", "read:user"]);
+  provider.assertComplete();
+});

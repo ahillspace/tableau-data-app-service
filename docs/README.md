@@ -40,6 +40,9 @@ These documents specify the current service contract.
 | [Asana projects and tasks](asana.md) | Browse workspaces, portfolios and projects and manage task records and stories. |
 | [Shopify commerce reporting](shopify.md) | Read products, variants, inventory, locations and order summaries. |
 | [Confluence Cloud](confluence.md) | Search spaces and pages, inspect labels and update a selected page version. |
+| [Datadog](datadog.md) | Read metrics, logs, events and service inventory with scoped API and application keys. |
+| [Power BI](powerbi.md) | Discover workspaces and semantic models, run DAX queries and inspect refreshes. |
+| [Box](box.md) | Browse file metadata, folders, versions, collections, comments and search results. |
 | [Operator console](console.md) | Optional two-tab UI, shared operator transport and failure states. |
 | [Metrics](metrics.md) | Minute counts, merged histograms, freshness, boundedness and loss semantics. |
 | [Routing](routing.md) | Native request forwarding, streaming and destination checks. |

@@ -240,6 +240,27 @@
       "description": "Search spaces and pages, inspect labels and update a selected page version."
     },
     {
+      "id": "datadog",
+      "title": "Datadog",
+      "path": "docs/datadog.md",
+      "kind": "Guide",
+      "description": "Read metrics, logs, events and service inventory with scoped API and application keys."
+    },
+    {
+      "id": "powerbi",
+      "title": "Power BI",
+      "path": "docs/powerbi.md",
+      "kind": "Guide",
+      "description": "Discover workspaces and semantic models, run DAX queries and inspect refreshes."
+    },
+    {
+      "id": "box",
+      "title": "Box",
+      "path": "docs/box.md",
+      "kind": "Guide",
+      "description": "Browse file metadata, folders, versions, collections, comments and search results."
+    },
+    {
       "id": "routing",
       "title": "Routing",
       "path": "docs/routing.md",

@@ -2,8 +2,10 @@ import { Extensions } from "../connections/extensions.ts";
 import { airtableProvider } from "./airtable/operations.ts";
 import { anthropicProvider } from "./anthropic/operations.ts";
 import { asanaProvider } from "./asana/operations.ts";
+import { boxProvider } from "./box/operations.ts";
 import { confluenceProvider } from "./confluence/operations.ts";
 import { databricksProvider } from "./databricks/operations.ts";
+import { datadogProvider } from "./datadog/operations.ts";
 import { fredProvider } from "./fred/operations.ts";
 import { githubProvider } from "./github/operations.ts";
 import { gitlabProvider } from "./gitlab/operations.ts";
@@ -15,6 +17,7 @@ import { microsoftgraphProvider } from "./microsoft-graph/operations.ts";
 import { mulesoftProvider } from "./mulesoft/operations.ts";
 import { notionProvider } from "./notion/operations.ts";
 import { openaiProvider } from "./openai/operations.ts";
+import { powerbiProvider } from "./powerbi/operations.ts";
 import { salesforceProvider } from "./salesforce/operations.ts";
 import { servicenowProvider } from "./servicenow/operations.ts";
 import { shopifyProvider } from "./shopify/operations.ts";
@@ -28,6 +31,9 @@ import { zendeskProvider } from "./zendesk/operations.ts";
 export function installedExtensions(): Extensions {
   return new Extensions({
     providerPackages: [
+      boxProvider,
+      powerbiProvider,
+      datadogProvider,
       confluenceProvider,
       shopifyProvider,
       asanaProvider,

@@ -1,0 +1,20 @@
+{
+  "id": "datadog-api-keys",
+  "name": "Datadog API and application keys (US1)",
+  "description": "Personal static API/application key pair. Submit the API key as basic username and restricted application key as basic password; each is placed in its native Datadog header, never HTTP Basic. US1 only until explicitly redefined for another documented site.",
+  "definition": {
+    "displayName": "Datadog API and application keys (US1)",
+    "ownership": "personal",
+    "apiHosts": ["https://api.datadoghq.com/api"],
+    "authentication": { "method": "static" },
+    "credentialPlacement": {
+      "kind": "header-pair",
+      "usernameHeader": "DD-API-KEY",
+      "passwordHeader": "DD-APPLICATION-KEY"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

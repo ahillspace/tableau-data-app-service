@@ -1,7 +1,7 @@
 # GitHub named operations
 
 The GitHub provider package supplies 33 opt-in operations for GitHub.com Data Apps.
-It uses the existing GitHub.com personal static-token preset without changing its scopes or acquiring credentials.
+Use the `github` personal token template or the `github-oauth` template for viewer sign-in through a GitHub OAuth App.
 An operator must explicitly attach each named operation to a compatible definition, and the viewer must connect an authorized token.
 Named operations do not add permissions to that token.
 
@@ -9,6 +9,20 @@ Every request selects `https://api.github.com`, a fixed REST endpoint and verb, 
 Inputs are strict, discoverable schemas with explicit repository identifiers, filters, pagination and mutation fields.
 Callers cannot supply tokens, arbitrary hosts, headers, methods or paths.
 The service's credential checkout injects the stored credential.
+
+## Viewer OAuth
+
+Register a confidential GitHub OAuth App with the service's exact HTTPS `/v1/oauth/callback` redirect URL.
+Enter its public client ID, save its client secret through operator setup and select the Tableau site audience.
+The template requests `read:user` and uses GitHub's authorization code flow with S256 PKCE.
+The service exchanges the code at GitHub and requests a JSON token response.
+GitHub accepts space-separated authorization scopes and returns granted scopes as a comma-separated string. [OAuth web flow](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps)
+
+Choose additional OAuth scopes according to the repositories and operations the app needs.
+GitHub's classic `repo` scope includes extensive private-repository permissions.
+A personal fine-grained token can give narrower repository and operation access when supported.
+An ordinary OAuth App token can be revoked by the user or the organization, in which case the user reconnects.
+GitHub App installation tokens have a different acquisition protocol. [OAuth App scopes](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/scopes-for-oauth-apps)
 
 ## Coverage
 

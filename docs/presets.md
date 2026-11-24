@@ -63,6 +63,9 @@ The same commands work before the operator creates a connection definition.
 | GitLab | [Project, merge request and pipeline data](gitlab.md) |
 | Asana | [Portfolio, project and task data](asana.md) |
 | Shopify | [Catalog, inventory and order reporting](shopify.md) |
+| Box | [Files, folders, comments and metadata templates](box.md) |
+| Power BI | [Workspace inventory, semantic model queries and refreshes](powerbi.md) |
+| Datadog | [Metrics, events and log reporting](datadog.md) |
 | Confluence Cloud | [Spaces, pages and CQL search](confluence.md) |
 
 The [Slack capability index](slack-capabilities.md) lists native API facts and the operation bindings available to a Data App.
