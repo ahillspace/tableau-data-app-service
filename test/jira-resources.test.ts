@@ -90,6 +90,41 @@ const fixtures: Record<string, { path: string; body: unknown }> = {
     body: { issues: [issue], isLast: true, nextPageToken: null },
   },
 };
+fixtures["issues.changelogs.bulk"] = {
+  path: "/api/3/changelog/bulkfetch",
+  body: {
+    issueChangeLogs: [
+      {
+        issueId: "10001",
+        changeHistories: [
+          {
+            id: "1",
+            created: "2026-01-01T00:00:00Z",
+            items: [{ fieldId: "status", fromString: "Open", toString: "Done" }],
+            author: { accountId: "actor", emailAddress: "secret" },
+          },
+        ],
+      },
+    ],
+    nextPageToken: null,
+  },
+};
+fixtures["versions.get"] = {
+  path: "/api/3/version/10000",
+  body: { id: "10000", name: "Release", released: true },
+};
+fixtures["software.boards.backlog"] = {
+  path: "/software/1.0/board/1/backlog",
+  body: { issues: [issue], isLast: true },
+};
+fixtures["software.boards.sprint-issues"] = {
+  path: "/software/1.0/board/1/sprint/1/issue",
+  body: { issues: [issue], isLast: true },
+};
+fixtures["software.boards.versions"] = {
+  path: "/agile/1.0/board/1/version",
+  body: { ...page, values: [{ id: 10000, name: "Release", released: true }] },
+};
 function op(name: string) {
   const r = registry.resolve(
     `jira.${name}`,
@@ -111,7 +146,7 @@ for (const descriptor of jiraResourceOperations)
       upstream: {
         async request(req) {
           calls++;
-          assert.equal(req.method, "GET");
+          assert.equal(req.method, name === "issues.changelogs.bulk" ? "POST" : "GET");
           const url = destination(definition, req.path, req.host).url;
           assert.equal(url.pathname, `/ex/jira/${cloudId}/rest${fixtures[name]!.path}`);
           if (name.endsWith(".issues")) {
@@ -203,4 +238,96 @@ test("Jira resources fail malformed/permission/throttled responses once without 
     );
     assert.equal(calls, 1);
   }
+});
+test("opt-in Software OAuth template binds all resource reads without changing platform default scopes", () => {
+  const oauth = JSON.parse(
+    readFileSync(
+      new URL("../src/catalog/templates/jira-software-oauth.json", import.meta.url),
+      "utf8",
+    ),
+  );
+  const valid = validateDefinition(
+    { ...oauth.definition, id: "jira-software-fixture" },
+    { siteIds: new Set() },
+  );
+  assert.deepEqual(valid.errors, []);
+  const def = { ...valid.definition, version: 1, generation: 1 } as ConnectionDefinition;
+  for (const operation of jiraResourceOperations)
+    assert.ok(
+      registry.resolve(
+        operation.name,
+        { contractMajor: 1, enabled: true, options: { cloudId } },
+        def,
+      ).ready,
+    );
+  assert.ok(oauth.definition.scopes.includes("read:sprint:jira-software"));
+  assert.ok(oauth.definition.scopes.includes("read:issue-details:jira"));
+});
+test("bulk changelog body/token/field restrictions and aggregate page bound", async () => {
+  const operation = op("issues.changelogs.bulk");
+  let sent: unknown;
+  const result = await operation.run({
+    input: operation.input.parse({
+      issueIdsOrKeys: ["DEMO-1"],
+      fieldIds: ["status"],
+      nextPageToken: "opaque:+&",
+      maxResults: 1,
+    }),
+    options: operation.options.parse({ cloudId }),
+    signal: AbortSignal.timeout(1000),
+    upstream: {
+      async request(req) {
+        sent = JSON.parse(req.body as string);
+        return {
+          status: 200,
+          headers: [],
+          body: Readable.from([JSON.stringify(fixtures["issues.changelogs.bulk"]!.body)]),
+        };
+      },
+    },
+  });
+  operation.output.parse(result);
+  assert.deepEqual(sent, {
+    issueIdsOrKeys: ["DEMO-1"],
+    fieldIds: ["status"],
+    nextPageToken: "opaque:+&",
+    maxResults: 1,
+  });
+  assert.equal(
+    operation.input.safeParse({ issueIdsOrKeys: ["DEMO-1"], fieldIds: ["status", "status"] })
+      .success,
+    false,
+  );
+  assert.equal(
+    operation.input.safeParse({ issueIdsOrKeys: Array(101).fill("DEMO-1") }).success,
+    false,
+  );
+  await assert.rejects(() =>
+    operation.run({
+      input: operation.input.parse({ issueIdsOrKeys: ["DEMO-1"], maxResults: 1 }),
+      options: operation.options.parse({ cloudId }),
+      signal: AbortSignal.timeout(1000),
+      upstream: {
+        async request() {
+          return {
+            status: 200,
+            headers: [],
+            body: Readable.from([
+              JSON.stringify({
+                issueChangeLogs: [
+                  {
+                    issueId: "1",
+                    changeHistories: [
+                      { id: "1", created: "2026-01-01", items: [] },
+                      { id: "2", created: "2026-01-01", items: [] },
+                    ],
+                  },
+                ],
+              }),
+            ]),
+          };
+        },
+      },
+    }),
+  );
 });

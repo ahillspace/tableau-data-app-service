@@ -86,7 +86,7 @@ function read<I extends z.ZodType, O extends z.ZodType>(
   root: "api/3" | "agile/1.0" | "software/1.0",
   input: I,
   result: O,
-  route: (v: z.output<I>) => { path: string; query?: Record<string, unknown> },
+  route: (v: z.output<I>) => { path: string; query?: Record<string, unknown>; body?: unknown },
   example: z.JSONType,
   description: string,
 ) {
@@ -115,10 +115,16 @@ function read<I extends z.ZodType, O extends z.ZodType>(
       for (const [k, v] of Object.entries(req.query ?? {}))
         if (v !== undefined) q.set(k, Array.isArray(v) ? v.join(",") : String(v));
       const response = await upstream.request({
-        method: "GET",
+        method: req.body === undefined ? "GET" : "POST",
         host,
         path: `/ex/jira/${options.cloudId}/rest/${root}${req.path}${q.size ? `?${q}` : ""}`,
-        headers: [["accept", "application/json"]],
+        headers: [
+          ["accept", "application/json"],
+          ...(req.body === undefined
+            ? []
+            : [["content-type", "application/json"] as [string, string]]),
+        ],
+        ...(req.body === undefined ? {} : { body: JSON.stringify(req.body) }),
       });
       const body = await readProviderJson(response);
       const parsed = result.safeParse(body);
@@ -129,45 +135,155 @@ function read<I extends z.ZodType, O extends z.ZodType>(
           "Jira returned unexpected resource reporting data",
           { upstream: "may-have-been-sent" },
         );
+      const bound = (input as { maxResults?: number }).maxResults;
+      const payload = parsed.data as Record<string, unknown>;
+      if (
+        name === "issues.changelogs.bulk" &&
+        bound !== undefined &&
+        (payload.issueChangeLogs as { changeHistories: unknown[] }[]).reduce(
+          (n, g) => n + g.changeHistories.length,
+          0,
+        ) > bound
+      )
+        throw new ServiceError(
+          502,
+          "provider-invalid-response",
+          "Jira exceeded the requested bulk history page",
+          { upstream: "may-have-been-sent" },
+        );
+      if (
+        bound !== undefined &&
+        ["values", "issues", "comments", "worklogs"].some(
+          (key) => Array.isArray(payload[key]) && payload[key].length > bound,
+        )
+      )
+        throw new ServiceError(
+          502,
+          "provider-invalid-response",
+          "Jira exceeded the requested reporting page",
+          { upstream: "may-have-been-sent" },
+        );
       return parsed.data as z.input<O>;
     },
   });
 }
+const changelog = z.object({
+  id: z.string(),
+  created: z.string(),
+  author: actor.optional(),
+  items: z
+    .array(
+      z.object({
+        field: z.string().optional(),
+        fieldId: z.string().optional(),
+        fieldtype: z.string().optional(),
+        from: z.string().nullable().optional(),
+        fromString: z.string().nullable().optional(),
+        to: z.string().nullable().optional(),
+        toString: z.string().nullable().optional(),
+      }),
+    )
+    .max(1000),
+});
 const tokenPage = {
   maxResults: z.number().int().min(1).max(100).default(50),
   nextPageToken: z.string().min(1).max(4096).optional(),
+  reconcileIssues: z.array(z.number().int().positive()).max(50).optional(),
   jql: z.string().max(10000).optional(),
 };
 const issuePage = z.object({
-  issues: z.array(reportingIssue),
+  issues: z.array(reportingIssue).max(100),
   isLast: z.boolean().optional(),
   nextPageToken: z.string().nullable().optional(),
 });
 export const jiraResourceOperations = [
+  read(
+    "issues.changelogs.bulk",
+    "api/3",
+    z.strictObject({
+      issueIdsOrKeys: z.array(id).min(1).max(100),
+      fieldIds: z
+        .array(z.string().min(1).max(255))
+        .max(10)
+        .refine((v) => new Set(v).size === v.length)
+        .optional(),
+      maxResults: z.number().int().min(1).max(1000).default(100),
+      nextPageToken: z.string().min(1).max(4096).optional(),
+    }),
+    z.object({
+      issueChangeLogs: z
+        .array(z.object({ issueId: z.string(), changeHistories: z.array(changelog).max(1000) }))
+        .max(100),
+      nextPageToken: z.string().nullable().optional(),
+    }),
+    (body) => ({ path: "/changelog/bulkfetch", body }),
+    { issueIdsOrKeys: ["DEMO-1"], fieldIds: ["status"] },
+    "Read one oldest-first bulk changelog page; at most100 issues/1000 histories locally, with an opaque continuation token and selected field IDs.",
+  ),
+  read(
+    "versions.get",
+    "api/3",
+    z.strictObject({ versionId: id }),
+    version,
+    (v) => ({ path: `/version/${v.versionId}` }),
+    { versionId: "10000" },
+    "Read one release/version state and dates without changing the release.",
+  ),
+  read(
+    "software.boards.backlog",
+    "software/1.0",
+    z.strictObject({ boardId: numericId, ...tokenPage }),
+    issuePage,
+    ({ boardId, ...query }) => ({
+      path: `/board/${boardId}/backlog`,
+      query: { ...query, fields: softwareFields },
+    }),
+    { boardId: 1 },
+    "Read one enhanced backlog issue page through the current Software endpoint, without moving or ranking issues.",
+  ),
+  read(
+    "software.boards.sprint-issues",
+    "software/1.0",
+    z.strictObject({ boardId: numericId, sprintId: numericId, ...tokenPage }),
+    issuePage,
+    ({ boardId, sprintId, ...query }) => ({
+      path: `/board/${boardId}/sprint/${sprintId}/issue`,
+      query: { ...query, fields: softwareFields },
+    }),
+    { boardId: 1, sprintId: 1 },
+    "Read one enhanced issue page for a sprint within the selected board context; no sprint membership change.",
+  ),
+  read(
+    "software.boards.versions",
+    "agile/1.0",
+    z.strictObject({ boardId: numericId, ...page, released: z.boolean().optional() }),
+    z.object({
+      ...pageMeta,
+      values: z
+        .array(
+          z.object({
+            id: z.number().int(),
+            name: z.string(),
+            projectId: z.number().int().optional(),
+            released: z.boolean().optional(),
+            archived: z.boolean().optional(),
+            releaseDate: z.string().optional(),
+          }),
+        )
+        .max(100),
+    }),
+    ({ boardId, ...query }) => ({ path: `/board/${boardId}/version`, query }),
+    { boardId: 1 },
+    "Read one board-associated version/release page, optionally filtered by released state.",
+  ),
+
   read(
     "issues.changelog",
     "api/3",
     z.strictObject({ issueIdOrKey: id, ...page }),
     z.object({
       ...pageMeta,
-      values: z.array(
-        z.object({
-          id: z.string(),
-          created: z.string(),
-          author: actor.optional(),
-          items: z.array(
-            z.object({
-              field: z.string().optional(),
-              fieldId: z.string().optional(),
-              fieldtype: z.string().optional(),
-              from: z.string().nullable().optional(),
-              fromString: z.string().nullable().optional(),
-              to: z.string().nullable().optional(),
-              toString: z.string().nullable().optional(),
-            }),
-          ),
-        }),
-      ),
+      values: z.array(changelog).max(100),
     }),
     ({ issueIdOrKey, ...query }) => ({ path: `/issue/${issueIdOrKey}/changelog`, query }),
     { issueIdOrKey: "DEMO-1" },

@@ -354,6 +354,7 @@ const placement = z.discriminatedUnion("kind", [
   }),
   z.strictObject({ kind: z.literal("bearer") }),
   z.strictObject({ kind: z.literal("basic") }),
+  z.strictObject({ kind: z.literal("basic-api-key") }),
   z
     .strictObject({
       kind: z.literal("header-pair"),
@@ -537,7 +538,10 @@ export function validateDefinition(
       if (d.accountLookup || d.revocation)
         errors.push({ path: "credentialPlacement", rule: "webhook-has-no-credential-callbacks" });
     }
-    if (d.credentialPlacement.kind === "basic" && d.authentication.method !== "static")
+    if (
+      (d.credentialPlacement.kind === "basic" || d.credentialPlacement.kind === "basic-api-key") &&
+      d.authentication.method !== "static"
+    )
       errors.push({ path: "credentialPlacement", rule: "static-basic-only" });
     if (d.credentialPlacement.kind === "header-pair" && d.authentication.method !== "static")
       errors.push({ path: "credentialPlacement", rule: "static-header-pair-only" });

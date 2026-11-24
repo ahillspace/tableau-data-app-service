@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { API_MAJOR, type ProviderPackage } from "../provider.ts";
 import { empty, graphql, id, issueFields, page, pageFields } from "./graphql.ts";
+import { linearPortfolioOperations } from "./portfolio.ts";
 import { linearResourceOperations } from "./resources.ts";
 
 export { linearGraphqlOrigin, linearSchemaSource } from "./graphql.ts";
@@ -21,6 +22,7 @@ export const linearProvider: ProviderPackage = {
   apiMajor: API_MAJOR,
   operations: [
     ...linearResourceOperations,
+    ...linearPortfolioOperations,
     graphql(
       "viewer",
       empty,

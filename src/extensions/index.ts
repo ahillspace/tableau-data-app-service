@@ -7,7 +7,9 @@ import { argocdProvider } from "./argocd/operations.ts";
 import { asanaProvider } from "./asana/operations.ts";
 import { assemblyaiProvider } from "./assemblyai/operations.ts";
 import { athenaProvider } from "./aws-athena/operations.ts";
+import { cloudWatchLogsProvider } from "./aws-cloudwatch-logs/operations.ts";
 import { costExplorerProvider } from "./aws-cost-explorer/operations.ts";
+import { dynamodbProvider } from "./aws-dynamodb/operations.ts";
 import { azuredevopsProvider } from "./azure-devops/operations.ts";
 import { blsProvider } from "./bls/operations.ts";
 import { boxProvider } from "./box/operations.ts";
@@ -107,6 +109,8 @@ import { zendeskProvider } from "./zendesk/operations.ts";
 export function installedExtensions(): Extensions {
   return new Extensions({
     providerPackages: [
+      cloudWatchLogsProvider,
+      dynamodbProvider,
       openfemaProvider,
       noaacdoProvider,
       ecbProvider,

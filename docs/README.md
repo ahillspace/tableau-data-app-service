@@ -119,6 +119,8 @@ These documents specify the current service contract.
 | [European Central Bank](ecb.md) | Read daily reference exchange rates and their observation attributes. |
 | [NOAA Climate Data Online](noaa-cdo.md) | Find climate datasets and stations and query historical observations. |
 | [OpenFEMA](openfema.md) | Read disaster declarations and public assistance project records. |
+| [Amazon DynamoDB](aws-dynamodb.md) | Read selected attributes and query an approved table partition. |
+| [Amazon CloudWatch Logs](aws-cloudwatch-logs.md) | Read selected event fields in approved log groups and streams. |
 | [Operator console](console.md) | Optional two-tab UI, shared operator transport and failure states. |
 | [Metrics](metrics.md) | Minute counts, merged histograms, freshness, boundedness and loss semantics. |
 | [Routing](routing.md) | Native request forwarding, streaming and destination checks. |

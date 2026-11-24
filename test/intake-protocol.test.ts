@@ -886,6 +886,7 @@ for (const placement of [
   { kind: "header-pair", usernameHeader: "client_id", passwordHeader: "client_secret" },
   { kind: "query", name: "api_key" },
   { kind: "basic" },
+  { kind: "basic-api-key" },
 ] satisfies Placement[]) {
   test(`static ${placement.kind} placement reaches the provider exactly once`, {
     timeout: 20_000,
@@ -901,8 +902,20 @@ for (const placement of [
             : { kind: "token", value: TOKEN },
       }),
     );
+    if (placement.kind === "basic-api-key") {
+      const invalid = await h.request("/v1/admin/definitions/static/secrets", {
+        method: "PUT",
+        json: { expectedVersion: 1, credential: { kind: "token", value: "not:a-username" } },
+      });
+      assert.equal(invalid.status, 400);
+    }
     provider.expect("/native", (r) => {
       assert.equal(r.headers["tableau-service-authorization"], undefined);
+      if (placement.kind === "basic-api-key")
+        assert.equal(
+          r.headers.authorization,
+          "Basic " + Buffer.from(TOKEN + ":").toString("base64"),
+        );
       if (placement.kind === "bearer") assert.ok(r.headers.authorization === `Bearer ${TOKEN}`);
       if (placement.kind === "header") assert.ok(r.headers["x-api-key"] === `Key ${TOKEN}`);
       if (placement.kind === "header-pair") {
@@ -919,10 +932,11 @@ for (const placement of [
         );
     });
     const response =
-      placement.kind === "header-pair"
+      placement.kind === "header-pair" || placement.kind === "basic-api-key"
         ? await h.request("/v1/native/static/native", {
             headers: {
               "Tableau-Service-Authorization": `Bearer ${h.app.bearer}`,
+              ...(placement.kind === "basic-api-key" ? { authorization: "Basic caller" } : {}),
               CLIENT_ID: "caller-value",
               CLIENT_SECRET: "caller-secret",
             },

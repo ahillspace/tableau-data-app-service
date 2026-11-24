@@ -15,7 +15,9 @@ import asanaPat from "./templates/asana-pat.json" with { type: "json" };
 import assemblyaiEu from "./templates/assemblyai-eu.json" with { type: "json" };
 import assemblyaiUs from "./templates/assemblyai-us.json" with { type: "json" };
 import awsAthena from "./templates/aws-athena.json" with { type: "json" };
+import awsCloudwatchLogs from "./templates/aws-cloudwatch-logs.json" with { type: "json" };
 import awsCostExplorer from "./templates/aws-cost-explorer.json" with { type: "json" };
+import awsDynamodb from "./templates/aws-dynamodb.json" with { type: "json" };
 import azureDevopsOauth from "./templates/azure-devops-oauth.json" with { type: "json" };
 import azureDevopsPat from "./templates/azure-devops-pat.json" with { type: "json" };
 import bls from "./templates/bls.json" with { type: "json" };
@@ -90,6 +92,7 @@ import intercomAu from "./templates/intercom-au.json" with { type: "json" };
 import intercomEu from "./templates/intercom-eu.json" with { type: "json" };
 import jiraCloud from "./templates/jira-cloud.json" with { type: "json" };
 import jiraCloudOauth from "./templates/jira-cloud-oauth.json" with { type: "json" };
+import jiraSoftwareOauth from "./templates/jira-software-oauth.json" with { type: "json" };
 import klaviyo from "./templates/klaviyo.json" with { type: "json" };
 import linearApiKey from "./templates/linear-api-key.json" with { type: "json" };
 import linearEvents from "./templates/linear-events.json" with { type: "json" };
@@ -402,6 +405,9 @@ export const templates = loadCatalog([
   ecb,
   noaaCdo,
   openfema,
+  awsDynamodb,
+  awsCloudwatchLogs,
+  jiraSoftwareOauth,
   googleServiceAccount,
   apiKey,
   oauth2,

@@ -2,7 +2,7 @@
 
 The `jira-cloud` template connects an Atlassian account with a scoped API token.
 Use `jira-cloud-oauth` to let each viewer authorize an Atlassian integration in their browser.
-The `jira` provider package adds 19 named operations for project discovery, JQL search, issue changes, comments, worklogs and Jira Software reporting.
+The `jira` provider package adds 24 named operations for project discovery, JQL search, issue changes, comments, worklogs and Jira Software reporting.
 Each invocation makes one upstream request and returns one response page or object.
 Native routing remains available for other Jira endpoints and payload shapes.
 
@@ -64,7 +64,9 @@ Replace the example UUID with your site's real cloud ID.
 Add the other operations below with the same option shape when needed.
 Updating the operations map replaces the map, so include existing bindings that should remain enabled.
 The operator applies it using `tdas definitions update jira-work operations.json`.
-All named operations require a static connection and the public gateway host.
+Issue/platform/Software operations accept static scoped API-token or authorization-code connections at the public gateway.
+`jira.sites.list` requires authorization_code specifically, because it reads the viewer's OAuth accessible-resource grant.
+The local requirements validate authentication method and host, while Atlassian enforces actual scopes, project permissions and product access.
 They contain no token-management operations and do not bypass Jira authorization.
 
 For a personal connection, collect the account email and token in the app's setup UI and submit the typed credential through the existing SDK:
@@ -219,6 +221,53 @@ Software issue reports fix fields to summary, status, type, project, priority, c
 They do not request full comment, worklog, description or arbitrary custom-field payloads.
 Use the existing explicitly selected issue/native interfaces for a broader reporting contract.
 
-`test/jira-resources.test.ts` adds thirteen synthetic registry/wire tests covering all ten operations, exact gateway routes, Software replacement/token paging, state-list serialization, projection, invalid inputs, millisecond ranges, malformed success/403/429 errors and no replay.
+`test/jira-resources.test.ts` provides twenty synthetic registry/wire tests covering all fifteen resource operations, exact gateway routes, Software replacement/token paging, state-list serialization, projection, invalid inputs, millisecond ranges, malformed success/403/429 errors and no replay.
 Together with existing Jira tests, `node --test test/jira.test.ts test/jira-resources.test.ts` passes seventeen tests.
 No live Jira account, Software entitlement, OAuth consent, issue history, comment, worklog, board or transition was accessed or changed.
+
+
+## Current auth/search audit and additional reporting reads
+
+The named Jira package now contains 24 operations and keeps the existing jiraProvider export and IDs compatible.
+The platform and Software reads accept both static and authorization_code connections; only sites.list is OAuth-only.
+For static scoped tokens, the account email/token Basic placement at api.atlassian.com is documented by [Atlassian account-token guidance](https://support.atlassian.com/atlassian-account/docs/manage-api-tokens-for-your-atlassian-account/).
+For OAuth, the existing confidential JSON code/rotating-refresh flow and public gateway remain unchanged.
+Local requirements check auth method and host, but do not independently prove that an upstream token has each method's required scope or Jira permission.
+
+Enhanced search remains POST /rest/api/3/search/jql, with opaque nextPageToken rather than startAt.
+It accepts the classic read:jira-work grant; its current POST granular alternative includes read:issue-details:jira, read:field.default-value:jira, read:field.option:jira, read:field:jira and read:group:jira.
+Explicitly request reporting fields instead of relying on changing/default field selection, and carry the same JQL/fields through continuation.
+The current [enhanced-search reference](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issue-search/#api-rest-api-3-search-jql-post) and published OpenAPI were checked for this audit.
+The default OAuth template retains read:jira-work and offline_access; no write or Software grant was silently added.
+
+Use the separate jira-software-oauth template when intentionally enabling the Software reads.
+It requests read:jira-work, read:board-scope:jira-software, read:project:jira, read:issue-details:jira, read:sprint:jira-software, read:jql:jira and offline_access.
+Configure these scopes in the Atlassian integration and obtain fresh consent; copying a template alone does not grant product access or board visibility.
+The static token route still requires selecting the applicable upstream token grants during token creation.
+No connection can bypass Jira issue security, app access rules or product permissions.
+
+| Additional operation | Bounded contract |
+| --- | --- |
+| jira.issues.changelogs.bulk | POST /api/3/changelog/bulkfetch with issueIdsOrKeys, optional fieldIds and opaque nextPageToken |
+| jira.versions.get | GET /api/3/version/{versionId}, release/archival state and dates |
+| jira.software.boards.backlog | GET /software/1.0/board/{boardId}/backlog, fixed issue-reporting fields and token page |
+| jira.software.boards.sprint-issues | GET /software/1.0/board/{boardId}/sprint/{sprintId}/issue, board-specific sprint issue page |
+| jira.software.boards.versions | GET /agile/1.0/board/{boardId}/version, offset page and optional released filter |
+
+Bulk changelog requests are locally limited to 100 issues, ten distinct field IDs and 1,000 change histories per page (default 100).
+The upstream API permits larger issue/page limits; these helpers intentionally choose smaller data-app bounds.
+Changelogs remain grouped by issueId, sorted by oldest change date and issue ID according to the provider, with nullable terminal tokens preserved.
+Keep the issue/field filters unchanged when continuing; a page need not contain history for every requested issue.
+The single-issue history helper also enforces its requested page bound, and each returned history is bounded to 1,000 field changes.
+Historical before/after values can contain sensitive user-entered content, so request only necessary field IDs and expose the resulting report to an appropriate audience.
+The bulk method supports classic read:jira-work or the documented granular alternative read:issue-meta:jira, read:avatar:jira and read:issue.changelog:jira.
+See [bulk changelogs](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issues/#api-rest-api-3-changelog-bulkfetch-post).
+
+Release reads accept classic read:jira-work or granular read:project-version:jira; see [versions](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-project-versions/).
+Board backlog uses read:board-scope:jira-software plus read:issue-details:jira, board-sprint issues use read:sprint:jira-software plus read:issue-details:jira and read:jql:jira, and board versions use read:board-scope:jira-software.
+These facts come from the current [Software Board reference](https://developer.atlassian.com/cloud/jira/software/rest/api-group-board/) and [official Software OpenAPI](https://dac-static.atlassian.com/cloud/jira/software/swagger.v3.json).
+The enhanced Software routes replace deprecated agile issue/backlog routes; existing sprint and board issue helpers keep their enhanced routes.
+Software token-page inputs now also accept reconcileIssues for explicit read-after-write reconciliation requests, without executing any issue change.
+
+Twenty-four local Jira tests pass across the existing workflow suite and extended resources, including all new wires, Software OAuth binding, bulk body/token constraints, terminal tokens, aggregate history bounds and safe errors.
+No production Jira tenant, scoped token, OAuth consent or Software entitlement was exercised.

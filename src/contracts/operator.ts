@@ -8,6 +8,7 @@ export type Placement =
   | { kind: "header"; name: string; prefix?: string }
   | { kind: "query"; name: string }
   | { kind: "basic" }
+  | { kind: "basic-api-key" }
   | { kind: "header-pair"; usernameHeader: string; passwordHeader: string };
 
 /** Both placements use one sealed, atomically rotated username/password credential. */

@@ -1,0 +1,22 @@
+{
+  "id": "aws-cloudwatch-logs",
+  "name": "CloudWatch Logs projected reporting",
+  "description": "Selected JSON fields from fixed same-account log groups/streams; no query starts or raw-message fallback.",
+  "definition": {
+    "displayName": "CloudWatch Logs",
+    "ownership": "shared",
+    "apiHosts": ["https://logs.us-east-1.amazonaws.com"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "aws-sigv4",
+      "service": "logs",
+      "region": "us-east-1"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

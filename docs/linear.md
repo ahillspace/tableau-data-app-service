@@ -110,7 +110,7 @@ The named operations neither implement webhook receivers nor turn polling into a
 ## Verification
 
 `node --test test/linear.test.ts` exercises the real package registry and validated template definitions with synthetic upstream responses.
-Coverage includes all nine operation request documents, variables, explicit paging, API-key versus OAuth credential placement, public PKCE code/refresh request configuration, rotating token mappings, pure errors, partial results, mutation refusal, HTTP 400 rate errors, HTTP 429 and input boundaries.
+Coverage includes the package operation request documents, variables, explicit paging, API-key versus OAuth credential placement, public PKCE code/refresh request configuration, rotating token mappings, pure errors, partial results, mutation refusal, HTTP 400 rate errors, HTTP 429 and input boundaries.
 The tests send no requests to Linear.
 All nine GraphQL documents were additionally parsed and validated locally against the pinned official schema using the reference `graphql` validator outside the repository.
 That schema check establishes document compatibility at the recorded revision; it does not prove live entitlements, permissions, private team access or mutation acceptance.
@@ -190,6 +190,60 @@ The existing read access and native API key versus OAuth Bearer semantics apply;
 
 `test/linear-resources.test.ts` adds targeted synthetic coverage for history fields/cursors, label-filter variable mapping, comment partial results, safe no-data/HTTP400 errors and bounded inputs.
 The existing registry-driven tests also exercise every added operation's single POST, variables, exact GraphQL origin, safe error handling and credential behavior.
-Together `node --test test/linear.test.ts test/linear-resources.test.ts` passes 38 local tests.
+The resource and registry suites continue to cover these reads; the portfolio section below records the expanded verification.
 Offline official-schema validation supplements those synthetic contracts; neither proves live workspace visibility, token validity, history completeness or runtime performance.
 No live Linear action, credentials or data was used.
+
+
+## Portfolio, project updates and directional relations
+
+The package now exposes 29 named operations while preserving linearProvider, the existing read helpers and mutation IDs.
+Eight additional queries add visible initiatives, initiative projects, project updates, one milestone and directional issue relations.
+The current official SDK schema was fetched publicly and all 29 GraphQL documents validated offline against [commit 2ca00918e3ae699a0aa1a6b07330b433397cd201](https://github.com/linear/linear/blob/2ca00918e3ae699a0aa1a6b07330b433397cd201/packages/sdk/src/schema.graphql).
+This proves field/argument compatibility with that published schema, not a workspace's entitlement, feature availability or returned data.
+
+| Operation | Reporting contract |
+| --- | --- |
+| linear.initiatives.list | One visible initiative page, native status/health/dates and optional archived inclusion |
+| linear.initiatives.get | One initiative record by ID |
+| linear.initiatives.projects | One initiative project page, with explicit includeSubInitiatives flag |
+| linear.projects.updates | One project status-update page, with body omitted by default |
+| linear.project-updates.get | One update, optionally resolved within projectId, with body omitted by default |
+| linear.milestones.get | One milestone's native status/progress/target and project identity |
+| linear.issues.relations | One outgoing relation page preserving source issue and target relatedIssue |
+| linear.issues.inverse-relations | One incoming relation page preserving the same source/target meaning |
+
+Issue histories, current label membership, workspace/team labels, project milestone pages and project/cycle issue reporting remain available through the preceding resource helpers.
+Relations are not inferred from issue history, and history label deltas are not treated as the current label set.
+A blocks relation means the source issue blocks relatedIssue; a duplicate relation identifies the source as duplicate of relatedIssue.
+The incoming query changes which relations are selected, not the interpretation of those two fields.
+Project progress and initiative health/status are provider values, not recomputed from a partial connection.
+
+Connections accept first 1-100 (default 25) and after, and return the provider's pageInfo with endCursor/hasNextPage.
+Keep ID, filters, archived/sub-initiative flags and ordering unchanged when passing a cursor to the same connection.
+A short nodes page can still have hasNextPage true; do not infer completion from its length.
+Project-update Markdown body is included only when includeBody is explicitly true through a GraphQL include directive.
+No comments, reactions, diff documents or recursively nested projects/issues are expanded with these reports.
+The shared 8 MiB response bound still applies, so use smaller pages for large update bodies.
+See [Linear pagination](https://linear.app/developers/pagination).
+
+Personal API keys remain raw Authorization values and OAuth access tokens remain Bearer values at the exact api.linear.app origin.
+The shipped OAuth template uses the documented default user actor with read scope and public S256 PKCE, including client_id-only refresh for PKCE-issued credentials.
+Current Linear documentation describes 24-hour authorization-code access tokens and rotating refresh tokens that expire 30 days after issuance; the engine uses expires_in and the replacement token response rather than assuming a permanent grant.
+Revoked/expired refresh credentials require reconnecting, and no provider request is automatically replayed after failure.
+See [current OAuth scope, actor and renewal rules](https://linear.app/developers/oauth-2-0-authentication).
+
+The default user actor's read access remains bounded by that user's account/team/workspace permissions.
+API keys may have their own team/permission restrictions; an initiative or project can be inaccessible even when its ID is known.
+If an operator deliberately configures app-actor authorization, Linear documents initiative:read as an app-only permission for initiatives; actor selection alone is not a permission and this package does not silently add that scope or switch actors.
+No app-actor/client-credentials template was introduced in this phase.
+Named operation options are empty, so they do not independently restrict the connection to selected teams or project IDs; enforce narrower audiences/credentials and application policy where needed.
+Native GraphQL retains the same upstream identity and may expose broader granted actions, so limit native mutation exposure separately.
+
+GraphQL no-data errors, partial data plus errors and HTTP400 rate-limit envelopes preserve their explicit existing outcomes and safe error codes.
+Feature/permission failures never become empty successful portfolios, and returned data is not evidence of complete audit or cross-team coverage.
+No customer or member-profile data, write, archive, issue linking or project update publication was added.
+
+`test/linear-portfolio.test.ts` adds eighteen synthetic checks over both real API-key/OAuth templates, all eight documents, variables/cursors/body opt-in, directional relations and permission/partial outcomes.
+The expanded Jira/Linear suites pass 88 synthetic local tests, with typecheck and owned-file formatting checks passing.
+No live Linear workspace, OAuth grant, project update, initiative entitlement or production action was accessed.

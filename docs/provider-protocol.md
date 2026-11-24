@@ -86,6 +86,8 @@ Missing, invalid and past timestamps fail the exchange.
 A response mapping may specify either `expiresAt` or `expiresIn`.
 Only signed_jwt_direct permits selectedOrigin as audience; JWT bearer and private_key_jwt use an explicit configured audience.
 Static Basic placement takes a structured username/password credential and encodes it once according to HTTP Basic rules.
+Static `basic-api-key` placement accepts one raw sealed token and sends it as the HTTP Basic username with an empty password.
+The service encodes the username and trailing colon at dispatch and replaces any caller-supplied Authorization header.
 Static `header-pair` placement uses the same write-only credential shape, sending its two values in the distinct `usernameHeader` and `passwordHeader` on the native request.
 The router replaces all caller copies of both header names case-insensitively.
 Header names must satisfy the credential-header policy and each credential value must be valid as an HTTP header value.

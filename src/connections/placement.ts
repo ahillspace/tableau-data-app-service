@@ -63,6 +63,14 @@ export function placeCredential(
       request.target = webhookPath(apiBase, token);
       return;
     }
+    case "basic-api-key":
+      if (credential.input?.kind !== "token") throw new Error("Basic API key unavailable");
+      setHeader(
+        request,
+        "authorization",
+        `Basic ${Buffer.from(credential.input.value + ":", "utf8").toString("base64")}`,
+      );
+      return;
     case "basic": {
       if (credential.input?.kind !== "basic") throw new Error("Basic credential unavailable");
       setHeader(

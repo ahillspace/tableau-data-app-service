@@ -41,6 +41,7 @@ export const placementKinds = [
   "header",
   "query",
   "basic",
+  "basic-api-key",
   "header-pair",
   "aws-sigv4",
   "webhook-url",

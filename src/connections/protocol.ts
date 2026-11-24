@@ -92,6 +92,12 @@ export function normalizeCredential(
     const kind =
       definition.credentialPlacement.kind === "aws-sigv4" ? "aws" : basic ? "basic" : "token";
     if (input.kind !== kind) throw invalid([{ path: "credential.kind", rule: kind }]);
+    if (
+      definition.credentialPlacement.kind === "basic-api-key" &&
+      input.kind === "token" &&
+      /[:\x00-\x1f\x7f]/u.test(input.value)
+    )
+      throw invalid([{ path: "credential.value", rule: "valid-basic-api-key" }]);
     if (definition.credentialPlacement.kind === "webhook-url" && input.kind === "token")
       webhookPath(definition.apiHosts[0], input.value);
     if (definition.credentialPlacement.kind === "header-pair" && input.kind === "basic") {

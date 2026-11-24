@@ -1,0 +1,63 @@
+{
+  "id": "jira-software-oauth",
+  "name": "Jira Cloud and Software reporting OAuth",
+  "description": "Opt-in Jira reporting scopes for platform reads, boards and sprints; requires Jira Software permissions.",
+  "definition": {
+    "displayName": "Jira Cloud and Software reporting OAuth",
+    "ownership": "personal",
+    "apiHosts": ["https://api.atlassian.com"],
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "authentication": {
+      "method": "authorization_code",
+      "authorizationEndpoint": "https://auth.atlassian.com/authorize",
+      "tokenEndpoint": "https://auth.atlassian.com/oauth/token",
+      "clientAuthentication": {
+        "method": "client_secret_post",
+        "clientId": "YOUR_CLIENT_ID"
+      },
+      "tokenRequestFormat": "json",
+      "pkce": "none",
+      "scopeParameter": {
+        "name": "scope",
+        "separator": " "
+      },
+      "authorizeParameters": {
+        "audience": "api.atlassian.com",
+        "prompt": "consent"
+      },
+      "response": {
+        "format": "json",
+        "rules": {
+          "successStatuses": [200],
+          "rejectedGrant": [
+            {
+              "path": ["error"],
+              "equals": "invalid_grant"
+            }
+          ]
+        },
+        "mapping": {
+          "accessToken": ["access_token"],
+          "refreshToken": ["refresh_token"],
+          "expiresIn": ["expires_in"],
+          "scope": ["scope"],
+          "scopeSeparator": " "
+        }
+      }
+    },
+    "scopes": [
+      "read:jira-work",
+      "read:board-scope:jira-software",
+      "read:project:jira",
+      "read:issue-details:jira",
+      "read:sprint:jira-software",
+      "read:jql:jira",
+      "offline_access"
+    ],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

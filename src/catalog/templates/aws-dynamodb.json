@@ -1,0 +1,22 @@
+{
+  "id": "aws-dynamodb",
+  "name": "Amazon DynamoDB projected reporting",
+  "description": "Fixed-table/partition projected reads using sealed AWS SigV4 credentials.",
+  "definition": {
+    "displayName": "Amazon DynamoDB",
+    "ownership": "shared",
+    "apiHosts": ["https://dynamodb.us-east-1.amazonaws.com"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "aws-sigv4",
+      "service": "dynamodb",
+      "region": "us-east-1"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

@@ -118,6 +118,8 @@ The same commands work before the operator creates a connection definition.
 | Energy Information Administration | [Energy series, facets and observations](eia.md) |
 | CircleCI | [Pipelines, workflows, jobs and artifacts](circleci.md) |
 | Prometheus | [Instant and range metric queries](prometheus.md) |
+| Amazon DynamoDB | [Partition queries and projected items](aws-dynamodb.md) |
+| Amazon CloudWatch Logs | [Filtered and projected log events](aws-cloudwatch-logs.md) |
 | Amazon Athena | [Existing query executions and results](aws-athena.md) |
 | AWS Cost Explorer | [Account costs, dimensions and forecasts](aws-cost-explorer.md) |
 | Crossref | [DOI records and research works](crossref.md) |

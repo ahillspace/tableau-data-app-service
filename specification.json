@@ -793,6 +793,20 @@
       "description": "Read disaster declarations and public assistance project records."
     },
     {
+      "id": "aws-dynamodb",
+      "title": "Amazon DynamoDB",
+      "path": "docs/aws-dynamodb.md",
+      "kind": "Guide",
+      "description": "Read selected attributes and query an approved table partition."
+    },
+    {
+      "id": "aws-cloudwatch-logs",
+      "title": "Amazon CloudWatch Logs",
+      "path": "docs/aws-cloudwatch-logs.md",
+      "kind": "Guide",
+      "description": "Read selected event fields in approved log groups and streams."
+    },
+    {
       "id": "routing",
       "title": "Routing",
       "path": "docs/routing.md",
