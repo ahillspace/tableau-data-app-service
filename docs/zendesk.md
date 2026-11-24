@@ -94,7 +94,7 @@ Add write/export bindings only when the intended connected identity has their ap
 | `zendesk.tickets.list` | `pageSize`, optional `after`, `sort`; one ticket page and cursor `meta`. | [Tickets](https://developer.zendesk.com/api-reference/ticketing/tickets/tickets/); agent-visible tickets, not every tenant ticket. |
 | `zendesk.tickets.get` | `ticketId`; ticket including its current `updated_at`. | Uses Show Ticket visibility. |
 | `zendesk.tickets.comments` | `ticketId`, `pageSize`, optional `after`; comment page and cursor metadata. | [Comments](https://developer.zendesk.com/api-reference/ticketing/tickets/ticket_comments/); private notes depend on role. |
-| `zendesk.users.list` / `zendesk.users.get` | Cursor page or exact `userId`; user reporting fields. | [Users](https://developer.zendesk.com/api-reference/ticketing/users/users/); list access for admins/agents/light agents. |
+| `zendesk.users.list` / `zendesk.users.get` | User reporting fields for a cursor page or an exact `userId`. | List access depends on the connected admin, agent or light-agent role. |
 | `zendesk.organizations.list` / `zendesk.organizations.get` | Cursor page or exact `organizationId`. | [Organizations](https://developer.zendesk.com/api-reference/ticketing/organizations/organizations/); agent/custom-role restrictions apply. |
 | `zendesk.ticket-fields.list` | Cursor page of system/custom field definitions. | [Ticket fields](https://developer.zendesk.com/api-reference/ticketing/tickets/ticket_fields/); visible fields can differ for end users. |
 | `zendesk.search` | Query, bounded page, page size and optional sort. | [Search](https://developer.zendesk.com/api-reference/ticketing/ticket-management/search/); indexed results are not a complete export. |
