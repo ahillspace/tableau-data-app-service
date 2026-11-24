@@ -56,6 +56,8 @@ The same commands work before the operator creates a connection definition.
 | Snowflake | [SQL execution and result partitions](snowflake.md) |
 | HubSpot | [CRM reporting, associations and record changes](hubspot.md) |
 | FRED and ALFRED | [Economic series and historical vintages](fred.md) |
+| USGS Earthquake Hazards | [Seismic feeds, event counts and geographic queries](usgs.md) |
+| Smartsheet | [Sheet rows, columns, workspaces and reports](smartsheet.md) |
 | World Bank | [Country and indicator datasets](worldbank.md) |
 | Stripe | [Billing, payment and payout reporting](stripe.md) |
 | ServiceNow | [Business table records and changes](servicenow.md) |
@@ -68,6 +70,7 @@ The same commands work before the operator creates a connection definition.
 | Mixpanel | [Saved reports, retention, events and properties](mixpanel.md) |
 | Box | [Files, folders, comments and metadata templates](box.md) |
 | Power BI | [Workspace inventory, semantic model queries and refreshes](powerbi.md) |
+| PagerDuty | [Incident reporting, analytics and service inventory](pagerduty.md) |
 | Datadog | [Metrics, events and log reporting](datadog.md) |
 | Confluence Cloud | [Spaces, pages and CQL search](confluence.md) |
 

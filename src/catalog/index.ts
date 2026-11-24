@@ -44,6 +44,8 @@ import mulesoftPlatform from "./templates/mulesoft-platform.json" with { type: "
 import notionIntegration from "./templates/notion-integration.json" with { type: "json" };
 import oauth2 from "./templates/oauth2.json" with { type: "json" };
 import openai from "./templates/openai.json" with { type: "json" };
+import pagerdutyApiToken from "./templates/pagerduty-api-token.json" with { type: "json" };
+import pagerdutyOauthToken from "./templates/pagerduty-oauth-token.json" with { type: "json" };
 import powerbi from "./templates/powerbi.json" with { type: "json" };
 import salesforce from "./templates/salesforce.json" with { type: "json" };
 import servicenowBasic from "./templates/servicenow-basic.json" with { type: "json" };
@@ -56,9 +58,14 @@ import slackCommands from "./templates/slack-commands.json" with { type: "json" 
 import slackScim from "./templates/slack-scim.json" with { type: "json" };
 import slackStatus from "./templates/slack-status.json" with { type: "json" };
 import slackUser from "./templates/slack-user.json" with { type: "json" };
+import smartsheet from "./templates/smartsheet.json" with { type: "json" };
+import smartsheetAu from "./templates/smartsheet-au.json" with { type: "json" };
+import smartsheetEu from "./templates/smartsheet-eu.json" with { type: "json" };
+import smartsheetOauth from "./templates/smartsheet-oauth.json" with { type: "json" };
 import snowflakeOauthToken from "./templates/snowflake-oauth-token.json" with { type: "json" };
 import snowflakePat from "./templates/snowflake-pat.json" with { type: "json" };
 import stripe from "./templates/stripe.json" with { type: "json" };
+import usgs from "./templates/usgs.json" with { type: "json" };
 import worldbank from "./templates/worldbank.json" with { type: "json" };
 import zendeskOauth from "./templates/zendesk-oauth.json" with { type: "json" };
 import zendeskToken from "./templates/zendesk-token.json" with { type: "json" };
@@ -154,6 +161,13 @@ export const templates = loadCatalog([
   gemini,
   amplitudeProject,
   amplitudeDeveloperToken,
+  usgs,
+  smartsheet,
+  smartsheetEu,
+  smartsheetAu,
+  smartsheetOauth,
+  pagerdutyApiToken,
+  pagerdutyOauthToken,
   googleServiceAccount,
   apiKey,
   oauth2,

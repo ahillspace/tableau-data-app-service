@@ -20,13 +20,16 @@ import { mixpanelProvider } from "./mixpanel/operations.ts";
 import { mulesoftProvider } from "./mulesoft/operations.ts";
 import { notionProvider } from "./notion/operations.ts";
 import { openaiProvider } from "./openai/operations.ts";
+import { pagerdutyProvider } from "./pagerduty/operations.ts";
 import { powerbiProvider } from "./powerbi/operations.ts";
 import { salesforceProvider } from "./salesforce/operations.ts";
 import { servicenowProvider } from "./servicenow/operations.ts";
 import { shopifyProvider } from "./shopify/operations.ts";
 import { slackProvider } from "./slack/operations.ts";
+import { smartsheetProvider } from "./smartsheet/operations.ts";
 import { snowflakeProvider } from "./snowflake/operations.ts";
 import { stripeProvider } from "./stripe/operations.ts";
+import { usgsProvider } from "./usgs/operations.ts";
 import { worldbankProvider } from "./worldbank/operations.ts";
 import { zendeskProvider } from "./zendesk/operations.ts";
 
@@ -34,6 +37,9 @@ import { zendeskProvider } from "./zendesk/operations.ts";
 export function installedExtensions(): Extensions {
   return new Extensions({
     providerPackages: [
+      pagerdutyProvider,
+      smartsheetProvider,
+      usgsProvider,
       amplitudeProvider,
       geminiProvider,
       mixpanelProvider,

@@ -1,0 +1,20 @@
+{
+  "id": "smartsheet-au",
+  "name": "Smartsheet AU API token",
+  "description": "Use a sealed region-specific Smartsheet API access token. Named operations are read-only; the token retains its upstream user permissions.",
+  "definition": {
+    "displayName": "Smartsheet AU",
+    "ownership": "personal",
+    "apiHosts": ["https://api.smartsheet.au/2.0"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

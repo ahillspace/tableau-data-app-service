@@ -1,0 +1,16 @@
+{
+  "id": "usgs",
+  "name": "USGS Earthquake Hazards",
+  "description": "Read public earthquake catalogs, recent feeds, event details and geographic counts.",
+  "definition": {
+    "displayName": "USGS Earthquake Hazards",
+    "ownership": "shared",
+    "apiHosts": ["https://earthquake.usgs.gov"],
+    "authentication": { "method": "none" },
+    "credentialPlacement": { "kind": "bearer" },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

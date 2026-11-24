@@ -1,0 +1,54 @@
+{
+  "id": "smartsheet-oauth",
+  "name": "Smartsheet US OAuth",
+  "description": "Read Smartsheet sheets through scoped OAuth and expiring tokens.",
+  "definition": {
+    "displayName": "Smartsheet US OAuth",
+    "ownership": "personal",
+    "apiHosts": ["https://api.smartsheet.com/2.0"],
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "authentication": {
+      "method": "authorization_code",
+      "authorizationEndpoint": "https://app.smartsheet.com/b/authorize",
+      "tokenEndpoint": "https://api.smartsheet.com/2.0/token",
+      "clientAuthentication": {
+        "method": "client_secret_post",
+        "clientId": "YOUR_CLIENT_ID"
+      },
+      "pkce": "none",
+      "scopeParameter": {
+        "name": "scope",
+        "separator": " "
+      },
+      "response": {
+        "format": "json",
+        "rules": {
+          "successStatuses": [200],
+          "success": [
+            {
+              "path": ["refresh_token"],
+              "exists": true
+            }
+          ],
+          "rejectedGrant": [
+            {
+              "path": ["error"],
+              "equals": "invalid_grant"
+            }
+          ]
+        },
+        "mapping": {
+          "accessToken": ["access_token"],
+          "refreshToken": ["refresh_token"],
+          "expiresIn": ["expires_in"]
+        }
+      }
+    },
+    "scopes": ["READ_SHEETS"],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

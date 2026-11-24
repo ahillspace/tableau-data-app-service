@@ -282,6 +282,27 @@
       "description": "Query event segmentation, user counts, retention and cohort metadata."
     },
     {
+      "id": "usgs",
+      "title": "USGS earthquake data",
+      "path": "docs/usgs.md",
+      "kind": "Guide",
+      "description": "Map earthquake feeds and query historical catalogs, counts and revisions."
+    },
+    {
+      "id": "smartsheet",
+      "title": "Smartsheet",
+      "path": "docs/smartsheet.md",
+      "kind": "Guide",
+      "description": "Read sheet rows, columns, reports and version-aware workspace inventory."
+    },
+    {
+      "id": "pagerduty",
+      "title": "PagerDuty",
+      "path": "docs/pagerduty.md",
+      "kind": "Guide",
+      "description": "Read incident activity, analytics, services and teams in the selected region."
+    },
+    {
       "id": "routing",
       "title": "Routing",
       "path": "docs/routing.md",

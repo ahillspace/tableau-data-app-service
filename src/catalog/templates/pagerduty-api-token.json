@@ -1,0 +1,22 @@
+{
+  "id": "pagerduty-api-token",
+  "name": "PagerDuty REST API token",
+  "description": "US REST API token; explicitly redefine the exact API base for EU. Enter the raw API key; the service adds Token token=.",
+  "definition": {
+    "displayName": "PagerDuty REST API token",
+    "ownership": "personal",
+    "apiHosts": ["https://api.pagerduty.com"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "header",
+      "name": "Authorization",
+      "prefix": "Token token="
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

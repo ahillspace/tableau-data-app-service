@@ -1,0 +1,20 @@
+{
+  "id": "pagerduty-oauth-token",
+  "name": "PagerDuty OAuth access token",
+  "description": "US REST API; explicitly redefine the exact API base for EU. Existing scoped OAuth access token; static credential, no automated refresh.",
+  "definition": {
+    "displayName": "PagerDuty OAuth access token",
+    "ownership": "personal",
+    "apiHosts": ["https://api.pagerduty.com"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}
