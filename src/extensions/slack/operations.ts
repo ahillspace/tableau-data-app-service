@@ -189,7 +189,7 @@ function operation(method: Method) {
   return defineOperation({
     name: slackOperationName(method.name),
     contractMajor: 1,
-    description: `Call Slack ${method.name}. Returns one native JSON response page up to 8 MiB; pass pagination arguments explicitly. No automatic retries. Reference: ${method.docsUrl}`,
+    description: `${method.purpose ?? `Call Slack ${method.name}.`} Slack method ${method.name}. Returns one native JSON response page up to 8 MiB; pass pagination arguments explicitly. No automatic retries. Reference: ${method.docsUrl}`,
     requirements: { apiHosts: ["https://slack.com/api"], connection: true },
     options: z.strictObject({}),
     input: z.strictObject(shape),

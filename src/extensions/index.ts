@@ -74,6 +74,7 @@ import { openaiProvider } from "./openai/operations.ts";
 import { openalexProvider } from "./openalex/operations.ts";
 import { openfemaProvider } from "./openfema/operations.ts";
 import { opensearchProvider } from "./opensearch/operations.ts";
+import { oraclefusionProvider } from "./oracle-fusion/operations.ts";
 import { pagerdutyProvider } from "./pagerduty/operations.ts";
 import { pandadocProvider } from "./pandadoc/operations.ts";
 import { pineconeProvider } from "./pinecone/operations.ts";
@@ -87,6 +88,7 @@ import { recurlyProvider } from "./recurly/operations.ts";
 import { redashProvider } from "./redash/operations.ts";
 import { salesforceProvider } from "./salesforce/operations.ts";
 import { sanityProvider } from "./sanity/operations.ts";
+import { saps4hanaProvider } from "./sap-s4hana/operations.ts";
 import { searchConsoleProvider } from "./search-console/operations.ts";
 import { segmentProvider } from "./segment/operations.ts";
 import { sendgridProvider } from "./sendgrid/operations.ts";
@@ -114,6 +116,8 @@ import { zendeskProvider } from "./zendesk/operations.ts";
 export function installedExtensions(): Extensions {
   return new Extensions({
     providerPackages: [
+      oraclefusionProvider,
+      saps4hanaProvider,
       recurlyProvider,
       chargebeeProvider,
       squareProvider,

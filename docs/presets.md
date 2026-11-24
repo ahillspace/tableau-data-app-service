@@ -123,6 +123,8 @@ The same commands work before the operator creates a connection definition.
 | Azure OpenAI | [Deployment-bound Responses and embeddings](azure-openai.md) |
 | Amazon Bedrock | [Regional model inference and token counts](bedrock.md) |
 | Square | [Locations, catalog, orders, payments and refunds](square.md) |
+| SAP S/4HANA Cloud | [Business partners and sales orders](sap-s4hana.md) |
+| Oracle Fusion Cloud Financials | [Payables and receivables invoices](oracle-fusion.md) |
 | Chargebee | [Customers, subscriptions, invoices and credit notes](chargebee.md) |
 | Recurly | [Subscription and invoice updates](recurly.md) |
 | Amazon Athena | [Existing query executions and results](aws-athena.md) |

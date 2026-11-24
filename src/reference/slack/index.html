@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>Slack capability index · Data App Service</title>
+  <link rel="stylesheet" href="slack-reference.css">
+  <script type="module" src="slack-reference.js"></script>
+</head>
+<body>
+  <a href="#search" class="skip">Skip to search</a>
+  <header class="mast"><div class="frame bar"><a href="../specification.html">Data App Service</a><span aria-hidden="true">/</span><span>Developer reference</span></div></header>
+  <main class="frame">
+    <div class="title-row"><div><h1>Slack capability index</h1><p>Find Slack methods, events and app surfaces. Open an entry for its contract and source.</p></div><a class="download" href="slack.json">View JSON index</a></div>
+    <div class="layout">
+      <aside aria-label="Index sections"><h2>Browse</h2><nav id="sections" aria-label="Reference sections"></nav></aside>
+      <section class="catalog" aria-label="Capability search">
+        <div class="controls"><label class="search-field" for="search">Search the index<input type="search" id="search" placeholder="Method, operation, scope or argument" autocomplete="off" spellcheck="false"></label>
+        <label class="checkbox"><input type="checkbox" id="named"> Named operations only</label></div>
+        <div class="result-head"><h2 id="list-heading">All entries</h2><output id="count" aria-live="polite">Loading…</output></div>
+        <div id="entries" aria-labelledby="list-heading"></div><button id="more" type="button" hidden>Show more entries</button>
+        <noscript>Open the JSON index above to browse this reference without JavaScript.</noscript>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

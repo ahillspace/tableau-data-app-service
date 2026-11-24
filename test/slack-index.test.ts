@@ -46,6 +46,13 @@ test("Slack index preserves complete distinct reference identities and factual m
   );
 });
 
+test("every indexed method and event describes a searchable action or trigger", () => {
+  for (const item of [...index.methods, ...index.events])
+    assert.ok(item.purpose?.trim(), item.name);
+  assert.match(index.methods.find((m) => m.name === "chat.postMessage")!.purpose, /alert/);
+  assert.match(index.events.find((e) => e.name === "member_joined_channel")!.purpose, /roster/);
+});
+
 test("sitemap inventory includes nested message references and removes duplicates", () => {
   const url = "https://docs.slack.dev/reference/events/message/bot_message.md";
   assert.deepEqual(inventory(`- ${url}\n- ${url}`), [url]);

@@ -66,6 +66,18 @@ try {
     return { ...method, operation: entry.operation, supportReason: entry.reason };
   });
   await mkdir(join(release, "providers"), { recursive: true });
+  const browserRoot = join(root, "src", "reference", "slack");
+  await build({
+    entryPoints: [join(browserRoot, "browser.ts")],
+    outfile: join(release, "providers", "slack-reference.js"),
+    bundle: true,
+    platform: "browser",
+    target: "es2022",
+    format: "esm",
+    minify: true,
+  });
+  await cp(join(browserRoot, "index.html"), join(release, "providers", "slack.html"));
+  await cp(join(browserRoot, "style.css"), join(release, "providers", "slack-reference.css"));
   await writeFile(
     join(release, "providers", "slack.json"),
     JSON.stringify({ ...slackReference, methods, supplemental: slackSurfaces }),

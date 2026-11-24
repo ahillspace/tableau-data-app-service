@@ -1,0 +1,23 @@
+{
+  "id": "sap-s4hana",
+  "name": "sap-s4hana reporting",
+  "description": "Read-only named ERP reporting; operator must replace reserved tenant placeholders and configure upstream authorization.",
+  "definition": {
+    "displayName": "sap-s4hana",
+    "ownership": "shared",
+    "apiHosts": [
+      "https://tenant.invalid/sap/opu/odata/sap/API_BUSINESS_PARTNER",
+      "https://tenant.invalid/sap/opu/odata/sap/API_SALES_ORDER_SRV"
+    ],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "basic"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

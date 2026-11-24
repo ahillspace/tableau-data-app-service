@@ -5,18 +5,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-const familyPurposes: Record<string, string> = {
-  chat: "Manage Slack messages and their presentation",
-  conversations: "Manage conversations, membership and message history",
-  users: "Read or manage Slack user identities and profiles",
-  files: "Manage Slack files and external file references",
-  canvases: "Create, revise and share canvas documents",
-  slackLists: "Manage structured Lists and their records",
-  search: "Find Slack content visible to the connected identity",
-  reactions: "Read or manage emoji reactions",
-  views: "Manage app surfaces within Slack",
-  entity: "Respond to Work Object presentation and comment flows",
-};
+import purposes from "./slack-capability-purposes.json" with { type: "json" };
+
+// Original search descriptions are keyed by Slack's canonical identifiers.
+// New upstream entries remain discoverable even before a description has been written.
+const methodPurposes: Readonly<Record<string, string>> = purposes.methods;
+const eventPurposes: Readonly<Record<string, string>> = purposes.events;
 
 export const sitemapUrl = "https://docs.slack.dev/llms-sitemap.md";
 export function inventory(sitemap: string) {
@@ -182,9 +176,7 @@ export function parsePage(url: string, markdown: string) {
         // Scope arrays preserve Slack's token-specific documentation, not an all-required grant policy.
         scopes,
         rateLimitTier: field(front, "rate_limit") ?? null,
-        ...(familyPurposes[name.split(".")[0]!]
-          ? { purpose: familyPurposes[name.split(".")[0]!]! }
-          : {}),
+        ...(methodPurposes[name] ? { purpose: methodPurposes[name] } : {}),
         arguments: args,
         contentTypes,
         deprecated,
@@ -204,6 +196,7 @@ export function parsePage(url: string, markdown: string) {
     kind: "event" as const,
     value: {
       name,
+      ...(eventPurposes[name] ? { purpose: eventPurposes[name] } : {}),
       type: segments[0]!.startsWith("message.") ? "message" : segments[0]!,
       ...(segments.length > 1 ? { subtype: segments.slice(1).join(".") } : {}),
       docsUrl,

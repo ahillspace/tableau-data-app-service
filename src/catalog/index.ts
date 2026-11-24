@@ -143,6 +143,7 @@ import openalex from "./templates/openalex.json" with { type: "json" };
 import openfema from "./templates/openfema.json" with { type: "json" };
 import opensearchBasic from "./templates/opensearch-basic.json" with { type: "json" };
 import opensearchJwt from "./templates/opensearch-jwt.json" with { type: "json" };
+import oracleFusion from "./templates/oracle-fusion.json" with { type: "json" };
 import pagerdutyApiToken from "./templates/pagerduty-api-token.json" with { type: "json" };
 import pagerdutyOauthToken from "./templates/pagerduty-oauth-token.json" with { type: "json" };
 import pandadoc from "./templates/pandadoc.json" with { type: "json" };
@@ -167,6 +168,7 @@ import salesforce from "./templates/salesforce.json" with { type: "json" };
 import sanityPublishedReadToken from "./templates/sanity-published-read-token.json" with {
   type: "json",
 };
+import sapS4Hana from "./templates/sap-s4hana.json" with { type: "json" };
 import segment from "./templates/segment.json" with { type: "json" };
 import segmentEu from "./templates/segment-eu.json" with { type: "json" };
 import sendgridApiKey from "./templates/sendgrid-api-key.json" with { type: "json" };
@@ -432,6 +434,8 @@ export const templates = loadCatalog([
   mulesoftMonitoringEu,
   mulesoftRuntimeUs,
   mulesoftRuntimeEu,
+  sapS4Hana,
+  oracleFusion,
   googleServiceAccount,
   apiKey,
   oauth2,

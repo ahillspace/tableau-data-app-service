@@ -1,5 +1,10 @@
 # Slack capability index
 
+Open `/v1/tools/providers/slack.html` or follow `links.slackReference` in discovery to browse the searchable index without signing in.
+Search supports method names, operation names, scopes and argument names.
+Select a section or filter to named operations, then open a result for details and its Slack documentation.
+The page URL preserves the filters for sharing.
+
 Fetch `/v1/discovery` on the service and follow `links.slackCapabilities` for the release's machine-readable Slack index.
 The public index is useful before installing a Slack app or selecting a definition.
 It includes links to Slack's original documentation so a builder can check a method's business rules, plan requirements, token eligibility and rate tier.
@@ -17,6 +22,7 @@ jq -r '.methods[] | select(.operation != null) | .operation' slack.json
 jq '.events[] | select(.name == "message.channels")' slack.json
 ```
 
+Each method and event has a short description so builders can search for tasks such as posting an alert or refreshing a member roster.
 Each Web API method records its case-sensitive Slack name, HTTP verb, argument names, required fields, documented types, content types and scope references by token type and Slack's rate-limit tier when published.
 A null argument type means the source omits a type.
 Slack describes additional conditions in the linked method reference, including cases where the caller must supply one of several optional fields.

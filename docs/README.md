@@ -126,6 +126,8 @@ These documents specify the current service contract.
 | [Square](square.md) | Read catalog, order, payment and refund reporting. |
 | [Chargebee](chargebee.md) | Read subscription billing, invoices and credit notes. |
 | [Recurly](recurly.md) | Page through subscription and invoice updates. |
+| [SAP S/4HANA Cloud](sap-s4hana.md) | Read business partners and sales orders from a configured SAP tenant. |
+| [Oracle Fusion Cloud Financials](oracle-fusion.md) | Read accounts payable and accounts receivable invoices. |
 | [Operator console](console.md) | Optional two-tab UI, shared operator transport and failure states. |
 | [Metrics](metrics.md) | Minute counts, merged histograms, freshness, boundedness and loss semantics. |
 | [Routing](routing.md) | Native request forwarding, streaming and destination checks. |

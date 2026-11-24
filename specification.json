@@ -842,6 +842,20 @@
       "description": "Page through subscription and invoice updates."
     },
     {
+      "id": "sap-s4hana",
+      "title": "SAP S/4HANA Cloud",
+      "path": "docs/sap-s4hana.md",
+      "kind": "Guide",
+      "description": "Read business partners and sales orders from a configured SAP tenant."
+    },
+    {
+      "id": "oracle-fusion",
+      "title": "Oracle Fusion Cloud Financials",
+      "path": "docs/oracle-fusion.md",
+      "kind": "Guide",
+      "description": "Read accounts payable and accounts receivable invoices."
+    },
+    {
       "id": "routing",
       "title": "Routing",
       "path": "docs/routing.md",

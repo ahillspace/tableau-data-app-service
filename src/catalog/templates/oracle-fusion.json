@@ -1,0 +1,20 @@
+{
+  "id": "oracle-fusion",
+  "name": "oracle-fusion reporting",
+  "description": "Read-only named ERP reporting; operator must replace reserved tenant placeholders and configure upstream authorization.",
+  "definition": {
+    "displayName": "oracle-fusion",
+    "ownership": "shared",
+    "apiHosts": ["https://tenant.invalid/fscmRestApi/resources/11.13.18.05"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "basic"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

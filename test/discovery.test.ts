@@ -525,6 +525,25 @@ test("direct service composition allocates enabled resources, isolates outages, 
   assert.equal(createHash("sha256").update(archive).digest("hex"), anonymous.cli.sha256);
   for (const href of Object.values(anonymous.links) as string[])
     assert.equal((await request(href)).status, 200);
+  const referencePage = await request(anonymous.links.slackReference);
+  assert.match(referencePage.headers.get("content-type") ?? "", /text\/html/);
+  const referenceHtml = await referencePage.text();
+  for (const [file, type] of [
+    ["slack-reference.js", "text/javascript"],
+    ["slack-reference.css", "text/css"],
+  ] as const) {
+    assert.ok(referenceHtml.includes(file));
+    const href = new URL(file, referencePage.url).pathname;
+    const asset = await request(href);
+    assert.equal(asset.status, 200);
+    assert.ok(asset.headers.get("content-type")?.startsWith(type));
+    assert.equal(
+      createHash("sha256")
+        .update(Buffer.from(await asset.arrayBuffer()))
+        .digest("hex"),
+      anonymous.assetSha256[href],
+    );
+  }
   const indexResponse = await request(anonymous.links.slackCapabilities);
   assert.match(indexResponse.headers.get("content-type") ?? "", /application\/json/);
   const indexBody = await indexResponse.text();
