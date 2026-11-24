@@ -193,6 +193,8 @@ The same commands work before the operator creates a connection definition.
 | Collibra | [Governance assets and relations](collibra.md) |
 | Atlan | [Asset search and lineage](atlan.md) |
 | STAC | [Earth Search and Planetary Computer imagery metadata](stac.md) |
+| Google Merchant API | [Product status and commerce performance](google-merchant.md) |
+| Google Play Developer Reporting | [Daily Android app quality metrics](google-play-reporting.md) |
 | Domo | [Dataset schemas and CSV reports](domo.md) |
 | ArcGIS Feature Services | [Layers, attributes and statistics](arcgis-features.md) |
 | OGC API Features | [Collection and feature reporting](ogc-features.md) |

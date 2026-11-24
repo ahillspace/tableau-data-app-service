@@ -70,6 +70,8 @@ import { googleProvider } from "./google/operations.ts";
 import { googleAdsProvider } from "./google-ads/operations.ts";
 import { googleCloudMonitoringProvider } from "./google-cloud-monitoring/operations.ts";
 import { googleCloudStorageProvider } from "./google-cloud-storage/operations.ts";
+import { googleMerchantProvider } from "./google-merchant/operations.ts";
+import { googlePlayReportingProvider } from "./google-play-reporting/operations.ts";
 import { googleWorkspaceReportsProvider } from "./google-workspace-reports/operations.ts";
 import { grafanaProvider } from "./grafana/operations.ts";
 import { greenhouseProvider } from "./greenhouse/operations.ts";
@@ -171,6 +173,8 @@ import { zoomProvider } from "./zoom/operations.ts";
 
 /** Public provider packages shipped in this release; deployments register private extensions separately. */
 export const builtInProviders: readonly ProviderPackage[] = [
+  googlePlayReportingProvider,
+  googleMerchantProvider,
   stacProvider,
   atlanProvider,
   collibraProvider,

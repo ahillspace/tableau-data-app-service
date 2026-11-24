@@ -1269,6 +1269,20 @@
       "description": "Browse satellite scene metadata and safely page through location and date searches."
     },
     {
+      "id": "google-merchant",
+      "title": "Google Merchant API",
+      "path": "docs/google-merchant.md",
+      "kind": "Guide",
+      "description": "Read product status, diagnostics and daily commerce performance with a fixed merchant account."
+    },
+    {
+      "id": "google-play-reporting",
+      "title": "Google Play Developer Reporting",
+      "path": "docs/google-play-reporting.md",
+      "kind": "Guide",
+      "description": "Read freshness and daily Android vitals crash and ANR metrics for a selected application."
+    },
+    {
       "id": "routing",
       "title": "Routing",
       "path": "docs/routing.md",

@@ -187,6 +187,8 @@ These documents specify the current service contract.
 | [Collibra](collibra.md) | Inspect scoped governance assets, domains, types and one-hop relations. |
 | [Atlan](atlan.md) | Read governed asset and glossary metadata and bounded one-hop lineage. |
 | [STAC imagery catalogs](stac.md) | Browse satellite scene metadata and safely page through location and date searches. |
+| [Google Merchant API](google-merchant.md) | Read product status, diagnostics and daily commerce performance with a fixed merchant account. |
+| [Google Play Developer Reporting](google-play-reporting.md) | Read freshness and daily Android vitals crash and ANR metrics for a selected application. |
 | [Operator console](console.md) | Optional two-tab UI, shared operator transport and failure states. |
 | [Metrics](metrics.md) | Minute counts, merged histograms, freshness, boundedness and loss semantics. |
 | [Routing](routing.md) | Native request forwarding, streaming and destination checks. |

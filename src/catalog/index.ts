@@ -114,6 +114,11 @@ import googleCloudMonitoringServiceAccount from "./templates/google-cloud-monito
 };
 import googleCloudStorage from "./templates/google-cloud-storage.json" with { type: "json" };
 import googleDrive from "./templates/google-drive.json" with { type: "json" };
+import googleMerchantOauth from "./templates/google-merchant-oauth.json" with { type: "json" };
+import googleMerchantServiceAccount from "./templates/google-merchant-service-account.json" with {
+  type: "json",
+};
+import googlePlayReporting from "./templates/google-play-reporting.json" with { type: "json" };
 import googleSearchConsole from "./templates/google-search-console.json" with { type: "json" };
 import googleServiceAccount from "./templates/google-service-account.json" with { type: "json" };
 import googleSheets from "./templates/google-sheets.json" with { type: "json" };
@@ -602,6 +607,9 @@ export const templates = loadCatalog([
   atlan,
   stacEarthSearch,
   stacPlanetaryComputer,
+  googleMerchantOauth,
+  googleMerchantServiceAccount,
+  googlePlayReporting,
   googleServiceAccount,
   apiKey,
   oauth2,
