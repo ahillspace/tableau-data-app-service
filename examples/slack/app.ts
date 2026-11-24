@@ -9,6 +9,8 @@ import {
   type Subscription,
 } from "../../src/sdk/index.ts";
 
+import { uploadSlackFile } from "./workflows.ts";
+
 declare const EXAMPLE_CONFIGURATION: {
   serviceOrigin: string;
   appId: string;
@@ -62,6 +64,7 @@ function showSignedOut(): void {
   identity.textContent = "Sign in with Tableau to use Slack from this view.";
   signIn.hidden = false;
   send.disabled = true;
+  element<HTMLButtonElement>("upload").disabled = true;
   eventsToggle.disabled = true;
   list.replaceChildren();
 }
@@ -92,6 +95,7 @@ async function refresh(): Promise<void> {
     ),
   );
   send.disabled = definitions.length === 0;
+  element<HTMLButtonElement>("upload").disabled = definitions.length === 0;
   eventsToggle.disabled = definitions.length === 0;
   if (!definitions.length) say("Neither Slack definition is available to your site.");
 }
@@ -239,4 +243,39 @@ function note(text: string): void {
 void attempt(async () => {
   if (await service.restore()) await showSignedIn();
   else showSignedOut();
+});
+
+element<HTMLButtonElement>("upload").addEventListener("click", () => {
+  const file = element<HTMLInputElement>("upload-file").files?.[0];
+  const uploadStatus = element<HTMLParagraphElement>("upload-status");
+  if (!file) {
+    uploadStatus.textContent = "Select a file first.";
+    say("Select a file first.");
+    return;
+  }
+  const control = element<HTMLButtonElement>("upload");
+  const definitionId = definitionSelect.value;
+  const channelId = element<HTMLInputElement>("upload-channel").value.trim();
+  control.disabled = true;
+  void attempt(async () => {
+    try {
+      say("Uploading file...");
+      uploadStatus.textContent = "Uploading file...";
+      output.textContent = "Upload in progress.";
+      const result = await uploadSlackFile(service, definitionId, {
+        file,
+        filename: file.name,
+        ...(channelId ? { channelId } : {}),
+      });
+      output.textContent = JSON.stringify(result, null, 2);
+      say(`Uploaded ${result.fileId}.`);
+      uploadStatus.textContent = `Uploaded ${result.fileId}.`;
+    } catch (error) {
+      uploadStatus.textContent = describe(error);
+      output.textContent = describe(error);
+      throw error;
+    } finally {
+      control.disabled = !service.session || definitions.length === 0;
+    }
+  });
 });

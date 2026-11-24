@@ -13,6 +13,10 @@ These documents specify the current service contract.
 | [Connections](connections.md) | Definition, application-secret and owner-credential boundaries, setup and generations. |
 | [Provider protocol data](provider-protocol.md) | Typed acquisition, client authentication, response mapping, import, hosts and inbound verification. |
 | [Provider catalog](presets.md) | Independent templates, provider recipes and code extension boundaries. |
+| [Slack capability index](slack-capabilities.md) | Method and event discovery, named operations and attachment. |
+| [Slack workflows](slack-workflows.md) | File uploads, interactive surfaces and signed callback delivery. |
+| [Slack recipes](slack-recipes.md) | Native SDK examples for reporting and collaboration. |
+| [Slack organization reporting](slack-enterprise.md) | Audit Logs, SCIM, Legal Holds and Status endpoints. |
 | [Operator console](console.md) | Optional two-tab UI, shared operator transport and failure states. |
 | [Metrics](metrics.md) | Minute counts, merged histograms, freshness, boundedness and loss semantics. |
 | [Routing](routing.md) | Native request forwarding, streaming and destination checks. |

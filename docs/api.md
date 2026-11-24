@@ -19,6 +19,7 @@ Pages are top-level service windows that read the sign-in cookie; they are serve
 | `GET /v1/tools/contracts/operator.d.ts` | None | HTTP | Fetch the declaration used by the SDK's credential input type. |
 | `GET /v1/tools/example/index.html` | None | HTTP | Open the browser SDK discovery example. |
 | `GET /v1/tools/specification.html` | None | HTTP | Read the release's product and usage documentation. |
+| `GET /v1/tools/providers/slack.json` | None | HTTP | Download the release's Slack method and event index with named operation coverage. |
 
 An anonymous response contains no installation inventory.
 A browser app bearer sees visible definitions and native links, caller connection readiness, attached operations with typed contracts and relevant service actions.
@@ -118,6 +119,7 @@ These are the routes the CLI calls, and any other operator tool can call them th
 | `POST /v1/admin/identities/{deploymentId:siteId:userId}/revoke-sessions` | End every session for an identity. |
 | `GET /v1/admin/jobs` and `POST /v1/admin/jobs/{id}/cancel` | Every Job. |
 | `GET /v1/admin/audit` | Audit log, paged with limit and before, filtered by action and definition. |
+| `GET /v1/admin/packages/{id}` | Inspect the installed package's operation contracts, examples, options and definition requirements before binding. |
 | `GET /v1/admin/catalog` | Repository data templates for independent definitions. |
 | `GET /v1/admin/session` | Safe operator display, expiry and session-bound CSRF token. |
 | `POST /v1/admin/session/logout` | Revoke the operator session and expire its cookie. |

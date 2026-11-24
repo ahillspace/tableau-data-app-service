@@ -74,6 +74,14 @@ The discovery checks cover public asset links, viewer filtering, operator remova
 A clean Linux client downloaded the CLI over test HTTPS, installed the archive with npm, ran help and used an isolated Secret Service keyring for the existing operator loopback sign-in.
 The browser SDK and its declarations were downloaded and compiled outside the checkout, and the existing SDK popup test reads the viewer discovery projection after sign-in to the Tableau stand-in.
 
+## Slack coverage
+
+The [capability index](slack-capabilities.md) can be regenerated from Slack's reference pages and checked against the published XML sitemap.
+The Slack fixtures exercise method registration, argument encoding, pagination, rate-limit propagation, error envelopes and an explicitly bound operation through the HTTP API and browser SDK.
+The upload example uses synthetic preparation, transfer and completion responses.
+The public Slack Status operations have also been exercised against the live current and history endpoints without credentials.
+Workspace, SCIM, audit and legal hold calls use fixtures and still require acceptance with a suitably authorized installation.
+
 ## Run the checks
 
 Use the supported Node version and local Postgres/Redis setup in [running](running.md).

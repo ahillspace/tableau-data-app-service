@@ -58,3 +58,10 @@ To package it as a Data App, bundle `app.ts` with the same configuration and inc
 - A pasted token is cleared from the page as soon as it is submitted, and the service never returns it.
 - Native errors are Slack's own responses and are shown as they arrived; only the service's own errors are reported as SDK errors.
 - Closing the page leaves connections and Jobs in place.
+
+## File uploads and other Slack workflows
+
+The upload control uses the selected definition to prepare, transfer and complete an external file upload.
+Both definitions need `files:write` for this control; add that scope and reconnect if your configured definition predates it.
+The reusable typed helper in [workflows.ts](workflows.ts) supports cancellation and reports the failure phase and confirmed file ID without exposing temporary upload URLs.
+See [Slack workflows](../../docs/slack-workflows.md) for usage, recovery, interactive surfaces, callback limitations and separate Slack APIs.

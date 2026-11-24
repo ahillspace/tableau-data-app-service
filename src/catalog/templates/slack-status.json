@@ -1,0 +1,20 @@
+{
+  "id": "slack-status",
+  "name": "Slack Status",
+  "description": "Public Slack service status; no Slack credential or workspace access.",
+  "definition": {
+    "displayName": "Slack Status",
+    "ownership": "shared",
+    "apiHosts": ["https://slack-status.com/api/v2.0.0"],
+    "authentication": {
+      "method": "none"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

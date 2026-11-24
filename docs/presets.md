@@ -23,6 +23,8 @@ The runtime connection definition is the source of authority after creation.
 
 ## Templates
 
+The [Slack capability index](slack-capabilities.md) lists native API facts and the operation bindings available to a Data App.
+
 ### Slack bot
 
 - Uses authorization_code with a shared connection by default.
@@ -102,6 +104,9 @@ Each operation declares a contract major, description and JSON-compatible valida
 It can require particular authentication methods, ownership, configured API destinations or a connected provider.
 The deployment imports trusted provider packages explicitly in `src/extensions/index.ts`; duplicate or invalid descriptors prevent startup.
 Templates prefill native setup independently of the packages present in an installation.
+
+An operator can follow a package's `href` in authenticated discovery to list its operation contracts, examples, options and connection requirements.
+The package index contains deployment descriptors and can be read before creating a definition.
 
 An operator attaches an installed operation under a definition's `operations` map.
 A binding records the operation's contract major, `enabled` flag and typed nonsecret options.

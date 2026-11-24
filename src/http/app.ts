@@ -98,7 +98,11 @@ export async function createApi(services: Services): Promise<FastifyInstance> {
   app.setErrorHandler((error: FastifyError | ServiceError, request, reply) => {
     const path = pathOf(request.raw.url);
     if (marksServiceErrors(path)) reply.header("tableau-service-error", "1");
-    if (error instanceof ServiceError) return reply.status(error.status).send(error.toBody());
+    if (error instanceof ServiceError) {
+      if (error.retryAfterSeconds !== undefined)
+        reply.header("retry-after", error.retryAfterSeconds);
+      return reply.status(error.status).send(error.toBody());
+    }
     const fastifyCode = (error as FastifyError).code;
     const status = (error as FastifyError).statusCode;
     if (typeof status === "number" && status >= 400 && status < 500) {

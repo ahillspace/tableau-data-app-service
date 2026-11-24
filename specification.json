@@ -51,6 +51,34 @@
       "description": "Data templates, native request recipes and explicit code extensions."
     },
     {
+      "id": "slack-capabilities",
+      "title": "Slack capability index",
+      "path": "docs/slack-capabilities.md",
+      "kind": "Guide",
+      "description": "Method and event discovery, operation bindings and rate limits."
+    },
+    {
+      "id": "slack-workflows",
+      "title": "Slack workflows",
+      "path": "docs/slack-workflows.md",
+      "kind": "Guide",
+      "description": "File upload, native APIs, app surfaces and signed event delivery."
+    },
+    {
+      "id": "slack-recipes",
+      "title": "Slack Data App recipes",
+      "path": "docs/slack-recipes.md",
+      "kind": "Guide",
+      "description": "Native Slack API examples for reporting and collaboration."
+    },
+    {
+      "id": "slack-enterprise",
+      "title": "Slack organization reporting",
+      "path": "docs/slack-enterprise.md",
+      "kind": "Guide",
+      "description": "Separate definitions and endpoints for reporting and Slack Status."
+    },
+    {
       "id": "routing",
       "title": "Routing",
       "path": "docs/routing.md",

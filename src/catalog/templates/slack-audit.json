@@ -1,0 +1,20 @@
+{
+  "id": "slack-audit",
+  "name": "Slack Audit",
+  "description": "Enterprise organization Audit Logs read access with a separately acquired org-owner user token.",
+  "definition": {
+    "displayName": "Slack Audit",
+    "ownership": "shared",
+    "apiHosts": ["https://api.slack.com/audit/v1"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": ["auditlogs:read"],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

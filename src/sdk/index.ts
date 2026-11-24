@@ -22,12 +22,13 @@ export class ServiceError extends Error {
   readonly status: number;
   readonly fields: FieldError[] | undefined;
   readonly upstream: Upstream | undefined;
+  readonly retryAfterSeconds: number | undefined;
 
   constructor(
     code: string,
     message: string,
     status = 0,
-    extra: { fields?: FieldError[]; upstream?: Upstream } = {},
+    extra: { fields?: FieldError[]; upstream?: Upstream; retryAfterSeconds?: number } = {},
   ) {
     super(message);
     this.name = "ServiceError";
@@ -35,6 +36,7 @@ export class ServiceError extends Error {
     this.status = status;
     this.fields = extra.fields;
     this.upstream = extra.upstream;
+    this.retryAfterSeconds = extra.retryAfterSeconds;
   }
 }
 
@@ -169,7 +171,15 @@ function base64url(bytes: Uint8Array): string {
 
 async function errorFrom(response: Response): Promise<ServiceError> {
   let body:
-    | { error?: { code?: string; message?: string; fields?: FieldError[]; upstream?: Upstream } }
+    | {
+        error?: {
+          code?: string;
+          message?: string;
+          fields?: FieldError[];
+          upstream?: Upstream;
+          retryAfterSeconds?: number;
+        };
+      }
     | undefined;
   try {
     body = await response.json();
@@ -184,6 +194,9 @@ async function errorFrom(response: Response): Promise<ServiceError> {
     {
       ...(error?.fields ? { fields: error.fields } : {}),
       ...(error?.upstream ? { upstream: error.upstream } : {}),
+      ...(error?.retryAfterSeconds !== undefined
+        ? { retryAfterSeconds: error.retryAfterSeconds }
+        : {}),
     },
   );
 }

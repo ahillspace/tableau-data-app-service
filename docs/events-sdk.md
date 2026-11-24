@@ -106,6 +106,7 @@ const sub = service.events.subscribe(["chat"], onEvent, { onLoss, onEnd });
 - `fetch` returns the provider's native `Response`; the SDK does not parse, wrap or retry it.
 - Calls that carry the bearer use `redirect: "manual"`, so a redirect comes back to the app and the bearer never follows it; browsers expose such a response as an opaque redirect.
 - Service errors are thrown as `ServiceError` with the stable code, the status, any field errors and an `upstream` field that says whether the provider may have received the request.
+  For a named operation that reports a rate-limit delay, the SDK exposes the provider delay in `retryAfterSeconds`.
   On native and capability routes the service marks its own errors with `Tableau-Service-Error: 1`, and the router removes that header from provider responses, so a provider response is never taken for a service error.
 - When the service rejects an expired bearer with `sign-in-required`, which it does before any provider is called, the SDK tries `restore` once and resends, unless the body is a stream that cannot be sent twice; if that fails, calls throw `sign-in-required` and the app calls `signIn` from a user gesture.
   A provider's own 401 is returned to the app and never resent.

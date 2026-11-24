@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { AddressInfo } from "node:net";
+import type { ProviderPackage } from "../../src/extensions/provider.ts";
 import { createApi } from "../../src/http/app.ts";
 import { JobService } from "../../src/jobs/service.ts";
 import { Metrics } from "../../src/operations/metrics.ts";
@@ -13,7 +14,7 @@ import { appSignIn, identityHarness, operatorSignIn, tableauSignIn } from "./ide
 import { TableauStandIn } from "./tableau.ts";
 
 /** Actual listening API replicas, independent pools, shared schema and synthetic signed identity. */
-export async function intakeFixture(consoleEnabled = false) {
+export async function intakeFixture(consoleEnabled = false, providerPackages?: ProviderPackage[]) {
   const database = await freshDatabase(),
     tableau = await new TableauStandIn().start();
   const keys = testKeys(),
@@ -27,7 +28,12 @@ export async function intakeFixture(consoleEnabled = false) {
       applicationName: "tdas-intake-replica",
     });
     const h = await identityHarness(db, tableau);
-    const c = connectionsHarness(db, { keys, outbound: h.outbound, clock: h.clock });
+    const c = connectionsHarness(db, {
+      keys,
+      outbound: h.outbound,
+      clock: h.clock,
+      ...(providerPackages ? { providerPackages } : {}),
+    });
     const instanceId = randomUUID(),
       metrics = new Metrics({ db, instanceId, clock: h.clock, log });
     const operations = new Operations({

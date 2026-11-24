@@ -5,7 +5,10 @@ import apiKey from "./templates/api-key.json" with { type: "json" };
 import github from "./templates/github.json" with { type: "json" };
 import googleServiceAccount from "./templates/google-service-account.json" with { type: "json" };
 import oauth2 from "./templates/oauth2.json" with { type: "json" };
+import slackAudit from "./templates/slack-audit.json" with { type: "json" };
 import slackBot from "./templates/slack-bot.json" with { type: "json" };
+import slackScim from "./templates/slack-scim.json" with { type: "json" };
+import slackStatus from "./templates/slack-status.json" with { type: "json" };
 import slackUser from "./templates/slack-user.json" with { type: "json" };
 
 const templateSchema = z.strictObject({
@@ -47,6 +50,9 @@ export function loadCatalog(values: readonly unknown[]): CatalogTemplate[] {
 export const templates = loadCatalog([
   slackBot,
   slackUser,
+  slackAudit,
+  slackScim,
+  slackStatus,
   github,
   googleServiceAccount,
   apiKey,

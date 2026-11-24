@@ -1,0 +1,20 @@
+{
+  "id": "slack-scim",
+  "name": "Slack Scim",
+  "description": "SCIM 2.0 access using a separately acquired eligible administrator user token.",
+  "definition": {
+    "displayName": "Slack Scim",
+    "ownership": "shared",
+    "apiHosts": ["https://api.slack.com/scim/v2"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": ["admin"],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

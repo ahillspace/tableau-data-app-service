@@ -11,7 +11,7 @@ import {
 } from "../../identity/directory.ts";
 import { actorOf, parseIdentityKey } from "../../identity/types.ts";
 import { listAudit } from "../../persistence/audit.ts";
-import { invalid, ServiceError } from "../../platform/errors.ts";
+import { invalid, notFound, ServiceError } from "../../platform/errors.ts";
 import { csrfTokenFor, operator } from "../auth.ts";
 import { clearCookie, OPERATOR_COOKIE, readCookie } from "../cookies.ts";
 import { limitQuery, objectBody, param, query } from "../request.ts";
@@ -86,6 +86,12 @@ export function adminRoutes(app: FastifyInstance, services: Services): void {
   app.get("/v1/admin/catalog", async (request) => {
     await op(request);
     return { templates };
+  });
+  app.get("/v1/admin/packages/:id", async (request) => {
+    await op(request);
+    const contract = definitions.extensions.packageContract(param(request, "id"));
+    if (!contract) throw notFound("package-not-found", "No such provider package");
+    return contract;
   });
   app.get("/v1/admin/definitions", async (request) => {
     await op(request);

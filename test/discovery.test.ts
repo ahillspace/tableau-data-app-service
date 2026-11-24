@@ -293,7 +293,18 @@ test("provider package binds typed options per definition and scopes sends to th
   assert.equal(appAdmin.json().operator, undefined);
   assert.equal((await call(one, "/v1/admin/definitions", viewer.bearer)).statusCode, 403);
   const opView = await call(one, "/v1/discovery", actor.bearer);
-  assert.deepEqual(opView.json().operator.packages, [{ id: "fixture", version: "1.2.3" }]);
+  const href = "/v1/admin/packages/fixture";
+  assert.deepEqual(opView.json().operator.packages, [{ id: "fixture", version: "1.2.3", href }]);
+  const catalog = await call(one, href, actor.bearer);
+  assert.equal(catalog.statusCode, 200);
+  assert.deepEqual(
+    catalog.json().operations.map((entry: { name: string }) => entry.name),
+    [operation],
+  );
+  assert.equal(catalog.json().operations[0].options.properties.label.type, "string");
+  assert.ok(!catalog.body.includes("synthetic-one"));
+  assert.equal((await call(one, href, viewer.bearer)).statusCode, 403);
+  assert.equal((await call(missing, href, actor.bearer)).statusCode, 404);
   assert.equal(opView.body.includes("synthetic-one"), false);
   assert.equal(viewResponse.body.includes("synthetic-one"), false);
   assert.equal(seen.length, 0);
@@ -514,6 +525,22 @@ test("direct service composition allocates enabled resources, isolates outages, 
   assert.equal(createHash("sha256").update(archive).digest("hex"), anonymous.cli.sha256);
   for (const href of Object.values(anonymous.links) as string[])
     assert.equal((await request(href)).status, 200);
+  const indexResponse = await request(anonymous.links.slackCapabilities);
+  assert.match(indexResponse.headers.get("content-type") ?? "", /application\/json/);
+  const indexBody = await indexResponse.text();
+  assert.equal(
+    createHash("sha256").update(indexBody).digest("hex"),
+    anonymous.assetSha256[anonymous.links.slackCapabilities],
+  );
+  const slack = JSON.parse(indexBody);
+  const post = slack.methods.find((method: { name: string }) => method.name === "chat.postMessage");
+  assert.equal(post.operation, "slack.chat.post-message");
+  assert.deepEqual(post.scopes.bot, ["chat:write"]);
+  assert.equal(
+    slack.methods.find((m: { name: string }) => m.name === "oauth.v2.access").operation,
+    null,
+  );
+  assert.ok(slack.events.some((event: { name: string }) => event.name === "app_mention"));
   assert.equal((await request("/v1/fixture")).status, 401);
   const view = await (await request("/v1/discovery", viewer.bearer)).json();
   assert.deepEqual(view.providers, []);

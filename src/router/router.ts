@@ -358,6 +358,9 @@ export class NativeRouter {
       if (error instanceof ServiceError && error.code !== "sign-in-required")
         throw new ServiceError(error.status, error.code, error.message, {
           ...(error.fields ? { fields: error.fields } : {}),
+          ...(error.retryAfterSeconds !== undefined
+            ? { retryAfterSeconds: error.retryAfterSeconds }
+            : {}),
           upstream,
         });
       throw new ServiceError(502, "capability-failed", "The operation failed", { upstream });

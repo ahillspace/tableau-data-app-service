@@ -29,6 +29,7 @@ const links = {
   filesSdkTypes: "/v1/tools/sdk/files.d.ts",
   sdkExample: "/v1/tools/example/index.html",
   documentation: "/v1/tools/specification.html",
+  slackCapabilities: "/v1/tools/providers/slack.json",
   viewerSignIn: "/v1/tools/specification.html#documents/identity/app-sign-in",
   operatorSignIn: "/v1/tools/specification.html#documents/running",
 };
@@ -41,6 +42,7 @@ const assets = [
   [links.filesSdkTypes, "sdk/sdk/files.d.ts", "text/plain"],
   [links.sdkExample, "release/example/index.html", "text/html"],
   [links.documentation, "release/specification.html", "text/html"],
+  [links.slackCapabilities, "release/providers/slack.json", "application/json"],
 ] as const;
 
 const nativeHref = (id: string) => `/v1/native/${encodeURIComponent(id)}`;
@@ -232,7 +234,10 @@ export async function discoveryRoutes(app: FastifyInstance, services: Services):
           };
         }),
         operator: {
-          packages: extensions.packages(),
+          packages: extensions.packages().map((pkg) => ({
+            ...pkg,
+            href: `/v1/admin/packages/${encodeURIComponent(pkg.id)}`,
+          })),
           events: services.events
             ? services.events.ready
               ? "available"

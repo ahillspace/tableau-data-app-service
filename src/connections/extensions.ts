@@ -220,6 +220,18 @@ export class Extensions {
   packages(): { id: string; version: string }[] {
     return [...this.#packages].map(([id, version]) => ({ id, version }));
   }
+  packageContract(id: string) {
+    const version = this.#packages.get(id);
+    if (version === undefined) return undefined;
+    const operations = [...this.#operations.entries()]
+      .filter(([name]) => name.startsWith(`${id}.`))
+      .map(([name, { contract, operation }]) => ({
+        name,
+        ...contract,
+        ...(operation.requirements ? { requirements: operation.requirements } : {}),
+      }));
+    return { id, version, operations };
+  }
   validateBindings(definition: Definition, previous: OperationBindings = {}) {
     const operations = { ...definition.operations };
     const errors: FieldError[] = [];
