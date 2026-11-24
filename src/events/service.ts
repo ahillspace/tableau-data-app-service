@@ -264,6 +264,7 @@ export class EventService {
     definitionId: string,
     delivery: {
       headers: Record<string, string | string[] | undefined>;
+      rawHeaders?: readonly string[];
       body: Buffer;
       query?: URLSearchParams;
     },

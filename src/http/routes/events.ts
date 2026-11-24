@@ -71,6 +71,7 @@ export function eventRoutes(app: FastifyInstance, services: Services): void {
       const body = Buffer.isBuffer(request.body) ? request.body : Buffer.alloc(0);
       const outcome = await events.ingest(param(request, "definitionId"), {
         headers: request.headers,
+        rawHeaders: request.raw.rawHeaders,
         body,
         query: new URL(request.url, services.publicOrigin).searchParams,
       });

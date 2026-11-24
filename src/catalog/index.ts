@@ -18,6 +18,8 @@ import awsAthena from "./templates/aws-athena.json" with { type: "json" };
 import awsCloudwatchLogs from "./templates/aws-cloudwatch-logs.json" with { type: "json" };
 import awsCostExplorer from "./templates/aws-cost-explorer.json" with { type: "json" };
 import awsDynamodb from "./templates/aws-dynamodb.json" with { type: "json" };
+import azureBlobStorage from "./templates/azure-blob-storage.json" with { type: "json" };
+import azureDevopsEvents from "./templates/azure-devops-events.json" with { type: "json" };
 import azureDevopsOauth from "./templates/azure-devops-oauth.json" with { type: "json" };
 import azureDevopsPat from "./templates/azure-devops-pat.json" with { type: "json" };
 import azureOpenaiEntra from "./templates/azure-openai-entra.json" with { type: "json" };
@@ -76,6 +78,7 @@ import googleAdsServiceAccount from "./templates/google-ads-service-account.json
 import googleAnalytics from "./templates/google-analytics.json" with { type: "json" };
 import googleBigquery from "./templates/google-bigquery.json" with { type: "json" };
 import googleCalendar from "./templates/google-calendar.json" with { type: "json" };
+import googleCloudStorage from "./templates/google-cloud-storage.json" with { type: "json" };
 import googleDrive from "./templates/google-drive.json" with { type: "json" };
 import googleSearchConsole from "./templates/google-search-console.json" with { type: "json" };
 import googleServiceAccount from "./templates/google-service-account.json" with { type: "json" };
@@ -94,6 +97,7 @@ import hubspotPrivate from "./templates/hubspot-private.json" with { type: "json
 import intercom from "./templates/intercom.json" with { type: "json" };
 import intercomAu from "./templates/intercom-au.json" with { type: "json" };
 import intercomEu from "./templates/intercom-eu.json" with { type: "json" };
+import jiraAdminEvents from "./templates/jira-admin-events.json" with { type: "json" };
 import jiraCloud from "./templates/jira-cloud.json" with { type: "json" };
 import jiraCloudOauth from "./templates/jira-cloud-oauth.json" with { type: "json" };
 import jiraSoftwareOauth from "./templates/jira-software-oauth.json" with { type: "json" };
@@ -436,6 +440,10 @@ export const templates = loadCatalog([
   mulesoftRuntimeEu,
   sapS4Hana,
   oracleFusion,
+  googleCloudStorage,
+  azureBlobStorage,
+  jiraAdminEvents,
+  azureDevopsEvents,
   googleServiceAccount,
   apiKey,
   oauth2,

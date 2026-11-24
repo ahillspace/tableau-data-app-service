@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { createHmac } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { after, before, beforeEach, describe, test } from "node:test";
 import { templates } from "../src/catalog/index.ts";
@@ -177,6 +178,69 @@ describe("events", () => {
     a = (await appSignIn(h, (await tableauSignIn(h, tableau, alice)).cookie)).principal;
     carolPrincipal = (await appSignIn(h, (await tableauSignIn(h, tableau, carol)).cookie))
       .principal;
+  });
+
+  test("Basic inbound secret stays sealed and absent from discovery, logs and cross-replica event payloads", async () => {
+    const template = JSON.parse(
+      readFileSync(
+        new URL("../src/catalog/templates/azure-devops-events.json", import.meta.url),
+        "utf8",
+      ),
+    );
+    const inboundPassword = "synthetic-basic-inbound-only-password";
+    const authorization = `Basic ${Buffer.from(`tdas-hooks:${inboundPassword}`).toString("base64")}`;
+    const alpha = (await listSites(db))[0]!.id;
+    const config = structuredClone(template.definition);
+    config.webhook.event.account = [{ literal: "business/project-id" }];
+    const created = await c.definitions.create("test", {
+      ...config,
+      id: "devops-hooks",
+      audience: [alpha],
+      secrets: { signingSecret: inboundPassword },
+    });
+    const publicView = await c.connections.listForApp(a);
+    const stored = await db
+      .selectFrom("definition_secrets")
+      .selectAll()
+      .where("definition_id", "=", "devops-hooks")
+      .executeTakeFirstOrThrow();
+    for (const value of [created, publicView, stored]) {
+      assert.ok(!JSON.stringify(value).includes(inboundPassword));
+      assert.ok(!JSON.stringify(value).includes(authorization));
+    }
+    const receiving = await replica();
+    const other = await replica();
+    await until(() => receiving.service.ready && other.service.ready, "redis");
+    const sink = new Sink();
+    await other.service.open(a, ["devops-hooks"], sink);
+    const body = Buffer.from(
+      JSON.stringify({
+        eventType: "build.complete",
+        resource: { id: 123, status: "completed", password: "not-projected" },
+      }),
+    );
+    await (
+      await receiving.service.ingest("devops-hooks", {
+        headers: { authorization },
+        rawHeaders: ["Authorization", authorization],
+        body,
+      })
+    ).publish();
+    await until(() => sink.frames().some((f) => f.event === "event"), "Basic event");
+    const emitted = JSON.stringify(sink.frames());
+    assert.ok(emitted.includes("build.complete"));
+    for (const value of [inboundPassword, authorization, "not-projected"])
+      assert.ok(!emitted.includes(value));
+    await assert.rejects(() =>
+      receiving.service.ingest("devops-hooks", {
+        headers: { authorization },
+        rawHeaders: ["Authorization", authorization, "authorization", authorization],
+        body,
+      }),
+    );
+    const lines = [...c.lines, ...receiving.lines, ...other.lines].join("\n");
+    assert.ok(!lines.includes(inboundPassword));
+    assert.ok(!lines.includes(authorization));
   });
 
   test("V24 with events off no Redis module is loaded and no client is created", async () => {

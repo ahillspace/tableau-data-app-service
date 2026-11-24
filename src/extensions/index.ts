@@ -10,6 +10,7 @@ import { athenaProvider } from "./aws-athena/operations.ts";
 import { cloudWatchLogsProvider } from "./aws-cloudwatch-logs/operations.ts";
 import { costExplorerProvider } from "./aws-cost-explorer/operations.ts";
 import { dynamodbProvider } from "./aws-dynamodb/operations.ts";
+import { azureBlobStorageProvider } from "./azure-blob-storage/operations.ts";
 import { azuredevopsProvider } from "./azure-devops/operations.ts";
 import { azureOpenaiProvider } from "./azure-openai/operations.ts";
 import { bedrockProvider } from "./bedrock/operations.ts";
@@ -46,6 +47,7 @@ import { githubProvider } from "./github/operations.ts";
 import { gitlabProvider } from "./gitlab/operations.ts";
 import { googleProvider } from "./google/operations.ts";
 import { googleAdsProvider } from "./google-ads/operations.ts";
+import { googleCloudStorageProvider } from "./google-cloud-storage/operations.ts";
 import { grafanaProvider } from "./grafana/operations.ts";
 import { harvestProvider } from "./harvest/operations.ts";
 import { honeycombProvider } from "./honeycomb/operations.ts";
@@ -116,6 +118,8 @@ import { zendeskProvider } from "./zendesk/operations.ts";
 export function installedExtensions(): Extensions {
   return new Extensions({
     providerPackages: [
+      azureBlobStorageProvider,
+      googleCloudStorageProvider,
       oraclefusionProvider,
       saps4hanaProvider,
       recurlyProvider,

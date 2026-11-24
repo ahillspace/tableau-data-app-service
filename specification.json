@@ -856,6 +856,20 @@
       "description": "Read accounts payable and accounts receivable invoices."
     },
     {
+      "id": "google-cloud-storage",
+      "title": "Google Cloud Storage",
+      "path": "docs/google-cloud-storage.md",
+      "kind": "Guide",
+      "description": "List object generations and read checksum-verified CSV or JSON reports."
+    },
+    {
+      "id": "azure-blob-storage",
+      "title": "Azure Blob Storage",
+      "path": "docs/azure-blob-storage.md",
+      "kind": "Guide",
+      "description": "Inspect blob versions and read projected reports with conditional requests."
+    },
+    {
       "id": "routing",
       "title": "Routing",
       "path": "docs/routing.md",

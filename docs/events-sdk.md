@@ -30,7 +30,12 @@ The Graph validationToken handshake returns URL-decoded plain text and emits no 
 Rich encrypted Graph notifications and automatic subscription lifecycle are not implemented.
 A missing webhook signing secret refuses ingress but never blocks normal native checkout.
 Verification uses original request bytes, bounded selectors and constant-time comparisons.
-Handshake requests never enter fan-out or business-event duplicate suppression.
+Jira secure admin webhooks use raw-body HMAC with a fixed site binding; this does not imply support for OAuth/Connect webhook registration authentication.
+Azure DevOps Service Hooks can use the narrowly scoped http-basic verifier with a public fixed username and sealed inbound signingSecret password, separate from outbound credentials.
+Basic ingress requires one canonical Authorization header and rejects duplicates before normalization, unsigned handshakes and event selectors that expose credential headers.
+It authenticates a shared password over the normal HTTPS boundary, without claiming a signed body or freshness.
+Raw-body digest event IDs let consumers recognize byte-identical retries, but the service has no durable replay/duplicate ledger and no guarantee of complete delivery.
+Handshake requests never enter fan-out or emit business events.
 
 ### Fan-out
 

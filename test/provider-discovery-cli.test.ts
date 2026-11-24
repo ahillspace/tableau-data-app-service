@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { type CliDeps, tdas } from "../src/cli/tdas.ts";
+import { githubProvider } from "../src/extensions/github/operations.ts";
 import { slackProvider } from "../src/extensions/slack/operations.ts";
 import { intakeFixture } from "./support/intake.ts";
 
 test("an operator can inspect templates, installed packages and a single Slack capability and manage individual bindings through the CLI", async (t) => {
-  const f = await intakeFixture(false, [slackProvider]);
+  const f = await intakeFixture(false, [slackProvider, githubProvider]);
   t.after(() => f.close());
   const out: string[] = [],
     err: string[] = [];
@@ -36,7 +37,27 @@ test("an operator can inspect templates, installed packages and a single Slack c
   assert.equal(template.id, "slack-commands");
   assert.equal(template.definition.webhook.verification.kind, "hmac");
   const packages = await run("packages", "list");
-  assert.deepEqual(packages.packages, [{ id: "slack", version: slackProvider.version }]);
+  assert.deepEqual(packages.packages, [
+    { id: "slack", version: slackProvider.version },
+    { id: "github", version: githubProvider.version },
+  ]);
+  const firstPage = await run("packages", "search", "--limit", "1");
+  assert.equal(firstPage.total, slackProvider.operations.length + githubProvider.operations.length);
+  assert.equal(firstPage.operations.length, 1);
+  assert.equal(firstPage.nextAfter, firstPage.operations[0].name);
+  const nextPage = await run("packages", "search", "--limit", "2", "--after", firstPage.nextAfter);
+  assert.equal(nextPage.operations.length, 2);
+  assert.ok(nextPage.operations.every((row: { name: string }) => row.name > firstPage.nextAfter));
+  const unique = await run("packages", "search", "chat.post-message");
+  assert.deepEqual(
+    unique.operations.map((r: { name: string }) => r.name),
+    ["slack.chat.post-message"],
+  );
+  assert.equal(unique.nextAfter, null);
+  const blank = await run("packages", "search", "zz-no-such-operation-zz");
+  assert.deepEqual(blank, { total: 0, operations: [], nextAfter: null });
+  for (const search of ["limit=101", "after=https%3A%2F%2Fexample.test", "q=" + "a".repeat(161)])
+    assert.equal((await f.call("/v1/admin/provider-operations?" + search)).status, 400);
   const pack = await run("packages", "show", "slack");
   assert.equal(pack.operations.length, slackProvider.operations.length);
   const summaries = await run("packages", "operations", "slack", "ADMIN", "analytics");
@@ -127,6 +148,7 @@ test("an operator can inspect templates, installed packages and a single Slack c
   for (const path of [
     "/v1/admin/packages",
     "/v1/admin/packages/slack/operations?q=analytics",
+    "/v1/admin/provider-operations?q=analytics",
     "/v1/admin/catalog/slack-commands",
     "/v1/admin/packages/slack/operations/" + name,
   ]) {

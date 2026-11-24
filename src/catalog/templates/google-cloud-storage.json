@@ -1,0 +1,66 @@
+{
+  "id": "google-cloud-storage",
+  "name": "Google Cloud Storage read-only service account",
+  "description": "Service-account JSON import and scoped OAuth exchange for fixed-bucket object/report reads.",
+  "definition": {
+    "ownership": "shared",
+    "scopes": ["https://www.googleapis.com/auth/devstorage.read_only"],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false,
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "displayName": "Google Cloud Storage",
+    "apiHosts": ["https://storage.googleapis.com/storage/v1"],
+    "authentication": {
+      "method": "jwt_bearer",
+      "tokenEndpoint": "https://oauth2.googleapis.com/token",
+      "clientAuthentication": {
+        "method": "none"
+      },
+      "jwt": {
+        "algorithm": "RS256",
+        "issuer": {
+          "credential": "issuer"
+        },
+        "audience": "https://oauth2.googleapis.com/token",
+        "scope": {
+          "source": "scopes",
+          "separator": " "
+        },
+        "keyId": {
+          "credential": "keyId"
+        },
+        "ttlSeconds": 3600
+      },
+      "response": {
+        "format": "json",
+        "rules": {
+          "successStatuses": [200],
+          "rejectedGrant": [
+            {
+              "path": ["error"],
+              "equals": "invalid_grant"
+            }
+          ]
+        },
+        "mapping": {
+          "accessToken": ["access_token"],
+          "expiresIn": ["expires_in"],
+          "scope": ["scope"],
+          "scopeSeparator": " "
+        }
+      }
+    },
+    "credentialImport": {
+      "format": "json",
+      "fields": {
+        "privateKey": ["private_key"],
+        "issuer": ["client_email"],
+        "keyId": ["private_key_id"]
+      },
+      "tokenEndpoint": ["token_uri"]
+    }
+  }
+}

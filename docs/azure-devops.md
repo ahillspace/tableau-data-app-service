@@ -157,3 +157,49 @@ Six synthetic tests capture all eight operation routes, fixed organization/proje
 They cover continuation headers, WIQL-to-batch reads, partial-batch rejection, Analytics opaque cursor validation, changed/foreign links and one-request HTTP429 behavior.
 No organization, PAT, user credentials, pipeline, release or live work item was accessed or changed.
 These tests establish wire contracts and local validation, not deployed tenant consent, access levels, Analytics freshness or a private API's live response.
+
+## Receive Azure DevOps Service Hooks over HTTP Basic
+
+The azure-devops-events template is a separate inbound event definition for one explicit organization/project context.
+It does not reuse the PAT, Entra OAuth connection or outbound API credential.
+The definition uses authentication none for outbound requests; its incoming password is the existing sealed signingSecret field.
+Set the audience, replace the account literal REPLACE_WITH_EXACT_ORGANIZATION_PROJECT with the exact context you intend to receive, and set a unique high-entropy inbound signingSecret before enabling deliveries.
+The fixed public username defaults to tdas-hooks and is stored in webhook.verification as `{kind:"http-basic", username:"tdas-hooks"}`.
+Passwords do not belong in verification options, template JSON, callback URLs, application source or discovery output.
+
+In Azure DevOps Project settings > Service hooks, create a Web Hooks subscription for only the intended project and events.
+Configure the service's public HTTPS callback `/v1/events/ingest/{definitionId}`, the same fixed Basic username and the sealed signingSecret as the Basic password.
+Use a dedicated project-role principal for subscription administration as required by Azure DevOps; this package does not create or modify subscriptions.
+Select Minimal resource details and disable message/detailed-message content where possible, then use the provider's Test action for a real setup check under operator authority.
+No remote setup/test was performed by this implementation.
+See [official webhook setup and HTTPS requirements](https://learn.microsoft.com/en-us/azure/devops/service-hooks/services/webhooks?view=azure-devops).
+
+Microsoft's [Web Hooks consumer contract](https://learn.microsoft.com/en-us/rest/api/azure/devops/hooks/consumers/list?view=azure-devops-rest-7.1) documents basicAuthUsername and confidential basicAuthPassword fields.
+The generic httpHeaders field is documented as non-confidential, so do not put the password or a substitute secret there.
+No provider HMAC signature contract is claimed or fabricated for Azure DevOps Service Hooks.
+Basic authenticates possession of the shared password over TLS; it does not cryptographically sign the JSON body or prove an Azure organization identity independently of that secret.
+The public service/TLS deployment boundary must be configured normally, and the service does not accept a query-string credential or unsigned fallback.
+
+The verifier accepts exactly one canonical Base64 Basic Authorization value, with one space after the case-insensitive scheme.
+It rejects missing, wrong, duplicate, malformed, noncanonical, comma-joined and whitespace-contaminated values.
+The comparison hashes both full username/password byte sequences and compares fixed-size digests in constant time.
+Use a random ASCII password suitable for the provider's configured password field; canonical UTF-8 credentials are the service-side representation.
+The actual ingest HTTP route retains raw header pairs specifically so duplicate Authorization lines cannot disappear during Node header normalization.
+No credential header value is copied to events, error messages, logs or discovery.
+Basic event schemas also prohibit Authorization/proxy-Authorization selectors and unsigned handshake configuration.
+
+The preset returns event type plus projected resource/event/project/collection IDs, status/state and creation time.
+It omits messages, descriptions, raw work-item fields and log content.
+The fixed account literal is a binding to the configured subscription/password, not an independent verification of arbitrary JSON project fields.
+Use a unique secret per subscription context and check project/resource IDs before refreshing the corresponding report.
+Normal outbound Azure DevOps authorization still controls any follow-up read; never fetch a payload-provided URL with the inbound secret.
+
+The existing raw-body digest fallback supplies the event ID rather than trusting the payload's unsigned event identifier as a replay defense.
+Byte-identical retries have the same ID, but the service does not maintain a durable duplicate ledger or enforce signed timestamps for Basic deliveries.
+Anyone with the password can send or replay arbitrary JSON, and different JSON byte encodings produce different IDs.
+Consumers should deduplicate as needed and treat an event as a signal to re-read current authorized data, not as a complete event-sourced record.
+Redis/SSE fan-out is lossy, with possible-loss signaling and no historical replay.
+
+`test/azure-devops-events.test.ts` verifies success, failure, malformed/duplicate headers, public-schema restrictions, log masking and a real local HTTP route.
+The existing event-service integration suite also exercises sealed password storage, secret-free discovery, cross-replica projected fan-out and duplicate-header rejection through Postgres/Redis fixtures.
+No external Azure DevOps organization, hook subscription, password or production event was accessed.

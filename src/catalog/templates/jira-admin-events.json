@@ -1,0 +1,53 @@
+{
+  "id": "jira-admin-events",
+  "name": "Jira secure admin webhooks",
+  "description": "Bind one exact provider site/project and configure its separate sealed inbound signingSecret before enabling deliveries. No outbound credential is configured.",
+  "definition": {
+    "displayName": "Jira secure admin webhooks",
+    "ownership": "shared",
+    "apiHosts": ["https://api.atlassian.com"],
+    "authentication": {
+      "method": "none"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false,
+    "webhook": {
+      "verification": {
+        "kind": "hmac",
+        "algorithm": "sha256",
+        "encoding": "hex",
+        "header": "x-hub-signature",
+        "prefix": "sha256=",
+        "parts": [
+          {
+            "rawBody": true
+          }
+        ]
+      },
+      "event": {
+        "type": {
+          "json": ["webhookEvent"]
+        },
+        "account": [
+          {
+            "literal": "REPLACE_WITH_EXACT_CLOUD_ID"
+          }
+        ],
+        "payload": {
+          "fields": {
+            "issueId": ["issue", "id"],
+            "issueKey": ["issue", "key"],
+            "projectId": ["issue", "fields", "project", "id"],
+            "changelogId": ["changelog", "id"],
+            "timestamp": ["timestamp"]
+          }
+        }
+      }
+    }
+  }
+}

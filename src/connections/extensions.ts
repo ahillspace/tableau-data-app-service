@@ -232,6 +232,19 @@ export class Extensions {
   packages(): { id: string; version: string }[] {
     return [...this.#packages].map(([id, version]) => ({ id, version }));
   }
+  /** Search compact descriptors without constructing the input and output schemas for each hit. */
+  operationSummaries(words: readonly string[], packageId?: string) {
+    const summaries: { name: string; description: string; contractMajor: number }[] = [];
+    for (const {
+      operation: { name, description, contractMajor },
+    } of this.#operations.values()) {
+      if (packageId && !name.startsWith(packageId + ".")) continue;
+      const text = (name + " " + description).toLowerCase();
+      if (words.every((word) => text.includes(word)))
+        summaries.push({ name, description, contractMajor });
+    }
+    return summaries;
+  }
   packageContract(id: string) {
     const version = this.#packages.get(id);
     if (version === undefined) return undefined;

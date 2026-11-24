@@ -4,6 +4,7 @@ import type { EventValue, Selector, SignedForm, Webhook } from "../contracts/ope
 import { ServiceError } from "../platform/errors.ts";
 export type EventDelivery = {
   headers: Record<string, string | string[] | undefined>;
+  rawHeaders?: readonly string[];
   body: Buffer;
   now: Date;
   query?: URLSearchParams;
@@ -117,12 +118,39 @@ function eventValue(
       ? String(found)
       : undefined;
 }
+/** Compare fixed-length digests so password length/content does not change comparison work. */
+function verifyBasic(
+  config: Extract<Webhook["verification"], { kind: "http-basic" }>,
+  delivery: EventDelivery,
+  secret: string,
+) {
+  if (delivery.rawHeaders) {
+    if (delivery.rawHeaders.length % 2 !== 0) throw invalid();
+    const values: string[] = [];
+    for (let index = 0; index < delivery.rawHeaders.length; index += 2)
+      if (delivery.rawHeaders[index]?.toLowerCase() === "authorization")
+        values.push(delivery.rawHeaders[index + 1]!);
+    if (values.length !== 1 || values[0] !== header(delivery, "authorization")) throw invalid();
+  }
+  const given = header(delivery, "authorization");
+  if (!given || given.length > 16384) throw invalid();
+  const match = /^Basic ([A-Za-z0-9+/]+={0,2})$/i.exec(given);
+  if (!match) throw invalid();
+  const decoded = Buffer.from(match[1]!, "base64");
+  if (decoded.toString("base64") !== match[1]) throw invalid();
+  const expected = Buffer.from(`${config.username}:${secret}`, "utf8");
+  const actualDigest = createHash("sha256").update(decoded).digest();
+  const expectedDigest = createHash("sha256").update(expected).digest();
+  if (!timingSafeEqual(actualDigest, expectedDigest)) throw invalid();
+}
+
 /** Finite verification primitives operate on original bytes, never reserialized JSON. */
 export function verifyDelivery(
   config: Webhook,
   delivery: EventDelivery,
   secret: string | undefined,
 ): IngestOutcome {
+  if (config.verification.kind === "http-basic" && config.handshake) throw invalid();
   const handshake = config.handshake;
   if (handshake?.kind === "query-echo" && delivery.query?.has(handshake.parameter)) {
     const values = delivery.query.getAll(handshake.parameter);
@@ -197,6 +225,9 @@ export function verifyDelivery(
       .digest();
     const signatures = members.filter(([key]) => key === verification.signatureKey);
     if (!signatures.some(([, value]) => validSignature(value, expected, "hex"))) throw invalid();
+    parsed = parseJson(delivery.body);
+  } else if (verification.kind === "http-basic") {
+    verifyBasic(verification, delivery, secret);
     parsed = parseJson(delivery.body);
   } else {
     parsed = parseJson(delivery.body);

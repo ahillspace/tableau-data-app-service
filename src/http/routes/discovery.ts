@@ -256,6 +256,7 @@ export async function discoveryRoutes(app: FastifyInstance, services: Services):
             connections: "/v1/admin/connections",
             presets: "/v1/admin/catalog",
             packages: "/v1/admin/packages",
+            providerOperations: "/v1/admin/provider-operations",
           },
           presets: templates.map(({ id, name }) => ({ id, name })),
         },

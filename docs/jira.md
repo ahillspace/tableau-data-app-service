@@ -271,3 +271,44 @@ Software token-page inputs now also accept reconcileIssues for explicit read-aft
 
 Twenty-four local Jira tests pass across the existing workflow suite and extended resources, including all new wires, Software OAuth binding, bulk body/token constraints, terminal tokens, aggregate history bounds and safe errors.
 No production Jira tenant, scoped token, OAuth consent or Software entitlement was exercised.
+
+## Receive signed Jira admin webhooks
+
+The jira-admin-events template receives secure Jira Cloud admin webhooks using the existing raw-body HMAC verifier.
+Create a dedicated shared event definition, set its audience deliberately, and replace the event account literal REPLACE_WITH_EXACT_CLOUD_ID with the exact site's cloud ID before enabling it.
+Use a unique high-entropy signingSecret for that definition through the normal sealed definition-secret API, and put the same secret in the Jira admin webhook's Secret field.
+This inbound secret is separate from the scoped API token or OAuth client/connection used for outbound Jira reads.
+The event template uses authentication none and cannot turn its signingSecret into an outbound Authorization credential.
+
+Register the public HTTPS callback `{service origin}/v1/events/ingest/{definitionId}` in Jira Administration, or use the admin `/rest/webhooks/1.0/webhook` registration product under the appropriate Jira administrative authority.
+This package does not create or modify the remote webhook, require a Jira admin token in the Data App, or store its callback secret in public configuration.
+Choose only the issue events and JQL project scope needed by the report.
+The preset projects event type, issue ID/key, project ID, changelog ID and timestamp, omitting issue descriptions, comments, user profiles and before/after text.
+Non-issue admin events require a separately reviewed projection because their entity IDs have different payload paths.
+See [Jira Cloud secure admin webhooks](https://developer.atlassian.com/cloud/jira/platform/webhooks/#secure-admin-webhooks).
+
+The verifier requires `X-Hub-Signature: sha256=<hex HMAC>` over the exact original request bytes.
+It compares the digest in constant time and does not parse/re-serialize JSON before authentication.
+Missing/invalid signatures fail; no unsigned fallback or invented challenge is enabled.
+Atlassian's published test vector uses secret `It's a Secret to Everybody` and payload `Hello World!`, producing digest `a4771c39fbe90f317c7824e83ddef3caae9cb3d976c214ace1f2937e133263c9`.
+The test checks that vector and confirms it passes signature verification before the non-JSON payload is rejected by the business-event parser.
+
+This contract is specifically for secret-configured admin webhooks.
+Do not assume it applies to OAuth/Connect dynamic `/rest/api/3/webhook` registration, Connect JWT verification, Forge events or Data Center installations.
+Those are separate registration/authentication products; dynamic Cloud webhooks also have their own expiration/renewal lifecycle.
+No such subscription lifecycle or JWT verifier is added here.
+
+The preset intentionally does not use X-Atlassian-Webhook-Identifier as its trusted event ID because that header is not included in the payload HMAC.
+It uses the existing SHA-256 raw-body digest fallback, so byte-identical retries retain the same event ID even if unsigned headers change.
+Jira's tenant-unique identifier and retry-count headers can be useful external diagnostics, but they do not add signed freshness or tenant proof.
+The fixed site account is configuration bound to the webhook secret, not a site identifier proven by a signed field in every Jira payload.
+Use distinct secrets for different sites/definitions and enforce the provider's project/issue visibility at registration and report consumption.
+
+Raw-body HMAC does not include a mandatory signed nonce or receive-time window in this preset.
+A captured valid delivery can be replayed later and still verify, and semantically identical deliveries with different JSON bytes produce different digest IDs.
+The event service has no durable replay ledger; applications must deduplicate by event ID as appropriate and re-read authorized Jira state when they need current truth.
+Jira retries can duplicate events, while SSE/Redis disconnection can lose them; these notifications are invalidation signals, not a complete audit log.
+See the [documented retry policy](https://developer.atlassian.com/cloud/jira/platform/webhooks/#retry-policy).
+
+`test/jira-admin-events.test.ts` verifies the official vector, exact bytes, site binding, digest identity, safe payload projection and missing/wrong/duplicate signature failure using synthetic data.
+No Jira admin webhook or production subscription was registered or invoked.

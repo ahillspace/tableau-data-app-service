@@ -235,99 +235,124 @@ const eventFields = z
     "select:1-32-fields",
   );
 
-export const webhookSchema = z.strictObject({
-  verification: z.discriminatedUnion("kind", [
-    z
-      .strictObject({
-        kind: z.literal("hmac"),
-        algorithm: z.literal("sha256"),
-        form: z
-          .strictObject({
-            jsonParameter: z
-              .string()
-              .regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/)
-              .optional(),
-            when: predicate.optional(),
-            fields: eventFields,
-          })
-          .optional(),
-        header,
-        prefix: headerValue,
-        encoding: z.enum(["hex", "base64"]),
-        bodyTimestamp: z
-          .strictObject({
-            path: selector,
-            unit: z.enum(["seconds", "milliseconds"]),
-            toleranceSeconds: z.int().min(1).max(3600),
-          })
-          .optional(),
-        timestamp: z
-          .strictObject({ header, toleranceSeconds: z.number().int().min(1).max(3600) })
-          .optional(),
-        parts: z
-          .array(
-            z.union([
-              z.strictObject({ literal: z.string().max(256) }),
-              z.strictObject({ timestamp: z.literal(true) }),
-              z.strictObject({ rawBody: z.literal(true) }),
-            ]),
-          )
-          .min(1)
-          .max(5),
-      })
-      .superRefine((v, ctx) => {
-        if (v.bodyTimestamp && (v.form || !v.parts.some((p) => "rawBody" in p)))
-          ctx.addIssue({
-            code: "custom",
-            path: ["bodyTimestamp"],
-            message: "signed-json-body-required",
-          });
-        if (v.parts.some((p) => "timestamp" in p) && !v.timestamp)
-          ctx.addIssue({
-            code: "custom",
-            path: ["timestamp"],
-            message: "timestamp-header-required",
-          });
-      }),
-    z.strictObject({
-      kind: z.literal("compound-hmac"),
-      header,
-      timestampKey: text,
-      signatureKey: text,
-      separator: z.string().min(1).max(8),
-      algorithm: z.literal("sha256"),
-      encoding: z.literal("hex"),
-      toleranceSeconds: z.number().int().min(1).max(3600),
-    }),
-    z.strictObject({ kind: z.literal("body-secret"), batch: selector, secret: selector }),
-  ]),
-  handshake: z
-    .discriminatedUnion("kind", [
+export const webhookSchema = z
+  .strictObject({
+    verification: z.discriminatedUnion("kind", [
       z
         .strictObject({
-          kind: z.literal("verified-json-echo"),
-          when: predicate,
-          value: selector,
-          response: z.enum(["json", "text"]),
-          responseKey: text.optional(),
+          kind: z.literal("hmac"),
+          algorithm: z.literal("sha256"),
+          form: z
+            .strictObject({
+              jsonParameter: z
+                .string()
+                .regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/)
+                .optional(),
+              when: predicate.optional(),
+              fields: eventFields,
+            })
+            .optional(),
+          header,
+          prefix: headerValue,
+          encoding: z.enum(["hex", "base64"]),
+          bodyTimestamp: z
+            .strictObject({
+              path: selector,
+              unit: z.enum(["seconds", "milliseconds"]),
+              toleranceSeconds: z.int().min(1).max(3600),
+            })
+            .optional(),
+          timestamp: z
+            .strictObject({ header, toleranceSeconds: z.number().int().min(1).max(3600) })
+            .optional(),
+          parts: z
+            .array(
+              z.union([
+                z.strictObject({ literal: z.string().max(256) }),
+                z.strictObject({ timestamp: z.literal(true) }),
+                z.strictObject({ rawBody: z.literal(true) }),
+              ]),
+            )
+            .min(1)
+            .max(5),
         })
-        .refine((v) => v.response !== "json" || v.responseKey !== undefined, "json-response-key"),
+        .superRefine((v, ctx) => {
+          if (v.bodyTimestamp && (v.form || !v.parts.some((p) => "rawBody" in p)))
+            ctx.addIssue({
+              code: "custom",
+              path: ["bodyTimestamp"],
+              message: "signed-json-body-required",
+            });
+          if (v.parts.some((p) => "timestamp" in p) && !v.timestamp)
+            ctx.addIssue({
+              code: "custom",
+              path: ["timestamp"],
+              message: "timestamp-header-required",
+            });
+        }),
       z.strictObject({
-        kind: z.literal("query-echo"),
-        parameter: text,
-        response: z.literal("text"),
+        kind: z.literal("compound-hmac"),
+        header,
+        timestampKey: text,
+        signatureKey: text,
+        separator: z.string().min(1).max(8),
+        algorithm: z.literal("sha256"),
+        encoding: z.literal("hex"),
+        toleranceSeconds: z.number().int().min(1).max(3600),
       }),
-    ])
-    .optional(),
-  event: z.strictObject({
-    batch: selector.optional(),
-    id: eventValue.optional(),
-    type: eventValue,
-    account: z.array(eventValue).min(1).max(4),
-    payload: z.union([selector, z.strictObject({ fields: eventFields })]).optional(),
-    omit: z.array(selector).max(8).optional(),
-  }),
-});
+      z.strictObject({ kind: z.literal("body-secret"), batch: selector, secret: selector }),
+      z.strictObject({
+        kind: z.literal("http-basic"),
+        username: z.string().regex(/^[A-Za-z0-9._-]{1,128}$/),
+      }),
+    ]),
+    handshake: z
+      .discriminatedUnion("kind", [
+        z
+          .strictObject({
+            kind: z.literal("verified-json-echo"),
+            when: predicate,
+            value: selector,
+            response: z.enum(["json", "text"]),
+            responseKey: text.optional(),
+          })
+          .refine((v) => v.response !== "json" || v.responseKey !== undefined, "json-response-key"),
+        z.strictObject({
+          kind: z.literal("query-echo"),
+          parameter: text,
+          response: z.literal("text"),
+        }),
+      ])
+      .optional(),
+    event: z.strictObject({
+      batch: selector.optional(),
+      id: eventValue.optional(),
+      type: eventValue,
+      account: z.array(eventValue).min(1).max(4),
+      payload: z.union([selector, z.strictObject({ fields: eventFields })]).optional(),
+      omit: z.array(selector).max(8).optional(),
+    }),
+  })
+  .superRefine((v, ctx) => {
+    if (v.verification.kind !== "http-basic") return;
+    if (v.handshake)
+      ctx.addIssue({
+        code: "custom",
+        path: ["handshake"],
+        message: "basic-webhooks-have-no-unsigned-handshake",
+      });
+    const values = [v.event.id, v.event.type, ...v.event.account];
+    if (
+      values.some(
+        (value) => value && "header" in value && /^(?:proxy-)?authorization$/i.test(value.header),
+      )
+    )
+      ctx.addIssue({
+        code: "custom",
+        path: ["event"],
+        message: "credential-headers-cannot-be-event-values",
+      });
+  });
 const credentialHeader = header.refine(
   (s) =>
     ![

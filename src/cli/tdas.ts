@@ -75,6 +75,7 @@ const USAGE = `Usage: tdas <command>
   catalog show <id>                        Read one template and its definition defaults
   packages list                            List installed provider packages and versions
   packages show <id>                       Read all operation contracts in a package
+  packages search [terms] [--limit <n>] [--after <name>]   Search installed packages
   packages operations <id> [search terms]   Find operation names and descriptions
   packages operation <qualified-name>      Inspect one operation, its requirements and example
 
@@ -127,6 +128,7 @@ function parse(argv: string[]): { positional: string[]; options: Options } {
     "handler",
     "limit",
     "before",
+    "after",
     "from-file",
     "value",
     "name",
@@ -292,6 +294,13 @@ async function run(argv: string[], deps: CliDeps): Promise<void> {
       return print(
         await client.call("GET", `/v1/admin/packages/${enc(need(first, "package ID"))}`),
       );
+    case "packages search": {
+      const q = new URLSearchParams(filters(["limit", "after"]));
+      if (rest.length) q.set("q", rest.join(" "));
+      return print(
+        await client.call("GET", "/v1/admin/provider-operations" + (q.size ? "?" + q : "")),
+      );
+    }
     case "packages operations": {
       const id = need(first, "package ID");
       const terms = rest.slice(1).join(" ");

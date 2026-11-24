@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { templates } from "../../catalog/index.ts";
+import { operationName } from "../../extensions/provider.ts";
 import {
   addOperator,
   addSite,
@@ -22,6 +23,12 @@ function text(body: Record<string, unknown>, name: string): string {
   if (typeof value !== "string" || value === "")
     throw invalid([{ path: name, rule: "required:string" }]);
   return value;
+}
+
+function searchWords(request: FastifyRequest) {
+  const search = query(request, "q") ?? "";
+  if (search.length > 160) throw invalid([{ path: "q", rule: "max-length:160" }]);
+  return search.toLowerCase().trim().split(/\s+/).filter(Boolean);
 }
 
 /** A record ID from the body, or from `?id=` for clients that send DELETE without a body. */
@@ -98,20 +105,33 @@ export function adminRoutes(app: FastifyInstance, services: Services): void {
     await op(request);
     return { packages: definitions.extensions.packages() };
   });
+  app.get("/v1/admin/provider-operations", async (request) => {
+    await op(request);
+    const limit = limitQuery(request) ?? 25,
+      after = query(request, "after");
+    if (limit > 100) throw invalid([{ path: "limit", rule: "integer:1-100" }]);
+    if (after !== undefined && (after.length > 512 || !operationName.test(after)))
+      throw invalid([{ path: "after", rule: "qualified-operation-name" }]);
+    const matches = definitions.extensions.operationSummaries(searchWords(request));
+    const ordered = matches
+      .filter((row) => !after || row.name > after)
+      .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    const operations = ordered.slice(0, limit);
+    return {
+      total: matches.length,
+      operations,
+      nextAfter: ordered.length > limit ? operations.at(-1)!.name : null,
+    };
+  });
   app.get("/v1/admin/packages/:id/operations", async (request) => {
     await op(request);
-    const pack = definitions.extensions.packageContract(param(request, "id"));
+    const id = param(request, "id");
+    const pack = definitions.extensions.packages().find((pkg) => pkg.id === id);
     if (!pack) throw notFound("package-not-found", "No such provider package");
-    const search = query(request, "q") ?? "";
-    if (search.length > 160) throw invalid([{ path: "q", rule: "max-length:160" }]);
-    const words = search.toLowerCase().trim().split(/\s+/).filter(Boolean);
-    const operations = pack.operations.flatMap(({ name, description, contractMajor }) => {
-      const text = (name + " " + description).toLowerCase();
-      return words.every((word) => text.includes(word))
-        ? [{ name, description, contractMajor }]
-        : [];
-    });
-    return { id: pack.id, version: pack.version, operations };
+    return {
+      ...pack,
+      operations: definitions.extensions.operationSummaries(searchWords(request), id),
+    };
   });
   app.get("/v1/admin/packages/:id/operations/:name", async (request) => {
     await op(request);

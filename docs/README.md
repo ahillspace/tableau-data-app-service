@@ -128,6 +128,8 @@ These documents specify the current service contract.
 | [Recurly](recurly.md) | Page through subscription and invoice updates. |
 | [SAP S/4HANA Cloud](sap-s4hana.md) | Read business partners and sales orders from a configured SAP tenant. |
 | [Oracle Fusion Cloud Financials](oracle-fusion.md) | Read accounts payable and accounts receivable invoices. |
+| [Google Cloud Storage](google-cloud-storage.md) | List object generations and read checksum-verified CSV or JSON reports. |
+| [Azure Blob Storage](azure-blob-storage.md) | Inspect blob versions and read projected reports with conditional requests. |
 | [Operator console](console.md) | Optional two-tab UI, shared operator transport and failure states. |
 | [Metrics](metrics.md) | Minute counts, merged histograms, freshness, boundedness and loss semantics. |
 | [Routing](routing.md) | Native request forwarding, streaming and destination checks. |

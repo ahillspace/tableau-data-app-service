@@ -152,7 +152,8 @@ export type Webhook = {
         encoding: "hex";
         toleranceSeconds: number;
       }
-    | { kind: "body-secret"; batch: Selector; secret: Selector };
+    | { kind: "body-secret"; batch: Selector; secret: Selector }
+    | { kind: "http-basic"; username: string };
   handshake?:
     | {
         kind: "verified-json-echo";

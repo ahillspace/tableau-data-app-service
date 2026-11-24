@@ -1,0 +1,47 @@
+{
+  "id": "azure-devops-events",
+  "name": "Azure DevOps Service Hooks",
+  "description": "Bind one exact provider site/project and configure its separate sealed inbound signingSecret before enabling deliveries. No outbound credential is configured.",
+  "definition": {
+    "displayName": "Azure DevOps Service Hooks",
+    "ownership": "shared",
+    "apiHosts": ["https://dev.azure.com"],
+    "authentication": {
+      "method": "none"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false,
+    "webhook": {
+      "verification": {
+        "kind": "http-basic",
+        "username": "tdas-hooks"
+      },
+      "event": {
+        "type": {
+          "json": ["eventType"]
+        },
+        "account": [
+          {
+            "literal": "REPLACE_WITH_EXACT_ORGANIZATION_PROJECT"
+          }
+        ],
+        "payload": {
+          "fields": {
+            "eventId": ["id"],
+            "resourceId": ["resource", "id"],
+            "projectId": ["resourceContainers", "project", "id"],
+            "collectionId": ["resourceContainers", "collection", "id"],
+            "createdDate": ["createdDate"],
+            "status": ["resource", "status"],
+            "state": ["resource", "state"]
+          }
+        }
+      }
+    }
+  }
+}

@@ -29,11 +29,15 @@ Use the operator CLI to see the available setup templates and installed operatio
 tdas catalog list
 tdas catalog show jira-cloud-oauth
 tdas packages list
+tdas packages search invoice --limit 20
 tdas packages show jira
 tdas packages operations slack canvas
 tdas packages operation slack.chat.post-message
 ```
 
+The cross-package search returns matching names, descriptions and contract majors in stable name order.
+Use its `nextAfter` value with `--after` and the same search terms for the next page.
+The default page size is 25 and the maximum is 100.
 The last command returns the selected operation’s input, output, example, binding options and connection requirements.
 The same commands work before the operator creates a connection definition.
 
@@ -118,6 +122,8 @@ The same commands work before the operator creates a connection definition.
 | Energy Information Administration | [Energy series, facets and observations](eia.md) |
 | CircleCI | [Pipelines, workflows, jobs and artifacts](circleci.md) |
 | Prometheus | [Instant and range metric queries](prometheus.md) |
+| Google Cloud Storage | [Object generations and structured report reads](google-cloud-storage.md) |
+| Azure Blob Storage | [Blob versions and conditional report reads](azure-blob-storage.md) |
 | Amazon DynamoDB | [Partition queries and projected items](aws-dynamodb.md) |
 | Amazon CloudWatch Logs | [Filtered and projected log events](aws-cloudwatch-logs.md) |
 | Azure OpenAI | [Deployment-bound Responses and embeddings](azure-openai.md) |
