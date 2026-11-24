@@ -227,7 +227,8 @@ HTTP, 429, malformed and oversized responses use the existing safe MuleSoft erro
 
 The [CloudHub 2.0 API reference](https://docs.mulesoft.com/cloudhub-2/ch2-api-reference) establishes distinct Runtime Fabric and Application Manager bases.
 The [Application Manager OpenAPI](https://dev-portal.mulesoft.com/apis/amc-application-manager/api.yaml) lists deployment metadata, but its inspected list operation expresses filtering/paging as a deploymentQuery object without a sufficiently clear tested wire encoding in the public examples used here.
-No named CloudHub 2.0 deployment inventory, private-space/network or mutable runtime operation is invented to close that gap.
+The later regional/runtime section adds a provider-default deployment inventory response and exact-ID detail read without using the ambiguous deploymentQuery encoding.
+Explicit list filters/paging, private-space/network configuration and mutable runtime operations remain outside the named package.
 An operator can define an independently scoped native integration once its destination, permission and query contract are verified for the intended deployment.
 Existing Exchange asset/version reads remain metadata discovery; neither Exchange Graph nor API Manager inventory is relabeled as operational traffic analytics.
 
@@ -235,3 +236,82 @@ Existing Exchange asset/version reads remain metadata discovery; neither Exchang
 `test/mulesoft-monitoring.test.ts` adds AMQL scope/time/measurement/granularity checks, safe next-offset extraction, unknown completeness, untrusted link/HTTP/malformed failures, no replay and existing-template destination isolation.
 Together `node --test test/mulesoft.test.ts test/mulesoft-monitoring.test.ts` passes 26 synthetic tests.
 No live tenant, metric row, runtime application, scheduler, API instance, deployment or credential was accessed or changed.
+
+
+## EU control plane and CloudHub 2.0 reporting
+
+The package now contains 33 named operations, preserving every existing US operation ID and its exact-host readiness requirement.
+Ten source-proven EU counterparts use the mulesoft.eu prefix: organizations.get, environments.list, apis.list/get, cloudhub.applications.list/get, cloudhub.schedules.list and monitoring.metrics.list/describe/query.
+Use mulesoft-platform-eu for Accounts/API Manager/CloudHub 1.0 reads and mulesoft-monitoring-eu for the separate Observability base.
+These templates use the exact eu1.anypoint.mulesoft.com control plane and its accounts/api/v2/oauth2/token endpoint, retaining the existing sealed form client_secret_post grant.
+They do not add EU authority or destinations to existing US connections.
+The [hosting overview](https://docs.mulesoft.com/hosting-home/), [EU token-endpoint guidance](https://docs.mulesoft.com/google-pubsub-connector/latest/google-pubsub-connector-reference), and published [Accounts](https://dev-portal.mulesoft.com/apis/access-management/api.yaml), [API Manager](https://dev-portal.mulesoft.com/apis/api-manager/api.yaml), [CloudHub](https://dev-portal.mulesoft.com/apis/cloudhub/api.yaml) and [Metrics](https://dev-portal.mulesoft.com/apis/metrics/api.yaml) server lists establish those bindings.
+
+EU monitoring continuation validates the EU origin/path and advancing offset, rejecting US or unrelated-host links.
+No credential is moved between control planes, and no response URL is fetched automatically.
+A US definition cannot resolve an EU operation or vice versa; API-host requirements remain active rather than being removed for a dynamic region setting.
+The two EU templates need independently configured connected-app credentials and business-group/environment permissions.
+Missing token expiry and reconnect behavior remains as described above; this change does not invent a new token lifecycle.
+
+Exchange's EU REST origin is documented, but direct authoritative EU Graph v2 endpoint evidence was not established during this work.
+The existing named Exchange Graph operations therefore remain US-only rather than silently substituting a presumed regional endpoint.
+Operators can define separately scoped native Exchange REST connections from its [official regional server list](https://dev-portal.mulesoft.com/apis/exchange-experience.html), but that is not advertised as named Graph parity.
+No CA/JP/IN/AU/Gov API operation or regional credential interchange is inferred from a US/EU preset.
+
+Five new reporting reads are available in both regions, with EU IDs prefixed mulesoft.eu:
+
+| US operation ID | Contract |
+| --- | --- |
+| mulesoft.cloudhub2.deployments.list | One provider-default deployment inventory response, capped locally at 200 items |
+| mulesoft.cloudhub2.deployments.get | One deployment's status, application/target identity and replica states |
+| mulesoft.cloudhub2.alerts.history | One alert's trigger-time/severity history, capped locally at 1,000 records |
+| mulesoft.apis.policies.list | Applied active/disabled policy identity/version/order metadata |
+| mulesoft.apis.contracts.list | Offset/limit contract status and application/tier identity metadata |
+
+CloudHub 2.0/Runtime Fabric reads use the separate mulesoft-runtime-us or mulesoft-runtime-eu template at /amc/application-manager/api/v2.
+They require an authenticated connected app with the corresponding Runtime Manager application/alert visibility for the supplied organization/environment.
+The same AMC API manages both runtime deployment types; a returned deployment record is not relabeled as CloudHub 1.0.
+The package does not infer permissions from successful token issuance, and Anypoint enforces resource-specific grants.
+API policy/contract reads use the existing regional platform definition and API Manager permissions.
+See [CloudHub 2.0 API bases](https://docs.mulesoft.com/cloudhub-2/ch2-api) and the [current AMC OpenAPI](https://dev-portal.mulesoft.com/apis/amc-application-manager/api.yaml).
+
+The optional AMC deploymentQuery object still lacks a sufficiently explicit proven wire encoding in the inspected public source.
+The list helper omits it, returns only the provider-default response, and neither invents offset/limit parameters nor claims that total is a complete environment-wide count.
+An oversized default response fails rather than truncating silently; use known deployment IDs for targeted detail reads when needed.
+Alert history likewise has no documented paging/time filter in this operation, so its bounded response is not a promise of complete incident history.
+Only trigger timestamps and severity are returned; condition/context/action/recipient contents are omitted.
+No new general Monitoring incident-management surface is claimed.
+
+Deployment projections omit application configuration, deployment settings, integrations, secure properties, replica reasons and diagnostic/log text.
+API policies explicitly request fullInfo=false and standalone=false, returning identity/order/disabled state without configurationData, policy templates or pointcuts.
+Contracts disable extra application data and redirects, and return only contract status/dates and numeric application/tier identities/names.
+Their optional status filter uses the documented lowercase API query values, while returned provider statuses remain unchanged.
+Raw client IDs/secrets, coreServices identifiers, redirect URIs, SLA configuration and user-authored descriptions are excluded.
+The response schemas/examples linked from the [API Manager OpenAPI](https://dev-portal.mulesoft.com/apis/api-manager/api.yaml) were inspected directly.
+
+Every helper performs one read request and returns one response/page; contract pages enforce the requested limit 1-100.
+No lifecycle transition, deployment, replica restart, scaling, alert modification, contract approval/revocation, policy application or log download is performed.
+Bodies remain capped at 8 MiB with safe HTTP/429 handling and no replay.
+Status values are native observations, not inferred uptime or desired-state convergence guarantees.
+
+### Broker-only Tableau Data App recipe
+
+A Tableau Data App can report this metadata through the existing service SDK without receiving an Anypoint token.
+For example, an operator creates an EU Runtime definition named runtime-eu from mulesoft-runtime-eu, supplies sealed connected-app credentials, and enables only mulesoft.eu.cloudhub2.deployments.get for the intended trusted audience.
+The app invokes the existing broker, using the same capability call shape as other providers:
+
+```ts
+const deployment = await service.capability(
+  "runtime-eu",
+  "mulesoft.eu.cloudhub2.deployments.get",
+  { organizationId: selectedBusinessGroup, environmentId: selectedEnvironment, deploymentId },
+);
+```
+
+Render the returned native status and replica states, and display permission/freshness errors rather than silently reusing an earlier result as current.
+The broker owns Anypoint credential custody and exact API destination checks; this recipe adds no custom proxy, export destination or embedded credential.
+The app's business-group/environment selectors must remain within its intended audience and upstream connected-app permissions; the existing helpers do not turn selector values into independent grants.
+This is a focused integration recipe, not a deployed or visually tested Tableau example.
+
+`test/mulesoft-regions.test.ts` adds 23 synthetic registry/wire checks over all twenty new operation variants, exact regional templates, deployment/policy/contract/alert projections, US/EU/template isolation, EU monitoring continuation and bounds/errors.
+Together with the preserved US and Monitoring suites, 49 synthetic tests pass; no live EU/US tenant, credentials, runtime replica or API contract was accessed.

@@ -37,7 +37,7 @@ The `references` collections link platform schemas and setup guidance separately
 They cover scopes, Block Kit (including data visualization), interaction payloads, views and surfaces, app manifests, workflow runtime and steps, Slack Connect, incoming webhooks, GovSlack, Enterprise Search, OAuth and identity, Calls, signed Events and Socket Mode.
 Each collection records a stable `id`, a `kind` that distinguishes input schemas, authorization, configuration, external receivers or runtimes, and named official documentation links.
 These links do not add operation bindings or install a receiver, workflow runtime or webhook authority.
-The `supplemental.workflows` entries identify named capabilities that require several Slack requests, including external report uploads.
+The `supplemental.workflows` entries identify report workflows and steps, including external report uploads, List export handles and bounded remote references.
 The `supplemental.inbound` entries identify the templates that receive signed slash commands, Block Kit actions, shortcuts and modal lifecycle callbacks.
 Modal submission validation and dynamic option suggestions require an application callback handler.
 
@@ -88,6 +88,9 @@ Native Slack responses, including files and provider error bodies, remain availa
 ## Source and refresh
 
 The checked-in snapshot drives both Web API operations and the downloadable index.
+Method-specific execution classification now includes the typed Lists export start/get steps and bounded remote report add/update adapters.
+Their input/output contracts and transport limits are described in the [workflow guide](slack-workflows.md).
+The generated source snapshot already contains these four methods and remains unchanged; named-operation coverage is computed from the installed package.
 The release build uses local inputs and requires no Slack account or network lookup.
 Each source page comes from the official Slack method or event inventory, including nested message subtypes.
 Rebuild the snapshot deliberately when Slack publishes changes.

@@ -11,11 +11,14 @@ import { cloudWatchLogsProvider } from "./aws-cloudwatch-logs/operations.ts";
 import { costExplorerProvider } from "./aws-cost-explorer/operations.ts";
 import { dynamodbProvider } from "./aws-dynamodb/operations.ts";
 import { azuredevopsProvider } from "./azure-devops/operations.ts";
+import { azureOpenaiProvider } from "./azure-openai/operations.ts";
+import { bedrockProvider } from "./bedrock/operations.ts";
 import { blsProvider } from "./bls/operations.ts";
 import { boxProvider } from "./box/operations.ts";
 import { brevoProvider } from "./brevo/operations.ts";
 import { buildkiteProvider } from "./buildkite/operations.ts";
 import { censusProvider } from "./census/operations.ts";
+import { chargebeeProvider } from "./chargebee/operations.ts";
 import { circleciProvider } from "./circleci/operations.ts";
 import { ckanProvider } from "./ckan/operations.ts";
 import { clickhouseProvider } from "./clickhouse/operations.ts";
@@ -80,6 +83,7 @@ import { powerbiProvider } from "./powerbi/operations.ts";
 import { prometheusProvider } from "./prometheus/operations.ts";
 import { qdrantProvider } from "./qdrant/operations.ts";
 import { quickBooksOnlineProvider } from "./quickbooks-online/operations.ts";
+import { recurlyProvider } from "./recurly/operations.ts";
 import { redashProvider } from "./redash/operations.ts";
 import { salesforceProvider } from "./salesforce/operations.ts";
 import { sanityProvider } from "./sanity/operations.ts";
@@ -93,6 +97,7 @@ import { slackProvider } from "./slack/operations.ts";
 import { smartsheetProvider } from "./smartsheet/operations.ts";
 import { snowflakeProvider } from "./snowflake/operations.ts";
 import { socrataProvider } from "./socrata/operations.ts";
+import { squareProvider } from "./square/operations.ts";
 import { stripeProvider } from "./stripe/operations.ts";
 import { terraformProvider } from "./terraform/operations.ts";
 import { treasuryProvider } from "./treasury/operations.ts";
@@ -109,6 +114,11 @@ import { zendeskProvider } from "./zendesk/operations.ts";
 export function installedExtensions(): Extensions {
   return new Extensions({
     providerPackages: [
+      recurlyProvider,
+      chargebeeProvider,
+      squareProvider,
+      bedrockProvider,
+      azureOpenaiProvider,
       cloudWatchLogsProvider,
       dynamodbProvider,
       openfemaProvider,

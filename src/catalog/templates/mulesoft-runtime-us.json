@@ -1,0 +1,45 @@
+{
+  "id": "mulesoft-runtime-us",
+  "name": "MuleSoft Runtime Manager (US)",
+  "description": "Connected app with explicit runtime reporting permissions; AMC v2 deployment and alert metadata only.",
+  "definition": {
+    "displayName": "MuleSoft Runtime Manager (US)",
+    "ownership": "shared",
+    "apiHosts": ["https://anypoint.mulesoft.com/amc/application-manager/api/v2"],
+    "authentication": {
+      "method": "client_credentials",
+      "tokenEndpoint": "https://anypoint.mulesoft.com/accounts/api/v2/oauth2/token",
+      "clientAuthentication": {
+        "method": "client_secret_post",
+        "clientId": "YOUR_CLIENT_ID"
+      },
+      "scopeParameter": {
+        "name": "scope",
+        "separator": " "
+      },
+      "response": {
+        "format": "json",
+        "rules": {
+          "successStatuses": [200],
+          "rejectedGrant": [
+            {
+              "path": ["error"],
+              "equals": "invalid_client"
+            }
+          ]
+        },
+        "mapping": {
+          "accessToken": ["access_token"],
+          "expiresIn": ["expires_in"]
+        }
+      }
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

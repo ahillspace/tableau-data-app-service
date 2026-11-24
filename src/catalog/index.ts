@@ -20,12 +20,16 @@ import awsCostExplorer from "./templates/aws-cost-explorer.json" with { type: "j
 import awsDynamodb from "./templates/aws-dynamodb.json" with { type: "json" };
 import azureDevopsOauth from "./templates/azure-devops-oauth.json" with { type: "json" };
 import azureDevopsPat from "./templates/azure-devops-pat.json" with { type: "json" };
+import azureOpenaiEntra from "./templates/azure-openai-entra.json" with { type: "json" };
+import azureOpenaiKey from "./templates/azure-openai-key.json" with { type: "json" };
+import bedrockApiKey from "./templates/bedrock-api-key.json" with { type: "json" };
 import bls from "./templates/bls.json" with { type: "json" };
 import box from "./templates/box.json" with { type: "json" };
 import brevoApiKey from "./templates/brevo-api-key.json" with { type: "json" };
 import buildkite from "./templates/buildkite.json" with { type: "json" };
 import censusData from "./templates/census-data.json" with { type: "json" };
 import censusMetadata from "./templates/census-metadata.json" with { type: "json" };
+import chargebee from "./templates/chargebee.json" with { type: "json" };
 import circleci from "./templates/circleci.json" with { type: "json" };
 import ckan from "./templates/ckan.json" with { type: "json" };
 import clickhouse from "./templates/clickhouse.json" with { type: "json" };
@@ -118,7 +122,11 @@ import mulesoftClientBasic from "./templates/mulesoft-client-basic.json" with { 
 import mulesoftClientHeaders from "./templates/mulesoft-client-headers.json" with { type: "json" };
 import mulesoftExchange from "./templates/mulesoft-exchange.json" with { type: "json" };
 import mulesoftMonitoring from "./templates/mulesoft-monitoring.json" with { type: "json" };
+import mulesoftMonitoringEu from "./templates/mulesoft-monitoring-eu.json" with { type: "json" };
 import mulesoftPlatform from "./templates/mulesoft-platform.json" with { type: "json" };
+import mulesoftPlatformEu from "./templates/mulesoft-platform-eu.json" with { type: "json" };
+import mulesoftRuntimeEu from "./templates/mulesoft-runtime-eu.json" with { type: "json" };
+import mulesoftRuntimeUs from "./templates/mulesoft-runtime-us.json" with { type: "json" };
 import newrelicEuUserKey from "./templates/newrelic-eu-user-key.json" with { type: "json" };
 import newrelicJpUserKey from "./templates/newrelic-jp-user-key.json" with { type: "json" };
 import newrelicUsUserKey from "./templates/newrelic-us-user-key.json" with { type: "json" };
@@ -151,6 +159,8 @@ import quickbooksOnline from "./templates/quickbooks-online.json" with { type: "
 import quickbooksOnlineSandbox from "./templates/quickbooks-online-sandbox.json" with {
   type: "json",
 };
+import recurly from "./templates/recurly.json" with { type: "json" };
+import recurlyEu from "./templates/recurly-eu.json" with { type: "json" };
 import redashQueryKey from "./templates/redash-query-key.json" with { type: "json" };
 import redashUserKey from "./templates/redash-user-key.json" with { type: "json" };
 import salesforce from "./templates/salesforce.json" with { type: "json" };
@@ -180,6 +190,8 @@ import smartsheetOauth from "./templates/smartsheet-oauth.json" with { type: "js
 import snowflakeOauthToken from "./templates/snowflake-oauth-token.json" with { type: "json" };
 import snowflakePat from "./templates/snowflake-pat.json" with { type: "json" };
 import socrata from "./templates/socrata.json" with { type: "json" };
+import square from "./templates/square.json" with { type: "json" };
+import squareSandbox from "./templates/square-sandbox.json" with { type: "json" };
 import stripe from "./templates/stripe.json" with { type: "json" };
 import supabasePublishableKey from "./templates/supabase-publishable-key.json" with {
   type: "json",
@@ -408,6 +420,18 @@ export const templates = loadCatalog([
   awsDynamodb,
   awsCloudwatchLogs,
   jiraSoftwareOauth,
+  azureOpenaiEntra,
+  azureOpenaiKey,
+  bedrockApiKey,
+  square,
+  squareSandbox,
+  chargebee,
+  recurly,
+  recurlyEu,
+  mulesoftPlatformEu,
+  mulesoftMonitoringEu,
+  mulesoftRuntimeUs,
+  mulesoftRuntimeEu,
   googleServiceAccount,
   apiKey,
   oauth2,

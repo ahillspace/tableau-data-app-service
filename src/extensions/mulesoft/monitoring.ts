@@ -94,7 +94,7 @@ function build(value: z.output<typeof input>) {
         : null;
   return `select timestamp, ${value.aggregate}("${value.measurement}") as "value"${group ? `, "${group}"` : ""} from "${value.metric}" where timestamp between ${value.startTime} and ${value.endTime} and "sub_org.id" = '${value.organizationId}' and "env.id" = '${value.environmentId}'${value.entityId ? ` and "${entity}" = '${value.entityId}'` : ""}${group ? ` group by "${group}"` : ""} order by timestamp asc timeseries ${value.interval}`;
 }
-function continuation(next: string | null | undefined) {
+function continuation(next: string | null | undefined, host = mulesoftMonitoringHost) {
   if (!next) return null;
   let url: URL;
   try {
@@ -102,7 +102,7 @@ function continuation(next: string | null | undefined) {
   } catch {
     throw invalid();
   }
-  const expected = new URL(`${mulesoftMonitoringHost}/metrics:search`);
+  const expected = new URL(`${host}/metrics:search`);
   const raw = url.searchParams.get("offset");
   const offset = raw && /^\d+$/.test(raw) ? Number(raw) : NaN;
   if (
@@ -122,102 +122,108 @@ const errors = [
   "mulesoft-invalid-response",
   "mulesoft-response-too-large",
 ];
-function discovery<I extends z.ZodType, O extends z.ZodType>(
-  name: string,
-  input: I,
-  result: O,
-  path: (value: z.output<I>) => string,
-  example: z.JSONType,
-  description: string,
+export function mulesoftMetricsOperations(
+  baseHost = mulesoftMonitoringHost,
+  prefix = "mulesoft.monitoring",
 ) {
-  return defineOperation({
-    name: `mulesoft.monitoring.${name}`,
-    contractMajor: 1,
-    description,
-    requirements: { apiHosts: [mulesoftMonitoringHost], connection: true },
-    options: empty,
-    input,
-    output: result,
-    example,
-    errors,
-    async run({ upstream, input }) {
-      const response = await upstream.request({
-        method: "GET",
-        host: mulesoftMonitoringHost,
-        path: path(input),
-        headers: [["accept", "application/json"]],
-      });
-      const body = await readProviderJson(response, "MuleSoft");
-      const parsed = result.safeParse(body);
-      if (!parsed.success) throw invalid();
-      return parsed.data as z.input<O>;
-    },
-  });
-}
-export const mulesoftMonitoringOperations = [
-  discovery(
-    "metrics.list",
-    empty,
-    z.array(shape),
-    () => "/metric_types",
-    {},
-    "List registered Monitoring metric namespaces without querying private metric rows.",
-  ),
-  discovery(
-    "metrics.describe",
-    z.strictObject({ metricName: segment }),
-    descriptor,
-    (value) => `/metric_types/${encodeURIComponent(value.metricName)}:describe`,
-    { metricName: "mulesoft.api.summary" },
-    "Describe a registered metric namespace before selecting its dimensions and measurements.",
-  ),
-  defineOperation({
-    name: "mulesoft.monitoring.metrics.query",
-    contractMajor: 1,
-    description:
-      "Query one bounded AMQL aggregate time-series page with required business-group/environment/time filters, safe identifiers and native scalar rows. No arbitrary query text or client-IP dimensions.",
-    requirements: { apiHosts: [mulesoftMonitoringHost], connection: true },
-    options: empty,
-    input,
-    output: z.object({
-      httpStatus: z.number().int(),
-      query: z.string(),
-      data: searchWire.shape.data,
-      nextOffset: z.number().int().nullable(),
-      hasMore: z.boolean().nullable(),
+  function discovery<I extends z.ZodType, O extends z.ZodType>(
+    name: string,
+    input: I,
+    result: O,
+    path: (value: z.output<I>) => string,
+    example: z.JSONType,
+    description: string,
+  ) {
+    return defineOperation({
+      name: `${prefix}.${name}`,
+      contractMajor: 1,
+      description,
+      requirements: { apiHosts: [baseHost], connection: true },
+      options: empty,
+      input,
+      output: result,
+      example,
+      errors,
+      async run({ upstream, input }) {
+        const response = await upstream.request({
+          method: "GET",
+          host: baseHost,
+          path: path(input),
+          headers: [["accept", "application/json"]],
+        });
+        const body = await readProviderJson(response, "MuleSoft");
+        const parsed = result.safeParse(body);
+        if (!parsed.success) throw invalid();
+        return parsed.data as z.input<O>;
+      },
+    });
+  }
+  return [
+    discovery(
+      "metrics.list",
+      empty,
+      z.array(shape),
+      () => "/metric_types",
+      {},
+      "List registered Monitoring metric namespaces without querying private metric rows.",
+    ),
+    discovery(
+      "metrics.describe",
+      z.strictObject({ metricName: segment }),
+      descriptor,
+      (value) => `/metric_types/${encodeURIComponent(value.metricName)}:describe`,
+      { metricName: "mulesoft.api.summary" },
+      "Describe a registered metric namespace before selecting its dimensions and measurements.",
+    ),
+    defineOperation({
+      name: `${prefix}.metrics.query`,
+      contractMajor: 1,
+      description:
+        "Query one bounded AMQL aggregate time-series page with required business-group/environment/time filters, safe identifiers and native scalar rows. No arbitrary query text or client-IP dimensions.",
+      requirements: { apiHosts: [baseHost], connection: true },
+      options: empty,
+      input,
+      output: z.object({
+        httpStatus: z.number().int(),
+        query: z.string(),
+        data: searchWire.shape.data,
+        nextOffset: z.number().int().nullable(),
+        hasMore: z.boolean().nullable(),
+      }),
+      example: {
+        organizationId: "business-group-id",
+        environmentId: "environment-id",
+        metric: "mulesoft.app.inbound",
+        startTime: 1767225600000,
+        endTime: 1767229200000,
+      },
+      errors,
+      async run({ upstream, input }) {
+        const query = build(input);
+        const response = await upstream.request({
+          method: "POST",
+          host: baseHost,
+          path: `/metrics:search?${new URLSearchParams({ limit: String(input.limit), offset: String(input.offset) })}`,
+          headers: [
+            ["accept", "application/json"],
+            ["content-type", "application/json"],
+          ],
+          body: JSON.stringify({ query }),
+        });
+        const body = await readProviderJson(response, "MuleSoft");
+        const parsed = searchWire.safeParse(body);
+        if (!parsed.success || parsed.data.data.length > input.limit) throw invalid();
+        const next = continuation(parsed.data.metadata?.pagination?.next, baseHost);
+        if (next !== null && next <= input.offset) throw invalid();
+        return {
+          httpStatus: response.status,
+          query,
+          data: parsed.data.data,
+          nextOffset: next,
+          hasMore: parsed.data.metadata?.pagination ? next !== null : null,
+        };
+      },
     }),
-    example: {
-      organizationId: "business-group-id",
-      environmentId: "environment-id",
-      metric: "mulesoft.app.inbound",
-      startTime: 1767225600000,
-      endTime: 1767229200000,
-    },
-    errors,
-    async run({ upstream, input }) {
-      const query = build(input);
-      const response = await upstream.request({
-        method: "POST",
-        host: mulesoftMonitoringHost,
-        path: `/metrics:search?${new URLSearchParams({ limit: String(input.limit), offset: String(input.offset) })}`,
-        headers: [
-          ["accept", "application/json"],
-          ["content-type", "application/json"],
-        ],
-        body: JSON.stringify({ query }),
-      });
-      const body = await readProviderJson(response, "MuleSoft");
-      const parsed = searchWire.safeParse(body);
-      if (!parsed.success || parsed.data.data.length > input.limit) throw invalid();
-      const next = continuation(parsed.data.metadata?.pagination?.next);
-      if (next !== null && next <= input.offset) throw invalid();
-      return {
-        httpStatus: response.status,
-        query,
-        data: parsed.data.data,
-        nextOffset: next,
-        hasMore: parsed.data.metadata?.pagination ? next !== null : null,
-      };
-    },
-  }),
-];
+  ];
+}
+export const mulesoftMonitoringOperations = mulesoftMetricsOperations();

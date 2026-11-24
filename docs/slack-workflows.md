@@ -167,3 +167,99 @@ An operator can explicitly map a known modal field from `view.state.values` into
 Use `slack-actions` when a dedicated Block Kit receiver should include the selected actions.
 Applications that need to open another modal using a trigger, validate form fields immediately or return suggestions need a callback backend that handles those responses directly.
 [Slack shortcuts payloads](https://docs.slack.dev/reference/interaction-payloads/shortcuts-interaction-payload/) and [view submissions and close notifications](https://docs.slack.dev/reference/interaction-payloads/view-interactions-payload/).
+
+## Export a Slack List with a matching job handle
+
+Install `slack.slack-lists.download.start` and `slack.slack-lists.download.get` on a compatible bearer definition allowing only `https://slack.com/api` for these steps.
+Grant `lists:read` explicitly for the bot/user connection; Lists require a paid Slack plan.
+The [start reference](https://docs.slack.dev/reference/methods/slackLists.download.start/) publishes Tier 2, while the [get reference](https://docs.slack.dev/reference/methods/slackLists.download.get/) publishes Tier 4.
+These are provider tiers, not an unlimited-throughput guarantee or a promise that a job will finish in a fixed time.
+
+```ts
+const started = await service.capability<{
+  handle: {
+    list_id: string; job_id: string; format: "csv" | "json";
+    include_archived: boolean; include_threads: boolean; include_attachments: boolean;
+  };
+}>("workspace-chat", "slack.slack-lists.download.start", {
+  list_id: listId,
+  format: "json",
+  include_archived: false,
+  include_threads: true,
+  include_attachments: true,
+});
+
+const exported = await service.capability<{
+  handle: typeof started.handle; status: string; ready: boolean; download_url?: string;
+}>("workspace-chat", "slack.slack-lists.download.get", { handle: started.handle });
+```
+
+Keep the entire returned handle and pass it unchanged to get.
+It contains the confirmed job ID and all format/inclusion choices, with explicit defaults, so a caller cannot accidentally override a flag beside the handle.
+The public handle is not an authenticated or tamper-proof token; Slack remains responsible for validating the job and matching request parameters.
+CSV is the default and rejects enabled thread/attachment flags; those flags are supported only for JSON exports.
+JSON is the documented complete hierarchical format, and enabling attachment metadata can include access paths inside the exported artifact.
+The package never downloads or parses that artifact.
+
+`status` remains Slack's native string, including future statuses; `ready` is true only for documented `COMPLETED` with a valid HTTPS download URL.
+Other statuses remain visible with `ready: false`, and a completed response lacking a usable URL fails rather than pretending an artifact is available.
+Get returns `download_url` only as untrusted provider metadata.
+Slack's published example uses `files.com`, which does not establish a real Slack-owned download destination or its authentication requirements.
+No request follows that URL, no bearer is forwarded to it, and no additional host is added to the definition.
+Independently verify a real destination, literal path and authentication protocol before implementing a downloader; this guide supplies no generic authenticated URL proxy.
+Treat returned export links as potentially sensitive access data and avoid indiscriminate logging.
+
+Each step makes exactly one Web API request with no automatic polling, wait or replay.
+On later get failures, `confirmedResource: { kind: "slack-list-export", id: jobId }` preserves the known job ID, including on HTTP429 with a validated Retry-After.
+A start response that includes a usable job ID preserves it even when another part of the response reports failure.
+If start times out before a handle is confirmed, the outcome may be unknown; do not automatically start another export.
+The Data App owns pacing, persisted handles, status presentation and recovery.
+
+## Add or update a remote report reference
+
+Install `slack.files.remote.add` and/or `slack.files.remote.update` on the fixed Web API bearer definition, explicitly authorize `remote_files:write`, and configure the bot connection as required by Slack.
+Remote files exist across the workspace or Enterprise organisation; they are not individual-user file uploads.
+These adapters require operator options that constrain report destinations and IDs:
+
+```json
+{
+  "allowedOrigins": ["https://reports.example.com"],
+  "externalIdPrefix": "report:"
+}
+```
+
+`external_url` is payload data, never an outbound transport destination.
+Only HTTPS URLs without embedded username/password and with an exact allowed origin are accepted.
+No remote report URL is fetched or receives Slack credentials.
+The external ID must use the configured prefix.
+The required explicit external ID, URL and title select the report; update changes that selected report's metadata and cannot rename its external ID or Slack file ID.
+Callers cannot substitute a `file`, token, host or header.
+
+```ts
+const reference = await service.capability<{
+  ok: true; file: { id: string; external_id: string; title?: string; has_rich_preview?: boolean };
+}>("workspace-chat", "slack.files.remote.add", {
+  external_id: "report:monthly-revenue",
+  external_url: "https://reports.example.com/monthly-revenue",
+  title: "Monthly revenue",
+  search_text: "Monthly revenue by region, plan and sales channel",
+});
+```
+
+[Remote add](https://docs.slack.dev/reference/methods/files.remote.add/) is an upsert: adding an existing external ID can update its existing reference.
+Neither add nor [update](https://docs.slack.dev/reference/methods/files.remote.update/) shares to a channel or sends a message.
+Use the separately selected `slack.files.remote.share` operation when sharing is intended and authorised.
+Both methods publish Tier 2 limits and can fail for token type, scope, membership or provider processing constraints; no scopes are added automatically.
+
+Optional `search_text` is encoded as an uploaded UTF8 text file in `indexable_file_contents`, bounded to 64 KiB of actual UTF8 bytes.
+Optional `preview_image` accepts `{ "encoding": "base64", "data": "..." }` for a PNG up to 1 MiB decoded, with dimensions from Slack's documented minimum 800 by 400 through the local maximum 4096 by 4096.
+JPEG and other formats are outside this adapter's bounded preview contract even where the provider accepts them natively.
+The adapter sends multipart file parts directly to the same fixed `files.remote.add` or `files.remote.update` endpoint; it does not allocate an external upload URL or fetch an image URL.
+Without either file part it sends ordinary documented form fields.
+Local bounds are not Slack plan allowances or provider maximum-file-size claims.
+
+Slack processes preview images asynchronously and can return `has_rich_preview: false` after a successful call.
+The result retains the provider's optional preview flags without claiming preview processing or sharing has completed.
+It returns only the confirmed Slack file ID/external ID and selected title/mode/preview metadata, omitting `url_private`, external URLs, thumbnails, shares and arbitrary response fields.
+If the file ID is confirmed but the rest of the response is unusable, the error preserves `confirmedResource: { kind: "slack-file", id }`.
+No failure automatically replays add/update; inspect the known ID or existing external reference before deciding on recovery.

@@ -1,0 +1,20 @@
+{
+  "id": "recurly-eu",
+  "name": "Recurly-Eu reporting",
+  "description": "Read-only named subscription/invoice reporting using a sealed site API key. The provider key itself may grant broader native access.",
+  "definition": {
+    "displayName": "Recurly-Eu",
+    "ownership": "shared",
+    "apiHosts": ["https://v3.eu.recurly.com"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "basic-api-key"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

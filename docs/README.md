@@ -121,6 +121,11 @@ These documents specify the current service contract.
 | [OpenFEMA](openfema.md) | Read disaster declarations and public assistance project records. |
 | [Amazon DynamoDB](aws-dynamodb.md) | Read selected attributes and query an approved table partition. |
 | [Amazon CloudWatch Logs](aws-cloudwatch-logs.md) | Read selected event fields in approved log groups and streams. |
+| [Azure OpenAI](azure-openai.md) | Run Responses and embeddings against approved Azure deployments. |
+| [Amazon Bedrock](bedrock.md) | Converse with a selected model and count prompt tokens. |
+| [Square](square.md) | Read catalog, order, payment and refund reporting. |
+| [Chargebee](chargebee.md) | Read subscription billing, invoices and credit notes. |
+| [Recurly](recurly.md) | Page through subscription and invoice updates. |
 | [Operator console](console.md) | Optional two-tab UI, shared operator transport and failure states. |
 | [Metrics](metrics.md) | Minute counts, merged histograms, freshness, boundedness and loss semantics. |
 | [Routing](routing.md) | Native request forwarding, streaming and destination checks. |

@@ -807,6 +807,41 @@
       "description": "Read selected event fields in approved log groups and streams."
     },
     {
+      "id": "azure-openai",
+      "title": "Azure OpenAI",
+      "path": "docs/azure-openai.md",
+      "kind": "Guide",
+      "description": "Run Responses and embeddings against approved Azure deployments."
+    },
+    {
+      "id": "bedrock",
+      "title": "Amazon Bedrock",
+      "path": "docs/bedrock.md",
+      "kind": "Guide",
+      "description": "Converse with a selected model and count prompt tokens."
+    },
+    {
+      "id": "square",
+      "title": "Square",
+      "path": "docs/square.md",
+      "kind": "Guide",
+      "description": "Read catalog, order, payment and refund reporting."
+    },
+    {
+      "id": "chargebee",
+      "title": "Chargebee",
+      "path": "docs/chargebee.md",
+      "kind": "Guide",
+      "description": "Read subscription billing, invoices and credit notes."
+    },
+    {
+      "id": "recurly",
+      "title": "Recurly",
+      "path": "docs/recurly.md",
+      "kind": "Guide",
+      "description": "Page through subscription and invoice updates."
+    },
+    {
       "id": "routing",
       "title": "Routing",
       "path": "docs/routing.md",

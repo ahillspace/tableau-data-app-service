@@ -390,6 +390,30 @@
       "methods": ["files.getUploadURLExternal", "files.completeUploadExternal"],
       "transfer": "POST approved bytes to the Slack-issued files.slack.com upload URL without the connection bearer.",
       "source": "https://docs.slack.dev/messaging/working-with-files/"
+    },
+    {
+      "operation": "slack.slack-lists.download.start",
+      "methods": ["slackLists.download.start"],
+      "transfer": "Returns a confirmed job handle carrying format and all inclusion flags. Paid-plan Lists; no automatic polling or replay.",
+      "source": "https://docs.slack.dev/reference/methods/slackLists.download.start/"
+    },
+    {
+      "operation": "slack.slack-lists.download.get",
+      "methods": ["slackLists.download.get"],
+      "transfer": "Uses the unchanged handle for status and untrusted download-URL metadata only. No download bytes or credential forwarding.",
+      "source": "https://docs.slack.dev/reference/methods/slackLists.download.get/"
+    },
+    {
+      "operation": "slack.files.remote.add",
+      "methods": ["files.remote.add"],
+      "transfer": "Upserts an operator-origin/prefix-bound report reference, with optional bounded multipart search text/PNG; no remote fetch or channel sharing.",
+      "source": "https://docs.slack.dev/reference/methods/files.remote.add/"
+    },
+    {
+      "operation": "slack.files.remote.update",
+      "methods": ["files.remote.update"],
+      "transfer": "Updates the explicit external reference without changing its identity; optional bounded multipart search text/PNG; no remote fetch or sharing.",
+      "source": "https://docs.slack.dev/reference/methods/files.remote.update/"
     }
   ]
 }

@@ -5,6 +5,7 @@ import { API_MAJOR, defineOperation, type ProviderPackage } from "../provider.ts
 import { slackAnalyticsExport } from "./analytics.ts";
 import { slackEnterpriseOperations } from "./enterprise.ts";
 import reference from "./index-data.json" with { type: "json" };
+import { slackReportOperations } from "./reports.ts";
 import { slackReportUpload } from "./upload.ts";
 import { slackIncomingWebhook } from "./webhook.ts";
 
@@ -102,6 +103,13 @@ export function slackOperationName(method: string): string {
 /** Classification describes only named operations; native provider routing remains independent. */
 export function slackMethodCoverage(method: Method): { supported: boolean; reason: string } {
   if (method.deprecated) return { supported: false, reason: "deprecated" };
+  if (Object.hasOwn(slackReportOperations, method.name))
+    return {
+      supported: true,
+      reason: method.name.startsWith("slackLists.")
+        ? "typed-export-job-metadata-no-download"
+        : "bounded-remote-report-reference",
+    };
   if (method.name === "admin.analytics.getFile")
     return { supported: true, reason: "bounded-gzip-jsonl-export" };
   if (method.name === "admin.users.unsupportedVersions.export")
@@ -134,10 +142,7 @@ export function slackMethodCoverage(method: Method): { supported: boolean; reaso
   if (
     /^files\.(?:upload|getUploadURLExternal|completeUploadExternal)$/.test(method.name) ||
     method.name.startsWith("rtm.") ||
-    method.name === "users.setPhoto" ||
-    method.name === "files.remote.add" ||
-    method.name === "files.remote.update" ||
-    method.name.startsWith("slackLists.download.")
+    method.name === "users.setPhoto"
   )
     return { supported: false, reason: "special-transport-or-external-session" };
   if (!/^(GET|POST)$/.test(method.httpMethod ?? ""))
@@ -277,8 +282,10 @@ export const slackProvider: ProviderPackage = {
   operations: [
     ...reference.methods
       .filter((method) => slackMethodCoverage(method).supported)
-      .map((method) =>
-        method.name === "admin.analytics.getFile" ? slackAnalyticsExport : operation(method),
+      .map(
+        (method) =>
+          slackReportOperations[method.name] ??
+          (method.name === "admin.analytics.getFile" ? slackAnalyticsExport : operation(method)),
       ),
     ...slackEnterpriseOperations,
     slackIncomingWebhook,

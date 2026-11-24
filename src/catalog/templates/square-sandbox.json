@@ -1,0 +1,20 @@
+{
+  "id": "square-sandbox",
+  "name": "Square-Sandbox reporting",
+  "description": "Read-only reporting with an operator-supplied sealed API credential.",
+  "definition": {
+    "displayName": "Square-Sandbox",
+    "ownership": "shared",
+    "apiHosts": ["https://connect.squareupsandbox.com"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

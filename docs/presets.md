@@ -47,7 +47,7 @@ The same commands work before the operator creates a connection definition.
 | Linear | [GraphQL projects, teams, cycles and issues](linear.md) |
 | Claude API | [Messages, structured output and asynchronous batches](anthropic.md) |
 | OpenAI API | [Responses, Codex models and embeddings](openai.md) |
-| MuleSoft | [Exchange assets, Anypoint inventory and API gateway credentials](mulesoft.md) |
+| MuleSoft | [Exchange, US and EU runtime inventory and API gateway credentials](mulesoft.md) |
 | Salesforce | [sObject metadata, SOQL and record changes](salesforce.md) |
 | Airtable | [Base metadata and record operations](airtable.md) |
 | Notion | [Data sources, pages and blocks](notion.md) |
@@ -120,6 +120,11 @@ The same commands work before the operator creates a connection definition.
 | Prometheus | [Instant and range metric queries](prometheus.md) |
 | Amazon DynamoDB | [Partition queries and projected items](aws-dynamodb.md) |
 | Amazon CloudWatch Logs | [Filtered and projected log events](aws-cloudwatch-logs.md) |
+| Azure OpenAI | [Deployment-bound Responses and embeddings](azure-openai.md) |
+| Amazon Bedrock | [Regional model inference and token counts](bedrock.md) |
+| Square | [Locations, catalog, orders, payments and refunds](square.md) |
+| Chargebee | [Customers, subscriptions, invoices and credit notes](chargebee.md) |
+| Recurly | [Subscription and invoice updates](recurly.md) |
 | Amazon Athena | [Existing query executions and results](aws-athena.md) |
 | AWS Cost Explorer | [Account costs, dimensions and forecasts](aws-cost-explorer.md) |
 | Crossref | [DOI records and research works](crossref.md) |

@@ -1,0 +1,47 @@
+{
+  "id": "azure-openai-entra",
+  "name": "Azure OpenAI service principal",
+  "description": "Set the Microsoft Entra tenant, application client ID and exact Azure OpenAI resource base. Grant inference access through Azure RBAC.",
+  "definition": {
+    "displayName": "Azure OpenAI service principal",
+    "ownership": "shared",
+    "apiHosts": ["https://resource.invalid/openai/v1"],
+    "authentication": {
+      "method": "client_credentials",
+      "tokenEndpoint": "https://login.microsoftonline.com/YOUR_TENANT_ID/oauth2/v2.0/token",
+      "clientAuthentication": {
+        "method": "client_secret_post",
+        "clientId": "YOUR_APPLICATION_CLIENT_ID"
+      },
+      "scopeParameter": {
+        "name": "scope",
+        "separator": " "
+      },
+      "response": {
+        "format": "json",
+        "rules": {
+          "successStatuses": [200],
+          "rejectedGrant": [
+            {
+              "path": ["error"],
+              "equals": "invalid_grant"
+            }
+          ]
+        },
+        "mapping": {
+          "accessToken": ["access_token"],
+          "expiresIn": ["expires_in"],
+          "scope": ["scope"],
+          "scopeSeparator": " "
+        }
+      }
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": ["https://ai.azure.com/.default"],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

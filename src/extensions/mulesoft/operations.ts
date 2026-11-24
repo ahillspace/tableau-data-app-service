@@ -2,7 +2,9 @@ import { z } from "zod";
 import { ServiceError } from "../../platform/errors.ts";
 import { readProviderJson, readProviderJsonBody } from "../http-json.ts";
 import { API_MAJOR, defineOperation, type ProviderPackage } from "../provider.ts";
-import { mulesoftMonitoringOperations } from "./monitoring.ts";
+import { mulesoftMetricsOperations, mulesoftMonitoringOperations } from "./monitoring.ts";
+import { mulesoftEuRestOperations } from "./regions.ts";
+import { mulesoftRuntimeOperations } from "./runtime.ts";
 
 const graphHost = "https://anypoint.mulesoft.com/graph/api/v2";
 const accountsHost = "https://anypoint.mulesoft.com/accounts/api";
@@ -170,248 +172,258 @@ function rest<I extends z.ZodType, O extends z.ZodType>(
   });
 }
 
-export const mulesoftProvider: ProviderPackage = {
-  id: "mulesoft",
-  version: "1.0.0",
-  apiMajor: API_MAJOR,
-  operations: [
-    ...mulesoftMonitoringOperations,
-    rest(
-      "cloudhub.applications.get",
-      cloudHost,
-      z.strictObject({ organizationId: segment, environmentId: segment, domain: segment }),
+const originalOperations = [
+  ...mulesoftMonitoringOperations,
+  rest(
+    "cloudhub.applications.get",
+    cloudHost,
+    z.strictObject({ organizationId: segment, environmentId: segment, domain: segment }),
+    z.object({
+      id: z.string().optional(),
+      domain: z.string(),
+      status: z.string(),
+      fullDomain: z.string().optional(),
+      lastUpdateTime: z.number().optional(),
+      muleVersion: z.union([z.string(), z.object({ version: z.string() })]).optional(),
+      workers: z.union([z.number(), z.object({ amount: z.number().optional() })]).optional(),
+      workerType: z.string().optional(),
+      region: z.string().optional(),
+    }),
+    (input) => ({
+      path: `/applications/${encodeURIComponent(input.domain)}`,
+      headers: [
+        ["X-ANYPNT-ORG-ID", input.organizationId],
+        ["X-ANYPNT-ENV-ID", input.environmentId],
+      ],
+    }),
+    { organizationId: "org-id", environmentId: "env-id", domain: "example-app" },
+    "Read projected CloudHub 1.0 app/runtime status metadata with Read Applications authority; exclude properties, package, owner and network configuration.",
+  ),
+  rest(
+    "cloudhub.schedules.list",
+    cloudHost,
+    z.strictObject({ organizationId: segment, environmentId: segment, domain: segment }),
+    z.array(
       z.object({
-        id: z.string().optional(),
+        id: z.string(),
+        flow: z.string().optional(),
+        name: z.string().optional(),
+        enabled: z.boolean().optional(),
+        status: z.string().optional(),
+        lastRun: z.string().nullable().optional(),
+        schedule: z
+          .object({
+            timeUnit: z.string().optional(),
+            period: z.number().optional(),
+            cronExpression: z.string().optional(),
+            timeZone: z.string().optional(),
+          })
+          .optional(),
+      }),
+    ),
+    (input) => ({
+      path: `/applications/${encodeURIComponent(input.domain)}/schedules`,
+      headers: [
+        ["X-ANYPNT-ORG-ID", input.organizationId],
+        ["X-ANYPNT-ENV-ID", input.environmentId],
+      ],
+    }),
+    { organizationId: "org-id", environmentId: "env-id", domain: "example-app" },
+    "Read CloudHub 1.0 scheduler metadata without execution URLs or running/changing jobs; not CloudHub 2.0 schedules.",
+  ),
+  rest(
+    "apis.get",
+    apisHost,
+    z.strictObject({
+      organizationId: segment,
+      environmentId: segment,
+      environmentApiId: segment,
+    }),
+    z.object({
+      apiId: z.number().optional(),
+      organizationId: z.string(),
+      environmentId: z.string(),
+      instanceLabel: z.string().nullable().optional(),
+      autodiscoveryInstanceName: z.string().nullable().optional(),
+      assetVersion: z.string().nullable().optional(),
+      productVersion: z.string().nullable().optional(),
+      deprecated: z.boolean().optional(),
+      lastActiveDate: z.string().nullable().optional(),
+      endpoint: z
+        .object({
+          id: z.number().optional(),
+          type: z.string().optional(),
+          deploymentType: z.string().optional(),
+        })
+        .optional(),
+      deployment: z
+        .object({
+          id: z.number().optional(),
+          applicationName: z.string().nullable().optional(),
+          gatewayVersion: z.string().nullable().optional(),
+          type: z.string().optional(),
+        })
+        .optional(),
+    }),
+    ({ organizationId, environmentId, environmentApiId }) => ({
+      path: `/organizations/${encodeURIComponent(organizationId)}/environments/${encodeURIComponent(environmentId)}/apis/${encodeURIComponent(environmentApiId)}`,
+    }),
+    { organizationId: "org-id", environmentId: "env-id", environmentApiId: "1" },
+    "Read one API Manager environment instance's projected version/status/runtime metadata; View APIs Configuration is required, and endpoint/configuration secrets are omitted.",
+  ),
+
+  graph(
+    "assets.search",
+    z.strictObject({
+      ...paging,
+      searchTerm: text.optional(),
+      organizationIds: z.array(segment).max(50).optional(),
+      types: z
+        .array(z.string().regex(/^[a-z0-9-]+$/))
+        .max(20)
+        .optional(),
+      latestVersionsOnly: z.boolean().default(true),
+      public: z.boolean().optional(),
+    }),
+    "query TdasExchangeSearch($searchTerm: String, $organizationIds: [String], $types: [String], $offset: Int!, $limit: Int!, $latestVersionsOnly: Boolean!, $public: Boolean) { assets(searchTerm: $searchTerm, organizationIds: $organizationIds, types: $types, offset: $offset, limit: $limit, latestVersionsOnly: $latestVersionsOnly, public: $public) { groupId assetId version name description type status } }",
+    { searchTerm: "orders", offset: 0, limit: 20 },
+    "Search one Exchange Graph v2 asset page. Requires Exchange Viewer for private assets; offset is explicit.",
+  ),
+  graph(
+    "assets.get",
+    z.strictObject({ groupId: segment, assetId: segment, version: segment }),
+    "query TdasExchangeAsset($groupId: String!, $assetId: String!, $version: String!) { asset(groupId: $groupId, assetId: $assetId, version: $version) { groupId assetId version name description type status } }",
+    { groupId: "group-id", assetId: "asset-id", version: "1.0.0" },
+    "Read metadata for one exact Exchange asset version.",
+  ),
+  graph(
+    "assets.versions",
+    z.strictObject({ groupId: segment, assetId: segment }),
+    "query TdasExchangeVersions($groupId: String!, $assetId: String!) { asset(groupId: $groupId, assetId: $assetId) { groupId assetId otherVersions { version } } }",
+    { groupId: "group-id", assetId: "asset-id" },
+    "Read documented otherVersions metadata for an Exchange asset; no invented pagination.",
+  ),
+  rest(
+    "organizations.get",
+    accountsHost,
+    z.strictObject({ organizationId: segment }),
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      subOrganizationIds: z.array(z.string()).optional(),
+    }),
+    (input) => ({ path: `/organizations/${encodeURIComponent(input.organizationId)}` }),
+    { organizationId: "org-id" },
+    "Read selected organization identity fields. Requires View Organization for the business group; excludes account and credential metadata.",
+  ),
+  rest(
+    "environments.list",
+    accountsHost,
+    z.strictObject({
+      organizationId: segment,
+      ...paging,
+      name: text.optional(),
+      search: text.optional(),
+      isProduction: z.boolean().optional(),
+      type: z.enum(["production", "sandbox", "design"]).optional(),
+    }),
+    z.object({
+      data: z.array(
+        z.object({
+          id: z.string(),
+          organizationId: z.string(),
+          name: z.string(),
+          isProduction: z.boolean(),
+          type: z.string(),
+        }),
+      ),
+      total: z.number().int().nonnegative(),
+    }),
+    ({ organizationId, ...query }) => ({
+      path: `/organizations/${encodeURIComponent(organizationId)}/environments`,
+      query,
+    }),
+    { organizationId: "org-id", limit: 20 },
+    "Read one environment page. Requires the relevant View Environment permission; selected fields exclude environment client IDs.",
+  ),
+  rest(
+    "apis.list",
+    apisHost,
+    z.strictObject({
+      organizationId: segment,
+      environmentId: segment,
+      ...paging,
+      query: text.optional(),
+      instanceLabel: text.optional(),
+      productVersion: text.optional(),
+      family: z.enum(["api", "agentic", "llm"]).optional(),
+      sort: z.enum(["id", "name", "createdDate", "updatedDate"]).optional(),
+      ascending: z.boolean().optional(),
+    }),
+    z.object({
+      total: z.number().int().nonnegative(),
+      assets: z.array(
+        z.object({
+          id: z.number().int(),
+          name: z.string(),
+          groupId: z.string().nullable().optional(),
+          assetId: z.string().nullable().optional(),
+          apis: z.array(
+            z.object({
+              id: z.number().int(),
+              environmentId: z.string(),
+              instanceLabel: z.string().nullable().optional(),
+              assetVersion: z.string().nullable().optional(),
+              productVersion: z.string().nullable().optional(),
+            }),
+          ),
+        }),
+      ),
+    }),
+    ({ organizationId, environmentId, ...query }) => ({
+      path: `/organizations/${encodeURIComponent(organizationId)}/environments/${encodeURIComponent(environmentId)}/apis`,
+      query,
+    }),
+    { organizationId: "org-id", environmentId: "env-id", limit: 20 },
+    "Read one API Manager asset page with nested instances. Requires View APIs Configuration; offset/limit count assets, not instances.",
+  ),
+  rest(
+    "cloudhub.applications.list",
+    cloudHost,
+    z.strictObject({ organizationId: segment, environmentId: segment }),
+    z.array(
+      z.object({
         domain: z.string(),
         status: z.string(),
         fullDomain: z.string().optional(),
         lastUpdateTime: z.number().optional(),
         muleVersion: z.union([z.string(), z.object({ version: z.string() })]).optional(),
-        workers: z.union([z.number(), z.object({ amount: z.number().optional() })]).optional(),
-        workerType: z.string().optional(),
-        region: z.string().optional(),
       }),
-      (input) => ({
-        path: `/applications/${encodeURIComponent(input.domain)}`,
-        headers: [
-          ["X-ANYPNT-ORG-ID", input.organizationId],
-          ["X-ANYPNT-ENV-ID", input.environmentId],
-        ],
-      }),
-      { organizationId: "org-id", environmentId: "env-id", domain: "example-app" },
-      "Read projected CloudHub 1.0 app/runtime status metadata with Read Applications authority; exclude properties, package, owner and network configuration.",
     ),
-    rest(
-      "cloudhub.schedules.list",
-      cloudHost,
-      z.strictObject({ organizationId: segment, environmentId: segment, domain: segment }),
-      z.array(
-        z.object({
-          id: z.string(),
-          flow: z.string().optional(),
-          name: z.string().optional(),
-          enabled: z.boolean().optional(),
-          status: z.string().optional(),
-          lastRun: z.string().nullable().optional(),
-          schedule: z
-            .object({
-              timeUnit: z.string().optional(),
-              period: z.number().optional(),
-              cronExpression: z.string().optional(),
-              timeZone: z.string().optional(),
-            })
-            .optional(),
-        }),
-      ),
-      (input) => ({
-        path: `/applications/${encodeURIComponent(input.domain)}/schedules`,
-        headers: [
-          ["X-ANYPNT-ORG-ID", input.organizationId],
-          ["X-ANYPNT-ENV-ID", input.environmentId],
-        ],
-      }),
-      { organizationId: "org-id", environmentId: "env-id", domain: "example-app" },
-      "Read CloudHub 1.0 scheduler metadata without execution URLs or running/changing jobs; not CloudHub 2.0 schedules.",
+    (input) => ({
+      path: "/applications",
+      query: { retrieveStatistics: false, period: 3600000, intervalCount: 50 },
+      headers: [
+        ["X-ANYPNT-ORG-ID", input.organizationId],
+        ["X-ANYPNT-ENV-ID", input.environmentId],
+      ],
+    }),
+    { organizationId: "org-id", environmentId: "env-id" },
+    "Read CloudHub application identity/status inventory. Requires Read Applications in the environment; excludes application properties and credentials. Not CloudHub 2.0.",
+  ),
+];
+export const mulesoftProvider: ProviderPackage = {
+  id: "mulesoft",
+  version: "1.0.0",
+  apiMajor: API_MAJOR,
+  operations: [
+    ...originalOperations,
+    ...mulesoftEuRestOperations(originalOperations),
+    ...mulesoftMetricsOperations(
+      "https://eu1.anypoint.mulesoft.com/observability/api/v1",
+      "mulesoft.eu.monitoring",
     ),
-    rest(
-      "apis.get",
-      apisHost,
-      z.strictObject({
-        organizationId: segment,
-        environmentId: segment,
-        environmentApiId: segment,
-      }),
-      z.object({
-        apiId: z.number().optional(),
-        organizationId: z.string(),
-        environmentId: z.string(),
-        instanceLabel: z.string().nullable().optional(),
-        autodiscoveryInstanceName: z.string().nullable().optional(),
-        assetVersion: z.string().nullable().optional(),
-        productVersion: z.string().nullable().optional(),
-        deprecated: z.boolean().optional(),
-        lastActiveDate: z.string().nullable().optional(),
-        endpoint: z
-          .object({
-            id: z.number().optional(),
-            type: z.string().optional(),
-            deploymentType: z.string().optional(),
-          })
-          .optional(),
-        deployment: z
-          .object({
-            id: z.number().optional(),
-            applicationName: z.string().nullable().optional(),
-            gatewayVersion: z.string().nullable().optional(),
-            type: z.string().optional(),
-          })
-          .optional(),
-      }),
-      ({ organizationId, environmentId, environmentApiId }) => ({
-        path: `/organizations/${encodeURIComponent(organizationId)}/environments/${encodeURIComponent(environmentId)}/apis/${encodeURIComponent(environmentApiId)}`,
-      }),
-      { organizationId: "org-id", environmentId: "env-id", environmentApiId: "1" },
-      "Read one API Manager environment instance's projected version/status/runtime metadata; View APIs Configuration is required, and endpoint/configuration secrets are omitted.",
-    ),
-
-    graph(
-      "assets.search",
-      z.strictObject({
-        ...paging,
-        searchTerm: text.optional(),
-        organizationIds: z.array(segment).max(50).optional(),
-        types: z
-          .array(z.string().regex(/^[a-z0-9-]+$/))
-          .max(20)
-          .optional(),
-        latestVersionsOnly: z.boolean().default(true),
-        public: z.boolean().optional(),
-      }),
-      "query TdasExchangeSearch($searchTerm: String, $organizationIds: [String], $types: [String], $offset: Int!, $limit: Int!, $latestVersionsOnly: Boolean!, $public: Boolean) { assets(searchTerm: $searchTerm, organizationIds: $organizationIds, types: $types, offset: $offset, limit: $limit, latestVersionsOnly: $latestVersionsOnly, public: $public) { groupId assetId version name description type status } }",
-      { searchTerm: "orders", offset: 0, limit: 20 },
-      "Search one Exchange Graph v2 asset page. Requires Exchange Viewer for private assets; offset is explicit.",
-    ),
-    graph(
-      "assets.get",
-      z.strictObject({ groupId: segment, assetId: segment, version: segment }),
-      "query TdasExchangeAsset($groupId: String!, $assetId: String!, $version: String!) { asset(groupId: $groupId, assetId: $assetId, version: $version) { groupId assetId version name description type status } }",
-      { groupId: "group-id", assetId: "asset-id", version: "1.0.0" },
-      "Read metadata for one exact Exchange asset version.",
-    ),
-    graph(
-      "assets.versions",
-      z.strictObject({ groupId: segment, assetId: segment }),
-      "query TdasExchangeVersions($groupId: String!, $assetId: String!) { asset(groupId: $groupId, assetId: $assetId) { groupId assetId otherVersions { version } } }",
-      { groupId: "group-id", assetId: "asset-id" },
-      "Read documented otherVersions metadata for an Exchange asset; no invented pagination.",
-    ),
-    rest(
-      "organizations.get",
-      accountsHost,
-      z.strictObject({ organizationId: segment }),
-      z.object({
-        id: z.string(),
-        name: z.string(),
-        subOrganizationIds: z.array(z.string()).optional(),
-      }),
-      (input) => ({ path: `/organizations/${encodeURIComponent(input.organizationId)}` }),
-      { organizationId: "org-id" },
-      "Read selected organization identity fields. Requires View Organization for the business group; excludes account and credential metadata.",
-    ),
-    rest(
-      "environments.list",
-      accountsHost,
-      z.strictObject({
-        organizationId: segment,
-        ...paging,
-        name: text.optional(),
-        search: text.optional(),
-        isProduction: z.boolean().optional(),
-        type: z.enum(["production", "sandbox", "design"]).optional(),
-      }),
-      z.object({
-        data: z.array(
-          z.object({
-            id: z.string(),
-            organizationId: z.string(),
-            name: z.string(),
-            isProduction: z.boolean(),
-            type: z.string(),
-          }),
-        ),
-        total: z.number().int().nonnegative(),
-      }),
-      ({ organizationId, ...query }) => ({
-        path: `/organizations/${encodeURIComponent(organizationId)}/environments`,
-        query,
-      }),
-      { organizationId: "org-id", limit: 20 },
-      "Read one environment page. Requires the relevant View Environment permission; selected fields exclude environment client IDs.",
-    ),
-    rest(
-      "apis.list",
-      apisHost,
-      z.strictObject({
-        organizationId: segment,
-        environmentId: segment,
-        ...paging,
-        query: text.optional(),
-        instanceLabel: text.optional(),
-        productVersion: text.optional(),
-        family: z.enum(["api", "agentic", "llm"]).optional(),
-        sort: z.enum(["id", "name", "createdDate", "updatedDate"]).optional(),
-        ascending: z.boolean().optional(),
-      }),
-      z.object({
-        total: z.number().int().nonnegative(),
-        assets: z.array(
-          z.object({
-            id: z.number().int(),
-            name: z.string(),
-            groupId: z.string().nullable().optional(),
-            assetId: z.string().nullable().optional(),
-            apis: z.array(
-              z.object({
-                id: z.number().int(),
-                environmentId: z.string(),
-                instanceLabel: z.string().nullable().optional(),
-                assetVersion: z.string().nullable().optional(),
-                productVersion: z.string().nullable().optional(),
-              }),
-            ),
-          }),
-        ),
-      }),
-      ({ organizationId, environmentId, ...query }) => ({
-        path: `/organizations/${encodeURIComponent(organizationId)}/environments/${encodeURIComponent(environmentId)}/apis`,
-        query,
-      }),
-      { organizationId: "org-id", environmentId: "env-id", limit: 20 },
-      "Read one API Manager asset page with nested instances. Requires View APIs Configuration; offset/limit count assets, not instances.",
-    ),
-    rest(
-      "cloudhub.applications.list",
-      cloudHost,
-      z.strictObject({ organizationId: segment, environmentId: segment }),
-      z.array(
-        z.object({
-          domain: z.string(),
-          status: z.string(),
-          fullDomain: z.string().optional(),
-          lastUpdateTime: z.number().optional(),
-          muleVersion: z.union([z.string(), z.object({ version: z.string() })]).optional(),
-        }),
-      ),
-      (input) => ({
-        path: "/applications",
-        query: { retrieveStatistics: false, period: 3600000, intervalCount: 50 },
-        headers: [
-          ["X-ANYPNT-ORG-ID", input.organizationId],
-          ["X-ANYPNT-ENV-ID", input.environmentId],
-        ],
-      }),
-      { organizationId: "org-id", environmentId: "env-id" },
-      "Read CloudHub application identity/status inventory. Requires Read Applications in the environment; excludes application properties and credentials. Not CloudHub 2.0.",
-    ),
+    ...mulesoftRuntimeOperations(),
+    ...mulesoftRuntimeOperations("eu"),
   ],
 };

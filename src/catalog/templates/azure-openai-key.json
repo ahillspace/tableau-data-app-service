@@ -1,0 +1,20 @@
+{
+  "id": "azure-openai-key",
+  "name": "Azure OpenAI resource API key",
+  "description": "Replace the placeholder with the exact Azure resource origin and /openai/v1 base before sealing its API key.",
+  "definition": {
+    "displayName": "Azure OpenAI resource API key",
+    "ownership": "shared",
+    "apiHosts": ["https://resource.invalid/openai/v1"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

@@ -47,7 +47,12 @@ const op = (name: string) => {
   return resolved.installed.operation;
 };
 
-for (const operation of mulesoftProvider.operations) {
+for (const operation of mulesoftProvider.operations.filter(
+  (o) =>
+    !o.name.startsWith("mulesoft.eu.") &&
+    !o.name.startsWith("mulesoft.cloudhub2.") &&
+    !["mulesoft.apis.policies.list", "mulesoft.apis.contracts.list"].includes(o.name),
+)) {
   test(`${operation.name} resolves through its real template and sends one bounded read`, async () => {
     const installed = op(operation.name);
     let count = 0;

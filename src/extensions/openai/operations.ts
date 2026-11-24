@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { ServiceError } from "../../platform/errors.ts";
 import { API_MAJOR, type ProviderPackage } from "../provider.ts";
 import { batchOperations } from "./batches.ts";
 import {
@@ -12,24 +11,8 @@ import {
   responseId,
 } from "./inputs.ts";
 import { operation, request } from "./protocol.ts";
+import { embeddings, response, validateEmbeddings } from "./results.ts";
 
-const usage = z
-  .object({
-    input_tokens: z.number().int().nonnegative(),
-    output_tokens: z.number().int().nonnegative(),
-    total_tokens: z.number().int().nonnegative(),
-  })
-  .catchall(z.json());
-const response = z
-  .object({
-    id: z.string(),
-    object: z.literal("response"),
-    status: z.string(),
-    model: z.string(),
-    output: z.array(z.json()),
-    usage: usage.nullable().optional(),
-  })
-  .catchall(z.json());
 const modelOutput = z
   .object({
     id: z.string(),
@@ -38,18 +21,6 @@ const modelOutput = z
     owned_by: z.string(),
   })
   .catchall(z.json());
-const embeddings = z.object({
-  object: z.literal("list"),
-  model: z.string(),
-  data: z.array(
-    z.object({
-      object: z.literal("embedding"),
-      index: z.int().nonnegative(),
-      embedding: z.array(z.number()).min(1),
-    }),
-  ),
-  usage: z.object({ prompt_tokens: z.int().nonnegative(), total_tokens: z.int().nonnegative() }),
-});
 export const openaiProvider: ProviderPackage = {
   id: "openai",
   version: "1.0.0",
@@ -88,25 +59,12 @@ export const openaiProvider: ProviderPackage = {
         dimensions: 256,
       },
       async run(context, input, config) {
-        const result = embeddings.safeParse(
-          await request(context, config, "/embeddings", embeddingBody(input)),
-        );
-        const count = typeof input.input === "string" ? 1 : input.input.length;
-        if (result.success) {
-          const { data } = result.data;
-          const dimensions = input.dimensions ?? data[0]?.embedding.length;
-          if (
-            data.length === count &&
-            new Set(data.map((v) => v.index)).size === count &&
-            data.every((v) => v.index < count && v.embedding.length === dimensions)
-          )
-            return result.data;
-        }
-        throw new ServiceError(
-          502,
-          "openai-invalid-response",
-          "OpenAI returned an incomplete or inconsistent embedding result",
-          { upstream: "may-have-been-sent" },
+        const value = await request(context, config, "/embeddings", embeddingBody(input));
+        return validateEmbeddings(
+          value,
+          typeof input.input === "string" ? 1 : input.input.length,
+          input.dimensions,
+          "OpenAI",
         );
       },
     }),

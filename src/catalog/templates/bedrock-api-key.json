@@ -1,0 +1,20 @@
+{
+  "id": "bedrock-api-key",
+  "name": "Amazon Bedrock Runtime API key",
+  "description": "Use a sealed Bedrock API key for one regional Runtime endpoint. Inference and model availability depend on the credential and selected model.",
+  "definition": {
+    "displayName": "Amazon Bedrock Runtime",
+    "ownership": "shared",
+    "apiHosts": ["https://bedrock-runtime.us-east-1.amazonaws.com"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "id": "square",
+  "name": "Square reporting",
+  "description": "Read-only reporting with an operator-supplied sealed API credential.",
+  "definition": {
+    "displayName": "Square",
+    "ownership": "shared",
+    "apiHosts": ["https://connect.squareup.com"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}
