@@ -103,6 +103,19 @@ function operation(
       });
       const raw = await readProviderJson(response, "MicrosoftFabric");
       if (list) {
+        if (
+          raw &&
+          typeof raw === "object" &&
+          "continuationUri" in raw &&
+          raw.continuationUri &&
+          !("continuationToken" in raw && raw.continuationToken)
+        )
+          throw new ServiceError(
+            502,
+            "microsoft-fabric-invalid-response",
+            "Fabric omitted the token for its continuation",
+            { upstream: "may-have-been-sent" },
+          );
         const parsed = page.safeParse(raw);
         if (!parsed.success)
           throw new ServiceError(
@@ -140,7 +153,11 @@ function operation(
       const parsed = row.safeParse(raw);
       if (
         !parsed.success ||
-        parsed.data.id !== (name === "workspaces.get" ? options.workspaceId : options.lakehouseId)
+        parsed.data.id !==
+          (name === "workspaces.get" ? options.workspaceId : options.lakehouseId) ||
+        (name === "lakehouses.get" &&
+          "workspaceId" in parsed.data &&
+          parsed.data.workspaceId !== options.workspaceId)
       )
         throw new ServiceError(
           502,

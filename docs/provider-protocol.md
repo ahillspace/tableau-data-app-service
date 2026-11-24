@@ -122,13 +122,17 @@ The sealed bearer is scoped to the Domo datasets API base and its reported lifet
 [Domo authentication reference](https://raw.githubusercontent.com/DomoApps/domo-documentation-hub/master/openapi/platform/authentication.yaml)
 
 Static `aws-sigv4` placement selects a fixed service and region.
-Supported commercial endpoints are regional Athena, DynamoDB, CloudWatch Logs and Cost Explorer in `us-east-1`.
+Supported commercial endpoints are regional Athena, DynamoDB, Glue, Redshift Data API, CloudWatch Logs and Cost Explorer in `us-east-1`.
 Every signed request uses POST at the exact HTTPS origin root with a JSON object, the service's JSON protocol version and its matching `X-Amz-Target` action.
 The signer supplies the date, payload hash and authorization and includes the sealed session token for temporary credentials.
 Only the selected content type and target are accepted from the request headers.
 The request body limit is 1 MiB.
 Signed calls use the calling connection's keys and the configured region.
 [Credential setup and expiry](connections.md#secret-entry-and-ownership)
+
+Static `aws-bedrock-model` placement signs bounded JSON POST requests for Converse and CountTokens at one saved model and regional Bedrock Runtime endpoint.
+The credential signs the exact UTF-8 body and URI under the AWS service name `bedrock`.
+[Bedrock model and credential setup](bedrock.md)
 
 Static `aws-s3-read` placement signs GET or HEAD on exactly one virtual-hosted regional bucket.
 The object path preserves repeated slashes and literal UTF-8 keys, and the credential signs only supported read query parameters and request headers, including If-Match, Range and checksum mode.

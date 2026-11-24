@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { bedrockModelId, bedrockRegion } from "../../contracts/bedrock.ts";
 import { ServiceError } from "../../platform/errors.ts";
 import { readProviderJson } from "../http-json.ts";
 import {
@@ -8,20 +9,7 @@ import {
   type ProviderPackage,
 } from "../provider.ts";
 
-const binding = z.strictObject({
-  region: z.enum([
-    "us-east-1",
-    "us-east-2",
-    "us-west-2",
-    "eu-west-1",
-    "eu-central-1",
-    "ap-southeast-2",
-  ]),
-  modelId: z
-    .string()
-    .max(180)
-    .regex(/^[a-z0-9][a-z0-9.-]*(?::[0-9]+)?$/),
-});
+const binding = z.strictObject({ region: bedrockRegion, modelId: bedrockModelId });
 const prompts = z.strictObject({
   messages: z
     .array(
@@ -33,7 +21,7 @@ const prompts = z.strictObject({
 });
 const requirements = {
   authentication: ["static"] as const,
-  credentialPlacements: ["bearer"] as const,
+  credentialPlacements: ["bearer", "aws-bedrock-model"] as const,
   connection: true,
 };
 const errors = [

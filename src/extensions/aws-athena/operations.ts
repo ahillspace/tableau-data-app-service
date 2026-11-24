@@ -170,6 +170,7 @@ async function get(context: ProviderContext, id: string, o: z.output<typeof opti
   return parsed.data;
 }
 const requirements = {
+  awsJsonService: "athena" as const,
   authentication: ["static"] as const,
   credentialPlacements: ["aws-sigv4"] as const,
   connection: true,

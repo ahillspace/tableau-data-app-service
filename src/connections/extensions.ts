@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
+import { AWS_JSON_SERVICES } from "../contracts/operator.ts";
 import {
   API_MAJOR,
   authenticationMethods,
@@ -71,6 +72,7 @@ const packageId = /^[a-z][a-z0-9-]{0,62}$/;
 const packageVersion =
   /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 const requirementsSchema = z.strictObject({
+  awsJsonService: z.enum(AWS_JSON_SERVICES).optional(),
   credentialPlacements: z.array(z.enum(placementKinds)).min(1).optional(),
   authentication: z.array(z.enum(authenticationMethods)).min(1).optional(),
   ownership: z
@@ -113,6 +115,9 @@ function supportsDefinition(operation: ProviderOperation, definition: Definition
     (!requirements?.connection || definition.authentication.method !== "none") &&
     (!requirements?.authentication ||
       requirements.authentication.includes(definition.authentication.method)) &&
+    (!requirements?.awsJsonService ||
+      (definition.credentialPlacement.kind === "aws-sigv4" &&
+        definition.credentialPlacement.service === requirements.awsJsonService)) &&
     (!requirements?.credentialPlacements ||
       requirements.credentialPlacements.includes(definition.credentialPlacement.kind)) &&
     (!requirements?.ownership || requirements.ownership.includes(definition.ownership)) &&

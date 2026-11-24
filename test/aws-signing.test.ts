@@ -2,11 +2,17 @@ import assert from "node:assert/strict";
 import { createHash, createHmac } from "node:crypto";
 import { Readable } from "node:stream";
 import { test } from "node:test";
-import { signAwsRequest, signS3Read } from "../src/connections/aws-signing.ts";
+import {
+  signAwsRequest,
+  signBedrockInference,
+  signS3Read,
+} from "../src/connections/aws-signing.ts";
 import type { OutgoingRequest } from "../src/connections/types.ts";
 import type { AwsJsonService, CredentialInput } from "../src/contracts/operator.ts";
 import { amazonS3Provider } from "../src/extensions/amazon-s3/operations.ts";
+import { athenaProvider } from "../src/extensions/aws-athena/operations.ts";
 import { costExplorerProvider } from "../src/extensions/aws-cost-explorer/operations.ts";
+import { bedrockProvider } from "../src/extensions/bedrock/operations.ts";
 import type { OutboundRequest } from "../src/platform/outbound.ts";
 import { intakeFixture } from "./support/intake.ts";
 
@@ -21,12 +27,14 @@ const protocols = [
   ["ce", "AWSInsightsIndexService.GetCostAndUsage", "1.1"],
   ["dynamodb", "DynamoDB_20120810.Query", "1.0"],
   ["logs", "Logs_20140328.FilterLogEvents", "1.1"],
+  ["glue", "AWSGlue.GetTables", "1.1"],
+  ["redshift-data", "RedshiftData.DescribeStatement", "1.1"],
 ] as const;
 const body = '{\n  "Key": "café"\n}';
 const sha256 = (data: Buffer | string) => createHash("sha256").update(data).digest("hex");
 const mac = (key: Buffer | string, data: string) => createHmac("sha256", key).update(data).digest();
 function verifySignature(
-  service: AwsJsonService | "s3",
+  service: AwsJsonService | "s3" | "bedrock",
   raw: Buffer,
   headers: [string, string][],
   credential: Extract<CredentialInput, { kind: "aws" }>,
@@ -528,4 +536,186 @@ test("named S3 report reads and native HEAD sign with the active sealed bucket k
     rotated.sessionToken,
   ])
     assert.ok(!safe.includes(secret));
+});
+
+const bedrockPlacement = {
+  kind: "aws-bedrock-model",
+  region: "us-east-1",
+  modelId: "anthropic.fixture:0",
+} as const;
+const runtime = new URL("https://bedrock-runtime.us-east-1.amazonaws.com");
+test("Bedrock uses the bedrock signing name, escaped Runtime model path and bounded JSON bytes", async () => {
+  const sign = (
+    out: OutgoingRequest,
+    payload: Readable | Buffer | string | null = body,
+    origin = runtime,
+  ) =>
+    signBedrockInference(
+      bedrockPlacement,
+      keys,
+      origin,
+      out,
+      payload,
+      AbortSignal.timeout(2000),
+      () => awsDate,
+    );
+  for (const action of ["converse", "count-tokens"]) {
+    const req: OutgoingRequest = {
+      method: "POST",
+      target: "/model/anthropic.fixture%3A0/" + action,
+      headers: [
+        ["content-type", "application/json"],
+        ["host", "external"],
+        ["authorization", "external"],
+        ["x-amzn-bedrock-trace", "ENABLED"],
+      ],
+    };
+    const raw = await sign(req);
+    assert.equal(raw.toString(), body);
+    assert.equal(Object.hasOwn(Object.fromEntries(req.headers), "x-amzn-bedrock-trace"), false);
+    verifySignature("bedrock", raw, req.headers, keys, {
+      method: "POST",
+      host: runtime.host,
+      path: "/model/anthropic.fixture%253A0/" + action,
+      query: "",
+    });
+  }
+  const valid: OutgoingRequest = {
+    method: "POST",
+    target: "/model/anthropic.fixture%3A0/converse",
+    headers: [["content-type", "application/json"]],
+  };
+  for (const target of [
+    "/model/other/converse",
+    valid.target + "?other",
+    valid.target + "-stream",
+    "/model/anthropic.fixture:0/invoke",
+  ]) {
+    await assert.rejects(sign({ ...valid, target }), { status: 400 });
+  }
+  await assert.rejects(sign({ ...valid, method: "GET" }), { status: 400 });
+  await assert.rejects(
+    sign({
+      ...valid,
+      headers: [
+        ["content-type", "application/json"],
+        ["Content-Type", "text/plain"],
+      ],
+    }),
+    { status: 400 },
+  );
+  await assert.rejects(sign(valid, Buffer.alloc(1024 * 1024 + 1)), { status: 413 });
+  await assert.rejects(sign(valid, "[]"), { status: 400 });
+  await assert.rejects(
+    sign(valid, body, new URL("https://bedrock-runtime.us-west-2.amazonaws.com")),
+    { status: 400 },
+  );
+});
+
+test("Bedrock counts through a bound model using the rotating shared AWS credential and refuses other models before sending", {
+  timeout: 25000,
+}, async (t) => {
+  const f = await intakeFixture(false, [bedrockProvider, athenaProvider]);
+  t.after(() => f.close());
+  const other = await f.replica();
+  const name = "bedrock.tokens.count",
+    options = { region: bedrockPlacement.region, modelId: bedrockPlacement.modelId };
+  const definition = {
+    id: "claude-iam",
+    displayName: "Claude model",
+    ownership: "shared",
+    audience: [f.siteId],
+    apiHosts: [runtime.origin],
+    authentication: { method: "static" },
+    credentialPlacement: bedrockPlacement,
+    credential: keys,
+    operations: { [name]: { enabled: true, contractMajor: 1, options } },
+  };
+  for (const patch of [
+    { apiHosts: ["https://bedrock-runtime.us-west-2.amazonaws.com"] },
+    { credentialPlacement: { ...bedrockPlacement, modelId: "not/a/model" } },
+    { authentication: { method: "none" } },
+  ]) {
+    assert.equal(
+      (await f.call("/v1/admin/definitions", { body: { ...definition, ...patch } })).status,
+      400,
+    );
+  }
+  const wrongService = await f.call("/v1/admin/definitions", {
+    body: {
+      ...definition,
+      id: "wrong-sigv4-service",
+      apiHosts: ["https://dynamodb.us-east-1.amazonaws.com"],
+      credentialPlacement: { kind: "aws-sigv4", service: "dynamodb", region: "us-east-1" },
+      operations: {
+        "aws-athena.queries.get": {
+          enabled: true,
+          contractMajor: 1,
+          options: {
+            region: "us-east-1",
+            workgroup: "reports",
+            catalog: "Catalog",
+            database: "reporting",
+            queryExecutionIds: ["allowed"],
+          },
+        },
+      },
+    },
+  });
+  assert.equal(wrongService.status, 400);
+  const created = await f.call("/v1/admin/definitions", { body: definition });
+  assert.equal(created.status, 201, await created.clone().text());
+  let expected: Extract<CredentialInput, { kind: "aws" }> = keys;
+  let sends = 0;
+  t.mock.method(other.h.outbound, "request", async (url: URL, init: OutboundRequest) => {
+    assert.equal(url.origin, runtime.origin);
+    assert.equal(init.rawTarget, "/model/anthropic.fixture%3A0/count-tokens");
+    assert.ok(Buffer.isBuffer(init.body));
+    verifySignature("bedrock", init.body, init.headers, expected, {
+      method: "POST",
+      host: runtime.host,
+      path: "/model/anthropic.fixture%253A0/count-tokens",
+      query: "",
+    });
+    assert.deepEqual(JSON.parse(init.body.toString()), {
+      input: { converse: { messages: [{ role: "user", content: [{ text: "test report" }] }] } },
+    });
+    sends++;
+    return { status: 200, headers: [], body: Readable.from(['{"inputTokens":5}']) };
+  });
+  const named = () =>
+    f.call("/v1/capabilities/claude-iam/" + name, {
+      origin: other.origin,
+      bearer: f.app.bearer,
+      body: { input: { messages: [{ role: "user", text: "test report" }] } },
+    });
+  const count = await named();
+  const record = await count.json();
+  assert.equal(count.status, 200, JSON.stringify(record));
+  assert.deepEqual(record.result, { inputTokens: 5 });
+  const rotated = {
+    ...keys,
+    accessKeyId: "TESTCREDENTIAL000002",
+    sessionToken: "PrivateSessionToken",
+    expiresAt: new Date(other.h.clock.now().getTime() + 60000).toISOString(),
+  };
+  const update = await f.call("/v1/admin/definitions/claude-iam/secrets", {
+    method: "PUT",
+    body: { expectedVersion: (await created.json()).definition.version, credential: rotated },
+  });
+  assert.equal(update.status, 200);
+  expected = rotated;
+  assert.equal((await named()).status, 200);
+  const otherModel = await fetch(other.origin + "/v1/native/claude-iam/model/other/converse", {
+    method: "POST",
+    headers: {
+      "Tableau-Service-Authorization": "Bearer " + f.app.bearer,
+      "content-type": "application/json",
+    },
+    body: "{}",
+  });
+  assert.equal(otherModel.status, 400);
+  other.h.clock.offsetMs += 61000;
+  assert.equal((await (await named()).json()).error.code, "needs-authorization");
+  assert.equal(sends, 2);
 });

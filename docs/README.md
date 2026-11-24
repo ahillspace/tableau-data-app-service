@@ -160,6 +160,12 @@ These documents specify the current service contract.
 | [Azure Monitor Logs](azure-monitor-logs.md) | Read fixed activity, heartbeat and usage aggregates in a selected workspace. |
 | [Qlik Cloud](qlik-cloud.md) | Read tenant-bound app, collection and space metadata through the Qlik Cloud REST API. |
 | [OpenAI organization usage](openai-usage.md) | Read API completion usage and costs with a separately scoped organization reporting definition. |
+| [Anthropic organization usage](anthropic-usage.md) | Read organization-level usage, costs and Claude Code activity with explicit units and freshness. |
+| [Bikeshare availability](gbfs.md) | Read GBFS station inventory, bike availability and feed freshness. |
+| [OpenAQ](openaq.md) | Read air quality sensor metadata and timestamped measurements with source units. |
+| [Microsoft Teams](microsoft-teams.md) | Read bound team channels and deliver plain-text reports through a delegated connection. |
+| [Microsoft Planner](microsoft-planner.md) | Read plan, task and bucket metadata and report progress with page coverage. |
+| [Google Workspace reports](google-workspace-reports.md) | Read fixed customer usage metrics and projected application audit activity. |
 | [Operator console](console.md) | Optional two-tab UI, shared operator transport and failure states. |
 | [Metrics](metrics.md) | Minute counts, merged histograms, freshness, boundedness and loss semantics. |
 | [Routing](routing.md) | Native request forwarding, streaming and destination checks. |

@@ -179,6 +179,7 @@ function scope(
   };
 }
 const requirements = {
+  awsJsonService: "ce" as const,
   apiHosts: [host],
   authentication: ["static"] as const,
   credentialPlacements: ["aws-sigv4"] as const,

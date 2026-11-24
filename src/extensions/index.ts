@@ -5,6 +5,7 @@ import { airtableProvider } from "./airtable/operations.ts";
 import { amazonS3Provider } from "./amazon-s3/operations.ts";
 import { amplitudeProvider } from "./amplitude/operations.ts";
 import { anthropicProvider } from "./anthropic/operations.ts";
+import { anthropicUsageProvider } from "./anthropic-usage/operations.ts";
 import { arcgisfeaturesProvider } from "./arcgis-features/operations.ts";
 import { argocdProvider } from "./argocd/operations.ts";
 import { asanaProvider } from "./asana/operations.ts";
@@ -53,12 +54,14 @@ import { figmaProvider } from "./figma/operations.ts";
 import { fivetranProvider } from "./fivetran/operations.ts";
 import { fredProvider } from "./fred/operations.ts";
 import { freshdeskProvider } from "./freshdesk/operations.ts";
+import { gbfsProvider } from "./gbfs/operations.ts";
 import { geminiProvider } from "./gemini/operations.ts";
 import { githubProvider } from "./github/operations.ts";
 import { gitlabProvider } from "./gitlab/operations.ts";
 import { googleProvider } from "./google/operations.ts";
 import { googleAdsProvider } from "./google-ads/operations.ts";
 import { googleCloudStorageProvider } from "./google-cloud-storage/operations.ts";
+import { googleWorkspaceReportsProvider } from "./google-workspace-reports/operations.ts";
 import { grafanaProvider } from "./grafana/operations.ts";
 import { greenhouseProvider } from "./greenhouse/operations.ts";
 import { harvestProvider } from "./harvest/operations.ts";
@@ -79,6 +82,8 @@ import { metamarketingProvider } from "./meta-marketing/operations.ts";
 import { metabaseProvider } from "./metabase/operations.ts";
 import { microsoftFabricProvider } from "./microsoft-fabric/operations.ts";
 import { microsoftgraphProvider } from "./microsoft-graph/operations.ts";
+import { microsoftPlannerProvider } from "./microsoft-planner/operations.ts";
+import { microsoftTeamsProvider } from "./microsoft-teams/operations.ts";
 import { mistralProvider } from "./mistral/operations.ts";
 import { mixpanelProvider } from "./mixpanel/operations.ts";
 import { mondayProvider } from "./monday/operations.ts";
@@ -94,6 +99,7 @@ import { openmeteoProvider } from "./open-meteo/operations.ts";
 import { openaiProvider } from "./openai/operations.ts";
 import { openaiUsageProvider } from "./openai-usage/operations.ts";
 import { openalexProvider } from "./openalex/operations.ts";
+import { openaqProvider } from "./openaq/operations.ts";
 import { openfemaProvider } from "./openfema/operations.ts";
 import { opensearchProvider } from "./opensearch/operations.ts";
 import { oraclefusionProvider } from "./oracle-fusion/operations.ts";
@@ -146,6 +152,12 @@ import { zoomProvider } from "./zoom/operations.ts";
 export function installedExtensions(): Extensions {
   return new Extensions({
     providerPackages: [
+      googleWorkspaceReportsProvider,
+      microsoftPlannerProvider,
+      microsoftTeamsProvider,
+      openaqProvider,
+      gbfsProvider,
+      anthropicUsageProvider,
       openaiUsageProvider,
       qlikCloudProvider,
       azureMonitorLogsProvider,

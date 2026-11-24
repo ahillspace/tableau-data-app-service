@@ -1,0 +1,50 @@
+{
+  "id": "microsoft-teams-delivery",
+  "name": "Microsoft Teams plain-text delegated delivery",
+  "description": "Single-tenant Microsoft Graph Teams subtree; replace tenant/client placeholders and install only explicit operation bindings.",
+  "definition": {
+    "displayName": "Microsoft Teams plain-text delegated delivery",
+    "ownership": "personal",
+    "apiHosts": ["https://graph.microsoft.com/v1.0/teams"],
+    "authentication": {
+      "method": "authorization_code",
+      "authorizationEndpoint": "https://login.microsoftonline.com/YOUR_TENANT_ID/oauth2/v2.0/authorize",
+      "tokenEndpoint": "https://login.microsoftonline.com/YOUR_TENANT_ID/oauth2/v2.0/token",
+      "clientAuthentication": {
+        "method": "client_secret_post",
+        "clientId": "YOUR_APPLICATION_CLIENT_ID"
+      },
+      "pkce": "S256",
+      "scopeParameter": {
+        "name": "scope",
+        "separator": " "
+      },
+      "response": {
+        "format": "json",
+        "rules": {
+          "successStatuses": [200],
+          "rejectedGrant": [
+            {
+              "path": ["error"],
+              "equals": "invalid_grant"
+            }
+          ]
+        },
+        "mapping": {
+          "accessToken": ["access_token"],
+          "refreshToken": ["refresh_token"],
+          "expiresIn": ["expires_in"],
+          "scope": ["scope"],
+          "scopeSeparator": " "
+        }
+      }
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": ["offline_access", "https://graph.microsoft.com/ChannelMessage.Send"],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

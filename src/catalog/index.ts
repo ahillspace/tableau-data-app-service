@@ -10,6 +10,7 @@ import amplitudeDeveloperToken from "./templates/amplitude-developer-token.json"
 };
 import amplitudeProject from "./templates/amplitude-project.json" with { type: "json" };
 import anthropic from "./templates/anthropic.json" with { type: "json" };
+import anthropicUsage from "./templates/anthropic-usage.json" with { type: "json" };
 import apiKey from "./templates/api-key.json" with { type: "json" };
 import arcgisFeatures from "./templates/arcgis-features.json" with { type: "json" };
 import argocdApiToken from "./templates/argocd-api-token.json" with { type: "json" };
@@ -30,6 +31,7 @@ import azureOpenaiEntra from "./templates/azure-openai-entra.json" with { type: 
 import azureOpenaiKey from "./templates/azure-openai-key.json" with { type: "json" };
 import bamboohr from "./templates/bamboohr.json" with { type: "json" };
 import bedrockApiKey from "./templates/bedrock-api-key.json" with { type: "json" };
+import bedrockIam from "./templates/bedrock-iam.json" with { type: "json" };
 import bigcommerce from "./templates/bigcommerce.json" with { type: "json" };
 import bitbucketApiToken from "./templates/bitbucket-api-token.json" with { type: "json" };
 import bitbucketOauth from "./templates/bitbucket-oauth.json" with { type: "json" };
@@ -78,6 +80,7 @@ import figmaPat from "./templates/figma-pat.json" with { type: "json" };
 import fivetran from "./templates/fivetran.json" with { type: "json" };
 import fred from "./templates/fred.json" with { type: "json" };
 import freshdesk from "./templates/freshdesk.json" with { type: "json" };
+import gbfs from "./templates/gbfs.json" with { type: "json" };
 import gemini from "./templates/gemini.json" with { type: "json" };
 import github from "./templates/github.json" with { type: "json" };
 import githubApp from "./templates/github-app.json" with { type: "json" };
@@ -96,6 +99,9 @@ import googleDrive from "./templates/google-drive.json" with { type: "json" };
 import googleSearchConsole from "./templates/google-search-console.json" with { type: "json" };
 import googleServiceAccount from "./templates/google-service-account.json" with { type: "json" };
 import googleSheets from "./templates/google-sheets.json" with { type: "json" };
+import googleWorkspaceReports from "./templates/google-workspace-reports.json" with {
+  type: "json",
+};
 import grafana from "./templates/grafana.json" with { type: "json" };
 import greenhouse from "./templates/greenhouse.json" with { type: "json" };
 import harvest from "./templates/harvest.json" with { type: "json" };
@@ -139,6 +145,11 @@ import microsoftEntraReporting from "./templates/microsoft-entra-reporting.json"
 };
 import microsoftFabric from "./templates/microsoft-fabric.json" with { type: "json" };
 import microsoftGraph from "./templates/microsoft-graph.json" with { type: "json" };
+import microsoftPlanner from "./templates/microsoft-planner.json" with { type: "json" };
+import microsoftTeams from "./templates/microsoft-teams.json" with { type: "json" };
+import microsoftTeamsDelivery from "./templates/microsoft-teams-delivery.json" with {
+  type: "json",
+};
 import mistral from "./templates/mistral.json" with { type: "json" };
 import mixpanelServiceAccount from "./templates/mixpanel-service-account.json" with {
   type: "json",
@@ -168,6 +179,7 @@ import openMeteoCustomer from "./templates/open-meteo-customer.json" with { type
 import openai from "./templates/openai.json" with { type: "json" };
 import openaiUsage from "./templates/openai-usage.json" with { type: "json" };
 import openalex from "./templates/openalex.json" with { type: "json" };
+import openaq from "./templates/openaq.json" with { type: "json" };
 import openfema from "./templates/openfema.json" with { type: "json" };
 import opensearchBasic from "./templates/opensearch-basic.json" with { type: "json" };
 import opensearchJwt from "./templates/opensearch-jwt.json" with { type: "json" };
@@ -520,6 +532,14 @@ export const templates = loadCatalog([
   azureMonitorLogs,
   qlikCloud,
   openaiUsage,
+  bedrockIam,
+  anthropicUsage,
+  gbfs,
+  openaq,
+  microsoftTeams,
+  microsoftTeamsDelivery,
+  microsoftPlanner,
+  googleWorkspaceReports,
   googleServiceAccount,
   apiKey,
   oauth2,

@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
+import { bedrockModelId, bedrockRegion } from "../contracts/bedrock.ts";
 import { marketoInstanceOrigin } from "../contracts/marketo.ts";
 import { AWS_JSON_SERVICES } from "../contracts/operator.ts";
 import { s3Bucket, s3Region } from "../contracts/s3.ts";
@@ -416,6 +417,11 @@ const awsRegion = z
   .regex(/^[a-z]{2}(?:-[a-z][a-z0-9]*)+-[1-9][0-9]*$/);
 const placement = z.discriminatedUnion("kind", [
   z.strictObject({
+    kind: z.literal("aws-bedrock-model"),
+    region: bedrockRegion,
+    modelId: bedrockModelId,
+  }),
+  z.strictObject({
     kind: z.literal("aws-s3-read"),
     region: s3Region,
     bucket: s3Bucket,
@@ -694,11 +700,17 @@ export function validateDefinition(
     }
     if (
       d.credentialPlacement.kind === "aws-sigv4" ||
+      d.credentialPlacement.kind === "aws-bedrock-model" ||
       d.credentialPlacement.kind === "aws-s3-read"
     ) {
       const placement = d.credentialPlacement;
       const { region } = placement;
-      const service = placement.kind === "aws-s3-read" ? "s3" : placement.service;
+      const service =
+        placement.kind === "aws-s3-read"
+          ? "s3"
+          : placement.kind === "aws-bedrock-model"
+            ? "bedrock-runtime"
+            : placement.service;
       const host = placement.kind === "aws-s3-read" ? `${placement.bucket}.s3` : service;
       if (d.authentication.method !== "static")
         errors.push({ path: "authentication.method", rule: "static-aws-signing-only" });

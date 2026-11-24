@@ -6,7 +6,7 @@ import type { SealedJson } from "../persistence/schema.ts";
 import { ServiceError } from "../platform/errors.ts";
 import { definitionSecretRecordId } from "../sealing/reseal.ts";
 import type { Sealer } from "../sealing/sealer.ts";
-import { signAwsRequest, signS3Read } from "./aws-signing.ts";
+import { signAwsRequest, signBedrockInference, signS3Read } from "./aws-signing.ts";
 import type { Account } from "./extensions.ts";
 import { placeCredential } from "./placement.ts";
 import type {
@@ -101,7 +101,9 @@ export function leaseFor(
           sign: (url, request, body, signal) =>
             placement.kind === "aws-s3-read"
               ? signS3Read(placement, input, url, request, body, signal, now)
-              : signAwsRequest(placement, input, url, request, body, signal, now),
+              : placement.kind === "aws-bedrock-model"
+                ? signBedrockInference(placement, input, url, request, body, signal, now)
+                : signAwsRequest(placement, input, url, request, body, signal, now),
         }
       : {}),
     apply(request) {

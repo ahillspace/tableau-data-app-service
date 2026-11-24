@@ -1,0 +1,22 @@
+{
+  "id": "bedrock-iam",
+  "name": "Amazon Bedrock model with AWS IAM",
+  "description": "Sign Converse and CountTokens requests for one selected Bedrock Runtime model using sealed AWS keys or a temporary STS session.",
+  "definition": {
+    "displayName": "Amazon Bedrock IAM",
+    "ownership": "shared",
+    "apiHosts": ["https://bedrock-runtime.us-east-1.amazonaws.com"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "aws-bedrock-model",
+      "region": "us-east-1",
+      "modelId": "replace-with-approved-model"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

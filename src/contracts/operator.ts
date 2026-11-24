@@ -1,11 +1,19 @@
 export type Ownership = "shared" | "personal";
-export const AWS_JSON_SERVICES = ["athena", "ce", "dynamodb", "logs"] as const;
+export const AWS_JSON_SERVICES = [
+  "athena",
+  "ce",
+  "dynamodb",
+  "glue",
+  "logs",
+  "redshift-data",
+] as const;
 export type AwsJsonService = (typeof AWS_JSON_SERVICES)[number];
 export type Placement =
   | { kind: "bearer" }
   | { kind: "bearer-client-id"; name: string }
   | { kind: "meta-app-secret-proof" }
   | { kind: "webhook-url" }
+  | { kind: "aws-bedrock-model"; region: string; modelId: string }
   | { kind: "aws-s3-read"; region: string; bucket: string }
   | { kind: "aws-sigv4"; service: AwsJsonService; region: string }
   | { kind: "header"; name: string; prefix?: string }
@@ -16,8 +24,12 @@ export type Placement =
 
 export function usesAwsCredentials(
   placement: Placement,
-): placement is Extract<Placement, { kind: "aws-sigv4" | "aws-s3-read" }> {
-  return placement.kind === "aws-sigv4" || placement.kind === "aws-s3-read";
+): placement is Extract<Placement, { kind: "aws-sigv4" | "aws-s3-read" | "aws-bedrock-model" }> {
+  return (
+    placement.kind === "aws-sigv4" ||
+    placement.kind === "aws-s3-read" ||
+    placement.kind === "aws-bedrock-model"
+  );
 }
 /** Both placements use one sealed, atomically rotated username/password credential. */
 export function requiresCredentialPair(placement: Placement): boolean {

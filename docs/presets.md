@@ -166,6 +166,12 @@ The same commands work before the operator creates a connection definition.
 | Microsoft Fabric | [Workspace and lakehouse inventory](microsoft-fabric.md) |
 | Qlik Cloud | [Apps, collections and spaces](qlik-cloud.md) |
 | OpenAI organization usage | [Daily API usage and costs](openai-usage.md) |
+| Anthropic organization usage | [Claude API costs and Claude Code activity](anthropic-usage.md) |
+| GBFS | [Bikeshare stations and availability](gbfs.md) |
+| OpenAQ | [Air quality sensors and measurements](openaq.md) |
+| Microsoft Teams | [Team channels, messages and report delivery](microsoft-teams.md) |
+| Microsoft Planner | [Plan and task progress](microsoft-planner.md) |
+| Google Workspace Reports | [Organization usage and activity](google-workspace-reports.md) |
 | Domo | [Dataset schemas and CSV reports](domo.md) |
 | ArcGIS Feature Services | [Layers, attributes and statistics](arcgis-features.md) |
 | OGC API Features | [Collection and feature reporting](ogc-features.md) |
@@ -277,6 +283,9 @@ An operator can follow a package's `href` in authenticated discovery to list its
 The package index contains deployment descriptors and can be read before creating a definition.
 
 An operator attaches an installed operation under a definition's `operations` map.
+AWS JSON operations declare their required AWS service in the package contract.
+A binding must use a matching regional signing definition.
+
 A binding records the operation's contract major, `enabled` flag and typed nonsecret options.
 Use `tdas definitions bind <id> <operation> [<options.json>]` to enable one operation at its installed contract major or change its nonsecret options.
 Omitting the options file preserves existing options and uses an empty object for a first binding.

@@ -37,5 +37,16 @@ Some cross-region-only Claude models require a separate Mantle token-count endpo
 A Runtime rejection is returned to the caller and does not trigger inference or a request to another service.
 The result counts input tokens and does not predict output charges. [Bedrock token counting](https://docs.aws.amazon.com/bedrock/latest/userguide/count-tokens.html)
 
+For IAM access, choose `bedrock-iam`, select your own region and model ID and set the exact matching regional Bedrock Runtime host.
+Enter the access key ID, secret access key and, for temporary credentials, both the STS token and its actual expiry.
+The model and region on each named binding must match that credential placement.
+Native callers can use the same exact model path and the two supported JSON POST actions.
+The signer supplies the host, content type, signed date and session token and hashes the exact body, up to 1 MiB.
+The saved model accepts simple model or inference profile IDs, including a numeric version suffix.
+For longer model ARNs or a streaming API use a definition designed for that endpoint.
+The AWS IAM policy, model entitlements, guardrails and chosen inference profile determine effective authority and charges.
+Expired session credentials require explicit rotation.
+[Bedrock Runtime model and signing metadata](https://raw.githubusercontent.com/boto/botocore/develop/botocore/data/bedrock-runtime/2023-09-30/service-2.json)
+
 The package tests use synthetic data for both operations and their failure responses.
 No tenant model calls were made during verification.

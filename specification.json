@@ -1080,6 +1080,48 @@
       "description": "Read API completion usage and costs with a separately scoped organization reporting definition."
     },
     {
+      "id": "anthropic-usage",
+      "title": "Anthropic organization usage",
+      "path": "docs/anthropic-usage.md",
+      "kind": "Guide",
+      "description": "Read organization-level usage, costs and Claude Code activity with explicit units and freshness."
+    },
+    {
+      "id": "gbfs",
+      "title": "Bikeshare availability",
+      "path": "docs/gbfs.md",
+      "kind": "Guide",
+      "description": "Read GBFS station inventory, bike availability and feed freshness."
+    },
+    {
+      "id": "openaq",
+      "title": "OpenAQ",
+      "path": "docs/openaq.md",
+      "kind": "Guide",
+      "description": "Read air quality sensor metadata and timestamped measurements with source units."
+    },
+    {
+      "id": "microsoft-teams",
+      "title": "Microsoft Teams",
+      "path": "docs/microsoft-teams.md",
+      "kind": "Guide",
+      "description": "Read bound team channels and deliver plain-text reports through a delegated connection."
+    },
+    {
+      "id": "microsoft-planner",
+      "title": "Microsoft Planner",
+      "path": "docs/microsoft-planner.md",
+      "kind": "Guide",
+      "description": "Read plan, task and bucket metadata and report progress with page coverage."
+    },
+    {
+      "id": "google-workspace-reports",
+      "title": "Google Workspace reports",
+      "path": "docs/google-workspace-reports.md",
+      "kind": "Guide",
+      "description": "Read fixed customer usage metrics and projected application audit activity."
+    },
+    {
       "id": "routing",
       "title": "Routing",
       "path": "docs/routing.md",

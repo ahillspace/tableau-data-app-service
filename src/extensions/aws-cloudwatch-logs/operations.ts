@@ -154,6 +154,7 @@ function project(e: z.output<typeof event>, o: z.output<typeof options>, singleS
   };
 }
 const requirements = {
+  awsJsonService: "logs" as const,
   authentication: ["static"] as const,
   credentialPlacements: ["aws-sigv4"] as const,
   connection: true,

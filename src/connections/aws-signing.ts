@@ -13,6 +13,8 @@ const protocols = {
   athena: { prefix: "AmazonAthena.", contentType: "application/x-amz-json-1.1" },
   ce: { prefix: "AWSInsightsIndexService.", contentType: "application/x-amz-json-1.1" },
   dynamodb: { prefix: "DynamoDB_20120810.", contentType: "application/x-amz-json-1.0" },
+  glue: { prefix: "AWSGlue.", contentType: "application/x-amz-json-1.1" },
+  "redshift-data": { prefix: "RedshiftData.", contentType: "application/x-amz-json-1.1" },
   logs: { prefix: "Logs_20140328.", contentType: "application/x-amz-json-1.1" },
 } satisfies Record<AwsJsonService, { prefix: string; contentType: string }>;
 
@@ -49,6 +51,14 @@ async function payload(
     signal.removeEventListener("abort", abort);
   }
 }
+function validateJsonObject(body: Buffer) {
+  try {
+    const parsed = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body));
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error();
+  } catch {
+    throw invalid([{ path: "body", rule: "aws-json-object" }]);
+  }
+}
 /** Signs only the fixed commercial AWS JSON-RPC service origin and exact bytes that will be sent. */
 export async function signAwsRequest(
   placement: AwsPlacement,
@@ -81,12 +91,7 @@ export async function signAwsRequest(
   if (type?.toLowerCase() !== contentType || otherTypes.length)
     throw invalid([{ path: "content-type", rule: contentType }]);
   const body = await payload(source, signal);
-  try {
-    const parsed = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body));
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error();
-  } catch {
-    throw invalid([{ path: "body", rule: "aws-json-object" }]);
-  }
+  validateJsonObject(body);
   request.headers = await signedHeaders(
     service,
     region,
@@ -106,7 +111,7 @@ export async function signAwsRequest(
 }
 
 async function signedHeaders(
-  service: AwsJsonService | "s3",
+  service: AwsJsonService | "s3" | "bedrock",
   region: string,
   credentials: AwsCredential,
   request: HttpRequest,
@@ -227,4 +232,44 @@ export async function signS3Read(
     now(),
   );
   return null;
+}
+
+/** Bedrock Runtime signs under service "bedrock" and encodes its model ID as one path segment. */
+export async function signBedrockInference(
+  placement: Extract<Placement, { kind: "aws-bedrock-model" }>,
+  credentials: AwsCredential,
+  url: URL,
+  request: OutgoingRequest,
+  source: Readable | Buffer | string | null | undefined,
+  signal: AbortSignal,
+  now: () => Date,
+) {
+  const modelPath = "/model/" + encodeURIComponent(placement.modelId) + "/";
+  if (
+    url.origin !== `https://bedrock-runtime.${placement.region}.amazonaws.com` ||
+    request.method !== "POST" ||
+    (request.target !== modelPath + "converse" && request.target !== modelPath + "count-tokens")
+  )
+    throw invalid([{ path: "path", rule: "bound-bedrock-model-converse-or-count" }]);
+  const types = request.headers.filter(([key]) => key.toLowerCase() === "content-type");
+  if (types.length !== 1 || types[0]![1].toLowerCase() !== "application/json")
+    throw invalid([{ path: "content-type", rule: "application/json" }]);
+  const body = await payload(source, signal);
+  validateJsonObject(body);
+  request.headers = await signedHeaders(
+    "bedrock",
+    placement.region,
+    credentials,
+    new HttpRequest({
+      protocol: "https:",
+      hostname: url.hostname,
+      method: "POST",
+      path: request.target,
+      headers: { host: url.host, "content-type": "application/json", accept: "application/json" },
+      body,
+    }),
+    signal,
+    now(),
+  );
+  return body;
 }

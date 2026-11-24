@@ -1,0 +1,21 @@
+{
+  "id": "openaq",
+  "name": "openaq environmental reporting",
+  "description": "Fixed public station or air-quality reporting. Configure bindings and seal any required credential separately.",
+  "definition": {
+    "displayName": "openaq",
+    "ownership": "shared",
+    "apiHosts": ["https://api.openaq.org/v3"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "header",
+      "name": "X-API-Key"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

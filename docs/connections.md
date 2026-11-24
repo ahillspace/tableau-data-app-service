@@ -75,6 +75,10 @@ Expired temporary credentials require replacement, and installation file-storage
 The upstream IAM policy governs access on that origin, including any permitted native requests.
 [AWS Signature Version 4](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_sigv-create-signed-request.html)
 
+The `aws-bedrock-model` placement accepts AWS credentials, an exact model ID and an entry region supported by the Bedrock package.
+It signs Converse and CountTokens POST requests only for that selected model.
+[Bedrock inference](bedrock.md)
+
 The `aws-s3-read` placement accepts the same sealed AWS credential and binds it to a single general-purpose bucket at its regional HTTPS origin.
 It signs bodyless object GET/HEAD, ListObjectsV2 and HeadBucket with the S3 canonical URI rules.
 Configure an IAM policy for the intended bucket and prefixes before granting native access.

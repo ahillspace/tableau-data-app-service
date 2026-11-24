@@ -1,0 +1,25 @@
+{
+  "id": "anthropic-usage",
+  "name": "Anthropic organization usage and cost reporting",
+  "description": "Separate sealed Admin/eligible Analytics key for narrow usage/cost read endpoints, excluding inference and general administration.",
+  "definition": {
+    "ownership": "shared",
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false,
+    "apiHosts": [
+      "https://api.anthropic.com/v1/organizations/analytics/usage",
+      "https://api.anthropic.com/v1/organizations/analytics/cost",
+      "https://api.anthropic.com/v1/organizations/usage_report/claude_code"
+    ],
+    "displayName": "Anthropic organization usage and cost reporting",
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "header",
+      "name": "x-api-key"
+    }
+  }
+}

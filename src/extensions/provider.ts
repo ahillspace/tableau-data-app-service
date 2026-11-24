@@ -1,6 +1,11 @@
 import type { Readable } from "node:stream";
 import { z } from "zod";
-import type { Authentication, Ownership, Placement } from "../contracts/operator.ts";
+import type {
+  Authentication,
+  AwsJsonService,
+  Ownership,
+  Placement,
+} from "../contracts/operator.ts";
 
 export const API_MAJOR = 1;
 export const operationName = /^[a-z][a-z0-9-]{0,62}(\.[a-z][a-z0-9-]{0,62})+$/;
@@ -47,11 +52,13 @@ export const placementKinds = [
   "header-pair",
   "aws-sigv4",
   "aws-s3-read",
+  "aws-bedrock-model",
   "webhook-url",
   "meta-app-secret-proof",
 ] as const satisfies readonly Placement["kind"][];
 
 export type OperationRequirements = {
+  awsJsonService?: AwsJsonService;
   credentialPlacements?: readonly Placement["kind"][];
   authentication?: readonly Authentication["method"][];
   ownership?: readonly Ownership[];

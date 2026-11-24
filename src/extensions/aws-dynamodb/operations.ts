@@ -220,6 +220,7 @@ function checkedCursor(raw: unknown, o: z.output<typeof options>, sent: boolean)
   return parsed.data;
 }
 const requirements = {
+  awsJsonService: "dynamodb" as const,
   authentication: ["static"] as const,
   credentialPlacements: ["aws-sigv4"] as const,
   connection: true,
