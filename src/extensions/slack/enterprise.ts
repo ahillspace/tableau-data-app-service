@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { ServiceError } from "../../platform/errors.ts";
+import { readProviderJson } from "../http-json.ts";
 import { defineOperation, type ProviderContext, type ProviderOperation } from "../provider.ts";
-import { readSlackResponse } from "./response.ts";
 
 const auditHost = "https://api.slack.com/audit/v1";
 const scimHost = "https://api.slack.com/scim/v2";
@@ -37,7 +37,7 @@ async function read(
     ],
     ...(form ? { body: form.toString() } : {}),
   });
-  const result = await readSlackResponse(response);
+  const result = await readProviderJson(response, "Slack");
   if (result && typeof result === "object" && "ok" in result && result.ok === false)
     throw new ServiceError(502, "slack-api-error", "Slack refused the request", {
       upstream: "may-have-been-sent",

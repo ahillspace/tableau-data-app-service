@@ -79,6 +79,27 @@
       "description": "Separate definitions and endpoints for reporting and Slack Status."
     },
     {
+      "id": "github",
+      "title": "GitHub",
+      "path": "docs/github.md",
+      "kind": "Guide",
+      "description": "Repository, issue, pull request, release and CI reporting operations."
+    },
+    {
+      "id": "jira",
+      "title": "Jira Cloud",
+      "path": "docs/jira.md",
+      "kind": "Guide",
+      "description": "Project and field discovery, issue creation, JQL search and comments."
+    },
+    {
+      "id": "linear",
+      "title": "Linear",
+      "path": "docs/linear.md",
+      "kind": "Guide",
+      "description": "GraphQL issue tracking, project and team workflows using personal credentials."
+    },
+    {
       "id": "routing",
       "title": "Routing",
       "path": "docs/routing.md",

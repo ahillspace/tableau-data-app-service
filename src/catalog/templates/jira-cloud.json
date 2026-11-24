@@ -1,0 +1,16 @@
+{
+  "id": "jira-cloud",
+  "name": "Jira Cloud scoped API token",
+  "description": "Personal Jira Cloud access through Atlassian's public gateway using an account email and scoped API token with Basic authentication.",
+  "definition": {
+    "displayName": "Jira Cloud",
+    "ownership": "personal",
+    "apiHosts": ["https://api.atlassian.com"],
+    "authentication": { "method": "static" },
+    "credentialPlacement": { "kind": "basic" },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

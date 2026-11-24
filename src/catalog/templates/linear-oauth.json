@@ -1,0 +1,50 @@
+{
+  "id": "linear-oauth",
+  "name": "Linear OAuth",
+  "description": "Personal Linear authorization-code OAuth with S256 PKCE and rotating refresh tokens; read scope by default.",
+  "definition": {
+    "ownership": "personal",
+    "scopes": ["read"],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false,
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "displayName": "Linear OAuth",
+    "authentication": {
+      "method": "authorization_code",
+      "authorizationEndpoint": "https://linear.app/oauth/authorize",
+      "tokenEndpoint": "https://api.linear.app/oauth/token",
+      "clientAuthentication": {
+        "method": "none",
+        "clientId": "YOUR_CLIENT_ID"
+      },
+      "pkce": "S256",
+      "scopeParameter": {
+        "name": "scope",
+        "separator": ","
+      },
+      "response": {
+        "format": "json",
+        "rules": {
+          "successStatuses": [200],
+          "rejectedGrant": [
+            {
+              "path": ["error"],
+              "equals": "invalid_grant"
+            }
+          ]
+        },
+        "mapping": {
+          "accessToken": ["access_token"],
+          "refreshToken": ["refresh_token"],
+          "expiresIn": ["expires_in"],
+          "scope": ["scope"],
+          "scopeSeparator": " "
+        }
+      }
+    },
+    "apiHosts": ["https://api.linear.app"]
+  }
+}

@@ -23,6 +23,13 @@ The runtime connection definition is the source of authority after creation.
 
 ## Templates
 
+| Provider | Data App guide |
+| --- | --- |
+| Slack | [Web API methods and events](slack-capabilities.md), [organization reporting](slack-enterprise.md) and [file upload](slack-workflows.md) |
+| GitHub | [Repository, pull request, issue and CI reporting](github.md) |
+| Jira Cloud | [JQL searches, issue creation and project metadata](jira.md) |
+| Linear | [GraphQL projects, teams, cycles and issues](linear.md) |
+
 The [Slack capability index](slack-capabilities.md) lists native API facts and the operation bindings available to a Data App.
 
 ### Slack bot

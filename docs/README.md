@@ -17,6 +17,9 @@ These documents specify the current service contract.
 | [Slack workflows](slack-workflows.md) | File uploads, interactive surfaces and signed callback delivery. |
 | [Slack recipes](slack-recipes.md) | Native SDK examples for reporting and collaboration. |
 | [Slack organization reporting](slack-enterprise.md) | Audit Logs, SCIM, Legal Holds and Status endpoints. |
+| [GitHub](github.md) | Repository, issue, pull request, release and CI reporting operations. |
+| [Jira Cloud](jira.md) | Project and field discovery, issue creation, JQL search and comments. |
+| [Linear](linear.md) | GraphQL issue tracking, project and team workflows using personal credentials. |
 | [Operator console](console.md) | Optional two-tab UI, shared operator transport and failure states. |
 | [Metrics](metrics.md) | Minute counts, merged histograms, freshness, boundedness and loss semantics. |
 | [Routing](routing.md) | Native request forwarding, streaming and destination checks. |

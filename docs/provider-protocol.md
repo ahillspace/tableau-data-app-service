@@ -90,7 +90,8 @@ type CatalogTemplate = {
 ```
 
 `GET /v1/admin/catalog` returns `{templates: CatalogTemplate[]}` and never executable hooks or secrets.
-Templates are Slack bot, Slack user, Google service account, generic API key and generic OAuth 2.0.
+The operator catalog lists the templates supplied by this release, including provider-specific and generic API key and OAuth definitions.
+The [provider catalog guide](presets.md) describes setup and links provider-specific documentation.
 The console selects a template locally and submits an ordinary independent DefinitionWrite.
 Required empty properties are completed by the operator before submission.
 No template stores real account, tenant, deployment, endpoint override, audience site or credential data.

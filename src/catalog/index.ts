@@ -4,6 +4,9 @@ import type { CatalogTemplate } from "../contracts/operator.ts";
 import apiKey from "./templates/api-key.json" with { type: "json" };
 import github from "./templates/github.json" with { type: "json" };
 import googleServiceAccount from "./templates/google-service-account.json" with { type: "json" };
+import jiraCloud from "./templates/jira-cloud.json" with { type: "json" };
+import linearApiKey from "./templates/linear-api-key.json" with { type: "json" };
+import linearOauth from "./templates/linear-oauth.json" with { type: "json" };
 import oauth2 from "./templates/oauth2.json" with { type: "json" };
 import slackAudit from "./templates/slack-audit.json" with { type: "json" };
 import slackBot from "./templates/slack-bot.json" with { type: "json" };
@@ -54,6 +57,9 @@ export const templates = loadCatalog([
   slackScim,
   slackStatus,
   github,
+  jiraCloud,
+  linearApiKey,
+  linearOauth,
   googleServiceAccount,
   apiKey,
   oauth2,

@@ -1,8 +1,9 @@
 import { z } from "zod";
 import { ServiceError } from "../../platform/errors.ts";
+import { readProviderJson } from "../http-json.ts";
 import { API_MAJOR, defineOperation, type ProviderPackage } from "../provider.ts";
+import { slackEnterpriseOperations } from "./enterprise.ts";
 import reference from "./index-data.json" with { type: "json" };
-import { readSlackResponse } from "./response.ts";
 
 type Method = (typeof reference.methods)[number];
 const reserved =
@@ -228,7 +229,7 @@ function operation(method: Method) {
             }
           : {}),
       });
-      const result = await readSlackResponse(response);
+      const result = await readProviderJson(response, "Slack");
       if (
         !result ||
         typeof result !== "object" ||
@@ -269,7 +270,8 @@ export const slackProvider: ProviderPackage = {
   id: "slack",
   version: "1.0.0",
   apiMajor: API_MAJOR,
-  operations: reference.methods
-    .filter((method) => slackMethodCoverage(method).supported)
-    .map(operation),
+  operations: [
+    ...reference.methods.filter((method) => slackMethodCoverage(method).supported).map(operation),
+    ...slackEnterpriseOperations,
+  ],
 };

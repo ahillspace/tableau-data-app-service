@@ -1,0 +1,21 @@
+{
+  "id": "linear-api-key",
+  "name": "Linear API key",
+  "description": "Personal Linear API key in the native Authorization header without a Bearer prefix.",
+  "definition": {
+    "ownership": "personal",
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false,
+    "apiHosts": ["https://api.linear.app"],
+    "displayName": "Linear API key",
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "header",
+      "name": "Authorization"
+    }
+  }
+}
