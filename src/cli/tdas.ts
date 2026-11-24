@@ -11,6 +11,7 @@ import type {
   CredentialInput,
   DefinitionView,
 } from "../contracts/operator.ts";
+import { requiresCredentialPair } from "../contracts/operator.ts";
 import {
   ApiError,
   type CliDeps,
@@ -315,7 +316,7 @@ async function run(argv: string[], deps: CliDeps): Promise<void> {
         if (definition.credentialImport) credential = { kind: "import", value };
         else if (
           definition.authentication.method === "static" &&
-          definition.credentialPlacement.kind !== "basic"
+          !requiresCredentialPair(definition.credentialPlacement)
         )
           credential = { kind: "token", value };
         else {
@@ -329,7 +330,7 @@ async function run(argv: string[], deps: CliDeps): Promise<void> {
             throw new UsageError("The credential needs a JSON object");
           credential = {
             ...parsed,
-            kind: definition.credentialPlacement.kind === "basic" ? "basic" : "jwt",
+            kind: requiresCredentialPair(definition.credentialPlacement) ? "basic" : "jwt",
           } as CredentialInput;
         }
       }

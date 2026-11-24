@@ -1,0 +1,22 @@
+{
+  "id": "mulesoft-client-headers",
+  "name": "MuleSoft client ID headers",
+  "description": "Call an API protected by the MuleSoft client ID enforcement policy using two sealed request headers.",
+  "definition": {
+    "displayName": "MuleSoft client ID headers",
+    "ownership": "shared",
+    "apiHosts": ["https://api.example.invalid"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "header-pair",
+      "usernameHeader": "client_id",
+      "passwordHeader": "client_secret"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

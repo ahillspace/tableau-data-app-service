@@ -75,6 +75,11 @@ JWT bearer uses `grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer` and `as
 Signed_jwt_direct has no token endpoint and places its JWT on the native request.
 Only signed_jwt_direct permits selectedOrigin as audience; JWT bearer and private_key_jwt use an explicit configured audience.
 Static Basic placement takes a structured username/password credential and encodes it once according to HTTP Basic rules.
+Static `header-pair` placement uses the same write-only credential shape, sending its two values in the distinct `usernameHeader` and `passwordHeader` on the native request.
+The router replaces all caller copies of both header names case-insensitively.
+Header names must satisfy the credential-header policy and each credential value must be valid as an HTTP header value.
+Replacing this credential rotates both values together.
+The console masks both values and labels them with the configured header names.
 Refresh/exchange uses the existing honest `upstream: not-sent | may-have-been-sent` classification, with `refresh-uncertain` or `exchange-uncertain` after an ambiguous send.
 Do not automatically replay the business request or claim that an uncertain credential exchange was refused.
 

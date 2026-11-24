@@ -48,7 +48,8 @@ type Method = "authorization_code" | "client_credentials" | "jwt_bearer"
 type Placement = { kind: "bearer" }
   | { kind: "header"; name: string; prefix?: string }
   | { kind: "query"; name: string }
-  | { kind: "basic" };
+  | { kind: "basic" }
+  | { kind: "header-pair"; usernameHeader: string; passwordHeader: string };
 type SecretField = "clientSecret" | "signingSecret" | "signingPrivateKey";
 type SecretMeta = { set: boolean; setAt: string | null };
 type Definition = {

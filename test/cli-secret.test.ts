@@ -108,6 +108,42 @@ test("tdas secret uses actual write-only API for stdin/file/value/clear and repo
       .toString();
     const path = join(directory, "private-key.pem");
     await writeFile(path, pem, { mode: 0o600 });
+    const gateway = await f.call("/v1/admin/definitions", {
+      body: {
+        id: "gateway",
+        displayName: "Gateway",
+        ownership: "shared",
+        authentication: { method: "static" },
+        apiHosts: ["https://api.example.invalid"],
+        audience: [f.siteId],
+        credentialPlacement: {
+          kind: "header-pair",
+          usernameHeader: "client_id",
+          passwordHeader: "client_secret",
+        },
+      },
+    });
+    assert.equal(gateway.status, 201);
+    assert.equal(
+      await run(
+        ["gateway", "credential"],
+        JSON.stringify({ username: "synthetic-first", password: "synthetic-second" }),
+      ),
+      0,
+    );
+    assert.ok(JSON.parse(out.join("\n")).definition.credential.set);
+    assert.equal([...out, ...err].join("\n").includes("synthetic-second"), false);
+    const previousVersion = JSON.parse(out.join("\n")).definition.version;
+    assert.equal(
+      await run(
+        ["gateway", "credential"],
+        JSON.stringify({ username: "synthetic-first", password: "bad\u0000header" }),
+      ),
+      1,
+    );
+    const savedGateway = (await (await f.call("/v1/admin/definitions/gateway")).json()).definition;
+    assert.equal(savedGateway.version, previousVersion);
+    assert.equal(savedGateway.credential.set, true);
     const machine = await f.call("/v1/admin/definitions", {
       body: {
         id: "machine",

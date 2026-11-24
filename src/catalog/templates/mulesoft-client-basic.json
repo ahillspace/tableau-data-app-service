@@ -1,0 +1,20 @@
+{
+  "id": "mulesoft-client-basic",
+  "name": "MuleSoft client ID HTTP Basic",
+  "description": "Call a MuleSoft-managed API configured for client ID enforcement through HTTP Basic authentication.",
+  "definition": {
+    "displayName": "MuleSoft client ID HTTP Basic",
+    "ownership": "shared",
+    "apiHosts": ["https://api.example.invalid"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "basic"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

@@ -46,7 +46,7 @@ The same commands work before the operator creates a connection definition.
 | Linear | [GraphQL projects, teams, cycles and issues](linear.md) |
 | Claude API | [Messages, model discovery and input token counts](anthropic.md) |
 | OpenAI API | [Responses, Codex models and usage](openai.md) |
-| MuleSoft | [Exchange assets and Anypoint Platform inventory](mulesoft.md) |
+| MuleSoft | [Exchange assets, Anypoint inventory and API gateway credentials](mulesoft.md) |
 | Salesforce | [sObject metadata, SOQL and record changes](salesforce.md) |
 | Airtable | [Base metadata and record operations](airtable.md) |
 | Notion | [Data sources, pages and blocks](notion.md) |

@@ -1,5 +1,7 @@
 import { createPrivateKey, type KeyObject, randomUUID, sign } from "node:crypto";
+import { validateHeaderValue } from "node:http";
 import type { Readable } from "node:stream";
+import { requiresCredentialPair } from "../contracts/operator.ts";
 import { invalid, ServiceError } from "../platform/errors.ts";
 import type { Outbound } from "../platform/outbound.ts";
 import { fieldErrors } from "../platform/validation.ts";
@@ -80,9 +82,18 @@ export function normalizeCredential(
   }
   const method = definition.authentication.method;
   if (method === "static") {
-    const basic = definition.credentialPlacement.kind === "basic";
+    const basic = requiresCredentialPair(definition.credentialPlacement);
     if (input.kind !== (basic ? "basic" : "token"))
       throw invalid([{ path: "credential.kind", rule: basic ? "basic" : "token" }]);
+    if (definition.credentialPlacement.kind === "header-pair" && input.kind === "basic") {
+      for (const key of ["username", "password"] as const) {
+        try {
+          validateHeaderValue(key, input[key]);
+        } catch {
+          throw invalid([{ path: `credential.${key}`, rule: "header-safe" }]);
+        }
+      }
+    }
     if (
       input.kind === "token" &&
       definition.credentialPlacement.kind !== "query" &&

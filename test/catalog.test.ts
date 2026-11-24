@@ -161,3 +161,31 @@ test("scope parameter names cannot replace engine-owned protocol parameters", ()
     }
   }
 });
+
+test("paired header policies require distinct allowed headers and one static credential owner", () => {
+  const [base] = templates.filter((t) => t.id === "mulesoft-client-headers");
+  assert.ok(base);
+  const definition = { ...base.definition, id: "policy", audience: [] };
+  for (const [usernameHeader, passwordHeader] of [
+    ["Api-Key", "API-KEY"],
+    ["Host", "X-Key"],
+    ["client_id", "Tableau-Service-Authorization"],
+    ["client_id", "X-Key\nOther"],
+  ]) {
+    assert.ok(
+      validateDefinition(
+        {
+          ...definition,
+          credentialPlacement: { kind: "header-pair", usernameHeader, passwordHeader },
+        },
+        { siteIds: new Set() },
+      ).errors.length > 0,
+    );
+  }
+  assert.ok(
+    validateDefinition(
+      { ...definition, authentication: { method: "none" } },
+      { siteIds: new Set() },
+    ).errors.some((e) => e.path === "credentialPlacement"),
+  );
+});

@@ -295,26 +295,37 @@ export const webhookSchema = z.strictObject({
     omit: z.array(selector).max(8).optional(),
   }),
 });
+const credentialHeader = header.refine(
+  (s) =>
+    ![
+      "host",
+      "connection",
+      "keep-alive",
+      "te",
+      "trailer",
+      "transfer-encoding",
+      "upgrade",
+      "content-length",
+    ].includes(s.toLowerCase()) && !/^(tableau-service-|proxy-)/i.test(s),
+  "credential-header",
+);
 const placement = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("bearer") }),
   z.strictObject({ kind: z.literal("basic") }),
+  z
+    .strictObject({
+      kind: z.literal("header-pair"),
+      usernameHeader: credentialHeader,
+      passwordHeader: credentialHeader,
+    })
+    .refine(
+      (p) => p.usernameHeader.toLowerCase() !== p.passwordHeader.toLowerCase(),
+      "distinct-credential-headers",
+    ),
   z.strictObject({ kind: z.literal("query"), name: text }),
   z.strictObject({
     kind: z.literal("header"),
-    name: header.refine(
-      (s) =>
-        ![
-          "host",
-          "connection",
-          "keep-alive",
-          "te",
-          "trailer",
-          "transfer-encoding",
-          "upgrade",
-          "content-length",
-        ].includes(s.toLowerCase()) && !/^(tableau-service-|proxy-)/i.test(s),
-      "credential-header",
-    ),
+    name: credentialHeader,
     prefix: headerValue.optional(),
   }),
 ]);
@@ -443,6 +454,8 @@ export function validateDefinition(
       errors.push({ path: "ownership", rule: "client-credentials-shared-only" });
     if (d.credentialPlacement.kind === "basic" && d.authentication.method !== "static")
       errors.push({ path: "credentialPlacement", rule: "static-basic-only" });
+    if (d.credentialPlacement.kind === "header-pair" && d.authentication.method !== "static")
+      errors.push({ path: "credentialPlacement", rule: "static-header-pair-only" });
     if (
       d.credentialImport &&
       !["jwt_bearer", "signed_jwt_direct"].includes(d.authentication.method)

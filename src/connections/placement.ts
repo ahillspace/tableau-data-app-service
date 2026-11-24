@@ -10,7 +10,7 @@ function decodeName(raw: string): string {
 
 /**
  * Places a credential on an outgoing request the way the definition says.
- * Only the one header or query parameter the placement names is set; every other header,
+ * Only the headers or query parameter named by the placement are set. Every other header,
  * including `Authorization` when the placement is elsewhere, is left as sent.
  */
 export function placeCredential(
@@ -30,6 +30,11 @@ export function placeCredential(
       );
       return;
     }
+    case "header-pair":
+      if (credential.input?.kind !== "basic") throw new Error("Credential pair unavailable");
+      setHeader(request, placement.usernameHeader, credential.input.username);
+      setHeader(request, placement.passwordHeader, credential.input.password);
+      return;
     case "bearer":
       setHeader(request, "authorization", `Bearer ${token}`);
       return;

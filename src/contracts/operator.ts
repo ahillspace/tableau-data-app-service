@@ -3,7 +3,13 @@ export type Placement =
   | { kind: "bearer" }
   | { kind: "header"; name: string; prefix?: string }
   | { kind: "query"; name: string }
-  | { kind: "basic" };
+  | { kind: "basic" }
+  | { kind: "header-pair"; usernameHeader: string; passwordHeader: string };
+
+/** Both placements use one sealed, atomically rotated username/password credential. */
+export function requiresCredentialPair(placement: Placement): boolean {
+  return placement.kind === "basic" || placement.kind === "header-pair";
+}
 export type Selector = string[];
 export type Predicate =
   | { path: Selector; equals: string | number | boolean | null }

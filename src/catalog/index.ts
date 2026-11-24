@@ -18,6 +18,8 @@ import jiraCloudOauth from "./templates/jira-cloud-oauth.json" with { type: "jso
 import linearApiKey from "./templates/linear-api-key.json" with { type: "json" };
 import linearOauth from "./templates/linear-oauth.json" with { type: "json" };
 import microsoftGraph from "./templates/microsoft-graph.json" with { type: "json" };
+import mulesoftClientBasic from "./templates/mulesoft-client-basic.json" with { type: "json" };
+import mulesoftClientHeaders from "./templates/mulesoft-client-headers.json" with { type: "json" };
 import mulesoftExchange from "./templates/mulesoft-exchange.json" with { type: "json" };
 import mulesoftPlatform from "./templates/mulesoft-platform.json" with { type: "json" };
 import notionIntegration from "./templates/notion-integration.json" with { type: "json" };
@@ -112,6 +114,8 @@ export const templates = loadCatalog([
   servicenowOauthToken,
   zendeskToken,
   zendeskOauth,
+  mulesoftClientHeaders,
+  mulesoftClientBasic,
   googleServiceAccount,
   apiKey,
   oauth2,

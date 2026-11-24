@@ -2,7 +2,7 @@
 
 This package reads Exchange asset metadata and US control-plane inventory through Anypoint Platform APIs.
 It does not deploy applications, change API policies or administer credentials.
-Custom APIs implemented by Mule apps are separate data-plane destinations and may require separate credentials and definitions.
+Custom APIs implemented by Mule apps use a separate definition for their data-plane destination and gateway credentials.
 
 ## Connected app setup
 
@@ -119,3 +119,26 @@ The request contracts were inspected against the official sources linked above; 
 `test/mulesoft-intake.test.ts` additionally exercises the real local service with a TLS stand-in and Postgres, including missing-expiry token caching, business 401 without replay, and explicit Connect renewal.
 That test passed using the repository's local Postgres/Redis global setup with the supplied test tooling.
 No connected-app credential, deployment, paid call or mutable private action was performed.
+
+## Call your own MuleSoft-managed API
+
+Use `mulesoft-client-headers` for an API whose gateway extracts the client ID and secret from two HTTP headers.
+Use `mulesoft-client-basic` when the gateway expects HTTP Basic.
+Replace the template’s reserved `https://api.example.invalid` destination with the exact HTTPS API base supplied by its owner and grant the intended Tableau site audience.
+Register or obtain access for the consumer application under the API’s client ID enforcement policy.
+The API owner's policy controls which headers or Basic scheme it accepts. [MuleSoft client ID enforcement](https://docs.mulesoft.com/mule-gateway/policies-included-client-id-enforcement)
+
+For paired headers, set `usernameHeader` to the ID header and `passwordHeader` to the secret header.
+The defaults are `client_id` and `client_secret`.
+Store the ID as the structured credential's `username` and the secret as its `password` through the console, CLI or personal SDK credential flow.
+The service places both sealed values on the outbound request, so the app only supplies its endpoint and business inputs.
+
+```ts
+// inventory-api is a definition pointed at the organization's inventory API.
+const response = await service.fetch("inventory-api", "/items?limit=25");
+if (!response.ok) throw new Error(`Inventory API returned HTTP ${response.status}`);
+const inventory = await response.json();
+```
+
+The business API owner defines the actual route, payload, limits and response.
+The service forwards one native request to the saved base.

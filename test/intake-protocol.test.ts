@@ -883,6 +883,7 @@ for (const algorithm of ["RS256", "ES256"] as const) {
 for (const placement of [
   { kind: "bearer" },
   { kind: "header", name: "X-Api-Key", prefix: "Key " },
+  { kind: "header-pair", usernameHeader: "client_id", passwordHeader: "client_secret" },
   { kind: "query", name: "api_key" },
   { kind: "basic" },
 ] satisfies Placement[]) {
@@ -895,7 +896,7 @@ for (const placement of [
         authentication: { method: "static" },
         credentialPlacement: placement,
         credential:
-          placement.kind === "basic"
+          placement.kind === "basic" || placement.kind === "header-pair"
             ? { kind: "basic", username: "fixture-user", password: SECRET }
             : { kind: "token", value: TOKEN },
       }),
@@ -904,6 +905,11 @@ for (const placement of [
       assert.equal(r.headers["tableau-service-authorization"], undefined);
       if (placement.kind === "bearer") assert.ok(r.headers.authorization === `Bearer ${TOKEN}`);
       if (placement.kind === "header") assert.ok(r.headers["x-api-key"] === `Key ${TOKEN}`);
+      if (placement.kind === "header-pair") {
+        assert.equal(r.headers.client_id, "fixture-user");
+        assert.equal(r.headers.client_secret, SECRET);
+        assert.equal(r.headers.authorization, undefined);
+      }
       if (placement.kind === "query")
         assert.deepEqual(r.url.searchParams.getAll("api_key"), [TOKEN]);
       if (placement.kind === "basic")
@@ -912,7 +918,17 @@ for (const placement of [
             `Basic ${Buffer.from(`fixture-user:${SECRET}`).toString("base64")}`,
         );
     });
-    assert.equal((await h.native("static", "/native?keep=1&api_key=attacker")).status, 200);
+    const response =
+      placement.kind === "header-pair"
+        ? await h.request("/v1/native/static/native", {
+            headers: {
+              "Tableau-Service-Authorization": `Bearer ${h.app.bearer}`,
+              CLIENT_ID: "caller-value",
+              CLIENT_SECRET: "caller-secret",
+            },
+          })
+        : await h.native("static", "/native?keep=1&api_key=attacker");
+    assert.equal(response.status, 200);
     assert.equal(provider.requests.length, 1);
     provider.assertComplete();
     await h.assertSafe([TOKEN, SECRET]);
