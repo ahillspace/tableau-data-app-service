@@ -30,6 +30,8 @@ import dbtCloud from "./templates/dbt-cloud.json" with { type: "json" };
 import dbtCloudDiscovery from "./templates/dbt-cloud-discovery.json" with { type: "json" };
 import deeplFree from "./templates/deepl-free.json" with { type: "json" };
 import deeplPro from "./templates/deepl-pro.json" with { type: "json" };
+import docusignDemo from "./templates/docusign-demo.json" with { type: "json" };
+import docusignProduction from "./templates/docusign-production.json" with { type: "json" };
 import dropbox from "./templates/dropbox.json" with { type: "json" };
 import elasticsearchApiKey from "./templates/elasticsearch-api-key.json" with { type: "json" };
 import elasticsearchBasic from "./templates/elasticsearch-basic.json" with { type: "json" };
@@ -43,6 +45,10 @@ import githubApp from "./templates/github-app.json" with { type: "json" };
 import githubEvents from "./templates/github-events.json" with { type: "json" };
 import githubOauth from "./templates/github-oauth.json" with { type: "json" };
 import gitlab from "./templates/gitlab.json" with { type: "json" };
+import googleAdsOauth from "./templates/google-ads-oauth.json" with { type: "json" };
+import googleAdsServiceAccount from "./templates/google-ads-service-account.json" with {
+  type: "json",
+};
 import googleAnalytics from "./templates/google-analytics.json" with { type: "json" };
 import googleBigquery from "./templates/google-bigquery.json" with { type: "json" };
 import googleCalendar from "./templates/google-calendar.json" with { type: "json" };
@@ -79,11 +85,13 @@ import mulesoftMonitoring from "./templates/mulesoft-monitoring.json" with { typ
 import mulesoftPlatform from "./templates/mulesoft-platform.json" with { type: "json" };
 import notionIntegration from "./templates/notion-integration.json" with { type: "json" };
 import oauth2 from "./templates/oauth2.json" with { type: "json" };
+import okta from "./templates/okta.json" with { type: "json" };
 import openai from "./templates/openai.json" with { type: "json" };
 import opensearchBasic from "./templates/opensearch-basic.json" with { type: "json" };
 import opensearchJwt from "./templates/opensearch-jwt.json" with { type: "json" };
 import pagerdutyApiToken from "./templates/pagerduty-api-token.json" with { type: "json" };
 import pagerdutyOauthToken from "./templates/pagerduty-oauth-token.json" with { type: "json" };
+import pandadoc from "./templates/pandadoc.json" with { type: "json" };
 import pineconeControl from "./templates/pinecone-control.json" with { type: "json" };
 import pineconeIndex from "./templates/pinecone-index.json" with { type: "json" };
 import postgrestJwt from "./templates/postgrest-jwt.json" with { type: "json" };
@@ -286,6 +294,12 @@ export const templates = loadCatalog([
   githubApp,
   klaviyo,
   googleSearchConsole,
+  googleAdsOauth,
+  googleAdsServiceAccount,
+  docusignDemo,
+  docusignProduction,
+  pandadoc,
+  okta,
   googleServiceAccount,
   apiKey,
   oauth2,

@@ -120,6 +120,7 @@ These are the routes the CLI calls, and any other operator tool can call them th
 | `GET /v1/admin/jobs` and `POST /v1/admin/jobs/{id}/cancel` | Every Job. |
 | `GET /v1/admin/audit` | Audit log, paged with limit and before, filtered by action and definition. |
 | `GET /v1/admin/packages` | List installed provider packages and versions. |
+| `GET /v1/admin/packages/{id}/operations?q=terms` | Find compact summaries by name or description. All whitespace-separated search terms must match. Omit the query to list the package. |
 | `GET /v1/admin/packages/{id}/operations/{name}` | Read one fully qualified operation contract from the specified package. |
 | `GET /v1/admin/catalog/{id}` | Fetch the selected connection template and its definition defaults. |
 | `GET /v1/admin/packages/{id}` | Inspect the installed package's operation contracts, examples, options and definition requirements before binding. |

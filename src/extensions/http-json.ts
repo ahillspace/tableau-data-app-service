@@ -3,7 +3,7 @@ import type { ProviderResponse } from "./provider.ts";
 
 const maximumResponseBytes = 8 * 1024 * 1024;
 
-async function readText(response: ProviderResponse, provider: string): Promise<string> {
+async function readBytes(response: ProviderResponse, provider: string): Promise<Buffer> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of response.body) {
@@ -22,7 +22,7 @@ async function readText(response: ProviderResponse, provider: string): Promise<s
     }
     chunks.push(bytes);
   }
-  return Buffer.concat(chunks, size).toString("utf8");
+  return Buffer.concat(chunks, size);
 }
 function parseJson(text: string, provider: string): unknown {
   try {
@@ -44,7 +44,7 @@ export async function readProviderJsonBody(
   response: ProviderResponse,
   provider = "Provider",
 ): Promise<unknown> {
-  return parseJson(await readText(response, provider), provider);
+  return parseJson((await readBytes(response, provider)).toString("utf8"), provider);
 }
 
 function checkStatus(response: ProviderResponse, provider: string) {
@@ -88,13 +88,22 @@ export async function readProviderJson(
   return readProviderJsonBody(response, provider);
 }
 
+/** Read a bounded binary export without applying text decoding. */
+export async function readProviderBytes(
+  response: ProviderResponse,
+  provider: string,
+): Promise<Buffer> {
+  checkStatus(response, provider);
+  return readBytes(response, provider);
+}
+
 /** Some webhook APIs acknowledge success with a short text response. */
 export async function readProviderText(
   response: ProviderResponse,
   provider = "Provider",
 ): Promise<string> {
   checkStatus(response, provider);
-  return readText(response, provider);
+  return (await readBytes(response, provider)).toString("utf8");
 }
 
 /** Parse complete JSON Lines records inside the same byte budget as a single JSON result. */
@@ -103,8 +112,10 @@ export async function readProviderJsonLines(
   maxRows: number,
   provider = "Provider",
 ): Promise<unknown[]> {
-  checkStatus(response, provider);
-  const text = await readText(response, provider);
+  return parseProviderJsonLines(await readProviderText(response, provider), maxRows, provider);
+}
+
+export function parseProviderJsonLines(text: string, maxRows: number, provider: string): unknown[] {
   const rows: unknown[] = [];
   let start = 0;
   while (start < text.length) {

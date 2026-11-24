@@ -548,6 +548,34 @@
       "description": "Site and sitemap discovery, search analytics and indexed URL inspection."
     },
     {
+      "id": "google-ads",
+      "title": "Google Ads",
+      "path": "docs/google-ads.md",
+      "kind": "Guide",
+      "description": "Customer discovery, campaign, ad-group and account performance reports."
+    },
+    {
+      "id": "docusign",
+      "title": "DocuSign",
+      "path": "docs/docusign.md",
+      "kind": "Guide",
+      "description": "Account and envelope discovery, status and audit reporting."
+    },
+    {
+      "id": "pandadoc",
+      "title": "PandaDoc",
+      "path": "docs/pandadoc.md",
+      "kind": "Guide",
+      "description": "Document status, metadata and audit timelines."
+    },
+    {
+      "id": "okta",
+      "title": "Okta",
+      "path": "docs/okta.md",
+      "kind": "Guide",
+      "description": "Identity directory, group membership, system logs and sign-in reporting."
+    },
+    {
       "id": "routing",
       "title": "Routing",
       "path": "docs/routing.md",

@@ -98,6 +98,21 @@ export function adminRoutes(app: FastifyInstance, services: Services): void {
     await op(request);
     return { packages: definitions.extensions.packages() };
   });
+  app.get("/v1/admin/packages/:id/operations", async (request) => {
+    await op(request);
+    const pack = definitions.extensions.packageContract(param(request, "id"));
+    if (!pack) throw notFound("package-not-found", "No such provider package");
+    const search = query(request, "q") ?? "";
+    if (search.length > 160) throw invalid([{ path: "q", rule: "max-length:160" }]);
+    const words = search.toLowerCase().trim().split(/\s+/).filter(Boolean);
+    const operations = pack.operations.flatMap(({ name, description, contractMajor }) => {
+      const text = (name + " " + description).toLowerCase();
+      return words.every((word) => text.includes(word))
+        ? [{ name, description, contractMajor }]
+        : [];
+    });
+    return { id: pack.id, version: pack.version, operations };
+  });
   app.get("/v1/admin/packages/:id/operations/:name", async (request) => {
     await op(request);
     const contract = definitions.extensions.operationContract(

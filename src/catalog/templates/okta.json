@@ -1,0 +1,53 @@
+{
+  "id": "okta",
+  "name": "Okta directory and System Log OAuth service",
+  "description": "Read-only org authorization server service app using private-key JWT client authentication.",
+  "definition": {
+    "displayName": "Okta",
+    "ownership": "shared",
+    "apiHosts": ["https://example.okta.com/api/v1"],
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "authentication": {
+      "method": "client_credentials",
+      "tokenEndpoint": "https://example.okta.com/oauth2/v1/token",
+      "clientAuthentication": {
+        "method": "private_key_jwt",
+        "clientId": "YOUR_CLIENT_ID",
+        "jwt": {
+          "algorithm": "RS256",
+          "issuer": "YOUR_CLIENT_ID",
+          "subject": "YOUR_CLIENT_ID",
+          "audience": "https://example.okta.com/oauth2/v1/token",
+          "keyId": "YOUR_KEY_ID",
+          "ttlSeconds": 300
+        }
+      },
+      "scopeParameter": {
+        "name": "scope",
+        "separator": " "
+      },
+      "response": {
+        "format": "json",
+        "mapping": {
+          "accessToken": ["access_token"],
+          "expiresIn": ["expires_in"]
+        },
+        "rules": {
+          "successStatuses": [200],
+          "success": [
+            {
+              "path": ["expires_in"],
+              "exists": true
+            }
+          ]
+        }
+      }
+    },
+    "scopes": ["okta.logs.read", "okta.users.read", "okta.groups.read"],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

@@ -16,6 +16,7 @@ import { databricksProvider } from "./databricks/operations.ts";
 import { datadogProvider } from "./datadog/operations.ts";
 import { dbtcloudProvider } from "./dbt-cloud/operations.ts";
 import { deeplProvider } from "./deepl/operations.ts";
+import { docusignProvider } from "./docusign/operations.ts";
 import { dropboxProvider } from "./dropbox/operations.ts";
 import { elasticsearchProvider } from "./elasticsearch/operations.ts";
 import { eurostatProvider } from "./eurostat/operations.ts";
@@ -26,6 +27,7 @@ import { geminiProvider } from "./gemini/operations.ts";
 import { githubProvider } from "./github/operations.ts";
 import { gitlabProvider } from "./gitlab/operations.ts";
 import { googleProvider } from "./google/operations.ts";
+import { googleAdsProvider } from "./google-ads/operations.ts";
 import { grafanaProvider } from "./grafana/operations.ts";
 import { harvestProvider } from "./harvest/operations.ts";
 import { hubspotProvider } from "./hubspot/operations.ts";
@@ -41,9 +43,11 @@ import { mixpanelProvider } from "./mixpanel/operations.ts";
 import { mondayProvider } from "./monday/operations.ts";
 import { mulesoftProvider } from "./mulesoft/operations.ts";
 import { notionProvider } from "./notion/operations.ts";
+import { oktaProvider } from "./okta/operations.ts";
 import { openaiProvider } from "./openai/operations.ts";
 import { opensearchProvider } from "./opensearch/operations.ts";
 import { pagerdutyProvider } from "./pagerduty/operations.ts";
+import { pandadocProvider } from "./pandadoc/operations.ts";
 import { pineconeProvider } from "./pinecone/operations.ts";
 import { postgrestProvider } from "./postgrest/operations.ts";
 import { powerbiProvider } from "./powerbi/operations.ts";
@@ -72,6 +76,10 @@ import { zendeskProvider } from "./zendesk/operations.ts";
 export function installedExtensions(): Extensions {
   return new Extensions({
     providerPackages: [
+      oktaProvider,
+      pandadocProvider,
+      docusignProvider,
+      googleAdsProvider,
       searchConsoleProvider,
       klaviyoProvider,
       quickBooksOnlineProvider,

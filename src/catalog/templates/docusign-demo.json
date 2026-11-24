@@ -1,0 +1,53 @@
+{
+  "id": "docusign-demo",
+  "name": "DocuSign eSignature demo",
+  "description": "Confidential OAuth authorization-code reporting. Replace the reserved exact account API base using verified userinfo account_id/base_uri before enabling data reads.",
+  "definition": {
+    "displayName": "DocuSign demo",
+    "ownership": "personal",
+    "apiHosts": [
+      "https://account-d.docusign.com",
+      "https://tenant.invalid/restapi/v2.1/accounts/YOUR_ACCOUNT_UUID"
+    ],
+    "authentication": {
+      "method": "authorization_code",
+      "authorizationEndpoint": "https://account-d.docusign.com/oauth/auth",
+      "tokenEndpoint": "https://account-d.docusign.com/oauth/token",
+      "clientAuthentication": {
+        "method": "client_secret_basic",
+        "clientId": "YOUR_INTEGRATION_KEY"
+      },
+      "pkce": "none",
+      "scopeParameter": {
+        "name": "scope",
+        "separator": " "
+      },
+      "response": {
+        "format": "json",
+        "rules": {
+          "successStatuses": [200],
+          "rejectedGrant": [
+            {
+              "path": ["error"],
+              "equals": "invalid_grant"
+            }
+          ]
+        },
+        "mapping": {
+          "accessToken": ["access_token"],
+          "refreshToken": ["refresh_token"],
+          "expiresIn": ["expires_in"],
+          "scope": ["scope"],
+          "scopeSeparator": " "
+        }
+      }
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": ["signature"],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

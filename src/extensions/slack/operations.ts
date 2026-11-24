@@ -2,6 +2,7 @@ import { z } from "zod";
 import { ServiceError } from "../../platform/errors.ts";
 import { readProviderJson } from "../http-json.ts";
 import { API_MAJOR, defineOperation, type ProviderPackage } from "../provider.ts";
+import { slackAnalyticsExport } from "./analytics.ts";
 import { slackEnterpriseOperations } from "./enterprise.ts";
 import reference from "./index-data.json" with { type: "json" };
 import { slackIncomingWebhook } from "./webhook.ts";
@@ -100,6 +101,8 @@ export function slackOperationName(method: string): string {
 /** Classification describes only named operations; native provider routing remains independent. */
 export function slackMethodCoverage(method: Method): { supported: boolean; reason: string } {
   if (method.deprecated) return { supported: false, reason: "deprecated" };
+  if (method.name === "admin.analytics.getFile")
+    return { supported: true, reason: "bounded-gzip-jsonl-export" };
   if (method.name === "admin.users.unsupportedVersions.export")
     return { supported: false, reason: "asynchronous-export-delivery-native-only" };
   if (
@@ -129,7 +132,6 @@ export function slackMethodCoverage(method: Method): { supported: boolean; reaso
     return { supported: false, reason: "platform-tooling-native-only" };
   if (
     /^files\.(?:upload|getUploadURLExternal|completeUploadExternal)$/.test(method.name) ||
-    method.name === "admin.analytics.getFile" ||
     method.name.startsWith("rtm.") ||
     method.name === "users.setPhoto" ||
     method.name === "files.remote.add" ||
@@ -272,7 +274,11 @@ export const slackProvider: ProviderPackage = {
   version: "1.0.0",
   apiMajor: API_MAJOR,
   operations: [
-    ...reference.methods.filter((method) => slackMethodCoverage(method).supported).map(operation),
+    ...reference.methods
+      .filter((method) => slackMethodCoverage(method).supported)
+      .map((method) =>
+        method.name === "admin.analytics.getFile" ? slackAnalyticsExport : operation(method),
+      ),
     ...slackEnterpriseOperations,
     slackIncomingWebhook,
   ],

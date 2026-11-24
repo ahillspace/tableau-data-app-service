@@ -103,3 +103,23 @@ Audit and SCIM rate budgets can apply across the organization rather than indepe
 `node --test test/slack-enterprise.test.ts` executes mocked transport coverage for every named route, each distinct envelope, filter encoding, explicit pagination, form POSTs, input boundaries, HTTP/429/refusal/redirect errors, secret-free error messages, response byte bounds, template validation and inventory-to-implementation references.
 These tests establish local request/response behavior, not a live Enterprise installation's entitlement, token roles or Slack acceptance.
 No private workspace requests, provider credential acquisition, live mutations, deployment or runtime claims are part of this verification.
+
+
+## Daily member and public-channel analytics
+
+`slack.admin.analytics.get-file` reads the compressed export returned by Slack's `admin.analytics.getFile` method.
+Install an eligible organization-level app, authorize an admin user with `admin.analytics:read` and bind the operation to the intended Data App audience.
+Slack controls report availability by plan, grant and requested date.
+
+| Selection | Result |
+| --- | --- |
+| `{ "type": "member", "date": "2026-01-15" }` | One row per member, with organization and member IDs, activity flags and available message, file, huddle and search counts. |
+| `{ "type": "public_channel", "date": "2026-01-15" }` | Channel IDs, membership and activity counts, channel type and external-sharing indicators for the UTC date. |
+| `{ "type": "public_channel", "metadata_only": true }` | Channel IDs, names and metadata dates, suitable for joining daily channel observations. |
+
+The export operation checks the complete gzip and JSONL payload before returning rows.
+Both compressed and decoded payloads are limited to 8 MiB, with at most 10,000 records.
+For larger organization exports, use the native route and stream the compressed file.
+The named result omits member emails, channel topics and external organization domains.
+An unavailable day or denied grant produces a structured error.
+[Slack analytics export reference](https://docs.slack.dev/reference/methods/admin.analytics.getFile/)

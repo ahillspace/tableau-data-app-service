@@ -6,7 +6,7 @@ It includes links to Slack's original documentation so a builder can check a met
 
 The [Data App recipes](slack-recipes.md) cover messages, alerts, threads, search, canvases, lists, charts and report sharing.
 The [workflow guide](slack-workflows.md) covers files, interactive callbacks and event delivery.
-The [organization reporting guide](slack-enterprise.md) covers Audit Logs, SCIM, Legal Holds and Slack Status.
+The [organization reporting guide](slack-enterprise.md) covers daily analytics exports, Audit Logs, SCIM, Legal Holds and Slack Status.
 
 ## Find a method or event
 
@@ -48,7 +48,8 @@ jq '.references[] | select(.id == "scopes")' slack.json
 
 ## Attach an operation
 
-Run `tdas packages operation slack.chat.post-message` with operator credentials to inspect a single Slack contract before binding it.
+Use `tdas packages operations slack analytics` with operator credentials to find capabilities by name and description.
+Run `tdas packages operation slack.chat.post-message` to inspect a single contract before binding it.
 
 Create a Slack bot or Slack user definition from the catalog, set its audience, configure the necessary Slack scopes and connect its owner.
 For example, posting an alert requires the Slack app's applicable `chat:write` grant and access to the destination conversation.

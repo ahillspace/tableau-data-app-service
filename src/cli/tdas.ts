@@ -75,6 +75,7 @@ const USAGE = `Usage: tdas <command>
   catalog show <id>                        Read one template and its definition defaults
   packages list                            List installed provider packages and versions
   packages show <id>                       Read all operation contracts in a package
+  packages operations <id> [search terms]   Find operation names and descriptions
   packages operation <qualified-name>      Inspect one operation, its requirements and example
 
   definitions list
@@ -291,6 +292,12 @@ async function run(argv: string[], deps: CliDeps): Promise<void> {
       return print(
         await client.call("GET", `/v1/admin/packages/${enc(need(first, "package ID"))}`),
       );
+    case "packages operations": {
+      const id = need(first, "package ID");
+      const terms = rest.slice(1).join(" ");
+      const suffix = terms ? "?" + new URLSearchParams({ q: terms }) : "";
+      return print(await client.call("GET", `/v1/admin/packages/${enc(id)}/operations${suffix}`));
+    }
     case "packages operation":
       return print(
         await client.call("GET", operationPath(need(first, "qualified operation name"))),

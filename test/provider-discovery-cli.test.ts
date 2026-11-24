@@ -39,6 +39,30 @@ test("an operator can inspect templates, installed packages and a single Slack c
   assert.deepEqual(packages.packages, [{ id: "slack", version: slackProvider.version }]);
   const pack = await run("packages", "show", "slack");
   assert.equal(pack.operations.length, slackProvider.operations.length);
+  const summaries = await run("packages", "operations", "slack", "ADMIN", "analytics");
+  assert.equal(summaries.id, "slack");
+  assert.ok(
+    summaries.operations.length > 1 && summaries.operations.length < pack.operations.length,
+  );
+  assert.ok(
+    summaries.operations.some(
+      (row: { name: string }) => row.name === "slack.admin.analytics.get-file",
+    ),
+  );
+  assert.deepEqual(Object.keys(summaries.operations[0]).sort(), [
+    "contractMajor",
+    "description",
+    "name",
+  ]);
+  assert.equal(
+    (await run("packages", "operations", "slack")).operations.length,
+    pack.operations.length,
+  );
+  assert.deepEqual(
+    (await run("packages", "operations", "slack", "no-such-capability-xyz")).operations,
+    [],
+  );
+  assert.equal((await f.call("/v1/admin/packages/absent/operations")).status, 404);
   const name = "slack.chat.post-message";
   const contract = await run("packages", "operation", name);
   assert.deepEqual(
@@ -102,6 +126,7 @@ test("an operator can inspect templates, installed packages and a single Slack c
   assert.equal(afterRace.definition.displayName, "Changed concurrently");
   for (const path of [
     "/v1/admin/packages",
+    "/v1/admin/packages/slack/operations?q=analytics",
     "/v1/admin/catalog/slack-commands",
     "/v1/admin/packages/slack/operations/" + name,
   ]) {

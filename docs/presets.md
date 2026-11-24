@@ -30,6 +30,7 @@ tdas catalog list
 tdas catalog show jira-cloud-oauth
 tdas packages list
 tdas packages show jira
+tdas packages operations slack canvas
 tdas packages operation slack.chat.post-message
 ```
 
@@ -99,6 +100,10 @@ The same commands work before the operator creates a connection definition.
 | QuickBooks Online | [Accounting reports and financial documents](quickbooks-online.md) |
 | Klaviyo | [Campaign reporting and event-time metric aggregates](klaviyo.md) |
 | Google Search Console | [Search performance, indexed URLs and sitemaps](search-console.md) |
+| Google Ads | [Customer, campaign and ad-group performance](google-ads.md) |
+| DocuSign | [Account and envelope reporting](docusign.md) |
+| PandaDoc | [Documents, status and audit timelines](pandadoc.md) |
+| Okta | [Directory, group membership and sign-in analytics](okta.md) |
 | Fivetran | [Connection metadata, schemas and sync history](fivetran.md) |
 | dbt Cloud | [Runs, artifacts, models and lineage](dbt-cloud.md) |
 | Box | [Files, folders, comments and metadata templates](box.md) |

@@ -84,6 +84,10 @@ These documents specify the current service contract.
 | [QuickBooks Online](quickbooks-online.md) | Realm-bound accounting reports and financial document metadata. |
 | [Klaviyo](klaviyo.md) | Campaigns, messages, metrics and bounded event-time aggregates. |
 | [Google Search Console](search-console.md) | Site and sitemap discovery, search analytics and indexed URL inspection. |
+| [Google Ads](google-ads.md) | Customer discovery, campaign, ad-group and account performance reports. |
+| [DocuSign](docusign.md) | Account and envelope discovery, status and audit reporting. |
+| [PandaDoc](pandadoc.md) | Document status, metadata and audit timelines. |
+| [Okta](okta.md) | Identity directory, group membership, system logs and sign-in reporting. |
 | [Operator console](console.md) | Optional two-tab UI, shared operator transport and failure states. |
 | [Metrics](metrics.md) | Minute counts, merged histograms, freshness, boundedness and loss semantics. |
 | [Routing](routing.md) | Native request forwarding, streaming and destination checks. |
