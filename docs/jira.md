@@ -1,20 +1,21 @@
 # Jira Cloud
 
 The `jira-cloud` template connects an Atlassian account with a scoped API token.
-The `jira` provider package adds eight named operations for project discovery, field inspection, enhanced JQL search, issue creation and comments.
+Use `jira-cloud-oauth` to let each viewer authorize an Atlassian integration in their browser.
+The `jira` provider package adds nine named operations for project discovery, field inspection, enhanced JQL search, issue creation and comments.
 Each invocation makes one upstream request and returns one response page or object.
 Native routing remains available for other Jira endpoints and payload shapes.
 
 ## Choose the authentication and site
 
-This integration uses the supported static Basic credential primitive: the Atlassian account email is the username and its scoped API token is the password.
+For a static connection, use the Atlassian account email as the Basic username and its scoped API token as the password.
 Atlassian documents this combination at the public `https://api.atlassian.com/ex/jira/{cloudId}` gateway in [account API-token guidance](https://support.atlassian.com/atlassian-account/docs/manage-api-tokens-for-your-atlassian-account/).
 The template allows exactly `https://api.atlassian.com`, with no tenant hostname wildcard.
 A binding's `options.cloudId` selects the site; it is not a credential or an organization ID.
 The token's scopes and Jira permissions still determine access to that site and its projects.
 
 Find the exact site's cloud ID through its administrative UI or open `https://YOUR_SITE.atlassian.net/_edge/tenant_info` in your browser, as described in [Atlassian's cloud-ID guide](https://support.atlassian.com/jira/kb/retrieve-my-atlassian-sites-cloud-id/).
-This is an explicit setup step, not an authenticated discovery call through the service.
+OAuth users can also discover the cloud ID for each granted site with `jira.sites.list`.
 Copy the returned UUID into each binding's options.
 No tenant URL is supplied as an operation input, and no returned `self` URL is followed automatically.
 Cloud ID options provide defaults for named operations; the definition's API-host policy remains the native routing boundary, so they do not restrict all native traffic to one cloud ID.
@@ -26,10 +27,13 @@ This package does not support Jira Data Center or Server.
 
 Atlassian [OAuth 2.0 (3LO)](https://developer.atlassian.com/cloud/jira/platform/oauth-2-3lo-apps/) uses Bearer credentials through the public gateway and `GET /oauth/token/accessible-resources` to discover granted sites.
 It requires `audience=api.atlassian.com`, consent, registered app scopes and `offline_access` for rotating refresh tokens.
-Its documented token and refresh requests use JSON; the service's current authorization-code engine emits form requests.
-There is therefore no Jira 3LO preset, named accessible-resources operation or automatic Atlassian refresh flow in this package.
-The static token is not refreshed: replace it through the existing credential setup when it expires or is revoked.
-Do not paste an access token into a Basic-token definition or treat a Tableau login as Atlassian consent.
+Register the service's `/v1/oauth/callback` redirect URL with your Atlassian integration.
+Select `jira-cloud-oauth`, enter the application's client ID and set its client secret using the definition's write-only secret field.
+The template requests `read:jira-work` and `offline_access`.
+To allow writes, enable the applicable Jira write scope in Atlassian and in the definition and ask the viewer to authorize it.
+The service exchanges the authorization code and rotating refresh token using Atlassian's documented JSON format.
+Attach `jira.sites.list` with empty options to list sites that the connected user can access, then use the selected site's ID as the `cloudId` binding option for Jira issue operations.
+The static API-token template requires manual token replacement when its token expires.
 
 ## Configure the service
 
@@ -99,10 +103,12 @@ Use native routing when you need additional options such as comment visibility, 
 
 ## Search, create and comment from a Data App
 
-With the relevant operations attached and the personal connection configured:
+With the relevant operations attached, use the personal connection to find project metadata and create an issue.
 
 ```ts
 const definition = "jira-work";
+// With an OAuth connection, read the site IDs and scopes granted by this viewer.
+const sites = await service.capability(definition, "jira.sites.list", {});
 const projects = await service.capability(definition, "jira.projects.list", { maxResults: 25 });
 const types = await service.capability(definition, "jira.create.issue-types", {
   projectIdOrKey: "DEMO", maxResults: 25,

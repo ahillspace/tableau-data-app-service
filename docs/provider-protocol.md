@@ -37,7 +37,7 @@ type ClientAuthentication = { method: "none"; clientId?: string }
   | { method: "private_key_jwt"; clientId: string; jwt: JwtClaims };
 type Authentication =
   | { method: "authorization_code"; authorizationEndpoint: string; tokenEndpoint: string;
-      refreshEndpoint?: string; clientAuthentication: ClientAuthentication;
+      refreshEndpoint?: string; tokenRequestFormat?: "form" | "json"; clientAuthentication: ClientAuthentication;
       pkce: "S256" | "none"; scopeParameter: ScopeParameter;
       authorizeParameters?: Record<string,string>; tokenParameters?: Record<string,string>;
       refreshParameters?: Record<string,string>;
@@ -60,6 +60,9 @@ A private_key_jwt configuration must name that same client ID as issuer and, whe
 Predicates are flat, at most 8 per list, with no regex, recursion, function evaluation or operator nesting.
 Extra parameter maps have at most 32 literal entries and cannot override engine-owned grant_type, state, code, redirect_uri, PKCE, assertion or client authentication fields.
 The engine creates fixed protocol substitutions for code, redirect URI, verifier, refresh token and assertions; templates cannot execute code.
+Authorization-code grants send form-encoded parameters by default.
+An explicit `tokenRequestFormat: "json"` sends the same grant and client-authentication parameters as a JSON object for both code exchange and refresh.
+The token response format remains independently configured.
 Refresh response mappings default to the initial mapping but may differ explicitly, as Slack user rotation requires.
 Missing optional refresh token retains the existing refresh token; missing or malformed required access token makes the exchange fail safely.
 Expiry is positive seconds from response receipt and is checked for finite safe arithmetic.

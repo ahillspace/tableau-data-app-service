@@ -124,6 +124,7 @@ const authentication = z
       authorizationEndpoint: https,
       tokenEndpoint: https,
       refreshEndpoint: https.optional(),
+      tokenRequestFormat: z.enum(["form", "json"]).optional(),
       clientAuthentication,
       pkce: z.enum(["S256", "none"]),
       scopeParameter,

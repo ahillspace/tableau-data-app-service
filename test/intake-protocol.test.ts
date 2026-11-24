@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { type TestContext, test } from "node:test";
 import { sql } from "kysely";
+import { templates } from "../src/catalog/index.ts";
 import type { Authentication, ClientAuthentication, Placement } from "../src/contracts/operator.ts";
 import {
   deferred,
@@ -92,6 +93,85 @@ async function until(check: () => Promise<boolean>, label: string) {
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
 }
+
+test("Jira OAuth consent exchanges and rotates its token with JSON at the registered endpoint", async (t) => {
+  const { provider, h } = await fixture(t);
+  const id = "jira";
+  const template = templates.find((entry) => entry.id === "jira-cloud-oauth");
+  assert.ok(template?.definition.scopes);
+  const { scopes, authentication } = template.definition;
+  assert.ok(authentication?.method === "authorization_code");
+  await h.create(
+    h.definition(id, {
+      scopes,
+      authentication: {
+        ...authentication,
+        clientAuthentication: { method: "client_secret_post", clientId: CLIENT },
+        authorizationEndpoint: provider.origin + "/authorize",
+        tokenEndpoint: provider.origin + "/oauth/token",
+      },
+      secrets: { clientSecret: SECRET },
+    }),
+  );
+  const flow = await beginOAuth(h, id);
+  assert.equal(flow.url.searchParams.get("audience"), "api.atlassian.com");
+  assert.equal(flow.url.searchParams.get("scope"), scopes.join(" "));
+  assert.equal(flow.url.searchParams.get("prompt"), "consent");
+  provider.expect(
+    "/oauth/token",
+    (request) => {
+      assert.match(request.headers["content-type"] ?? "", /^application\/json/);
+      assert.deepEqual(JSON.parse(request.body.toString()), {
+        grant_type: "authorization_code",
+        client_id: CLIENT,
+        client_secret: SECRET,
+        code: "fixture-code",
+        redirect_uri: "https://service.test/v1/oauth/callback",
+      });
+    },
+    {
+      json: {
+        access_token: TOKEN,
+        refresh_token: "jira-fixture-refresh",
+        expires_in: 120,
+        scope: scopes.join(" "),
+      },
+    },
+  );
+  assert.equal((await flow.finish()).status, 200);
+  h.identity.clock.offsetMs = 70_000;
+  provider.expect(
+    "/oauth/token",
+    (request) => {
+      assert.match(request.headers["content-type"] ?? "", /^application\/json/);
+      assert.deepEqual(JSON.parse(request.body.toString()), {
+        grant_type: "refresh_token",
+        client_id: CLIENT,
+        client_secret: SECRET,
+        refresh_token: "jira-fixture-refresh",
+      });
+    },
+    {
+      json: {
+        access_token: "jira-fixture-renewed",
+        refresh_token: "jira-fixture-next-refresh",
+        expires_in: 3600,
+      },
+    },
+  );
+  provider.expect("/native", (r) =>
+    assert.ok(r.headers.authorization === "Bearer jira-fixture-renewed"),
+  );
+  assert.equal((await h.native(id)).status, 200);
+  provider.assertComplete();
+  await h.assertSafe([
+    SECRET,
+    TOKEN,
+    "jira-fixture-refresh",
+    "jira-fixture-next-refresh",
+    "jira-fixture-renewed",
+  ]);
+});
 
 test("authorization code uses PKCE, nested initial fields and distinct refresh mapping without replaying native requests", {
   timeout: 20_000,

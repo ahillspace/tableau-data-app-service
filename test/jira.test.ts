@@ -196,3 +196,44 @@ test("Jira rejects HTTP, rate-limit and malformed success envelopes without retr
     false,
   );
 });
+
+test("Jira site discovery uses only the viewer's OAuth grant and returns granted scopes", async () => {
+  const operation = op("jira.sites.list");
+  const extensions = new Extensions({ providerPackages: [jiraProvider] });
+  const binding = { contractMajor: 1, enabled: true, options: {} };
+  for (const [method, expected] of [
+    ["static", false],
+    ["authorization_code", true],
+  ] as const) {
+    const definition = {
+      ...template.definition,
+      authentication: { method },
+      id: "jira",
+      generation: 1,
+    } as Definition;
+    assert.equal(extensions.resolve(operation.name, binding, definition).ready, expected);
+  }
+  assert.equal(operation.options.safeParse({ cloudId }).success, false);
+  const value = [
+    { id: cloudId, name: "Demo", url: "https://example.atlassian.net", scopes: ["read:jira-work"] },
+  ];
+  const call = (payload: unknown) =>
+    operation.run({
+      input: {},
+      options: {},
+      signal: AbortSignal.timeout(1000),
+      upstream: {
+        async request(request) {
+          assert.equal(request.host, "https://api.atlassian.com");
+          assert.equal(request.path, "/oauth/token/accessible-resources");
+          assert.equal(request.method, "GET");
+          return response(payload);
+        },
+      },
+    });
+  assert.deepEqual(await call(value), value);
+  await assert.rejects(
+    call({ sites: value }),
+    (e: unknown) => e instanceof ServiceError && e.code === "provider-invalid-response",
+  );
+});

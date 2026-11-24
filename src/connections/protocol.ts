@@ -263,8 +263,12 @@ export async function tokenRequest(
     ...(refresh && auth.method === "authorization_code" ? auth.refreshParameters : {}),
     ...parameters,
   });
+  const jsonRequest = auth.method === "authorization_code" && auth.tokenRequestFormat === "json";
   const headers: [string, string][] = [
-    ["content-type", "application/x-www-form-urlencoded;charset=UTF-8"],
+    [
+      "content-type",
+      jsonRequest ? "application/json" : "application/x-www-form-urlencoded;charset=UTF-8",
+    ],
     ["accept", "application/json"],
   ];
   const client = auth.clientAuthentication;
@@ -307,7 +311,7 @@ export async function tokenRequest(
   const response = await outbound.request(new URL(endpoint), {
     method: "POST",
     headers,
-    body: body.toString(),
+    body: jsonRequest ? JSON.stringify(Object.fromEntries(body)) : body.toString(),
     signal,
     privateHosts: definition.privateHosts,
   });

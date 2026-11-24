@@ -48,6 +48,7 @@ export type Authentication =
       authorizationEndpoint: string;
       tokenEndpoint: string;
       refreshEndpoint?: string;
+      tokenRequestFormat?: "form" | "json";
       clientAuthentication: ClientAuthentication;
       pkce: "S256" | "none";
       scopeParameter: ScopeParameter;

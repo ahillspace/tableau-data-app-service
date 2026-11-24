@@ -15,6 +15,16 @@ const project = z.object({ id: z.string(), key: z.string(), name: z.string() }).
 const adf = z
   .object({ type: z.literal("doc"), version: z.literal(1), content: z.array(z.json()) })
   .catchall(z.json());
+const sites = z.array(
+  z
+    .object({
+      id: z.string(),
+      url: z.string(),
+      name: z.string(),
+      scopes: z.array(z.string()),
+    })
+    .catchall(z.json()),
+);
 const pageInput = {
   startAt: z.int().nonnegative().optional(),
   maxResults: z.int().min(1).max(100).optional(),
@@ -47,6 +57,20 @@ function query(parameters: Record<string, unknown>) {
       result.set(key, Array.isArray(value) ? value.join(",") : String(value));
   return result.size ? `?${result}` : "";
 }
+function parseResult<O extends z.ZodType>(schema: O, value: unknown): z.input<O> {
+  const result = schema.safeParse(value);
+  if (!result.success)
+    throw new ServiceError(
+      502,
+      "provider-invalid-response",
+      "Jira returned an unexpected response envelope",
+      {
+        upstream: "may-have-been-sent",
+      },
+    );
+  return value as z.input<O>;
+}
+
 function operation<I extends z.ZodType, O extends z.ZodType>(config: {
   name: string;
   description: string;
@@ -59,7 +83,11 @@ function operation<I extends z.ZodType, O extends z.ZodType>(config: {
     name: config.name,
     contractMajor: 1,
     description: config.description,
-    requirements: { apiHosts: [host], authentication: ["static"], connection: true },
+    requirements: {
+      apiHosts: [host],
+      authentication: ["static", "authorization_code"],
+      connection: true,
+    },
     options,
     input: config.input,
     output: config.output,
@@ -67,15 +95,7 @@ function operation<I extends z.ZodType, O extends z.ZodType>(config: {
     errors,
     async run(context) {
       const value = await config.run(context, context.input, context.options.cloudId);
-      const result = config.output.safeParse(value);
-      if (!result.success)
-        throw new ServiceError(
-          502,
-          "provider-invalid-response",
-          "Jira returned an unexpected response envelope",
-          { upstream: "may-have-been-sent" },
-        );
-      return value as z.input<O>;
+      return parseResult(config.output, value);
     },
   });
 }
@@ -85,6 +105,31 @@ export const jiraProvider: ProviderPackage = {
   version: "1.0.0",
   apiMajor: 1,
   operations: [
+    defineOperation({
+      name: "jira.sites.list",
+      contractMajor: 1,
+      description:
+        "List Atlassian sites available to the connected OAuth user, including cloud IDs and site-specific scopes.",
+      requirements: { apiHosts: [host], authentication: ["authorization_code"], connection: true },
+      input: empty,
+      options: empty,
+      example: {},
+      errors,
+      output: sites,
+      async run({ upstream }) {
+        return parseResult(
+          sites,
+          await readProviderJson(
+            await upstream.request({
+              host,
+              method: "GET",
+              path: "/oauth/token/accessible-resources",
+              headers: [["accept", "application/json"]],
+            }),
+          ),
+        );
+      },
+    }),
     operation({
       name: "jira.projects.list",
       description: "List one page of visible Jira Cloud projects",
