@@ -1,0 +1,129 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { Readable } from "node:stream";
+import { test } from "node:test";
+import { validateDefinition } from "../src/connections/validation.ts";
+import { mattermostProvider } from "../src/extensions/mattermost/operations.ts";
+
+const teamId = "t".repeat(26),
+  channelId = "c".repeat(26),
+  postId = "p".repeat(26);
+const channel = {
+  id: channelId,
+  team_id: teamId,
+  type: "O",
+  name: "reports",
+  display_name: "Reports",
+  create_at: 0,
+  update_at: 0,
+  delete_at: 0,
+  header: "private",
+  purpose: "private",
+};
+const post = {
+  id: postId,
+  channel_id: channelId,
+  create_at: 1,
+  update_at: 1,
+  edit_at: 0,
+  delete_at: 0,
+  root_id: "",
+  type: "",
+  message: "private",
+  user_id: "private",
+  props: { secret: "private" },
+};
+async function run(
+  kind: string,
+  input: object = {},
+  opts: object = {},
+  body: unknown = { order: [postId], posts: { [postId]: post } },
+  c: unknown = channel,
+  status = 200,
+) {
+  const op = mattermostProvider.operations.find((x) => x.name === `mattermost.${kind}`)!;
+  const requests: any[] = [];
+  const result = await op.run({
+    input,
+    options: { server: "https://tenant.invalid", teamId, channelId, ...opts },
+    signal: AbortSignal.timeout(1000),
+    upstream: {
+      async request(r) {
+        requests.push(r);
+        return {
+          status: requests.length === 1 ? 200 : status,
+          headers: [],
+          body: Readable.from([JSON.stringify(requests.length === 1 ? c : body)]),
+        };
+      },
+    },
+  });
+  return { result: result as any, requests };
+}
+test("Mattermost binds channel/team before metadata paging and projects private fields", async () => {
+  const r = await run("posts.list", { page: 2, per_page: 1 });
+  assert.equal(r.requests[1].host, "https://tenant.invalid/api/v4");
+  assert.equal(r.requests[1].path, `/channels/${channelId}/posts?page=2&per_page=1`);
+  assert.equal(r.result.nextPage, 3);
+  assert.doesNotMatch(JSON.stringify(r.result), /private|message|user_id|props/);
+  await assert.rejects(
+    run(
+      "posts.list",
+      {},
+      {},
+      { order: [postId], posts: { [postId]: { ...post, channel_id: teamId } } },
+    ),
+  );
+  await assert.rejects(run("posts.list", {}, {}, undefined, { ...channel, team_id: channelId }));
+  await assert.rejects(run("posts.list", {}, {}, { order: [postId], posts: {} }));
+});
+test("Mattermost report delivery rejects mentions and requires opt-in; no rich fields", async () => {
+  await assert.rejects(run("report.send", { text: "report" }));
+  await assert.rejects(run("report.send", { text: "@all report" }, { allowDelivery: true }));
+  const r = await run(
+    "report.send",
+    { text: "Report ready." },
+    { allowDelivery: true },
+    post,
+    channel,
+    201,
+  );
+  assert.equal(r.requests[1].path, "/posts?silent=true&set_online=false");
+  assert.deepEqual(JSON.parse(r.requests[1].body), {
+    channel_id: channelId,
+    message: "Report ready.",
+  });
+  assert.equal(r.result.httpStatus, 201);
+  assert.doesNotMatch(JSON.stringify(r.result), /private/);
+  await assert.rejects(
+    run(
+      "report.send",
+      { text: "report" },
+      { allowDelivery: true },
+      { message: "private" },
+      channel,
+      403,
+    ),
+  );
+});
+test("Mattermost preset uses sealed Bearer and exact operator origins", () => {
+  const t = JSON.parse(
+    readFileSync(new URL("../src/catalog/templates/mattermost.json", import.meta.url), "utf8"),
+  );
+  assert.deepEqual(
+    validateDefinition({ ...t.definition, id: t.id }, { siteIds: new Set() }).errors,
+    [],
+  );
+  assert.deepEqual(t.definition.apiHosts, ["https://tenant.invalid/api/v4"]);
+  assert.equal(t.definition.credentialPlacement.kind, "bearer");
+  const op = mattermostProvider.operations[1]!;
+  for (const server of [
+    "bad",
+    "http://tenant.invalid",
+    "https://user:password@tenant.invalid",
+    "https://tenant.invalid/api/v4",
+    "https://tenant.invalid/",
+  ])
+    assert.equal(op.options.safeParse({ server, teamId, channelId }).success, false);
+  assert.equal(op.input.safeParse({ per_page: 101 }).success, false);
+});

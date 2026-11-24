@@ -282,6 +282,12 @@ export class DefinitionStore {
       if (value !== null) {
         if (field === "clientSecret" && requiredApplicationSecret(d) !== "clientSecret")
           throw invalid([{ path: `secrets.${field}`, rule: "not-used-by-method" }]);
+        if (
+          field === "clientSecret" &&
+          d.credentialPlacement.kind === "plaid-item" &&
+          !/^[\x21-\x7e]{1,512}$/.test(value)
+        )
+          throw invalid([{ path: "secrets.clientSecret", rule: "plaid-application-secret" }]);
         if (field === "signingPrivateKey") {
           if (
             !("clientAuthentication" in auth) ||

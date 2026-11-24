@@ -55,6 +55,8 @@ export function placeCredential(
   const token =
     credential.accessToken ?? (credential.input?.kind === "token" ? credential.input.value : "");
   switch (placement.kind) {
+    case "plaid-item":
+      throw invalid([{ path: "credential", rule: "plaid-item-request-required" }]);
     case "aws-bedrock-model":
     case "aws-s3-read":
     case "aws-sigv4":

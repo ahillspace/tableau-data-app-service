@@ -175,6 +175,11 @@ These documents specify the current service contract.
 | [Boomi](boomi.md) | Inspect integration process and execution metadata under an approved Boomi account. |
 | [Qualtrics](qualtrics.md) | Read metadata and allowlisted coded responses for a fixed survey. |
 | [SurveyMonkey](surveymonkey.md) | Read survey question metadata and aggregate closed-choice responses within a page. |
+| [Microsoft Dataverse](microsoft-dataverse.md) | Read custom reporting table schemas, typed data and bounded server aggregates. |
+| [Discord](discord.md) | Read selected channel metadata and optionally deliver plain-text reports. |
+| [Mattermost](mattermost.md) | Read channel activity and send opt-in reports with a tenant-scoped bot. |
+| [Plaid](plaid.md) | Read cached account snapshots, transaction changes and investment holdings with a sealed Plaid item. |
+| [GroqCloud](groq.md) | List allowed models and run bounded text or structured inference on supported Groq models. |
 | [Operator console](console.md) | Optional two-tab UI, shared operator transport and failure states. |
 | [Metrics](metrics.md) | Minute counts, merged histograms, freshness, boundedness and loss semantics. |
 | [Routing](routing.md) | Native request forwarding, streaming and destination checks. |

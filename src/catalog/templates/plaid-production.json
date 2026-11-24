@@ -1,0 +1,21 @@
+{
+  "id": "plaid-production",
+  "name": "Plaid production item reporting",
+  "description": "Sealed application secret and item access token; replace clientId with the operator application client ID. Configure approved fixed item/account bindings. No Link, balance refresh or item mutation.",
+  "definition": {
+    "displayName": "Plaid production",
+    "ownership": "personal",
+    "apiHosts": ["https://production.plaid.com"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "plaid-item",
+      "clientId": "YOUR_CLIENT_ID"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

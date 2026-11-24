@@ -9,6 +9,7 @@ import type { Sealer } from "../sealing/sealer.ts";
 import { signAwsRequest, signBedrockInference, signS3Read } from "./aws-signing.ts";
 import type { Account } from "./extensions.ts";
 import { placeCredential } from "./placement.ts";
+import { preparePlaidRead } from "./plaid.ts";
 import type {
   ConnectionDefinition,
   CredentialLease,
@@ -20,7 +21,11 @@ import type {
 export function requiredApplicationSecret(
   definition: Pick<Definition, "credentialPlacement" | "authentication">,
 ): SecretField | undefined {
-  if (definition.credentialPlacement.kind === "meta-app-secret-proof") return "clientSecret";
+  if (
+    definition.credentialPlacement.kind === "meta-app-secret-proof" ||
+    definition.credentialPlacement.kind === "plaid-item"
+  )
+    return "clientSecret";
   const { authentication } = definition;
   if (!("clientAuthentication" in authentication)) return undefined;
   switch (authentication.clientAuthentication.method) {
@@ -89,7 +94,7 @@ export function leaseFor(
   connectionId: string | null,
   credential: StoredCredential | null,
   now: () => Date = () => new Date(),
-  appSecretProof?: string,
+  applicationAuth?: { kind: "meta-app-secret-proof" | "plaid-item"; value: string },
 ): CredentialLease {
   const placement = definition.credentialPlacement;
   const input = credential?.input;
@@ -98,12 +103,29 @@ export function leaseFor(
     connectionId,
     ...(usesAwsCredentials(placement) && input?.kind === "aws"
       ? {
-          sign: (url, request, body, signal) =>
+          prepareRequest: (url, request, body, signal) =>
             placement.kind === "aws-s3-read"
               ? signS3Read(placement, input, url, request, body, signal, now)
               : placement.kind === "aws-bedrock-model"
                 ? signBedrockInference(placement, input, url, request, body, signal, now)
                 : signAwsRequest(placement, input, url, request, body, signal, now),
+        }
+      : {}),
+    ...(placement.kind === "plaid-item" &&
+    input?.kind === "token" &&
+    applicationAuth?.kind === "plaid-item"
+      ? {
+          prepareRequest: (url, request, body, signal) =>
+            preparePlaidRead(
+              placement.clientId,
+              applicationAuth.value,
+              input.value,
+              definition.apiHosts[0]!,
+              url,
+              request,
+              body,
+              signal,
+            ),
         }
       : {}),
     apply(request) {
@@ -114,7 +136,8 @@ export function leaseFor(
             "clientAuthentication" in definition.authentication
               ? definition.authentication.clientAuthentication.clientId
               : undefined,
-          appSecretProof,
+          appSecretProof:
+            applicationAuth?.kind === "meta-app-secret-proof" ? applicationAuth.value : undefined,
         });
     },
   };

@@ -43,6 +43,7 @@ import { databricksProvider } from "./databricks/operations.ts";
 import { datadogProvider } from "./datadog/operations.ts";
 import { dbtcloudProvider } from "./dbt-cloud/operations.ts";
 import { deeplProvider } from "./deepl/operations.ts";
+import { discordProvider } from "./discord/operations.ts";
 import { dockerHubProvider } from "./docker-hub/operations.ts";
 import { docusignProvider } from "./docusign/operations.ts";
 import { domoProvider } from "./domo/operations.ts";
@@ -68,6 +69,7 @@ import { googleCloudStorageProvider } from "./google-cloud-storage/operations.ts
 import { googleWorkspaceReportsProvider } from "./google-workspace-reports/operations.ts";
 import { grafanaProvider } from "./grafana/operations.ts";
 import { greenhouseProvider } from "./greenhouse/operations.ts";
+import { groqProvider } from "./groq/operations.ts";
 import { harvestProvider } from "./harvest/operations.ts";
 import { honeycombProvider } from "./honeycomb/operations.ts";
 import { hubspotProvider } from "./hubspot/operations.ts";
@@ -82,8 +84,10 @@ import { lokiProvider } from "./loki/operations.ts";
 import { lookerProvider } from "./looker/operations.ts";
 import { mailchimpProvider } from "./mailchimp/operations.ts";
 import { marketoProvider } from "./marketo/operations.ts";
+import { mattermostProvider } from "./mattermost/operations.ts";
 import { metamarketingProvider } from "./meta-marketing/operations.ts";
 import { metabaseProvider } from "./metabase/operations.ts";
+import { microsoftDataverseProvider } from "./microsoft-dataverse/operations.ts";
 import { microsoftFabricProvider } from "./microsoft-fabric/operations.ts";
 import { microsoftgraphProvider } from "./microsoft-graph/operations.ts";
 import { microsoftPlannerProvider } from "./microsoft-planner/operations.ts";
@@ -112,6 +116,7 @@ import { pandadocProvider } from "./pandadoc/operations.ts";
 import { pineconeProvider } from "./pinecone/operations.ts";
 import { pinterestadsProvider } from "./pinterest-ads/operations.ts";
 import { pipedriveProvider } from "./pipedrive/operations.ts";
+import { plaidProvider } from "./plaid/operations.ts";
 import { postgrestProvider } from "./postgrest/operations.ts";
 import { powerbiProvider } from "./powerbi/operations.ts";
 import { prometheusProvider } from "./prometheus/operations.ts";
@@ -161,6 +166,11 @@ import { zoomProvider } from "./zoom/operations.ts";
 export function installedExtensions(): Extensions {
   return new Extensions({
     providerPackages: [
+      groqProvider,
+      plaidProvider,
+      mattermostProvider,
+      discordProvider,
+      microsoftDataverseProvider,
       surveymonkeyProvider,
       qualtricsProvider,
       boomiProvider,

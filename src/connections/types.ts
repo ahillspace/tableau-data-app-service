@@ -24,7 +24,7 @@ export type CredentialLease = {
   connectionId: string | null;
   apply(request: OutgoingRequest): void;
   rejectSession?(): Promise<void>;
-  sign?(
+  prepareRequest?(
     url: URL,
     request: OutgoingRequest,
     body: Readable | Buffer | string | null | undefined,

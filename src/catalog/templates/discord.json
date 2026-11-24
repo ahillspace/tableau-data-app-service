@@ -1,0 +1,22 @@
+{
+  "id": "discord",
+  "name": "Discord bound channel reporting",
+  "description": "Bot credential for operator-bound channel metadata and explicitly enabled plain-text reports.",
+  "definition": {
+    "ownership": "shared",
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false,
+    "apiHosts": ["https://discord.com/api/v10/channels"],
+    "displayName": "Discord bound channel reporting",
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "header",
+      "name": "Authorization",
+      "prefix": "Bot "
+    }
+  }
+}

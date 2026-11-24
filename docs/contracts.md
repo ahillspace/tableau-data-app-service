@@ -49,6 +49,7 @@ type Placement = { kind: "bearer" }
   | { kind: "bearer-client-id"; name: string }
   | { kind: "meta-app-secret-proof" }
   | { kind: "webhook-url" }
+  | { kind: "plaid-item"; clientId: string }
   | { kind: "aws-bedrock-model"; region: string; modelId: string }
   | { kind: "aws-s3-read"; region: string; bucket: string }
   | { kind: "aws-sigv4"; service: "athena" | "ce" | "dynamodb" | "glue" | "logs" | "redshift-data"; region: string }

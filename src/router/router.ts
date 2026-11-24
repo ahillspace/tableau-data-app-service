@@ -260,15 +260,23 @@ export class NativeRouter {
       headers: forwardableRequestHeaders(request.headers ?? []),
     };
     let body = request.body ?? null;
-    if (lease.sign) {
+    if (lease.prepareRequest) {
       if (request.credentials === "omit")
-        throw invalid([{ path: "credentials", rule: "aws-signature-required" }]);
-      body = await lease.sign(chosen.url, outgoing, body, signal);
+        throw invalid([
+          {
+            path: "credentials",
+            rule:
+              lease.definition.credentialPlacement.kind === "plaid-item"
+                ? "plaid-item-credential-required"
+                : "aws-signature-required",
+          },
+        ]);
+      body = await lease.prepareRequest(chosen.url, outgoing, body, signal);
     } else if (request.credentials === "omit") {
       if (lease.definition.credentialPlacement.kind === "webhook-url")
         throw invalid([{ path: "credentials", rule: "fixed-webhook-credential-required" }]);
     } else lease.apply(outgoing);
-    if (!lease.sign) outgoing.headers.push(["host", chosen.url.host]);
+    if (!lease.prepareRequest) outgoing.headers.push(["host", chosen.url.host]);
     const started = performance.now();
     observe?.start();
     try {

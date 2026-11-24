@@ -1,0 +1,23 @@
+{
+  "id": "groq",
+  "name": "Groq bounded inference",
+  "description": "Sealed provider API key for named completion and model metadata paths only.",
+  "definition": {
+    "ownership": "shared",
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false,
+    "apiHosts": [
+      "https://api.groq.com/openai/v1/chat/completions",
+      "https://api.groq.com/openai/v1/models"
+    ],
+    "displayName": "Groq bounded inference",
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    }
+  }
+}

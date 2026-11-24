@@ -223,19 +223,25 @@ export class ConnectionService {
       let scopes = auth.method === "authorization_code" ? row.scopes : d.scopes;
       let account: Account | null = null;
       if (auth.method === "static") {
-        let proof: string | undefined;
-        if (d.credentialPlacement.kind === "meta-app-secret-proof") {
-          const secret = await readDefinitionSecret(tx, this.#sealer, d.id, "clientSecret");
+        const kind = d.credentialPlacement.kind;
+        if (kind === "meta-app-secret-proof" || kind === "plaid-item") {
+          const secret = await readDefinitionSecret(tx, this.#sealer, id, "clientSecret");
           if (!secret || credential.input?.kind !== "token")
             throw new ServiceError(
               409,
               "credential-incomplete",
-              "The Meta application secret and connection access token are required",
+              "The application secret and connection access token are required",
               { upstream: "not-sent" },
             );
-          proof = createHmac("sha256", secret).update(credential.input.value, "utf8").digest("hex");
+          const value =
+            kind === "meta-app-secret-proof"
+              ? createHmac("sha256", secret).update(credential.input.value, "utf8").digest("hex")
+              : secret;
+          return {
+            lease: leaseFor(d, row.id, credential, () => this.#clock.now(), { kind, value }),
+          };
         }
-        return { lease: leaseFor(d, row.id, credential, () => this.#clock.now(), proof) };
+        return { lease: leaseFor(d, row.id, credential, () => this.#clock.now()) };
       }
       const generated = auth.method !== "authorization_code";
       const selectedOrigin =

@@ -1,0 +1,20 @@
+{
+  "id": "mattermost",
+  "name": "Mattermost bound channel reporting",
+  "description": "Bot credential for operator-bound channel metadata and explicitly enabled plain-text reports.",
+  "definition": {
+    "ownership": "shared",
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false,
+    "apiHosts": ["https://tenant.invalid/api/v4"],
+    "displayName": "Mattermost bound channel reporting",
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    }
+  }
+}

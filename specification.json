@@ -1185,6 +1185,41 @@
       "description": "Read survey question metadata and aggregate closed-choice responses within a page."
     },
     {
+      "id": "microsoft-dataverse",
+      "title": "Microsoft Dataverse",
+      "path": "docs/microsoft-dataverse.md",
+      "kind": "Guide",
+      "description": "Read custom reporting table schemas, typed data and bounded server aggregates."
+    },
+    {
+      "id": "discord",
+      "title": "Discord",
+      "path": "docs/discord.md",
+      "kind": "Guide",
+      "description": "Read selected channel metadata and optionally deliver plain-text reports."
+    },
+    {
+      "id": "mattermost",
+      "title": "Mattermost",
+      "path": "docs/mattermost.md",
+      "kind": "Guide",
+      "description": "Read channel activity and send opt-in reports with a tenant-scoped bot."
+    },
+    {
+      "id": "plaid",
+      "title": "Plaid",
+      "path": "docs/plaid.md",
+      "kind": "Guide",
+      "description": "Read cached account snapshots, transaction changes and investment holdings with a sealed Plaid item."
+    },
+    {
+      "id": "groq",
+      "title": "GroqCloud",
+      "path": "docs/groq.md",
+      "kind": "Guide",
+      "description": "List allowed models and run bounded text or structured inference on supported Groq models."
+    },
+    {
       "id": "routing",
       "title": "Routing",
       "path": "docs/routing.md",

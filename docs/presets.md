@@ -181,6 +181,11 @@ The same commands work before the operator creates a connection definition.
 | Boomi | [Integration and execution reporting](boomi.md) |
 | Qualtrics | [Survey metadata and coded responses](qualtrics.md) |
 | SurveyMonkey | [Survey and choice summaries](surveymonkey.md) |
+| Microsoft Dataverse | [Custom table reporting](microsoft-dataverse.md) |
+| Discord | [Channel reports and notifications](discord.md) |
+| Mattermost | [Team channel reports](mattermost.md) |
+| Plaid | [Account snapshots, transaction sync and holdings](plaid.md) |
+| GroqCloud | [Text and structured inference](groq.md) |
 | Domo | [Dataset schemas and CSV reports](domo.md) |
 | ArcGIS Feature Services | [Layers, attributes and statistics](arcgis-features.md) |
 | OGC API Features | [Collection and feature reporting](ogc-features.md) |

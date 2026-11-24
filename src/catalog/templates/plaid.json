@@ -1,0 +1,21 @@
+{
+  "id": "plaid",
+  "name": "Plaid sandbox item reporting",
+  "description": "Sealed application secret and item access token; replace clientId with the operator application client ID. Configure approved fixed item/account bindings. No Link, balance refresh or item mutation.",
+  "definition": {
+    "displayName": "Plaid sandbox",
+    "ownership": "personal",
+    "apiHosts": ["https://sandbox.plaid.com"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "plaid-item",
+      "clientId": "YOUR_CLIENT_ID"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

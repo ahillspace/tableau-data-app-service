@@ -8,7 +8,7 @@ import { openaiUsageProvider } from "../src/extensions/openai-usage/operations.t
 import { destination } from "../src/router/router.ts";
 
 const input = { start_time: 1767225600, end_time: 1767312000 };
-const page = (costs = false) => ({
+const page = (costs = false, projectId = "proj_allowed") => ({
   object: "page",
   has_more: true,
   next_page: "opaque",
@@ -22,7 +22,7 @@ const page = (costs = false) => ({
               object: "organization.costs.result",
               amount: { value: 1.25, currency: "usd" },
               line_item: "API",
-              project_id: "proj_allowed",
+              project_id: projectId,
               user_id: "private",
             }
           : {
@@ -90,9 +90,7 @@ test("OpenAI rejects unbounded windows, forbidden group dimensions, bad pages an
   assert.equal(op.input.safeParse({ ...input, start_time: input.start_time + 1 }).success, false);
   assert.equal(op.options.safeParse({ groupBy: ["api_key_id"] }).success, false);
   await assert.rejects(run(false, { ...page(), next_page: null }));
-  const wrong = page(true);
-  wrong.data[0]!.results[0]!.project_id = "proj_other";
-  await assert.rejects(run(true, wrong));
+  await assert.rejects(run(true, page(true, "proj_other")));
   await assert.rejects(run(false, { message: "private" }, 429));
 });
 test("OpenAI reporting preset is shared Admin key routing, distinct from inference", () => {

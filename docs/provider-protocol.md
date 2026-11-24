@@ -135,6 +135,13 @@ The application secret travels only in HTTP Basic authentication.
 The sealed bearer is scoped to the Domo datasets API base and its reported lifetime.
 [Domo authentication reference](https://raw.githubusercontent.com/DomoApps/domo-documentation-hub/master/openapi/platform/authentication.yaml)
 
+Static `plaid-item` placement binds a public client ID to the exact Plaid Sandbox or Production origin.
+The definition holds the sealed application secret and each authorized connection holds its own sealed item access token.
+The router accepts JSON POST for accounts/get, transactions/sync and investments/holdings/get and enforces a 64 KiB incoming limit.
+It constructs the Plaid application headers, pins the API version, and inserts the current item token into the outgoing JSON body.
+The endpoint and accepted outer request fields exclude transfers, credential exchange and item changes.
+[Plaid protocols and headers](https://plaid.com/docs/api/)
+
 Static `aws-sigv4` placement selects a fixed service and region.
 Supported commercial endpoints are regional Athena, DynamoDB, Glue, Redshift Data API, CloudWatch Logs and Cost Explorer in `us-east-1`.
 Every signed request uses POST at the exact HTTPS origin root with a JSON object, the service's JSON protocol version and its matching `X-Amz-Target` action.

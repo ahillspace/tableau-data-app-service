@@ -66,6 +66,7 @@ import dbtCloud from "./templates/dbt-cloud.json" with { type: "json" };
 import dbtCloudDiscovery from "./templates/dbt-cloud-discovery.json" with { type: "json" };
 import deeplFree from "./templates/deepl-free.json" with { type: "json" };
 import deeplPro from "./templates/deepl-pro.json" with { type: "json" };
+import discord from "./templates/discord.json" with { type: "json" };
 import dockerHub from "./templates/docker-hub.json" with { type: "json" };
 import docusignDemo from "./templates/docusign-demo.json" with { type: "json" };
 import docusignProduction from "./templates/docusign-production.json" with { type: "json" };
@@ -113,6 +114,7 @@ import googleWorkspaceReports from "./templates/google-workspace-reports.json" w
 };
 import grafana from "./templates/grafana.json" with { type: "json" };
 import greenhouse from "./templates/greenhouse.json" with { type: "json" };
+import groq from "./templates/groq.json" with { type: "json" };
 import harvest from "./templates/harvest.json" with { type: "json" };
 import hcpTerraformToken from "./templates/hcp-terraform-token.json" with { type: "json" };
 import honeycombEuConfigurationKey from "./templates/honeycomb-eu-configuration-key.json" with {
@@ -146,9 +148,11 @@ import lookerOauth from "./templates/looker-oauth.json" with { type: "json" };
 import mailchimp from "./templates/mailchimp.json" with { type: "json" };
 import marketo from "./templates/marketo.json" with { type: "json" };
 import marketoCustomService from "./templates/marketo-custom-service.json" with { type: "json" };
+import mattermost from "./templates/mattermost.json" with { type: "json" };
 import metaMarketing from "./templates/meta-marketing.json" with { type: "json" };
 import metaMarketingProof from "./templates/meta-marketing-proof.json" with { type: "json" };
 import metabaseApiKey from "./templates/metabase-api-key.json" with { type: "json" };
+import microsoftDataverse from "./templates/microsoft-dataverse.json" with { type: "json" };
 import microsoftEntraReporting from "./templates/microsoft-entra-reporting.json" with {
   type: "json",
 };
@@ -202,6 +206,8 @@ import pinterestAds from "./templates/pinterest-ads.json" with { type: "json" };
 import pinterestAdsToken from "./templates/pinterest-ads-token.json" with { type: "json" };
 import pipedrive from "./templates/pipedrive.json" with { type: "json" };
 import pipedriveOauth from "./templates/pipedrive-oauth.json" with { type: "json" };
+import plaid from "./templates/plaid.json" with { type: "json" };
+import plaidProduction from "./templates/plaid-production.json" with { type: "json" };
 import postgrestJwt from "./templates/postgrest-jwt.json" with { type: "json" };
 import powerbi from "./templates/powerbi.json" with { type: "json" };
 import prometheusBasic from "./templates/prometheus-basic.json" with { type: "json" };
@@ -570,6 +576,12 @@ export const templates = loadCatalog([
   boomi,
   qualtrics,
   surveymonkey,
+  microsoftDataverse,
+  discord,
+  mattermost,
+  plaid,
+  plaidProduction,
+  groq,
   googleServiceAccount,
   apiKey,
   oauth2,

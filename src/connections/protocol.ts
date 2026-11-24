@@ -105,6 +105,12 @@ export function normalizeCredential(
         : "token";
     if (input.kind !== kind) throw invalid([{ path: "credential.kind", rule: kind }]);
     if (
+      input.kind === "token" &&
+      definition.credentialPlacement.kind === "plaid-item" &&
+      !/^[\x21-\x7e]{1,4096}$/.test(input.value)
+    )
+      throw invalid([{ path: "credential.value", rule: "plaid-item-access-token" }]);
+    if (
       definition.credentialPlacement.kind === "basic-api-key" &&
       input.kind === "token" &&
       /[:\x00-\x1f\x7f]/u.test(input.value)

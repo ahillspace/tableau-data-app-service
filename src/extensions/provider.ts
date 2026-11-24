@@ -55,6 +55,7 @@ export const placementKinds = [
   "aws-bedrock-model",
   "webhook-url",
   "meta-app-secret-proof",
+  "plaid-item",
 ] as const satisfies readonly Placement["kind"][];
 
 export type OperationRequirements = {

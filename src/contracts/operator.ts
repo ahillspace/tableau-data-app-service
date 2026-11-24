@@ -11,6 +11,7 @@ export type AwsJsonService = (typeof AWS_JSON_SERVICES)[number];
 export type Placement =
   | { kind: "bearer" }
   | { kind: "bearer-client-id"; name: string }
+  | { kind: "plaid-item"; clientId: string }
   | { kind: "meta-app-secret-proof" }
   | { kind: "webhook-url" }
   | { kind: "aws-bedrock-model"; region: string; modelId: string }

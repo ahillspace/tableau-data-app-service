@@ -433,6 +433,10 @@ const placement = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("webhook-url") }),
   z.strictObject({ kind: z.literal("meta-app-secret-proof") }),
   z.strictObject({
+    kind: z.literal("plaid-item"),
+    clientId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
+  }),
+  z.strictObject({
     kind: z.literal("aws-sigv4"),
     service: z.enum(AWS_JSON_SERVICES),
     region: awsRegion,
@@ -656,6 +660,21 @@ export function validateDefinition(
         !isDeepStrictEqual(a.response.rules.successStatuses, [200])
       )
         errors.push({ path: "authentication.response", rule: "expiring-service-bearer" });
+    }
+    if (d.credentialPlacement.kind === "plaid-item") {
+      if (
+        d.authentication.method !== "static" ||
+        d.scopes.length ||
+        d.privateHosts ||
+        d.accountLookup ||
+        d.revocation
+      )
+        errors.push({ path: "authentication", rule: "static-plaid-item-read-credentials" });
+      if (
+        d.apiHosts.length !== 1 ||
+        !["https://sandbox.plaid.com", "https://production.plaid.com"].includes(d.apiHosts[0]!)
+      )
+        errors.push({ path: "apiHosts", rule: "one-exact-plaid-environment" });
     }
     if (d.credentialPlacement.kind === "meta-app-secret-proof") {
       if (d.authentication.method !== "static")

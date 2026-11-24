@@ -89,6 +89,11 @@ For the Data 360 JWT grant, save the consumer key, subject and private key throu
 Both check the token response against the operator-approved business endpoint.
 [Salesforce connection protocols](provider-protocol.md)
 
+For a Plaid item connection, enter the public client ID on the definition and seal the application secret with the operator secret form.
+Set or replace the item access token as the shared or personal connection owner.
+The three permitted reporting paths acquire the current credentials at dispatch.
+[Plaid credential placement](provider-protocol.md)
+
 Within a transaction, rotation increments the authoritative secret/credential generation and installation revision, invalidates derived tokens and prevents an older exchange from committing.
 Every checkout rechecks authoritative generations before reusing a derived token, even if the definition cache has not refreshed yet.
 Keep protocol-derived tokens sealed in the owner connection; a connection row lock coordinates exchange/refresh across replicas.
