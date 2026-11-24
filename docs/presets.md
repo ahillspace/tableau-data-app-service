@@ -43,6 +43,8 @@ The runtime connection definition is the source of authority after creation.
 | FRED and ALFRED | [Economic series and historical vintages](fred.md) |
 | World Bank | [Country and indicator datasets](worldbank.md) |
 | Stripe | [Billing, payment and payout reporting](stripe.md) |
+| ServiceNow | [Business table records and changes](servicenow.md) |
+| Zendesk | [Ticket operations and incremental exports](zendesk.md) |
 
 The [Slack capability index](slack-capabilities.md) lists native API facts and the operation bindings available to a Data App.
 

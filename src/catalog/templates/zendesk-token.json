@@ -1,0 +1,16 @@
+{
+  "id": "zendesk-token",
+  "name": "Zendesk Support API token (legacy)",
+  "description": "Internal tenant API-token compatibility: Basic username is the verified account email followed by /token. Replace zendesk.invalid before saving; Zendesk recommends OAuth.",
+  "definition": {
+    "displayName": "Zendesk Support",
+    "ownership": "personal",
+    "apiHosts": ["https://zendesk.invalid"],
+    "authentication": { "method": "static" },
+    "credentialPlacement": { "kind": "basic" },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

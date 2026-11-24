@@ -1,0 +1,20 @@
+{
+  "id": "servicenow-oauth-token",
+  "name": "ServiceNow oauth-token",
+  "description": "Independently acquired ServiceNow OAuth access token using native Bearer authorization; exact table-bound instance URL must replace tenant.invalid.",
+  "definition": {
+    "displayName": "ServiceNow Table API (oauth-token)",
+    "ownership": "personal",
+    "apiHosts": ["https://tenant.invalid/api/now/v2/table/incident"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

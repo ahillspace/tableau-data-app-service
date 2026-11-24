@@ -1,0 +1,20 @@
+{
+  "id": "servicenow-basic",
+  "name": "ServiceNow basic",
+  "description": "Dedicated ServiceNow integration username/password using native HTTP Basic; exact table-bound instance URL must replace tenant.invalid.",
+  "definition": {
+    "displayName": "ServiceNow Table API (basic)",
+    "ownership": "personal",
+    "apiHosts": ["https://tenant.invalid/api/now/v2/table/incident"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "basic"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

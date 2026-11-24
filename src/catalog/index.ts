@@ -24,6 +24,8 @@ import notionIntegration from "./templates/notion-integration.json" with { type:
 import oauth2 from "./templates/oauth2.json" with { type: "json" };
 import openai from "./templates/openai.json" with { type: "json" };
 import salesforce from "./templates/salesforce.json" with { type: "json" };
+import servicenowBasic from "./templates/servicenow-basic.json" with { type: "json" };
+import servicenowOauthToken from "./templates/servicenow-oauth-token.json" with { type: "json" };
 import slackActions from "./templates/slack-actions.json" with { type: "json" };
 import slackAudit from "./templates/slack-audit.json" with { type: "json" };
 import slackBot from "./templates/slack-bot.json" with { type: "json" };
@@ -35,6 +37,8 @@ import snowflakeOauthToken from "./templates/snowflake-oauth-token.json" with { 
 import snowflakePat from "./templates/snowflake-pat.json" with { type: "json" };
 import stripe from "./templates/stripe.json" with { type: "json" };
 import worldbank from "./templates/worldbank.json" with { type: "json" };
+import zendeskOauth from "./templates/zendesk-oauth.json" with { type: "json" };
+import zendeskToken from "./templates/zendesk-token.json" with { type: "json" };
 
 const templateSchema = z.strictObject({
   id: z.string().regex(/^[a-z][a-z0-9-]{0,62}$/),
@@ -104,6 +108,10 @@ export const templates = loadCatalog([
   stripe,
   slackCommands,
   slackActions,
+  servicenowBasic,
+  servicenowOauthToken,
+  zendeskToken,
+  zendeskOauth,
   googleServiceAccount,
   apiKey,
   oauth2,

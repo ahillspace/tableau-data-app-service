@@ -34,6 +34,8 @@ These documents specify the current service contract.
 | [FRED and ALFRED](fred.md) | Find economic series and compare observations across real-time periods and vintages. |
 | [World Bank Indicators](worldbank.md) | Compare country indicators and inspect statistical sources, regions and income groups. |
 | [Stripe reporting](stripe.md) | Read customers, invoices, subscriptions, payments, payouts, catalog prices and balance activity. |
+| [ServiceNow Table API](servicenow.md) | Read selected business tables and apply field-limited record updates. |
+| [Zendesk Support](zendesk.md) | Explore tickets, queues, comments, incremental exports and conditional updates. |
 | [Operator console](console.md) | Optional two-tab UI, shared operator transport and failure states. |
 | [Metrics](metrics.md) | Minute counts, merged histograms, freshness, boundedness and loss semantics. |
 | [Routing](routing.md) | Native request forwarding, streaming and destination checks. |

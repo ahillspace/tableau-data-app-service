@@ -198,6 +198,20 @@
       "description": "Read customers, invoices, subscriptions, payments, payouts, catalog prices and balance activity."
     },
     {
+      "id": "servicenow",
+      "title": "ServiceNow Table API",
+      "path": "docs/servicenow.md",
+      "kind": "Guide",
+      "description": "Read selected business tables and apply field-limited record updates."
+    },
+    {
+      "id": "zendesk",
+      "title": "Zendesk Support",
+      "path": "docs/zendesk.md",
+      "kind": "Guide",
+      "description": "Explore tickets, queues, comments, incremental exports and conditional updates."
+    },
+    {
       "id": "routing",
       "title": "Routing",
       "path": "docs/routing.md",

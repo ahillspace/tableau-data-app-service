@@ -13,15 +13,19 @@ import { mulesoftProvider } from "./mulesoft/operations.ts";
 import { notionProvider } from "./notion/operations.ts";
 import { openaiProvider } from "./openai/operations.ts";
 import { salesforceProvider } from "./salesforce/operations.ts";
+import { servicenowProvider } from "./servicenow/operations.ts";
 import { slackProvider } from "./slack/operations.ts";
 import { snowflakeProvider } from "./snowflake/operations.ts";
 import { stripeProvider } from "./stripe/operations.ts";
 import { worldbankProvider } from "./worldbank/operations.ts";
+import { zendeskProvider } from "./zendesk/operations.ts";
 
 /** Import trusted provider packages and Job handlers here to enable them for this deployment. */
 export function installedExtensions(): Extensions {
   return new Extensions({
     providerPackages: [
+      zendeskProvider,
+      servicenowProvider,
       stripeProvider,
       worldbankProvider,
       fredProvider,

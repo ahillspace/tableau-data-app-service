@@ -1,0 +1,41 @@
+{
+  "id": "zendesk-oauth",
+  "name": "Zendesk Support OAuth",
+  "description": "Tenant-specific confidential OAuth with PKCE and rotating refresh tokens. Replace zendesk.invalid consistently before saving.",
+  "definition": {
+    "displayName": "Zendesk Support",
+    "ownership": "personal",
+    "apiHosts": ["https://zendesk.invalid"],
+    "authentication": {
+      "method": "authorization_code",
+      "authorizationEndpoint": "https://zendesk.invalid/oauth/authorizations/new",
+      "tokenEndpoint": "https://zendesk.invalid/oauth/tokens",
+      "clientAuthentication": {
+        "method": "client_secret_post",
+        "clientId": "YOUR_ZENDESK_OAUTH_CLIENT_ID"
+      },
+      "tokenRequestFormat": "json",
+      "pkce": "S256",
+      "scopeParameter": { "name": "scope", "separator": " " },
+      "response": {
+        "format": "json",
+        "rules": {
+          "successStatuses": [201],
+          "rejectedGrant": [{ "path": ["error"], "equals": "invalid_grant" }]
+        },
+        "mapping": {
+          "accessToken": ["access_token"],
+          "refreshToken": ["refresh_token"],
+          "expiresIn": ["expires_in"],
+          "scope": ["scope"],
+          "scopeSeparator": " "
+        }
+      }
+    },
+    "credentialPlacement": { "kind": "bearer" },
+    "scopes": ["read"],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}
