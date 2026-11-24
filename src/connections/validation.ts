@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AWS_JSON_SERVICES } from "../contracts/operator.ts";
 import { operationName } from "../extensions/provider.ts";
 import type { FieldError } from "../platform/errors.ts";
 import { fieldErrors } from "../platform/validation.ts";
@@ -343,6 +344,14 @@ const credentialHeader = header.refine(
 );
 const placement = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("webhook-url") }),
+  z.strictObject({
+    kind: z.literal("aws-sigv4"),
+    service: z.enum(AWS_JSON_SERVICES),
+    region: z
+      .string()
+      .max(32)
+      .regex(/^[a-z]{2}(?:-[a-z][a-z0-9]*)+-[1-9][0-9]*$/),
+  }),
   z.strictObject({ kind: z.literal("bearer") }),
   z.strictObject({ kind: z.literal("basic") }),
   z
@@ -363,6 +372,27 @@ const placement = z.discriminatedUnion("kind", [
   }),
 ]);
 export const credentialSchema = z.discriminatedUnion("kind", [
+  z
+    .strictObject({
+      kind: z.literal("aws"),
+      accessKeyId: z.string().regex(/^[A-Z0-9]{16,128}$/),
+      secretAccessKey: z
+        .string()
+        .min(16)
+        .max(256)
+        .regex(/^[A-Za-z0-9/+=]+$/),
+      sessionToken: z
+        .string()
+        .min(1)
+        .max(16384)
+        .regex(/^[A-Za-z0-9/+=_-]+$/)
+        .optional(),
+      expiresAt: z.iso.datetime({ offset: true }).optional(),
+    })
+    .refine(
+      (v) => Boolean(v.sessionToken) === Boolean(v.expiresAt),
+      "Temporary AWS credentials require a session token and expiry",
+    ),
   z.strictObject({ kind: z.literal("token"), value: secret }),
   z.strictObject({
     kind: z.literal("basic"),
@@ -485,6 +515,20 @@ export function validateDefinition(
     const d = parsed.data;
     if (d.authentication.method === "client_credentials" && d.ownership !== "shared")
       errors.push({ path: "ownership", rule: "client-credentials-shared-only" });
+    if (d.credentialPlacement.kind === "aws-sigv4") {
+      const { service, region } = d.credentialPlacement;
+      if (d.authentication.method !== "static")
+        errors.push({ path: "authentication.method", rule: "static-aws-signing-only" });
+      if (service === "ce" && region !== "us-east-1")
+        errors.push({ path: "credentialPlacement.region", rule: "cost-explorer-region" });
+      if (d.apiHosts.length !== 1 || d.apiHosts[0] !== `https://${service}.${region}.amazonaws.com`)
+        errors.push({ path: "apiHosts", rule: "exact-aws-signing-origin" });
+      if (d.accountLookup || d.revocation)
+        errors.push({
+          path: "credentialPlacement",
+          rule: "aws-signing-has-no-credential-callbacks",
+        });
+    }
     if (d.credentialPlacement.kind === "webhook-url") {
       if (d.authentication.method !== "static")
         errors.push({ path: "credentialPlacement", rule: "static-webhook-only" });

@@ -9,7 +9,11 @@ import type {
   SecretField,
   SecretMeta,
 } from "../contracts/operator.ts";
-import { requiresCredentialPair } from "../contracts/operator.ts";
+import {
+  AWS_JSON_SERVICES,
+  type AwsJsonService,
+  requiresCredentialPair,
+} from "../contracts/operator.ts";
 import { editBindings } from "./bindings.ts";
 import {
   type AdminApi,
@@ -289,7 +293,7 @@ export class Providers {
     if (workflow !== this.#workflow || !this.#dialogs.modal.open) return;
     const form = this.#dialogs.open(
       original ? "Edit provider" : "Configure provider",
-      `<div class="fields">${field("Name", "displayName", draft.displayName)}${field("Definition ID", "id", draft.id)}<label class="field">Method<select name="method">${METHODS.map((m) => option(m, m, draft.authentication.method)).join("")}</select></label><label class="field">Ownership<select name="ownership">${option("shared", "Shared", draft.ownership)}${option("personal", "Personal", draft.ownership)}</select></label><label class="field wide">API hosts<textarea name="apiHosts">${esc(draft.apiHosts.join("\n"))}</textarea><span class="hint">One HTTPS base URL per line. Wildcard entries require a concrete matching host at use time.</span></label><label class="field wide">Audience<select name="audience" multiple size="${Math.min(5, Math.max(2, sites.length))}">${sites.map((s) => `<option value="${esc(s.id)}" ${draft.audience.includes(s.id) ? "selected" : ""}>${esc(s.contentUrl || "Default site")}${s.enabled ? "" : " (disabled)"}</option>`).join("")}</select><span class="hint">Use Ctrl or Command to select multiple sites. ${sites.length ? "" : "No trusted sites are configured."}</span></label><label class="field wide">Scopes<textarea name="scopes">${esc(draft.scopes.join("\n"))}</textarea><span class="hint">One scope per line.</span></label></div><fieldset class="form-section" id="commonProtocol"><legend>Authentication and placement</legend><div id="methodFields"></div><div class="fields form-section"><label class="field">Credential placement<select name="placement">${["bearer", "header", "query", "basic", "header-pair", "webhook-url"].map((p) => option(p, p === "basic" ? "HTTP Basic" : p === "header-pair" ? "Two named headers" : p === "webhook-url" ? "Fixed webhook URL" : p, draft.credentialPlacement.kind)).join("")}</select></label>${field("Header or query name", "placementName", "name" in draft.credentialPlacement ? draft.credentialPlacement.name : "")}${field("Header prefix", "placementPrefix", "prefix" in draft.credentialPlacement ? draft.credentialPlacement.prefix : "")}${field("First credential header", "usernameHeader", draft.credentialPlacement.kind === "header-pair" ? draft.credentialPlacement.usernameHeader : "")}${field("Second credential header", "passwordHeader", draft.credentialPlacement.kind === "header-pair" ? draft.credentialPlacement.passwordHeader : "")}</div></fieldset><div class="fields form-section">${field("Reauthorization interval (seconds, optional)", "reauthorizationInterval", draft.reauthorizationInterval ?? "", "number")}</div><label class="inline-check"><input name="enabled" type="checkbox" ${draft.enabled ? "checked" : ""}> Enabled</label><label class="inline-check"><input name="privateHosts" type="checkbox" ${draft.privateHosts ? "checked" : ""}> Allow private host addresses</label><p class="hint">Metadata addresses remain refused. This setting changes the credential destination boundary.</p><div class="notice" id="generationNotice"></div><label class="inline-check" id="generationConfirm" hidden><input name="confirmGeneration" type="checkbox"> I understand existing connections will be disconnected.</label><details><summary>Advanced protocol configuration</summary><p class="hint">Edit the same Authentication, Webhook, AccountLookup, ProtocolRequest and CredentialImport data accepted by the operator API. Editing JSON makes it authoritative for protocol properties and disables the common protocol controls. No secret values belong here.</p><textarea name="advanced" aria-label="Advanced protocol configuration" spellcheck="false"></textarea><button type="button" id="useCommon">Use common protocol controls</button><p class="hint">This button discards unsaved advanced JSON edits.</p></details>`,
+      `<div class="fields">${field("Name", "displayName", draft.displayName)}${field("Definition ID", "id", draft.id)}<label class="field">Method<select name="method">${METHODS.map((m) => option(m, m, draft.authentication.method)).join("")}</select></label><label class="field">Ownership<select name="ownership">${option("shared", "Shared", draft.ownership)}${option("personal", "Personal", draft.ownership)}</select></label><label class="field wide">API hosts<textarea name="apiHosts">${esc(draft.apiHosts.join("\n"))}</textarea><span class="hint">One HTTPS base URL per line. Wildcard entries require a concrete matching host at use time.</span></label><label class="field wide">Audience<select name="audience" multiple size="${Math.min(5, Math.max(2, sites.length))}">${sites.map((s) => `<option value="${esc(s.id)}" ${draft.audience.includes(s.id) ? "selected" : ""}>${esc(s.contentUrl || "Default site")}${s.enabled ? "" : " (disabled)"}</option>`).join("")}</select><span class="hint">Use Ctrl or Command to select multiple sites. ${sites.length ? "" : "No trusted sites are configured."}</span></label><label class="field wide">Scopes<textarea name="scopes">${esc(draft.scopes.join("\n"))}</textarea><span class="hint">One scope per line.</span></label></div><fieldset class="form-section" id="commonProtocol"><legend>Authentication and placement</legend><div id="methodFields"></div><div class="fields form-section"><label class="field">Credential placement<select name="placement">${["bearer", "header", "query", "basic", "header-pair", "webhook-url", "aws-sigv4"].map((p) => option(p, p === "aws-sigv4" ? "AWS Signature Version 4" : p === "basic" ? "HTTP Basic" : p === "header-pair" ? "Two named headers" : p === "webhook-url" ? "Fixed webhook URL" : p, draft.credentialPlacement.kind)).join("")}</select></label><label class="field">AWS service<select name="awsService" aria-label="AWS service">${AWS_JSON_SERVICES.map((service) => option(service, { athena: "Amazon Athena", ce: "AWS Cost Explorer", dynamodb: "Amazon DynamoDB", logs: "Amazon CloudWatch Logs" }[service], draft.credentialPlacement.kind === "aws-sigv4" ? draft.credentialPlacement.service : "athena")).join("")}</select></label>${field("AWS region", "awsRegion", draft.credentialPlacement.kind === "aws-sigv4" ? draft.credentialPlacement.region : "us-east-1")}${field("Header or query name", "placementName", "name" in draft.credentialPlacement ? draft.credentialPlacement.name : "")}${field("Header prefix", "placementPrefix", "prefix" in draft.credentialPlacement ? draft.credentialPlacement.prefix : "")}${field("First credential header", "usernameHeader", draft.credentialPlacement.kind === "header-pair" ? draft.credentialPlacement.usernameHeader : "")}${field("Second credential header", "passwordHeader", draft.credentialPlacement.kind === "header-pair" ? draft.credentialPlacement.passwordHeader : "")}</div></fieldset><div class="fields form-section">${field("Reauthorization interval (seconds, optional)", "reauthorizationInterval", draft.reauthorizationInterval ?? "", "number")}</div><label class="inline-check"><input name="enabled" type="checkbox" ${draft.enabled ? "checked" : ""}> Enabled</label><label class="inline-check"><input name="privateHosts" type="checkbox" ${draft.privateHosts ? "checked" : ""}> Allow private host addresses</label><p class="hint">Metadata addresses remain refused. This setting changes the credential destination boundary.</p><div class="notice" id="generationNotice"></div><label class="inline-check" id="generationConfirm" hidden><input name="confirmGeneration" type="checkbox"> I understand existing connections will be disconnected.</label><details><summary>Advanced protocol configuration</summary><p class="hint">Edit the same Authentication, Webhook, AccountLookup, ProtocolRequest and CredentialImport data accepted by the operator API. Editing JSON makes it authoritative for protocol properties and disables the common protocol controls. No secret values belong here.</p><textarea name="advanced" aria-label="Advanced protocol configuration" spellcheck="false"></textarea><button type="button" id="useCommon">Use common protocol controls</button><p class="hint">This button discards unsaved advanced JSON edits.</p></details>`,
       original ? "Save changes" : "Create provider",
     );
     const input = <T extends HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(
@@ -318,6 +322,8 @@ export class Providers {
     const showPlacementFields = () => {
       const kind = placementSelect.value;
       for (const [name, visible] of [
+        ["awsRegion", kind === "aws-sigv4"],
+        ["awsService", kind === "aws-sigv4"],
         ["placementName", kind === "header" || kind === "query"],
         ["placementPrefix", kind === "header"],
         ["usernameHeader", kind === "header-pair"],
@@ -389,23 +395,29 @@ export class Providers {
       } else delete definition.reauthorizationInterval;
       const kind = input<HTMLSelectElement>("placement").value as Placement["kind"];
       definition.credentialPlacement =
-        kind === "header-pair"
+        kind === "aws-sigv4"
           ? {
               kind,
-              usernameHeader: input<HTMLInputElement>("usernameHeader").value,
-              passwordHeader: input<HTMLInputElement>("passwordHeader").value,
+              service: input<HTMLSelectElement>("awsService").value as AwsJsonService,
+              region: input<HTMLInputElement>("awsRegion").value.trim(),
             }
-          : kind === "header"
+          : kind === "header-pair"
             ? {
                 kind,
-                name: input<HTMLInputElement>("placementName").value,
-                ...(input<HTMLInputElement>("placementPrefix").value
-                  ? { prefix: input<HTMLInputElement>("placementPrefix").value }
-                  : {}),
+                usernameHeader: input<HTMLInputElement>("usernameHeader").value,
+                passwordHeader: input<HTMLInputElement>("passwordHeader").value,
               }
-            : kind === "query"
-              ? { kind, name: input<HTMLInputElement>("placementName").value }
-              : { kind };
+            : kind === "header"
+              ? {
+                  kind,
+                  name: input<HTMLInputElement>("placementName").value,
+                  ...(input<HTMLInputElement>("placementPrefix").value
+                    ? { prefix: input<HTMLInputElement>("placementPrefix").value }
+                    : {}),
+                }
+              : kind === "query"
+                ? { kind, name: input<HTMLInputElement>("placementName").value }
+                : { kind };
       if (advancedMode) {
         let extra: Record<string, unknown>;
         try {
@@ -585,11 +597,13 @@ export class Providers {
             d.authentication.method === "signed_jwt_exchange" ||
             d.authentication.method === "signed_jwt_direct"
           ? "jwt"
-          : requiresCredentialPair(d.credentialPlacement)
-            ? "basic"
-            : "token";
+          : d.credentialPlacement.kind === "aws-sigv4"
+            ? "aws"
+            : requiresCredentialPair(d.credentialPlacement)
+              ? "basic"
+              : "token";
       element("secretInputs").innerHTML =
-        `${key === "credential" ? `<input name="kind" type="hidden" value="${kind}">${kind === "basic" ? `<label class="field">${d.credentialPlacement.kind === "header-pair" ? esc(d.credentialPlacement.usernameHeader) : "Basic username"}<input name="username" type="${d.credentialPlacement.kind === "header-pair" ? "password" : "text"}" data-secret autocomplete="off"></label><label class="field">${d.credentialPlacement.kind === "header-pair" ? esc(d.credentialPlacement.passwordHeader) : "Basic password"}<input name="password" type="password" data-secret autocomplete="new-password"></label>` : kind === "jwt" ? '<div class="fields"><label class="field">Issuer<input name="issuer" data-secret autocomplete="off"></label><label class="field">Subject (optional)<input name="subject" data-secret autocomplete="off"></label><label class="field">Key ID (optional)<input name="keyId" data-secret autocomplete="off"></label></div>' : ""}` : ""}${key !== "credential" || kind !== "basic" ? '<label class="field">New value<input name="value" type="password" data-secret autocomplete="new-password"></label><details><summary>Multiline private key or credential JSON</summary><textarea class="secret" name="multiline" data-secret autocomplete="off" spellcheck="false" aria-label="Private key or credential JSON"></textarea><label class="inline-check"><input type="checkbox" id="revealMultiline"> Show multiline value</label></details>' : ""}`;
+        `${key === "credential" ? `<input name="kind" type="hidden" value="${kind}">${kind === "aws" ? `<div class="fields"><label class="field">Access key ID<input name="accessKeyId" type="password" data-secret autocomplete="off"></label><label class="field">Secret access key<input name="secretAccessKey" type="password" data-secret autocomplete="new-password"></label><label class="field">Session token (temporary credentials)<input name="sessionToken" type="password" data-secret autocomplete="new-password"></label><label class="field">Session expiry (ISO 8601 with offset)<input name="expiresAt" data-secret autocomplete="off" placeholder="2030-01-02T03:04:05Z"></label></div>` : kind === "basic" ? `<label class="field">${d.credentialPlacement.kind === "header-pair" ? esc(d.credentialPlacement.usernameHeader) : "Basic username"}<input name="username" type="${d.credentialPlacement.kind === "header-pair" ? "password" : "text"}" data-secret autocomplete="off"></label><label class="field">${d.credentialPlacement.kind === "header-pair" ? esc(d.credentialPlacement.passwordHeader) : "Basic password"}<input name="password" type="password" data-secret autocomplete="new-password"></label>` : kind === "jwt" ? '<div class="fields"><label class="field">Issuer<input name="issuer" data-secret autocomplete="off"></label><label class="field">Subject (optional)<input name="subject" data-secret autocomplete="off"></label><label class="field">Key ID (optional)<input name="keyId" data-secret autocomplete="off"></label></div>' : ""}` : ""}${key !== "credential" || (kind !== "basic" && kind !== "aws") ? '<label class="field">New value<input name="value" type="password" data-secret autocomplete="new-password"></label><details><summary>Multiline private key or credential JSON</summary><textarea class="secret" name="multiline" data-secret autocomplete="off" spellcheck="false" aria-label="Private key or credential JSON"></textarea><label class="inline-check"><input type="checkbox" id="revealMultiline"> Show multiline value</label></details>' : ""}`;
       document
         .getElementById("revealMultiline")
         ?.addEventListener("change", (e) =>

@@ -1,0 +1,20 @@
+{
+  "id": "hcp-terraform-token",
+  "name": "HCP Terraform metadata",
+  "description": "Sealed bearer token for bounded read-only operational metadata; no state content or deployment actions. Bind exact operator host and tenant settings.",
+  "definition": {
+    "displayName": "HCP Terraform metadata",
+    "ownership": "personal",
+    "apiHosts": ["https://app.terraform.io/api/v2"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

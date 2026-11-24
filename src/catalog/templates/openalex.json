@@ -1,0 +1,20 @@
+{
+  "id": "openalex",
+  "name": "Openalex research reporting",
+  "description": "Read-only scholarly metadata discovery. Provider usage terms and metering apply.",
+  "definition": {
+    "displayName": "Openalex",
+    "ownership": "shared",
+    "apiHosts": ["https://api.openalex.org"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

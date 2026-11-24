@@ -1,0 +1,22 @@
+{
+  "id": "aws-athena",
+  "name": "Amazon Athena existing-query reporting",
+  "description": "AWS SigV4 Athena reads in one fixed region with sealed AWS credentials and optional temporary session token.",
+  "definition": {
+    "displayName": "Amazon Athena",
+    "ownership": "shared",
+    "apiHosts": ["https://athena.us-east-1.amazonaws.com"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "aws-sigv4",
+      "service": "athena",
+      "region": "us-east-1"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

@@ -3,8 +3,11 @@ import { airbyteProvider } from "./airbyte/operations.ts";
 import { airtableProvider } from "./airtable/operations.ts";
 import { amplitudeProvider } from "./amplitude/operations.ts";
 import { anthropicProvider } from "./anthropic/operations.ts";
+import { argocdProvider } from "./argocd/operations.ts";
 import { asanaProvider } from "./asana/operations.ts";
 import { assemblyaiProvider } from "./assemblyai/operations.ts";
+import { athenaProvider } from "./aws-athena/operations.ts";
+import { costExplorerProvider } from "./aws-cost-explorer/operations.ts";
 import { azuredevopsProvider } from "./azure-devops/operations.ts";
 import { blsProvider } from "./bls/operations.ts";
 import { boxProvider } from "./box/operations.ts";
@@ -17,6 +20,7 @@ import { clickhouseProvider } from "./clickhouse/operations.ts";
 import { cloudflareProvider } from "./cloudflare/operations.ts";
 import { confluenceProvider } from "./confluence/operations.ts";
 import { contentfulProvider } from "./contentful/operations.ts";
+import { crossrefProvider } from "./crossref/operations.ts";
 import { databricksProvider } from "./databricks/operations.ts";
 import { datadogProvider } from "./datadog/operations.ts";
 import { dbtcloudProvider } from "./dbt-cloud/operations.ts";
@@ -24,6 +28,7 @@ import { deeplProvider } from "./deepl/operations.ts";
 import { docusignProvider } from "./docusign/operations.ts";
 import { dremioProvider } from "./dremio/operations.ts";
 import { dropboxProvider } from "./dropbox/operations.ts";
+import { ecbProvider } from "./ecb/operations.ts";
 import { eiaProvider } from "./eia/operations.ts";
 import { elasticsearchProvider } from "./elasticsearch/operations.ts";
 import { eurostatProvider } from "./eurostat/operations.ts";
@@ -54,12 +59,15 @@ import { mixpanelProvider } from "./mixpanel/operations.ts";
 import { mondayProvider } from "./monday/operations.ts";
 import { mulesoftProvider } from "./mulesoft/operations.ts";
 import { newrelicProvider } from "./newrelic/operations.ts";
+import { noaacdoProvider } from "./noaa-cdo/operations.ts";
 import { notionProvider } from "./notion/operations.ts";
 import { nwsProvider } from "./nws/operations.ts";
 import { oecdProvider } from "./oecd/operations.ts";
 import { oktaProvider } from "./okta/operations.ts";
 import { openmeteoProvider } from "./open-meteo/operations.ts";
 import { openaiProvider } from "./openai/operations.ts";
+import { openalexProvider } from "./openalex/operations.ts";
+import { openfemaProvider } from "./openfema/operations.ts";
 import { opensearchProvider } from "./opensearch/operations.ts";
 import { pagerdutyProvider } from "./pagerduty/operations.ts";
 import { pandadocProvider } from "./pandadoc/operations.ts";
@@ -84,6 +92,7 @@ import { smartsheetProvider } from "./smartsheet/operations.ts";
 import { snowflakeProvider } from "./snowflake/operations.ts";
 import { socrataProvider } from "./socrata/operations.ts";
 import { stripeProvider } from "./stripe/operations.ts";
+import { terraformProvider } from "./terraform/operations.ts";
 import { treasuryProvider } from "./treasury/operations.ts";
 import { trelloProvider } from "./trello/operations.ts";
 import { trinoProvider } from "./trino/operations.ts";
@@ -98,6 +107,15 @@ import { zendeskProvider } from "./zendesk/operations.ts";
 export function installedExtensions(): Extensions {
   return new Extensions({
     providerPackages: [
+      openfemaProvider,
+      noaacdoProvider,
+      ecbProvider,
+      terraformProvider,
+      argocdProvider,
+      costExplorerProvider,
+      athenaProvider,
+      openalexProvider,
+      crossrefProvider,
       treasuryProvider,
       oecdProvider,
       sanityProvider,

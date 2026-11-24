@@ -1,0 +1,21 @@
+{
+  "id": "noaa-cdo",
+  "name": "NOAA-CDO reporting",
+  "description": "Bounded read-only official public reporting.",
+  "definition": {
+    "displayName": "NOAA-CDO",
+    "ownership": "shared",
+    "apiHosts": ["https://www.ncei.noaa.gov/cdo-web/api/v2"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "header",
+      "name": "token"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

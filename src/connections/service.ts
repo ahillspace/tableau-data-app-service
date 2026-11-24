@@ -204,7 +204,12 @@ export class ConnectionService {
           .updateTable("connections")
           .set({
             status: "needs-authorization",
-            disconnect_reason: "reauthorization-interval",
+            disconnect_reason:
+              d.credentialPlacement.kind === "aws-sigv4" &&
+              row.credential_expires_at &&
+              row.credential_expires_at <= now
+                ? "credential-expired"
+                : "reauthorization-interval",
             updated_at: now,
           })
           .where("id", "=", row.id)
@@ -214,7 +219,8 @@ export class ConnectionService {
       let credential = openCredential(this.#sealer, row.id, row.sealed);
       let scopes = auth.method === "authorization_code" ? row.scopes : d.scopes;
       let account: Account | null = null;
-      if (auth.method === "static") return { lease: leaseFor(d, row.id, credential) };
+      if (auth.method === "static")
+        return { lease: leaseFor(d, row.id, credential, () => this.#clock.now()) };
       const generated = auth.method !== "authorization_code";
       const selectedOrigin =
         auth.method === "signed_jwt_direct" && typeof auth.jwt.audience !== "string"
@@ -432,6 +438,7 @@ export class ConnectionService {
             "account",
             "account_name",
             "authorized_at",
+            "credential_expires_at",
             "scopes",
           ])
           .where(
@@ -742,7 +749,7 @@ export class ConnectionService {
     if (d.ownership !== "personal")
       throw new ServiceError(409, "shared-definition", "An operator sets shared credentials");
     if (!d.audience.includes(principal.trustedSiteId)) throw checkoutError("not-in-audience");
-    const credential: StoredCredential = { input: normalizeCredential(d, raw) };
+    const credential: StoredCredential = { input: normalizeCredential(d, raw, this.#clock.now()) };
     const connection = await transaction(this.#db, async (tx) => {
       const live = await tx
         .selectFrom("definitions")

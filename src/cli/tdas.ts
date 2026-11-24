@@ -325,6 +325,7 @@ async function run(argv: string[], deps: CliDeps): Promise<void> {
         if (definition.credentialImport) credential = { kind: "import", value };
         else if (
           definition.authentication.method === "static" &&
+          definition.credentialPlacement.kind !== "aws-sigv4" &&
           !requiresCredentialPair(definition.credentialPlacement)
         )
           credential = { kind: "token", value };
@@ -339,7 +340,12 @@ async function run(argv: string[], deps: CliDeps): Promise<void> {
             throw new UsageError("The credential needs a JSON object");
           credential = {
             ...parsed,
-            kind: requiresCredentialPair(definition.credentialPlacement) ? "basic" : "jwt",
+            kind:
+              definition.credentialPlacement.kind === "aws-sigv4"
+                ? "aws"
+                : requiresCredentialPair(definition.credentialPlacement)
+                  ? "basic"
+                  : "jwt",
           } as CredentialInput;
         }
       }

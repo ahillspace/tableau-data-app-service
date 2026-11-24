@@ -1,0 +1,20 @@
+{
+  "id": "argocd-api-token",
+  "name": "Argo CD application reporting",
+  "description": "Sealed bearer token for bounded read-only operational metadata; no state content or deployment actions. Bind exact operator host and tenant settings.",
+  "definition": {
+    "displayName": "Argo CD application reporting",
+    "ownership": "personal",
+    "apiHosts": ["https://tenant.invalid/api/v1"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

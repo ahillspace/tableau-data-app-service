@@ -1,0 +1,20 @@
+{
+  "id": "ecb",
+  "name": "ECB reporting",
+  "description": "Bounded read-only official public reporting.",
+  "definition": {
+    "displayName": "ECB",
+    "ownership": "shared",
+    "apiHosts": ["https://data-api.ecb.europa.eu/service"],
+    "authentication": {
+      "method": "none"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

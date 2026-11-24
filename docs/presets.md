@@ -118,12 +118,21 @@ The same commands work before the operator creates a connection definition.
 | Energy Information Administration | [Energy series, facets and observations](eia.md) |
 | CircleCI | [Pipelines, workflows, jobs and artifacts](circleci.md) |
 | Prometheus | [Instant and range metric queries](prometheus.md) |
+| Amazon Athena | [Existing query executions and results](aws-athena.md) |
+| AWS Cost Explorer | [Account costs, dimensions and forecasts](aws-cost-explorer.md) |
+| Crossref | [DOI records and research works](crossref.md) |
+| OpenAlex | [Scholarly works, authors, topics and funders](openalex.md) |
+| HCP Terraform and Terraform Enterprise | [Workspaces, runs and state versions](terraform.md) |
+| Argo CD | [Application sync and health](argocd.md) |
+| European Central Bank | [Daily reference exchange rates](ecb.md) |
+| NOAA Climate Data Online | [Historical station and climate observations](noaa-cdo.md) |
+| OpenFEMA | [Disaster declarations and public assistance](openfema.md) |
 | Dremio Software | [SQL jobs and result pages](dremio.md) |
 | Trino | [Reporting queries and coordinator pages](trino.md) |
-| Contentful | [Published entries and delivery changes](contentful.md) |
+| Contentful | [Content types and published entries](contentful.md) |
 | Sanity | [Published dataset documents](sanity.md) |
 | OECD | [SDMX datasets and observations](oecd.md) |
-| U.S. Treasury Fiscal Data | [Federal debt and Treasury statements](treasury.md) |
+| U.S. Treasury Fiscal Data | [Federal debt and Treasury exchange rates](treasury.md) |
 | Loki | [Log-derived metric queries](loki.md) |
 | Buildkite | [Pipeline builds, jobs and artifact metadata](buildkite.md) |
 | Fivetran | [Connection metadata, schemas and sync history](fivetran.md) |

@@ -44,6 +44,7 @@ export function signingKey(pem: string, algorithm?: JwtClaims["algorithm"]): Key
 export function normalizeCredential(
   definition: ConnectionDefinition,
   raw: unknown,
+  now = new Date(),
 ): Exclude<CredentialInput, { kind: "import" }> {
   const parsed = credentialSchema.safeParse(raw);
   if (!parsed.success) throw invalid(fieldErrors(parsed.error, "credential"));
@@ -85,9 +86,12 @@ export function normalizeCredential(
   }
   const method = definition.authentication.method;
   if (method === "static") {
+    if (input.kind === "aws" && input.expiresAt && Date.parse(input.expiresAt) <= now.getTime())
+      throw invalid([{ path: "credential.expiresAt", rule: "future-aws-expiry" }]);
     const basic = requiresCredentialPair(definition.credentialPlacement);
-    if (input.kind !== (basic ? "basic" : "token"))
-      throw invalid([{ path: "credential.kind", rule: basic ? "basic" : "token" }]);
+    const kind =
+      definition.credentialPlacement.kind === "aws-sigv4" ? "aws" : basic ? "basic" : "token";
+    if (input.kind !== kind) throw invalid([{ path: "credential.kind", rule: kind }]);
     if (definition.credentialPlacement.kind === "webhook-url" && input.kind === "token")
       webhookPath(definition.apiHosts[0], input.value);
     if (definition.credentialPlacement.kind === "header-pair" && input.kind === "basic") {

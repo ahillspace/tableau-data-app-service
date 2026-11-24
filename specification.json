@@ -706,7 +706,7 @@
       "title": "Contentful",
       "path": "docs/contentful.md",
       "kind": "Guide",
-      "description": "Read published content and delivery changes."
+      "description": "Read content types and published entries."
     },
     {
       "id": "sanity",
@@ -720,14 +720,77 @@
       "title": "OECD",
       "path": "docs/oecd.md",
       "kind": "Guide",
-      "description": "Discover datasets and read selected SDMX observations."
+      "description": "Inspect an OECD dataflow and read selected SDMX observations."
     },
     {
       "id": "treasury",
       "title": "U.S. Treasury Fiscal Data",
       "path": "docs/treasury.md",
       "kind": "Guide",
-      "description": "Read federal debt and Treasury statement data."
+      "description": "Read federal debt and Treasury exchange rates."
+    },
+    {
+      "id": "crossref",
+      "title": "Crossref",
+      "path": "docs/crossref.md",
+      "kind": "Guide",
+      "description": "Look up DOIs and page through published research metadata."
+    },
+    {
+      "id": "openalex",
+      "title": "OpenAlex",
+      "path": "docs/openalex.md",
+      "kind": "Guide",
+      "description": "Read and search research works, authors, topics and funders."
+    },
+    {
+      "id": "aws-athena",
+      "title": "Amazon Athena",
+      "path": "docs/aws-athena.md",
+      "kind": "Guide",
+      "description": "Read approved query executions and result pages."
+    },
+    {
+      "id": "aws-cost-explorer",
+      "title": "AWS Cost Explorer",
+      "path": "docs/aws-cost-explorer.md",
+      "kind": "Guide",
+      "description": "Query costs, dimensions and forecasts for a selected linked account."
+    },
+    {
+      "id": "argocd",
+      "title": "Argo CD",
+      "path": "docs/argocd.md",
+      "kind": "Guide",
+      "description": "Read application health and sync status in a selected project and namespace."
+    },
+    {
+      "id": "terraform",
+      "title": "HCP Terraform and Terraform Enterprise",
+      "path": "docs/terraform.md",
+      "kind": "Guide",
+      "description": "Read workspace, run and state-version metadata."
+    },
+    {
+      "id": "ecb",
+      "title": "European Central Bank",
+      "path": "docs/ecb.md",
+      "kind": "Guide",
+      "description": "Read daily reference exchange rates and their observation attributes."
+    },
+    {
+      "id": "noaa-cdo",
+      "title": "NOAA Climate Data Online",
+      "path": "docs/noaa-cdo.md",
+      "kind": "Guide",
+      "description": "Find climate datasets and stations and query historical observations."
+    },
+    {
+      "id": "openfema",
+      "title": "OpenFEMA",
+      "path": "docs/openfema.md",
+      "kind": "Guide",
+      "description": "Read disaster declarations and public assistance project records."
     },
     {
       "id": "routing",

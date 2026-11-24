@@ -1,0 +1,20 @@
+{
+  "id": "crossref",
+  "name": "Crossref research reporting",
+  "description": "Read-only scholarly metadata discovery. Provider usage terms and metering apply.",
+  "definition": {
+    "displayName": "Crossref",
+    "ownership": "shared",
+    "apiHosts": ["https://api.crossref.org"],
+    "authentication": {
+      "method": "none"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

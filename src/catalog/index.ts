@@ -9,10 +9,13 @@ import amplitudeDeveloperToken from "./templates/amplitude-developer-token.json"
 import amplitudeProject from "./templates/amplitude-project.json" with { type: "json" };
 import anthropic from "./templates/anthropic.json" with { type: "json" };
 import apiKey from "./templates/api-key.json" with { type: "json" };
+import argocdApiToken from "./templates/argocd-api-token.json" with { type: "json" };
 import asanaOauth from "./templates/asana-oauth.json" with { type: "json" };
 import asanaPat from "./templates/asana-pat.json" with { type: "json" };
 import assemblyaiEu from "./templates/assemblyai-eu.json" with { type: "json" };
 import assemblyaiUs from "./templates/assemblyai-us.json" with { type: "json" };
+import awsAthena from "./templates/aws-athena.json" with { type: "json" };
+import awsCostExplorer from "./templates/aws-cost-explorer.json" with { type: "json" };
 import azureDevopsOauth from "./templates/azure-devops-oauth.json" with { type: "json" };
 import azureDevopsPat from "./templates/azure-devops-pat.json" with { type: "json" };
 import bls from "./templates/bls.json" with { type: "json" };
@@ -33,6 +36,7 @@ import contentfulEuDeliveryToken from "./templates/contentful-eu-delivery-token.
 import contentfulUsDeliveryToken from "./templates/contentful-us-delivery-token.json" with {
   type: "json",
 };
+import crossref from "./templates/crossref.json" with { type: "json" };
 import databricksOauth from "./templates/databricks-oauth.json" with { type: "json" };
 import databricksPat from "./templates/databricks-pat.json" with { type: "json" };
 import datadogApiKeys from "./templates/datadog-api-keys.json" with { type: "json" };
@@ -44,6 +48,7 @@ import docusignDemo from "./templates/docusign-demo.json" with { type: "json" };
 import docusignProduction from "./templates/docusign-production.json" with { type: "json" };
 import dremioAccessToken from "./templates/dremio-access-token.json" with { type: "json" };
 import dropbox from "./templates/dropbox.json" with { type: "json" };
+import ecb from "./templates/ecb.json" with { type: "json" };
 import eia from "./templates/eia.json" with { type: "json" };
 import elasticsearchApiKey from "./templates/elasticsearch-api-key.json" with { type: "json" };
 import elasticsearchBasic from "./templates/elasticsearch-basic.json" with { type: "json" };
@@ -71,6 +76,7 @@ import googleServiceAccount from "./templates/google-service-account.json" with 
 import googleSheets from "./templates/google-sheets.json" with { type: "json" };
 import grafana from "./templates/grafana.json" with { type: "json" };
 import harvest from "./templates/harvest.json" with { type: "json" };
+import hcpTerraformToken from "./templates/hcp-terraform-token.json" with { type: "json" };
 import honeycombEuConfigurationKey from "./templates/honeycomb-eu-configuration-key.json" with {
   type: "json",
 };
@@ -113,6 +119,7 @@ import mulesoftPlatform from "./templates/mulesoft-platform.json" with { type: "
 import newrelicEuUserKey from "./templates/newrelic-eu-user-key.json" with { type: "json" };
 import newrelicJpUserKey from "./templates/newrelic-jp-user-key.json" with { type: "json" };
 import newrelicUsUserKey from "./templates/newrelic-us-user-key.json" with { type: "json" };
+import noaaCdo from "./templates/noaa-cdo.json" with { type: "json" };
 import notionIntegration from "./templates/notion-integration.json" with { type: "json" };
 import nws from "./templates/nws.json" with { type: "json" };
 import oauth2 from "./templates/oauth2.json" with { type: "json" };
@@ -121,6 +128,8 @@ import okta from "./templates/okta.json" with { type: "json" };
 import openMeteo from "./templates/open-meteo.json" with { type: "json" };
 import openMeteoCustomer from "./templates/open-meteo-customer.json" with { type: "json" };
 import openai from "./templates/openai.json" with { type: "json" };
+import openalex from "./templates/openalex.json" with { type: "json" };
+import openfema from "./templates/openfema.json" with { type: "json" };
 import opensearchBasic from "./templates/opensearch-basic.json" with { type: "json" };
 import opensearchJwt from "./templates/opensearch-jwt.json" with { type: "json" };
 import pagerdutyApiToken from "./templates/pagerduty-api-token.json" with { type: "json" };
@@ -174,6 +183,9 @@ import supabasePublishableKey from "./templates/supabase-publishable-key.json" w
 };
 import supabaseSecretKey from "./templates/supabase-secret-key.json" with { type: "json" };
 import supabaseUserJwt from "./templates/supabase-user-jwt.json" with { type: "json" };
+import terraformEnterpriseToken from "./templates/terraform-enterprise-token.json" with {
+  type: "json",
+};
 import treasury from "./templates/treasury.json" with { type: "json" };
 import trello from "./templates/trello.json" with { type: "json" };
 import trinoBasic from "./templates/trino-basic.json" with { type: "json" };
@@ -380,6 +392,16 @@ export const templates = loadCatalog([
   sanityPublishedReadToken,
   oecd,
   treasury,
+  crossref,
+  openalex,
+  awsAthena,
+  awsCostExplorer,
+  argocdApiToken,
+  hcpTerraformToken,
+  terraformEnterpriseToken,
+  ecb,
+  noaaCdo,
+  openfema,
   googleServiceAccount,
   apiKey,
   oauth2,

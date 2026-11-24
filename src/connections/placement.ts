@@ -47,6 +47,8 @@ export function placeCredential(
   const token =
     credential.accessToken ?? (credential.input?.kind === "token" ? credential.input.value : "");
   switch (placement.kind) {
+    case "aws-sigv4":
+      throw invalid([{ path: "credential", rule: "aws-request-signing-required" }]);
     case "webhook-url": {
       const basePath = apiBase ? new URL(apiBase).pathname.replace(/\/$/, "") : undefined;
       if (

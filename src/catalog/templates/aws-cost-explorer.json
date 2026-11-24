@@ -1,0 +1,22 @@
+{
+  "id": "aws-cost-explorer",
+  "name": "AWS Cost Explorer linked-account reporting",
+  "description": "AWS SigV4 Cost Explorer reporting; each API page can incur AWS charges. Fixed us-east-1 endpoint/signing region.",
+  "definition": {
+    "displayName": "AWS Cost Explorer",
+    "ownership": "shared",
+    "apiHosts": ["https://ce.us-east-1.amazonaws.com"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "aws-sigv4",
+      "service": "ce",
+      "region": "us-east-1"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

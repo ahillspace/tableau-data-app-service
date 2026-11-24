@@ -42,6 +42,7 @@ export const placementKinds = [
   "query",
   "basic",
   "header-pair",
+  "aws-sigv4",
   "webhook-url",
 ] as const satisfies readonly Placement["kind"][];
 

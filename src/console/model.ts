@@ -217,6 +217,10 @@ export function serializeSecret(fields: Record<string, string | boolean>): {
     multiline,
     text("username"),
     text("password"),
+    text("accessKeyId"),
+    text("secretAccessKey"),
+    text("sessionToken"),
+    text("expiresAt"),
     text("issuer"),
     text("subject"),
     text("keyId"),
@@ -236,6 +240,27 @@ export function serializeSecret(fields: Record<string, string | boolean>): {
     return { secrets: { [destination]: input } };
   }
   switch (text("kind")) {
+    case "aws": {
+      const accessKeyId = text("accessKeyId"),
+        secretAccessKey = text("secretAccessKey"),
+        sessionToken = text("sessionToken"),
+        expiresAt = text("expiresAt");
+      if (!accessKeyId || !secretAccessKey)
+        throw new FormError("credential", "Enter the access key ID and secret access key.");
+      if (Boolean(sessionToken) !== Boolean(expiresAt))
+        throw new FormError(
+          "credential",
+          "Temporary credentials require the session token and expiry together.",
+        );
+      return {
+        credential: {
+          kind: "aws",
+          accessKeyId,
+          secretAccessKey,
+          ...(sessionToken ? { sessionToken, expiresAt } : {}),
+        },
+      };
+    }
     case "basic":
       if (!text("username") || !text("password"))
         throw new FormError("credential", "Enter both the Basic username and password.");

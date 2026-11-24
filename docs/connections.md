@@ -14,7 +14,7 @@ Shared types are in [contracts](contracts.md) and the finite protocol schema is 
 | `jwt_bearer` | Signed JWT assertion exchanged at the configured token endpoint. | Shared or personal connection key. |
 | `signed_jwt_exchange` | A signed JWT authenticates a POST that issues a token with an absolute expiry. | Shared or personal connection key. |
 | `signed_jwt_direct` | Signed JWT used directly on the native request. | Shared or personal connection key. |
-| `static` | Write-only token or structured Basic credential. | Shared or personal connection. |
+| `static` | Write-only token, credential pair or AWS signing credentials. | Shared or personal connection. |
 | `none` | No credential. | No connection required. |
 
 OAuth client authentication is independently none, client_secret_basic, client_secret_post or private_key_jwt.
@@ -44,6 +44,7 @@ This prevents a personal service-account import from overwriting the application
 type CredentialInput =
   | { kind: "token"; value: string }
   | { kind: "basic"; username: string; password: string }
+  | { kind: "aws"; accessKeyId: string; secretAccessKey: string; sessionToken?: string; expiresAt?: string }
   | { kind: "jwt"; privateKey: string; issuer: string; subject?: string; keyId?: string }
   | { kind: "import"; value: string }; // JSON text interpreted only by credentialImport
 ```
@@ -62,6 +63,15 @@ Persist only selected imported credential fields, not the original JSON document
 Reads, errors, audit entries and logs contain no submitted values, provider token bodies, private keys, signatures or secret query text.
 Reject all query parameters on create/update/redefine/secret-management routes, before request logging can include them.
 Native credential placement in query parameters remains allowed by the configured protocol.
+
+For an `aws-sigv4` definition, the operator selects one service and one regional HTTPS origin.
+Enter the access key ID and secret access key together.
+For temporary credentials also enter the session token and its actual ISO 8601 expiry together.
+The CLI accepts the same credential properties from stdin or a protected JSON file using `tdas definitions secret <id> credential --from-file <path>`.
+The signer reads at most 1 MiB of JSON, signs the exact outbound bytes, and derives host, date, session token and signing scope from the sealed connection and selected destination.
+Expired temporary credentials require replacement, and installation file-storage credentials are independent.
+The upstream IAM policy governs access on that origin, including any permitted native requests.
+[AWS Signature Version 4](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_sigv-create-signed-request.html)
 
 Within a transaction, rotation increments the authoritative secret/credential generation and installation revision, invalidates derived tokens and prevents an older exchange from committing.
 Every checkout rechecks authoritative generations before reusing a derived token, even if the definition cache has not refreshed yet.

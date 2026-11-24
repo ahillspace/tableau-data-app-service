@@ -1,0 +1,20 @@
+{
+  "id": "openfema",
+  "name": "OPENFEMA reporting",
+  "description": "Bounded read-only official public reporting.",
+  "definition": {
+    "displayName": "OPENFEMA",
+    "ownership": "shared",
+    "apiHosts": ["https://www.fema.gov/api/open"],
+    "authentication": {
+      "method": "none"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

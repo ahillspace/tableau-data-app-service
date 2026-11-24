@@ -190,7 +190,14 @@ export class DefinitionStore {
     ) as DefinitionView["secrets"];
     const connections = await tx
       .selectFrom("connections")
-      .select(["status", "credential_set_at", "owner_identity_id", "authorized_at", "generation"])
+      .select([
+        "status",
+        "credential_expires_at",
+        "credential_set_at",
+        "owner_identity_id",
+        "authorized_at",
+        "generation",
+      ])
       .where("definition_id", "=", d.id)
       .execute();
     const shared =
@@ -264,7 +271,7 @@ export class DefinitionStore {
     const credential =
       write.credential === undefined || write.credential === null
         ? write.credential
-        : normalizeCredential(d, write.credential);
+        : normalizeCredential(d, write.credential, this.#clock.now());
     if (write.credential !== undefined && (d.ownership !== "shared" || auth.method === "none"))
       throw invalid([{ path: "credential", rule: "shared-credential-only" }]);
     for (const field of SECRET_FIELDS) {
@@ -343,7 +350,11 @@ export class DefinitionStore {
             scopes: JSON.stringify(d.scopes),
             credential_generation: existing.credential_generation + 1,
             credential_set_at: now,
-            credential_expires_at: null,
+            credential_expires_at:
+              credential.kind === "aws" && credential.expiresAt
+                ? new Date(credential.expiresAt)
+                : null,
+            disconnect_reason: null,
             status: "connected",
             authorized_at: now,
             updated_at: now,

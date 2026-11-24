@@ -1,7 +1,10 @@
 export type Ownership = "shared" | "personal";
+export const AWS_JSON_SERVICES = ["athena", "ce", "dynamodb", "logs"] as const;
+export type AwsJsonService = (typeof AWS_JSON_SERVICES)[number];
 export type Placement =
   | { kind: "bearer" }
   | { kind: "webhook-url" }
+  | { kind: "aws-sigv4"; service: AwsJsonService; region: string }
   | { kind: "header"; name: string; prefix?: string }
   | { kind: "query"; name: string }
   | { kind: "basic" }
@@ -212,6 +215,13 @@ export type DefinitionView = Definition & {
 export type CredentialInput =
   | { kind: "token"; value: string }
   | { kind: "basic"; username: string; password: string }
+  | {
+      kind: "aws";
+      accessKeyId: string;
+      secretAccessKey: string;
+      sessionToken?: string;
+      expiresAt?: string;
+    }
   | { kind: "jwt"; privateKey: string; issuer: string; subject?: string; keyId?: string }
   | { kind: "import"; value: string };
 export type DefinitionWrite = Definition & {

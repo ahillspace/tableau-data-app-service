@@ -94,6 +94,15 @@ The console masks both values and labels them with the configured header names.
 Refresh/exchange uses the existing honest `upstream: not-sent | may-have-been-sent` classification, with `refresh-uncertain` or `exchange-uncertain` after an ambiguous send.
 Do not automatically replay the business request or claim that an uncertain credential exchange was refused.
 
+Static `aws-sigv4` placement selects a fixed service and region.
+Supported commercial endpoints are regional Athena, DynamoDB, CloudWatch Logs and Cost Explorer in `us-east-1`.
+Every signed request uses POST at the exact HTTPS origin root with a JSON object, the service's JSON protocol version and its matching `X-Amz-Target` action.
+The signer supplies the date, payload hash and authorization and includes the sealed session token for temporary credentials.
+Only the selected content type and target are accepted from the request headers.
+The request body limit is 1 MiB.
+Signed calls use the calling connection's keys and the configured region.
+[Credential setup and expiry](connections.md#secret-entry-and-ownership)
+
 A static definition can select `credentialPlacement: { kind: "webhook-url" }` and one exact HTTPS base.
 The operator or personal owner supplies a token-shaped credential containing the full webhook URL.
 The origin and public path prefix must match, and the remaining literal path segments may contain letters, numbers, dots, underscores, hyphens and tildes.

@@ -106,10 +106,19 @@ These documents specify the current service contract.
 | [Buildkite](buildkite.md) | Pipeline builds, job metadata and artifact inventories. |
 | [Dremio Software](dremio.md) | Read bounded SQL job status and results. |
 | [Trino](trino.md) | Submit a reporting query and follow coordinator result pages. |
-| [Contentful](contentful.md) | Read published content and delivery changes. |
+| [Contentful](contentful.md) | Read content types and published entries. |
 | [Sanity](sanity.md) | Query published documents in a selected dataset. |
-| [OECD](oecd.md) | Discover datasets and read selected SDMX observations. |
-| [U.S. Treasury Fiscal Data](treasury.md) | Read federal debt and Treasury statement data. |
+| [OECD](oecd.md) | Inspect an OECD dataflow and read selected SDMX observations. |
+| [U.S. Treasury Fiscal Data](treasury.md) | Read federal debt and Treasury exchange rates. |
+| [Crossref](crossref.md) | Look up DOIs and page through published research metadata. |
+| [OpenAlex](openalex.md) | Read and search research works, authors, topics and funders. |
+| [Amazon Athena](aws-athena.md) | Read approved query executions and result pages. |
+| [AWS Cost Explorer](aws-cost-explorer.md) | Query costs, dimensions and forecasts for a selected linked account. |
+| [Argo CD](argocd.md) | Read application health and sync status in a selected project and namespace. |
+| [HCP Terraform and Terraform Enterprise](terraform.md) | Read workspace, run and state-version metadata. |
+| [European Central Bank](ecb.md) | Read daily reference exchange rates and their observation attributes. |
+| [NOAA Climate Data Online](noaa-cdo.md) | Find climate datasets and stations and query historical observations. |
+| [OpenFEMA](openfema.md) | Read disaster declarations and public assistance project records. |
 | [Operator console](console.md) | Optional two-tab UI, shared operator transport and failure states. |
 | [Metrics](metrics.md) | Minute counts, merged histograms, freshness, boundedness and loss semantics. |
 | [Routing](routing.md) | Native request forwarding, streaming and destination checks. |

@@ -1,3 +1,4 @@
+import type { Readable } from "node:stream";
 import type { CredentialInput, Definition } from "../contracts/operator.ts";
 import type { FieldError } from "../platform/errors.ts";
 
@@ -21,6 +22,12 @@ export type CredentialLease = {
   definition: ConnectionDefinition;
   connectionId: string | null;
   apply(request: OutgoingRequest): void;
+  sign?(
+    url: URL,
+    request: OutgoingRequest,
+    body: Readable | Buffer | string | null | undefined,
+    signal: AbortSignal,
+  ): Promise<Buffer>;
 };
 export type ProtocolFetch = typeof fetch;
 export type { FieldError };

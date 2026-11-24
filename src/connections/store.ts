@@ -5,6 +5,7 @@ import type { SealedJson } from "../persistence/schema.ts";
 import { ServiceError } from "../platform/errors.ts";
 import { definitionSecretRecordId } from "../sealing/reseal.ts";
 import type { Sealer } from "../sealing/sealer.ts";
+import { signAwsRequest } from "./aws-signing.ts";
 import type { Account } from "./extensions.ts";
 import { placeCredential } from "./placement.ts";
 import type {
@@ -31,12 +32,20 @@ export function requiredApplicationSecret(authentication: Authentication): Secre
 
 /** Known authorization state and the configured interval agree in checkout and safe reads. */
 export function connectionNeedsAuthorization(
-  definition: Pick<Definition, "reauthorizationInterval">,
-  connection: { status: "connected" | "needs-authorization" | "disconnected"; authorized_at: Date },
+  definition: Pick<Definition, "reauthorizationInterval" | "credentialPlacement">,
+  connection: {
+    status: "connected" | "needs-authorization" | "disconnected";
+    authorized_at: Date;
+    credential_expires_at: Date | null;
+  },
   now: Date,
 ): boolean {
   return (
     connection.status === "needs-authorization" ||
+    (connection.status === "connected" &&
+      definition.credentialPlacement.kind === "aws-sigv4" &&
+      connection.credential_expires_at != null &&
+      connection.credential_expires_at.getTime() <= now.getTime()) ||
     (connection.status === "connected" &&
       definition.reauthorizationInterval !== undefined &&
       connection.authorized_at.getTime() + definition.reauthorizationInterval * 1000 <=
@@ -75,10 +84,19 @@ export function leaseFor(
   definition: ConnectionDefinition,
   connectionId: string | null,
   credential: StoredCredential | null,
+  now: () => Date = () => new Date(),
 ): CredentialLease {
+  const placement = definition.credentialPlacement;
+  const input = credential?.input;
   return {
     definition,
     connectionId,
+    ...(placement.kind === "aws-sigv4" && input?.kind === "aws"
+      ? {
+          sign: (url, request, body, signal) =>
+            signAwsRequest(placement, input, url, request, body, signal, now),
+        }
+      : {}),
     apply(request) {
       if (credential)
         placeCredential(
@@ -174,7 +192,9 @@ export async function replaceConnection(
       credential_set_at: now,
       credential_expires_at: input.credential.expiresAt
         ? new Date(input.credential.expiresAt)
-        : null,
+        : input.credential.input?.kind === "aws" && input.credential.input.expiresAt
+          ? new Date(input.credential.input.expiresAt)
+          : null,
       updated_at: now,
     })
     .execute();

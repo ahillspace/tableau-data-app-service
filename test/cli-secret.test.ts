@@ -144,6 +144,35 @@ test("tdas secret uses actual write-only API for stdin/file/value/clear and repo
     const savedGateway = (await (await f.call("/v1/admin/definitions/gateway")).json()).definition;
     assert.equal(savedGateway.version, previousVersion);
     assert.equal(savedGateway.credential.set, true);
+    const aws = await f.call("/v1/admin/definitions", {
+      body: {
+        id: "athena",
+        displayName: "Athena",
+        ownership: "shared",
+        authentication: { method: "static" },
+        apiHosts: ["https://athena.us-east-1.amazonaws.com"],
+        audience: [f.siteId],
+        credentialPlacement: { kind: "aws-sigv4", service: "athena", region: "us-east-1" },
+      },
+    });
+    assert.equal(aws.status, 201);
+    const credentials = {
+      accessKeyId: "TESTCREDENTIAL000001",
+      secretAccessKey: "OnlyForSyntheticTests00000000000000000000",
+    };
+    const awsFile = join(directory, "aws.json");
+    await writeFile(awsFile, JSON.stringify(credentials), { mode: 0o600 });
+    assert.equal(await run(["athena", "credential", "--from-file", awsFile]), 0);
+    assert.equal(JSON.parse(out.join("\n")).definition.credential.set, true);
+    assert.equal(
+      await run(
+        ["athena", "credential"],
+        JSON.stringify({ ...credentials, sessionToken: "missingExpiry" }),
+      ),
+      1,
+    );
+    for (const sensitive of [...Object.values(credentials), "missingExpiry"])
+      assert.equal([...out, ...err].join("\n").includes(sensitive), false);
     const machine = await f.call("/v1/admin/definitions", {
       body: {
         id: "machine",
