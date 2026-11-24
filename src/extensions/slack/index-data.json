@@ -7923,7 +7923,7 @@
     },
     {
       "id": "interaction-payloads",
-      "kind": "external-receiver",
+      "kind": "interaction-reference",
       "entries": [
         { "name": "interactivity", "docsUrl": "https://docs.slack.dev/interactivity" },
         {

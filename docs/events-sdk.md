@@ -15,6 +15,8 @@ A definition selects [typed verification, handshake and extraction data](provide
 The shared Events owner interprets that data and never runs an operator-authored script.
 A source that needs one verifies deliveries with the definition's sealed signing secret, and a delivery that fails verification is refused before anything is published.
 The ingest route reads the body as raw bytes, because provider signatures cover the exact bytes.
+Signed-form definitions select fields for publication after verification and return their acknowledgment before fan-out.
+For Slack commands and Block Kit actions, configure one of the [signed form templates](slack-workflows.md#receive-a-slash-command-or-a-block-kit-action).
 An event carries an ID, its definition ID, an event type, the provider account it concerns, the provider's payload, and a receive time.
 An event on a definition reaches every stream subscribed to that definition whose identity's site is in the definition's audience.
 The rule is the same for shared and personal definitions; the Data App decides what to do with each event.

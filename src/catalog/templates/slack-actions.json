@@ -1,0 +1,77 @@
+{
+  "id": "slack-actions",
+  "name": "Slack Block Kit actions",
+  "description": "Receive signed Block Kit actions without forwarding Slack response URLs, raw messages or temporary credentials.",
+  "definition": {
+    "displayName": "Slack Block Kit actions",
+    "ownership": "shared",
+    "apiHosts": ["https://slack.com/api"],
+    "authentication": {
+      "method": "none"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false,
+    "webhook": {
+      "verification": {
+        "kind": "hmac",
+        "algorithm": "sha256",
+        "header": "x-slack-signature",
+        "prefix": "v0=",
+        "encoding": "hex",
+        "timestamp": {
+          "header": "x-slack-request-timestamp",
+          "toleranceSeconds": 300
+        },
+        "parts": [
+          {
+            "literal": "v0:"
+          },
+          {
+            "timestamp": true
+          },
+          {
+            "literal": ":"
+          },
+          {
+            "rawBody": true
+          }
+        ],
+        "form": {
+          "jsonParameter": "payload",
+          "when": {
+            "path": ["type"],
+            "equals": "block_actions"
+          },
+          "fields": {
+            "actions": ["actions"],
+            "userId": ["user", "id"],
+            "channelId": ["channel", "id"],
+            "workspaceId": ["team", "id"],
+            "enterpriseId": ["enterprise", "id"],
+            "appId": ["api_app_id"],
+            "messageTs": ["container", "message_ts"],
+            "viewId": ["view", "id"]
+          }
+        }
+      },
+      "event": {
+        "type": {
+          "literal": "block_actions"
+        },
+        "account": [
+          {
+            "json": ["workspaceId"]
+          },
+          {
+            "json": ["enterpriseId"]
+          }
+        ]
+      }
+    }
+  }
+}

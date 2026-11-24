@@ -210,6 +210,27 @@ export const webhookSchema = z.strictObject({
       .strictObject({
         kind: z.literal("hmac"),
         algorithm: z.literal("sha256"),
+        form: z
+          .strictObject({
+            jsonParameter: z
+              .string()
+              .regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/)
+              .optional(),
+            when: predicate.optional(),
+            fields: z
+              .record(
+                z
+                  .string()
+                  .regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/)
+                  .refine((s) => s !== "constructor" && s !== "prototype"),
+                selector,
+              )
+              .refine(
+                (fields) => Object.keys(fields).length > 0 && Object.keys(fields).length <= 32,
+                "select:1-32-fields",
+              ),
+          })
+          .optional(),
         header,
         prefix: headerValue,
         encoding: z.enum(["hex", "base64"]),

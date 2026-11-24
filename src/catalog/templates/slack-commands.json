@@ -1,0 +1,75 @@
+{
+  "id": "slack-commands",
+  "name": "Slack slash commands",
+  "description": "Receive signed slash commands as projected live events for a Tableau site audience.",
+  "definition": {
+    "displayName": "Slack slash commands",
+    "ownership": "shared",
+    "apiHosts": ["https://slack.com/api"],
+    "authentication": {
+      "method": "none"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false,
+    "webhook": {
+      "verification": {
+        "kind": "hmac",
+        "algorithm": "sha256",
+        "header": "x-slack-signature",
+        "prefix": "v0=",
+        "encoding": "hex",
+        "timestamp": {
+          "header": "x-slack-request-timestamp",
+          "toleranceSeconds": 300
+        },
+        "parts": [
+          {
+            "literal": "v0:"
+          },
+          {
+            "timestamp": true
+          },
+          {
+            "literal": ":"
+          },
+          {
+            "rawBody": true
+          }
+        ],
+        "form": {
+          "when": {
+            "path": ["command"],
+            "exists": true
+          },
+          "fields": {
+            "command": ["command"],
+            "text": ["text"],
+            "userId": ["user_id"],
+            "channelId": ["channel_id"],
+            "workspaceId": ["team_id"],
+            "enterpriseId": ["enterprise_id"],
+            "appId": ["api_app_id"]
+          }
+        }
+      },
+      "event": {
+        "type": {
+          "literal": "slash_command"
+        },
+        "account": [
+          {
+            "json": ["workspaceId"]
+          },
+          {
+            "json": ["enterpriseId"]
+          }
+        ]
+      }
+    }
+  }
+}

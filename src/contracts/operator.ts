@@ -94,6 +94,11 @@ export type CredentialImport = {
   fields: { privateKey: Selector; issuer: Selector; subject?: Selector; keyId?: Selector };
   tokenEndpoint?: Selector;
 };
+export type SignedForm = {
+  jsonParameter?: string;
+  when?: Predicate;
+  fields: Record<string, Selector>;
+};
 export type EventValue = { json: Selector } | { header: string } | { literal: string };
 export type Webhook = {
   verification:
@@ -103,6 +108,7 @@ export type Webhook = {
         header: string;
         prefix: string;
         encoding: "hex" | "base64";
+        form?: SignedForm;
         timestamp?: { header: string; toleranceSeconds: number };
         parts: ({ literal: string } | { timestamp: true } | { rawBody: true })[];
       }

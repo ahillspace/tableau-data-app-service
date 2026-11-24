@@ -42,7 +42,7 @@ export function referenceGroups(sitemap: string) {
     },
     {
       id: "interaction-payloads",
-      kind: "external-receiver",
+      kind: "interaction-reference",
       matches: (p) =>
         /^\/reference\/interaction-payloads(?:\/|\.)/.test(p) || p.startsWith("/interactivity"),
     },

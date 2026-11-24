@@ -36,7 +36,8 @@ The `references` collections link platform schemas and setup guidance separately
 They cover scopes, Block Kit (including data visualization), interaction payloads, views and surfaces, app manifests, workflow runtime and steps, Slack Connect, incoming webhooks, GovSlack, Enterprise Search, OAuth and identity, Calls, signed Events and Socket Mode.
 Each collection records a stable `id`, a `kind` that distinguishes input schemas, authorization, configuration, external receivers or runtimes, and named official documentation links.
 These links do not add operation bindings or install a receiver, workflow runtime or webhook authority.
-For example, slash commands and view submissions require an external receiver; their payload documentation is discoverable without implying the service handles their acknowledgments.
+The `supplemental.inbound` entries identify the templates that receive signed slash commands and Block Kit actions.
+Modal submission validation and dynamic option suggestions require an application callback handler.
 
 ```sh
 jq '.references[] | select(.id == "block-kit")' slack.json

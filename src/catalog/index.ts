@@ -24,8 +24,10 @@ import notionIntegration from "./templates/notion-integration.json" with { type:
 import oauth2 from "./templates/oauth2.json" with { type: "json" };
 import openai from "./templates/openai.json" with { type: "json" };
 import salesforce from "./templates/salesforce.json" with { type: "json" };
+import slackActions from "./templates/slack-actions.json" with { type: "json" };
 import slackAudit from "./templates/slack-audit.json" with { type: "json" };
 import slackBot from "./templates/slack-bot.json" with { type: "json" };
+import slackCommands from "./templates/slack-commands.json" with { type: "json" };
 import slackScim from "./templates/slack-scim.json" with { type: "json" };
 import slackStatus from "./templates/slack-status.json" with { type: "json" };
 import slackUser from "./templates/slack-user.json" with { type: "json" };
@@ -100,6 +102,8 @@ export const templates = loadCatalog([
   fred,
   worldbank,
   stripe,
+  slackCommands,
+  slackActions,
   googleServiceAccount,
   apiKey,
   oauth2,

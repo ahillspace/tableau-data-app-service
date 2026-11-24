@@ -321,5 +321,21 @@
       "source": "https://docs.slack.dev/reference/legal-holds-api-reference/",
       "nativeRouting": "Requires a definition allowing this concrete API base; named operation availability is separate."
     }
+  ],
+  "inbound": [
+    {
+      "type": "slash_command",
+      "template": "slack-commands",
+      "transport": "signed-form",
+      "acknowledgment": "empty-200",
+      "source": "https://docs.slack.dev/interactivity/implementing-slash-commands/"
+    },
+    {
+      "type": "block_actions",
+      "template": "slack-actions",
+      "transport": "signed-form-json-parameter",
+      "acknowledgment": "empty-200",
+      "source": "https://docs.slack.dev/reference/interaction-payloads/block_actions-payload/"
+    }
   ]
 }

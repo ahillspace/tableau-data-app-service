@@ -401,3 +401,98 @@ for (const id of ["slack-bot", "slack-user"]) {
     await h.assertSafe([SECRET, "synthetic-legacy-envelope"], [JSON.stringify(received.events)]);
   });
 }
+
+test("Slack signed commands and block actions acknowledge empty and fan out only selected fields", {
+  timeout: 25000,
+}, async (t) => {
+  const { h, other } = await fixture(t);
+  const callbackSecret = "synthetic-callback-authority";
+  const formTemplates = ["slack-commands", "slack-actions"];
+  for (const slug of formTemplates) {
+    const template = templates.find((t) => t.id === slug);
+    assert.ok(template?.definition.webhook);
+    await h.create(
+      h.definition(slug, {
+        ...template.definition,
+        audience: [h.siteId],
+        secrets: { signingSecret: SECRET },
+      }),
+    );
+  }
+  for (const slug of formTemplates) {
+    const received = await stream(t, h, other.origin, slug);
+    const isCommand = slug === "slack-commands";
+    const payload = {
+      type: "block_actions",
+      token: callbackSecret,
+      team: { id: "T1" },
+      user: { id: "U1" },
+      channel: { id: "C1" },
+      actions: [{ action_id: "review", value: "q+1" }],
+      api_app_id: "A1",
+      container: { message_ts: "42.01" },
+      trigger_id: callbackSecret,
+      response_url: callbackSecret,
+      bot_access_token: callbackSecret,
+      message: { text: "private message" },
+      state: { values: { secret: "private state" } },
+    };
+    const form = new URLSearchParams(
+      isCommand
+        ? {
+            command: "/report",
+            text: "Revenue + costs ☃",
+            api_app_id: "A1",
+            user_id: "U1",
+            channel_id: "C1",
+            team_id: "T1",
+            token: callbackSecret,
+            trigger_id: callbackSecret,
+            response_url: callbackSecret,
+          }
+        : { payload: JSON.stringify(payload) },
+    );
+    const body = Buffer.from(form.toString());
+    const post = (
+      data: Buffer,
+      signature = body,
+      mime = "application/x-www-form-urlencoded; charset=UTF-8",
+    ) =>
+      h.request("/v1/events/ingest/" + slug, {
+        method: "POST",
+        headers: { "content-type": mime, ...signed("slack", signature) },
+        body: new Uint8Array(data),
+      });
+    assert.equal((await post(Buffer.concat([body, Buffer.from("x")]))).status, 401);
+    assert.equal((await post(body, body, "application/json")).status, 415);
+    const bad = Buffer.from(
+      isCommand
+        ? form.toString() + "&command=%2Fsecond"
+        : new URLSearchParams({
+            payload: JSON.stringify({ ...payload, type: "view_submission" }),
+          }).toString(),
+    );
+    assert.equal((await post(bad, bad)).status, 400);
+    const accepted = await post(body);
+    assert.equal(accepted.status, 200, await accepted.clone().text());
+    assert.equal(await accepted.text(), "");
+    await until(() => received.events.length === 1, "projected signed Slack form event");
+    const event = received.events[0]!;
+    assert.equal(event.type, isCommand ? "slash_command" : "block_actions");
+    assert.equal(event.account, "T1");
+    const fields = isCommand
+      ? { command: "/report", text: "Revenue + costs ☃" }
+      : { actions: payload.actions, messageTs: "42.01" };
+    assert.deepEqual(event.payload, {
+      ...fields,
+      workspaceId: "T1",
+      channelId: "C1",
+      userId: "U1",
+      appId: "A1",
+    });
+    await h.assertSafe(
+      [SECRET, callbackSecret, "private message", "private state"],
+      [JSON.stringify(received.events)],
+    );
+  }
+});

@@ -76,7 +76,7 @@ test("platform references expose schemas and receiver requirements without calla
     ),
   );
   const interactions = group("interaction-payloads");
-  assert.equal(interactions.kind, "external-receiver");
+  assert.equal(interactions.kind, "interaction-reference");
   assert.ok(
     interactions.entries.some((entry) => entry.docsUrl.endsWith("/implementing-slash-commands")),
   );

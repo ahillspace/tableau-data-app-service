@@ -157,6 +157,10 @@ Event mapping uses bounded selectors for event ID/type/account, optional first-p
 No nested event loops or arbitrary payload transforms exist.
 Strip the configured body-secret field and known verification-only envelope fields before event payload fan-out and never log a raw webhook body.
 Slack data uses v0 timestamp/raw-body HMAC and a verified JSON challenge.
+Signed HMAC deliveries can select a URL-encoded `form` parser with a `fields` map from published field names to bounded input selectors.
+The optional `jsonParameter` decodes an embedded JSON object, and `when` restricts admitted payloads to a configured predicate.
+The parser verifies the signature before decoding, caps the signed form at 1 MiB and 128 distinct parameters, and projects the chosen fields before event extraction.
+Slack command and block-action templates use this projection to exclude callback authorities and raw message content.
 GitHub data uses X-Hub-Signature-256 raw-body HMAC with sha256= and no invented timestamp.
 Stripe data uses Stripe-Signature t/v1 members, repeated v1 values and timestamp-dot-raw-body HMAC.
 Graph basic data validates each value[].clientState and echoes URL-decoded validationToken as plain text without fan-out.
@@ -170,6 +174,7 @@ type EventValue = { json: Selector } | { header: string } | { literal: string };
 type Webhook = {
   verification:
     | { kind: "hmac"; algorithm: "sha256"; header: string; prefix: string;
+        form?: { jsonParameter?: string; when?: Predicate; fields: Record<string, Selector> };
         encoding: "hex" | "base64";
         timestamp?: { header: string; toleranceSeconds: number };
         parts: ({ literal: string } | { timestamp: true } | { rawBody: true })[] }

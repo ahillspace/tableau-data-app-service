@@ -1,6 +1,6 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { matches, remove, select } from "../connections/selectors.ts";
-import type { EventValue, Selector, Webhook } from "../contracts/operator.ts";
+import type { EventValue, Selector, SignedForm, Webhook } from "../contracts/operator.ts";
 import { ServiceError } from "../platform/errors.ts";
 export type EventDelivery = {
   headers: Record<string, string | string[] | undefined>;
@@ -42,12 +42,49 @@ function equalSecret(given: unknown, expected: string): boolean {
     createHash("sha256").update(expected).digest(),
   );
 }
-function parseJson(body: Buffer): unknown {
+function parseJson(body: Buffer | string): unknown {
   try {
-    return JSON.parse(body.toString("utf8"));
+    return JSON.parse(typeof body === "string" ? body : body.toString("utf8"));
   } catch {
     throw new ServiceError(400, "event-invalid", "The delivery is not valid JSON");
   }
+}
+/** Decode a verified form and keep only fields explicitly selected for the event audience. */
+function signedForm(form: SignedForm, delivery: EventDelivery): unknown {
+  const mediaType = header(delivery, "content-type")?.split(";", 1)[0]?.trim().toLowerCase();
+  if (mediaType !== "application/x-www-form-urlencoded")
+    throw new ServiceError(415, "event-invalid", "This delivery requires a URL-encoded form");
+  if (delivery.body.length > 1024 * 1024)
+    throw new ServiceError(413, "event-too-large", "The signed form exceeds the size limit");
+  const params = new URLSearchParams(delivery.body.toString("utf8"));
+  if (params.size > 128)
+    throw new ServiceError(400, "event-invalid", "The form has too many parameters");
+  const fields: Record<string, string> = Object.create(null);
+  for (const [name, value] of params) {
+    if (Object.hasOwn(fields, name))
+      throw new ServiceError(400, "event-invalid", "The form contains a repeated parameter");
+    fields[name] = value;
+  }
+  let value: unknown = fields;
+  if (form.jsonParameter) {
+    const payload = fields[form.jsonParameter];
+    if (!payload)
+      throw new ServiceError(400, "event-invalid", "The form is missing its JSON payload");
+    value = parseJson(payload);
+  }
+  if (
+    !value ||
+    typeof value !== "object" ||
+    Array.isArray(value) ||
+    (form.when && !matches(value, form.when))
+  )
+    throw new ServiceError(400, "event-invalid", "The form does not match the enabled event type");
+  const selected: Record<string, unknown> = Object.create(null);
+  for (const [name, path] of Object.entries(form.fields)) {
+    const field = select(value, path);
+    if (field !== undefined) selected[name] = field;
+  }
+  return selected;
 }
 function batch(value: unknown, path?: Selector): unknown[] {
   if (!path) return [value];
@@ -125,7 +162,7 @@ export function verifyDelivery(
       !validSignature(given.slice(verification.prefix.length), mac.digest(), verification.encoding)
     )
       throw invalid();
-    parsed = parseJson(delivery.body);
+    parsed = verification.form ? signedForm(verification.form, delivery) : parseJson(delivery.body);
   } else if (verification.kind === "compound-hmac") {
     const raw = header(delivery, verification.header);
     if (!raw || raw.length > 16384) throw invalid();

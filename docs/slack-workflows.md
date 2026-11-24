@@ -39,14 +39,46 @@ This example does not install a durable Job handler.
 | App Home | Call `views.publish` with a user ID and view JSON. Obtaining a relevant user ID and handling `app_home_opened` are app responsibilities. |
 | Modals | `views.open` is routable, but a valid short-lived `trigger_id` must come from a Slack interaction. A Tableau button cannot manufacture one. |
 | Events API | Configure the Slack app's Request URL and signing secret as described in the example. The catalog verifies signed JSON and handles URL verification; SSE subscribers receive normalized events. Events are lossy and are not a durable work queue. |
-| Interactivity, shortcuts and slash commands | Unsupported by the shipped inbound definition: Slack sends form-encoded payloads while this verifier parses signed JSON. An SSE listener is not an HTTP acknowledgment handler. Use a separately hosted Slack backend for these interactions. |
+| Slash commands and Block Kit actions | The `slack-commands` and `slack-actions` templates acknowledge signed forms and publish selected fields through Events. |
+| Shortcuts, option suggestions and modal submissions | Supply an application backend for these callback types and their synchronous responses. |
 | `response_url` and incoming webhooks | These URLs carry authority. Do not paste them into this example's generic path or widen a definition to arbitrary returned hosts. The example supplies no callback-URL posting helper or callback secret storage. |
 | Socket Mode | Requires a persistent WebSocket connection and app-level token. Native HTTP routing and SSE are not Socket Mode; no Socket Mode client is provided. |
 
-Slack requires an interaction acknowledgment within three seconds; a backend must verify the signature and return the required response itself, then handle any asynchronous work.
-See Slack's [interaction handling](https://docs.slack.dev/interactivity/handling-user-interaction/), [modals](https://docs.slack.dev/surfaces/modals/), [Events API](https://docs.slack.dev/apis/events-api/) and [Socket Mode](https://docs.slack.dev/apis/events-api/using-socket-mode/) documentation.
-Generic service Events ingestion does not implement Slack modal submission responses, dynamic options or slash command acknowledgments.
-An external backend can own those callbacks and call Slack using its own authorized setup; this repository does not deploy or configure that backend.
+## Receive a slash command or a Block Kit action
+
+Create a definition from `slack-commands` for a slash command, or `slack-actions` for Block Kit actions.
+Enable the service’s Events component, select the trusted Tableau site audience and set the definition’s signing secret to the Slack app's signing secret through operator setup.
+These receiving definitions use `authentication.method: none` because the Slack app authenticates each incoming delivery with its signature.
+Use a separately connected bot or user definition when the app needs to call Slack.
+
+Set the command's Request URL or the app's Interactivity Request URL to the service's HTTPS `/v1/events/ingest/{definitionId}`.
+Configure the command in the Slack app, request the `commands` scope and install it in the target workspace.
+A Slack app has one Interactivity Request URL.
+Use this action receiver for apps whose interactive callbacks require only an empty acknowledgment.
+An app that also needs modal validation, external-select options or shortcuts at the same URL needs a backend that handles those requests. [Slash commands](https://docs.slack.dev/interactivity/implementing-slash-commands/) [Interaction handling](https://docs.slack.dev/interactivity/handling-user-interaction/)
+
+The service verifies the timestamp and HMAC over the original form bytes, reads the configured fields, and returns an empty HTTP 200 before publishing.
+Slack expects that acknowledgment within three seconds.
+The service publishes slash command text and command, channel, user, app and workspace identifiers.
+For `block_actions`, it publishes the selected actions, identifiers and message timestamp or view ID when present.
+The source message, view state, response URL, trigger ID and temporary tokens are excluded from the shipped projections. [Block actions](https://docs.slack.dev/reference/interaction-payloads/block_actions-payload/)
+
+```ts
+const subscription = service.events.subscribe(
+  ["report-commands", "report-actions"],
+  (event) => {
+    if (event.type === "slash_command" || event.type === "block_actions") {
+      refreshReportSelection(event.account, event.payload);
+    }
+  },
+  { onLoss: () => reloadCurrentReport() },
+);
+```
+
+Each signed-in subscriber in the definition's Tableau site audience can receive the projected data, including command text or action values.
+The Slack user identifier identifies who acted in Slack.
+A subscription can miss events while disconnected.
+Use these events to update an open app and use a durable backend for work that must run exactly once or while the app is closed.
 
 ## Separate Slack APIs and SDKs
 
