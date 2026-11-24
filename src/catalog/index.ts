@@ -5,11 +5,14 @@ import airtable from "./templates/airtable.json" with { type: "json" };
 import anthropic from "./templates/anthropic.json" with { type: "json" };
 import apiKey from "./templates/api-key.json" with { type: "json" };
 import github from "./templates/github.json" with { type: "json" };
+import googleBigquery from "./templates/google-bigquery.json" with { type: "json" };
 import googleServiceAccount from "./templates/google-service-account.json" with { type: "json" };
+import googleSheets from "./templates/google-sheets.json" with { type: "json" };
 import jiraCloud from "./templates/jira-cloud.json" with { type: "json" };
 import jiraCloudOauth from "./templates/jira-cloud-oauth.json" with { type: "json" };
 import linearApiKey from "./templates/linear-api-key.json" with { type: "json" };
 import linearOauth from "./templates/linear-oauth.json" with { type: "json" };
+import microsoftGraph from "./templates/microsoft-graph.json" with { type: "json" };
 import mulesoftExchange from "./templates/mulesoft-exchange.json" with { type: "json" };
 import mulesoftPlatform from "./templates/mulesoft-platform.json" with { type: "json" };
 import notionIntegration from "./templates/notion-integration.json" with { type: "json" };
@@ -76,6 +79,9 @@ export const templates = loadCatalog([
   salesforce,
   airtable,
   notionIntegration,
+  googleSheets,
+  googleBigquery,
+  microsoftGraph,
   googleServiceAccount,
   apiKey,
   oauth2,

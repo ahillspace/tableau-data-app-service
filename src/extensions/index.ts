@@ -2,8 +2,10 @@ import { Extensions } from "../connections/extensions.ts";
 import { airtableProvider } from "./airtable/operations.ts";
 import { anthropicProvider } from "./anthropic/operations.ts";
 import { githubProvider } from "./github/operations.ts";
+import { googleProvider } from "./google/operations.ts";
 import { jiraProvider } from "./jira/operations.ts";
 import { linearProvider } from "./linear/operations.ts";
+import { microsoftgraphProvider } from "./microsoft-graph/operations.ts";
 import { mulesoftProvider } from "./mulesoft/operations.ts";
 import { notionProvider } from "./notion/operations.ts";
 import { openaiProvider } from "./openai/operations.ts";
@@ -14,6 +16,8 @@ import { slackProvider } from "./slack/operations.ts";
 export function installedExtensions(): Extensions {
   return new Extensions({
     providerPackages: [
+      microsoftgraphProvider,
+      googleProvider,
       notionProvider,
       airtableProvider,
       salesforceProvider,

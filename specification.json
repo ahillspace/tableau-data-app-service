@@ -142,6 +142,20 @@
       "description": "Search shared content, query data sources and edit pages and blocks."
     },
     {
+      "id": "google",
+      "title": "Google Sheets and BigQuery",
+      "path": "docs/google.md",
+      "kind": "Guide",
+      "description": "Work with spreadsheet ranges, warehouse metadata, parameterized queries and result pages."
+    },
+    {
+      "id": "microsoft-graph",
+      "title": "Microsoft Graph",
+      "path": "docs/microsoft-graph.md",
+      "kind": "Guide",
+      "description": "Read OneDrive files, workbook tables and SharePoint lists with delegated Microsoft access."
+    },
+    {
       "id": "routing",
       "title": "Routing",
       "path": "docs/routing.md",

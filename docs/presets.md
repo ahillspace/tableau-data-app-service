@@ -35,6 +35,8 @@ The runtime connection definition is the source of authority after creation.
 | Salesforce | [sObject metadata, SOQL and record changes](salesforce.md) |
 | Airtable | [Base metadata and record operations](airtable.md) |
 | Notion | [Data sources, pages and blocks](notion.md) |
+| Google Sheets and BigQuery | [Cell ranges, SQL jobs and result pages](google.md) |
+| Microsoft Graph | [OneDrive, Excel and SharePoint](microsoft-graph.md) |
 
 The [Slack capability index](slack-capabilities.md) lists native API facts and the operation bindings available to a Data App.
 
