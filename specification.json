@@ -268,6 +268,20 @@
       "description": "Query saved Insights reports, retention, events and property values with a service account."
     },
     {
+      "id": "gemini",
+      "title": "Gemini Developer API",
+      "path": "docs/gemini.md",
+      "kind": "Guide",
+      "description": "Discover models, count tokens, generate content and create embeddings."
+    },
+    {
+      "id": "amplitude",
+      "title": "Amplitude",
+      "path": "docs/amplitude.md",
+      "kind": "Guide",
+      "description": "Query event segmentation, user counts, retention and cohort metadata."
+    },
+    {
       "id": "routing",
       "title": "Routing",
       "path": "docs/routing.md",

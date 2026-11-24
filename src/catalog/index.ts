@@ -2,6 +2,10 @@ import { z } from "zod";
 import { definitionTemplateSchema, validateDefinition } from "../connections/validation.ts";
 import type { CatalogTemplate } from "../contracts/operator.ts";
 import airtable from "./templates/airtable.json" with { type: "json" };
+import amplitudeDeveloperToken from "./templates/amplitude-developer-token.json" with {
+  type: "json",
+};
+import amplitudeProject from "./templates/amplitude-project.json" with { type: "json" };
 import anthropic from "./templates/anthropic.json" with { type: "json" };
 import apiKey from "./templates/api-key.json" with { type: "json" };
 import asanaOauth from "./templates/asana-oauth.json" with { type: "json" };
@@ -13,6 +17,7 @@ import databricksOauth from "./templates/databricks-oauth.json" with { type: "js
 import databricksPat from "./templates/databricks-pat.json" with { type: "json" };
 import datadogApiKeys from "./templates/datadog-api-keys.json" with { type: "json" };
 import fred from "./templates/fred.json" with { type: "json" };
+import gemini from "./templates/gemini.json" with { type: "json" };
 import github from "./templates/github.json" with { type: "json" };
 import githubOauth from "./templates/github-oauth.json" with { type: "json" };
 import gitlab from "./templates/gitlab.json" with { type: "json" };
@@ -146,6 +151,9 @@ export const templates = loadCatalog([
   googleDrive,
   googleCalendar,
   googleAnalytics,
+  gemini,
+  amplitudeProject,
+  amplitudeDeveloperToken,
   googleServiceAccount,
   apiKey,
   oauth2,

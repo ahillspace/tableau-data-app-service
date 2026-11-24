@@ -1,0 +1,20 @@
+{
+  "id": "amplitude-project",
+  "name": "Amplitude project analytics",
+  "description": "US default. Bind EU explicitly using the documented regional base; credentials are specific to this API family.",
+  "definition": {
+    "displayName": "Amplitude project analytics",
+    "ownership": "personal",
+    "apiHosts": ["https://amplitude.com/api"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "basic"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

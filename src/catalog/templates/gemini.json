@@ -1,0 +1,16 @@
+{
+  "id": "gemini",
+  "name": "Gemini Developer API",
+  "description": "A sealed Gemini Developer API key, including current authorization keys, sent in x-goog-api-key. Separate from Vertex AI service-account authentication.",
+  "definition": {
+    "displayName": "Gemini Developer API",
+    "ownership": "shared",
+    "apiHosts": ["https://generativelanguage.googleapis.com/v1beta"],
+    "authentication": { "method": "static" },
+    "credentialPlacement": { "kind": "header", "name": "x-goog-api-key" },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

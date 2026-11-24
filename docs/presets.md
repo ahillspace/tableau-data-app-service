@@ -63,6 +63,8 @@ The same commands work before the operator creates a connection definition.
 | GitLab | [Project, merge request and pipeline data](gitlab.md) |
 | Asana | [Portfolio, project and task data](asana.md) |
 | Shopify | [Catalog, inventory and order reporting](shopify.md) |
+| Gemini Developer API | [Content generation, tokens, models and embeddings](gemini.md) |
+| Amplitude | [Event segmentation, retention and cohort inventory](amplitude.md) |
 | Mixpanel | [Saved reports, retention, events and properties](mixpanel.md) |
 | Box | [Files, folders, comments and metadata templates](box.md) |
 | Power BI | [Workspace inventory, semantic model queries and refreshes](powerbi.md) |

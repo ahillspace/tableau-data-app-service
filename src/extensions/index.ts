@@ -1,5 +1,6 @@
 import { Extensions } from "../connections/extensions.ts";
 import { airtableProvider } from "./airtable/operations.ts";
+import { amplitudeProvider } from "./amplitude/operations.ts";
 import { anthropicProvider } from "./anthropic/operations.ts";
 import { asanaProvider } from "./asana/operations.ts";
 import { boxProvider } from "./box/operations.ts";
@@ -7,6 +8,7 @@ import { confluenceProvider } from "./confluence/operations.ts";
 import { databricksProvider } from "./databricks/operations.ts";
 import { datadogProvider } from "./datadog/operations.ts";
 import { fredProvider } from "./fred/operations.ts";
+import { geminiProvider } from "./gemini/operations.ts";
 import { githubProvider } from "./github/operations.ts";
 import { gitlabProvider } from "./gitlab/operations.ts";
 import { googleProvider } from "./google/operations.ts";
@@ -32,6 +34,8 @@ import { zendeskProvider } from "./zendesk/operations.ts";
 export function installedExtensions(): Extensions {
   return new Extensions({
     providerPackages: [
+      amplitudeProvider,
+      geminiProvider,
       mixpanelProvider,
       boxProvider,
       powerbiProvider,

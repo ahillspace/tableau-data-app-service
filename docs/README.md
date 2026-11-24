@@ -44,6 +44,8 @@ These documents specify the current service contract.
 | [Power BI](powerbi.md) | Discover workspaces and semantic models, run DAX queries and inspect refreshes. |
 | [Box](box.md) | Browse file metadata, folders, versions, collections, comments and search results. |
 | [Mixpanel](mixpanel.md) | Query saved Insights reports, retention, events and property values with a service account. |
+| [Gemini Developer API](gemini.md) | Discover models, count tokens, generate content and create embeddings. |
+| [Amplitude](amplitude.md) | Query event segmentation, user counts, retention and cohort metadata. |
 | [Operator console](console.md) | Optional two-tab UI, shared operator transport and failure states. |
 | [Metrics](metrics.md) | Minute counts, merged histograms, freshness, boundedness and loss semantics. |
 | [Routing](routing.md) | Native request forwarding, streaming and destination checks. |

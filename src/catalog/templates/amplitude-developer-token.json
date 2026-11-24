@@ -1,0 +1,20 @@
+{
+  "id": "amplitude-developer-token",
+  "name": "Amplitude Developer API token",
+  "description": "US default. Bind EU explicitly using the documented regional base; credentials are specific to this API family.",
+  "definition": {
+    "displayName": "Amplitude Developer API token",
+    "ownership": "personal",
+    "apiHosts": ["https://developer-api.amplitude.com/v1"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}
