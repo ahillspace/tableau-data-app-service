@@ -15,10 +15,13 @@ import assemblyaiEu from "./templates/assemblyai-eu.json" with { type: "json" };
 import assemblyaiUs from "./templates/assemblyai-us.json" with { type: "json" };
 import azureDevopsOauth from "./templates/azure-devops-oauth.json" with { type: "json" };
 import azureDevopsPat from "./templates/azure-devops-pat.json" with { type: "json" };
+import bls from "./templates/bls.json" with { type: "json" };
 import box from "./templates/box.json" with { type: "json" };
 import brevoApiKey from "./templates/brevo-api-key.json" with { type: "json" };
+import buildkite from "./templates/buildkite.json" with { type: "json" };
 import censusData from "./templates/census-data.json" with { type: "json" };
 import censusMetadata from "./templates/census-metadata.json" with { type: "json" };
+import circleci from "./templates/circleci.json" with { type: "json" };
 import ckan from "./templates/ckan.json" with { type: "json" };
 import clickhouse from "./templates/clickhouse.json" with { type: "json" };
 import cloudflare from "./templates/cloudflare.json" with { type: "json" };
@@ -34,6 +37,7 @@ import deeplPro from "./templates/deepl-pro.json" with { type: "json" };
 import docusignDemo from "./templates/docusign-demo.json" with { type: "json" };
 import docusignProduction from "./templates/docusign-production.json" with { type: "json" };
 import dropbox from "./templates/dropbox.json" with { type: "json" };
+import eia from "./templates/eia.json" with { type: "json" };
 import elasticsearchApiKey from "./templates/elasticsearch-api-key.json" with { type: "json" };
 import elasticsearchBasic from "./templates/elasticsearch-basic.json" with { type: "json" };
 import eurostat from "./templates/eurostat.json" with { type: "json" };
@@ -80,6 +84,8 @@ import linearOauth from "./templates/linear-oauth.json" with { type: "json" };
 import linkedinMarketingOauth from "./templates/linkedin-marketing-oauth.json" with {
   type: "json",
 };
+import lokiBasic from "./templates/loki-basic.json" with { type: "json" };
+import lokiBearer from "./templates/loki-bearer.json" with { type: "json" };
 import looker from "./templates/looker.json" with { type: "json" };
 import lookerOauth from "./templates/looker-oauth.json" with { type: "json" };
 import mailchimp from "./templates/mailchimp.json" with { type: "json" };
@@ -118,6 +124,8 @@ import pipedrive from "./templates/pipedrive.json" with { type: "json" };
 import pipedriveOauth from "./templates/pipedrive-oauth.json" with { type: "json" };
 import postgrestJwt from "./templates/postgrest-jwt.json" with { type: "json" };
 import powerbi from "./templates/powerbi.json" with { type: "json" };
+import prometheusBasic from "./templates/prometheus-basic.json" with { type: "json" };
+import prometheusBearer from "./templates/prometheus-bearer.json" with { type: "json" };
 import qdrant from "./templates/qdrant.json" with { type: "json" };
 import quickbooksOnline from "./templates/quickbooks-online.json" with { type: "json" };
 import quickbooksOnlineSandbox from "./templates/quickbooks-online-sandbox.json" with {
@@ -342,6 +350,14 @@ export const templates = loadCatalog([
   freshdesk,
   honeycombUsConfigurationKey,
   honeycombEuConfigurationKey,
+  bls,
+  eia,
+  circleci,
+  prometheusBasic,
+  prometheusBearer,
+  lokiBasic,
+  lokiBearer,
+  buildkite,
   googleServiceAccount,
   apiKey,
   oauth2,

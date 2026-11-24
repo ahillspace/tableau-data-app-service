@@ -6,9 +6,12 @@ import { anthropicProvider } from "./anthropic/operations.ts";
 import { asanaProvider } from "./asana/operations.ts";
 import { assemblyaiProvider } from "./assemblyai/operations.ts";
 import { azuredevopsProvider } from "./azure-devops/operations.ts";
+import { blsProvider } from "./bls/operations.ts";
 import { boxProvider } from "./box/operations.ts";
 import { brevoProvider } from "./brevo/operations.ts";
+import { buildkiteProvider } from "./buildkite/operations.ts";
 import { censusProvider } from "./census/operations.ts";
+import { circleciProvider } from "./circleci/operations.ts";
 import { ckanProvider } from "./ckan/operations.ts";
 import { clickhouseProvider } from "./clickhouse/operations.ts";
 import { cloudflareProvider } from "./cloudflare/operations.ts";
@@ -19,6 +22,7 @@ import { dbtcloudProvider } from "./dbt-cloud/operations.ts";
 import { deeplProvider } from "./deepl/operations.ts";
 import { docusignProvider } from "./docusign/operations.ts";
 import { dropboxProvider } from "./dropbox/operations.ts";
+import { eiaProvider } from "./eia/operations.ts";
 import { elasticsearchProvider } from "./elasticsearch/operations.ts";
 import { eurostatProvider } from "./eurostat/operations.ts";
 import { fastlyProvider } from "./fastly/operations.ts";
@@ -39,6 +43,7 @@ import { jiraProvider } from "./jira/operations.ts";
 import { klaviyoProvider } from "./klaviyo/operations.ts";
 import { linearProvider } from "./linear/operations.ts";
 import { linkedinMarketingProvider } from "./linkedin-marketing/operations.ts";
+import { lokiProvider } from "./loki/operations.ts";
 import { lookerProvider } from "./looker/operations.ts";
 import { mailchimpProvider } from "./mailchimp/operations.ts";
 import { metabaseProvider } from "./metabase/operations.ts";
@@ -59,6 +64,7 @@ import { pineconeProvider } from "./pinecone/operations.ts";
 import { pipedriveProvider } from "./pipedrive/operations.ts";
 import { postgrestProvider } from "./postgrest/operations.ts";
 import { powerbiProvider } from "./powerbi/operations.ts";
+import { prometheusProvider } from "./prometheus/operations.ts";
 import { qdrantProvider } from "./qdrant/operations.ts";
 import { quickBooksOnlineProvider } from "./quickbooks-online/operations.ts";
 import { redashProvider } from "./redash/operations.ts";
@@ -86,6 +92,12 @@ import { zendeskProvider } from "./zendesk/operations.ts";
 export function installedExtensions(): Extensions {
   return new Extensions({
     providerPackages: [
+      buildkiteProvider,
+      lokiProvider,
+      prometheusProvider,
+      circleciProvider,
+      eiaProvider,
+      blsProvider,
       honeycombProvider,
       freshdeskProvider,
       pipedriveProvider,

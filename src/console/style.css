@@ -710,3 +710,22 @@ legend {
 #auditContent > button {
   margin-top: 12px;
 }
+
+#bindingStatus {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+#bindingOptions {
+  min-height: 5rem;
+  font-family: var(--font-mono, monospace);
+}
+#bindingDescription {
+  overflow-wrap: anywhere;
+  margin: 0 0 0.6rem;
+}
+#bindingSchema {
+  max-height: 20rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

@@ -1,0 +1,21 @@
+{
+  "id": "eia",
+  "name": "EIA economic reporting",
+  "description": "Bounded read-only official economic time series.",
+  "definition": {
+    "displayName": "EIA",
+    "ownership": "shared",
+    "apiHosts": ["https://api.eia.gov"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "query",
+      "name": "api_key"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

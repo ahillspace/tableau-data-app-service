@@ -98,6 +98,12 @@ These documents specify the current service contract.
 | [Pipedrive](pipedrive.md) | Deals, pipelines and stage reporting on an authorized company domain. |
 | [Freshdesk](freshdesk.md) | Ticket, company, group and field reporting for a support tenant. |
 | [Honeycomb](honeycomb.md) | Bounded aggregate query creation, execution and result status. |
+| [Bureau of Labor Statistics](bls.md) | U.S. labor time-series observations, provisional notes and source footnotes. |
+| [Energy Information Administration](eia.md) | Energy series metadata, facet selections and paged observations. |
+| [CircleCI](circleci.md) | Pipeline runs, workflows, jobs and artifact metadata. |
+| [Prometheus](prometheus.md) | Fixed instant and range PromQL reports with typed samples. |
+| [Loki](loki.md) | Fixed instant and range LogQL metric reports. |
+| [Buildkite](buildkite.md) | Pipeline builds, job metadata and artifact inventories. |
 | [Operator console](console.md) | Optional two-tab UI, shared operator transport and failure states. |
 | [Metrics](metrics.md) | Minute counts, merged histograms, freshness, boundedness and loss semantics. |
 | [Routing](routing.md) | Native request forwarding, streaming and destination checks. |

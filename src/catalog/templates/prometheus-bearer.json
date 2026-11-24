@@ -1,0 +1,20 @@
+{
+  "id": "prometheus-bearer",
+  "name": "Prometheus bearer reporting",
+  "description": "Replace tenant.invalid with one exact trusted HTTPS API base and bind matching operation settings. Authentication must be configured by the operator gateway.",
+  "definition": {
+    "displayName": "Prometheus bearer reporting",
+    "ownership": "personal",
+    "apiHosts": ["https://tenant.invalid/api/v1"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

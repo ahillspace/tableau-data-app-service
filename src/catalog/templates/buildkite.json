@@ -1,0 +1,20 @@
+{
+  "id": "buildkite",
+  "name": "Buildkite pipeline read token",
+  "description": "Bearer API access token restricted to the intended organisation and read_pipelines/read_builds/read_artifacts scopes.",
+  "definition": {
+    "displayName": "Buildkite",
+    "ownership": "personal",
+    "apiHosts": ["https://api.buildkite.com/v2"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

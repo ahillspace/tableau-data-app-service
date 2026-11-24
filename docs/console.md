@@ -74,3 +74,13 @@ Secret controls clear after submission or dismissal and never rehydrate on a fai
 Concurrent edits preserve public draft values but require a fresh safe version and explicit review before resubmission.
 Add console presentation through shared API views and browser-safe type-only imports, without an alternate authorization or validation engine.
 Implementation and live acceptance remain separate from prototype feedback.
+
+## Manage a provider's operations
+
+Open a definition's properties and select **Manage operations**.
+Choose an installed provider package, then search its operation names and descriptions.
+Select an operation to see its current binding and edit its nonsecret options as JSON.
+Expand **Operation contract** for its input, output, example and requirements.
+**Enable operation** adds that capability to the definition, **Save options** updates the selection, and **Remove binding** detaches it.
+Previously attached operations remain visible if their package is unavailable, so an operator can remove them.
+When another operator modifies the definition during the edit, reload the current bindings and review the new state before saving.

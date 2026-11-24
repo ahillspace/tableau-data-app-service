@@ -646,6 +646,48 @@
       "description": "Bounded aggregate query creation, execution and result status."
     },
     {
+      "id": "bls",
+      "title": "Bureau of Labor Statistics",
+      "path": "docs/bls.md",
+      "kind": "Guide",
+      "description": "U.S. labor time-series observations, provisional notes and source footnotes."
+    },
+    {
+      "id": "eia",
+      "title": "Energy Information Administration",
+      "path": "docs/eia.md",
+      "kind": "Guide",
+      "description": "Energy series metadata, facet selections and paged observations."
+    },
+    {
+      "id": "circleci",
+      "title": "CircleCI",
+      "path": "docs/circleci.md",
+      "kind": "Guide",
+      "description": "Pipeline runs, workflows, jobs and artifact metadata."
+    },
+    {
+      "id": "prometheus",
+      "title": "Prometheus",
+      "path": "docs/prometheus.md",
+      "kind": "Guide",
+      "description": "Fixed instant and range PromQL reports with typed samples."
+    },
+    {
+      "id": "loki",
+      "title": "Loki",
+      "path": "docs/loki.md",
+      "kind": "Guide",
+      "description": "Fixed instant and range LogQL metric reports."
+    },
+    {
+      "id": "buildkite",
+      "title": "Buildkite",
+      "path": "docs/buildkite.md",
+      "kind": "Guide",
+      "description": "Pipeline builds, job metadata and artifact inventories."
+    },
+    {
       "id": "routing",
       "title": "Routing",
       "path": "docs/routing.md",

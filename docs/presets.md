@@ -114,6 +114,12 @@ The same commands work before the operator creates a connection definition.
 | Pipedrive | [Deals, sales pipelines and stages](pipedrive.md) |
 | Freshdesk | [Tickets, groups, customers and fields](freshdesk.md) |
 | Honeycomb | [Aggregate queries and asynchronous results](honeycomb.md) |
+| Bureau of Labor Statistics | [Labor series and observation footnotes](bls.md) |
+| Energy Information Administration | [Energy series, facets and observations](eia.md) |
+| CircleCI | [Pipelines, workflows, jobs and artifacts](circleci.md) |
+| Prometheus | [Instant and range metric queries](prometheus.md) |
+| Loki | [Log-derived metric queries](loki.md) |
+| Buildkite | [Pipeline builds, jobs and artifact metadata](buildkite.md) |
 | Fivetran | [Connection metadata, schemas and sync history](fivetran.md) |
 | dbt Cloud | [Runs, artifacts, models and lineage](dbt-cloud.md) |
 | Box | [Files, folders, comments and metadata templates](box.md) |

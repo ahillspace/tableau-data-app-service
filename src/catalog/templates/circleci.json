@@ -1,0 +1,20 @@
+{
+  "id": "circleci",
+  "name": "CircleCI Cloud v3 reporting",
+  "description": "Personal CircleCI API token with Bearer placement for fixed-project v3 reads.",
+  "definition": {
+    "displayName": "CircleCI",
+    "ownership": "personal",
+    "apiHosts": ["https://circleci.com/api/v3"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}
