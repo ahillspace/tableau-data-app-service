@@ -1,0 +1,20 @@
+{
+  "id": "fivetran",
+  "name": "Fivetran scoped API key",
+  "description": "Use a sealed Fivetran API key as Basic username and API secret as Basic password; key permissions inherit the user RBAC role.",
+  "definition": {
+    "displayName": "Fivetran",
+    "ownership": "personal",
+    "apiHosts": ["https://api.fivetran.com/v1"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "basic"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

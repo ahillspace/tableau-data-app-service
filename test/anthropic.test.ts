@@ -234,3 +234,113 @@ test("the actual browser SDK preserves native inference SSE and provider errors 
   assert.equal(rejected.headers.get("retry-after"), "9");
   assert.equal(nativeCalls.length, 2);
 });
+
+test("Claude structured-output batches keep task IDs and processing counts and exclude result URLs", async () => {
+  const id = "msgbatch_TestA";
+  const batch = {
+    id,
+    type: "message_batch",
+    processing_status: "in_progress",
+    created_at: "2026-01-01T00:00:00Z",
+    expires_at: "2026-01-02T00:00:00Z",
+    ended_at: null,
+    cancel_initiated_at: null,
+    request_counts: { processing: 1, succeeded: 0, errored: 0, canceled: 0, expired: 0 },
+  };
+  const output_config = {
+    format: {
+      type: "json_schema",
+      schema: {
+        type: "object",
+        properties: { total: { type: "number" } },
+        required: ["total"],
+        additionalProperties: false,
+      },
+    },
+  };
+  const item = { custom_id: "row-1", params: { ...prompt, output_config } };
+  const calls: ProviderRequest[] = [];
+  async function run(name: string, input: unknown, result: unknown) {
+    const m = operation("anthropic." + name);
+    return m.run({
+      input: m.input.parse(input),
+      options: { workspaceId: "wrkspc_fixture" },
+      signal: AbortSignal.timeout(1000),
+      upstream: {
+        async request(r) {
+          calls.push(r);
+          return { status: 200, headers: [], body: Readable.from([JSON.stringify(result)]) };
+        },
+      },
+    });
+  }
+  assert.ok(operation("anthropic.messages.create").input.safeParse(item.params).success);
+  assert.deepEqual(
+    await run(
+      "batches.create",
+      { requests: [item] },
+      { ...batch, results_url: "https://other.invalid/?token=private" },
+    ),
+    batch,
+  );
+  assert.deepEqual(JSON.parse(String(calls[0]?.body)), { requests: [item] });
+  assert.deepEqual(await run("batches.get", { batchId: id }, batch), batch);
+  await run(
+    "batches.list",
+    { after_id: id },
+    { data: [batch], first_id: id, last_id: id, has_more: false },
+  );
+  const canceling = { ...batch, processing_status: "canceling" };
+  assert.deepEqual(await run("batches.cancel", { batchId: id }, canceling), canceling);
+  assert.deepEqual(
+    calls.map((r) => [r.method, r.path]),
+    [
+      ["POST", "/v1/messages/batches"],
+      ["GET", "/v1/messages/batches/" + id],
+      ["GET", "/v1/messages/batches?limit=20&after_id=" + id],
+      ["POST", "/v1/messages/batches/" + id + "/cancel"],
+    ],
+  );
+  assert.ok(
+    !operation("anthropic.batches.create").input.safeParse({ requests: [item, item] }).success,
+  );
+  assert.ok(
+    !operation("anthropic.batches.list").input.safeParse({ after_id: id, before_id: id }).success,
+  );
+});
+test("Claude JSON Lines batch results retain mixed outcomes by custom ID and reject malformed or truncated lines", async () => {
+  const id = "msgbatch_TestB",
+    rows = [
+      { custom_id: "row2", result: { type: "expired" } },
+      { custom_id: "row3", result: { type: "succeeded", message: generated() } },
+      {
+        custom_id: "row1",
+        result: {
+          type: "errored",
+          error: { type: "error", error: { type: "invalid_request_error" } },
+        },
+      },
+    ];
+  const method = operation("anthropic.batches.results");
+  const run = (text: string, status = 200) =>
+    method.run({
+      input: { batchId: id },
+      options: {},
+      signal: AbortSignal.timeout(1000),
+      upstream: {
+        async request(r) {
+          assert.equal(r.path, "/v1/messages/batches/" + id + "/results");
+          assert.equal(r.method, "GET");
+          return { status, headers: [], body: Readable.from([text.slice(0, 10), text.slice(10)]) };
+        },
+      },
+    });
+  const wire = rows.map((r) => JSON.stringify(r));
+  assert.deepEqual(await run(wire.join("\r\n") + "\r\n"), rows);
+  for (const broken of [wire[0] + "\n{", wire[0] + "\n\n" + wire[1], [wire[0], wire[0]].join("\n")])
+    await assert.rejects(run(broken), { code: "provider-invalid-response" });
+  await assert.rejects(run(Array(1001).fill(wire[0]).join("\n")), {
+    code: "provider-response-too-large",
+  });
+  await assert.rejects(run("private diagnostic", 429), { code: "provider-rate-limited" });
+});

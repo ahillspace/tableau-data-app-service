@@ -5,16 +5,20 @@ import { anthropicProvider } from "./anthropic/operations.ts";
 import { asanaProvider } from "./asana/operations.ts";
 import { boxProvider } from "./box/operations.ts";
 import { censusProvider } from "./census/operations.ts";
+import { clickhouseProvider } from "./clickhouse/operations.ts";
 import { confluenceProvider } from "./confluence/operations.ts";
 import { databricksProvider } from "./databricks/operations.ts";
 import { datadogProvider } from "./datadog/operations.ts";
 import { dbtcloudProvider } from "./dbt-cloud/operations.ts";
 import { dropboxProvider } from "./dropbox/operations.ts";
+import { elasticsearchProvider } from "./elasticsearch/operations.ts";
+import { fivetranProvider } from "./fivetran/operations.ts";
 import { fredProvider } from "./fred/operations.ts";
 import { geminiProvider } from "./gemini/operations.ts";
 import { githubProvider } from "./github/operations.ts";
 import { gitlabProvider } from "./gitlab/operations.ts";
 import { googleProvider } from "./google/operations.ts";
+import { grafanaProvider } from "./grafana/operations.ts";
 import { hubspotProvider } from "./hubspot/operations.ts";
 import { jiraProvider } from "./jira/operations.ts";
 import { linearProvider } from "./linear/operations.ts";
@@ -25,6 +29,7 @@ import { mondayProvider } from "./monday/operations.ts";
 import { mulesoftProvider } from "./mulesoft/operations.ts";
 import { notionProvider } from "./notion/operations.ts";
 import { openaiProvider } from "./openai/operations.ts";
+import { opensearchProvider } from "./opensearch/operations.ts";
 import { pagerdutyProvider } from "./pagerduty/operations.ts";
 import { powerbiProvider } from "./powerbi/operations.ts";
 import { salesforceProvider } from "./salesforce/operations.ts";
@@ -43,6 +48,11 @@ import { zendeskProvider } from "./zendesk/operations.ts";
 export function installedExtensions(): Extensions {
   return new Extensions({
     providerPackages: [
+      fivetranProvider,
+      grafanaProvider,
+      clickhouseProvider,
+      opensearchProvider,
+      elasticsearchProvider,
       dropboxProvider,
       dbtcloudProvider,
       sentryProvider,

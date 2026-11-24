@@ -1,0 +1,16 @@
+{
+  "id": "clickhouse",
+  "name": "ClickHouse database HTTPS",
+  "description": "Exact ClickHouse database HTTPS endpoint with a restricted database user/password, not a ClickHouse Cloud control-plane API key. Replace database.invalid before saving.",
+  "definition": {
+    "displayName": "ClickHouse database",
+    "ownership": "personal",
+    "apiHosts": ["https://database.invalid:8443"],
+    "authentication": { "method": "static" },
+    "credentialPlacement": { "kind": "basic" },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

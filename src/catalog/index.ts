@@ -13,6 +13,7 @@ import asanaPat from "./templates/asana-pat.json" with { type: "json" };
 import box from "./templates/box.json" with { type: "json" };
 import censusData from "./templates/census-data.json" with { type: "json" };
 import censusMetadata from "./templates/census-metadata.json" with { type: "json" };
+import clickhouse from "./templates/clickhouse.json" with { type: "json" };
 import confluenceCloud from "./templates/confluence-cloud.json" with { type: "json" };
 import confluenceCloudOauth from "./templates/confluence-cloud-oauth.json" with { type: "json" };
 import databricksOauth from "./templates/databricks-oauth.json" with { type: "json" };
@@ -21,6 +22,9 @@ import datadogApiKeys from "./templates/datadog-api-keys.json" with { type: "jso
 import dbtCloud from "./templates/dbt-cloud.json" with { type: "json" };
 import dbtCloudDiscovery from "./templates/dbt-cloud-discovery.json" with { type: "json" };
 import dropbox from "./templates/dropbox.json" with { type: "json" };
+import elasticsearchApiKey from "./templates/elasticsearch-api-key.json" with { type: "json" };
+import elasticsearchBasic from "./templates/elasticsearch-basic.json" with { type: "json" };
+import fivetran from "./templates/fivetran.json" with { type: "json" };
 import fred from "./templates/fred.json" with { type: "json" };
 import gemini from "./templates/gemini.json" with { type: "json" };
 import github from "./templates/github.json" with { type: "json" };
@@ -32,6 +36,7 @@ import googleCalendar from "./templates/google-calendar.json" with { type: "json
 import googleDrive from "./templates/google-drive.json" with { type: "json" };
 import googleServiceAccount from "./templates/google-service-account.json" with { type: "json" };
 import googleSheets from "./templates/google-sheets.json" with { type: "json" };
+import grafana from "./templates/grafana.json" with { type: "json" };
 import hubspotOauth from "./templates/hubspot-oauth.json" with { type: "json" };
 import hubspotPrivate from "./templates/hubspot-private.json" with { type: "json" };
 import jiraCloud from "./templates/jira-cloud.json" with { type: "json" };
@@ -52,6 +57,8 @@ import mulesoftPlatform from "./templates/mulesoft-platform.json" with { type: "
 import notionIntegration from "./templates/notion-integration.json" with { type: "json" };
 import oauth2 from "./templates/oauth2.json" with { type: "json" };
 import openai from "./templates/openai.json" with { type: "json" };
+import opensearchBasic from "./templates/opensearch-basic.json" with { type: "json" };
+import opensearchJwt from "./templates/opensearch-jwt.json" with { type: "json" };
 import pagerdutyApiToken from "./templates/pagerduty-api-token.json" with { type: "json" };
 import pagerdutyOauthToken from "./templates/pagerduty-oauth-token.json" with { type: "json" };
 import powerbi from "./templates/powerbi.json" with { type: "json" };
@@ -186,6 +193,13 @@ export const templates = loadCatalog([
   dbtCloud,
   dbtCloudDiscovery,
   dropbox,
+  elasticsearchApiKey,
+  elasticsearchBasic,
+  opensearchBasic,
+  opensearchJwt,
+  clickhouse,
+  grafana,
+  fivetran,
   googleServiceAccount,
   apiKey,
   oauth2,

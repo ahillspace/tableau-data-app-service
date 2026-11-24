@@ -1,0 +1,20 @@
+{
+  "id": "opensearch-jwt",
+  "name": "Opensearch jwt",
+  "description": "Replace tenant.invalid with the exact trusted HTTPS cluster origin and bind matching operation options. JWT requires a configured OpenSearch Security JWT backend; no AWS SigV4.",
+  "definition": {
+    "displayName": "Opensearch jwt",
+    "ownership": "personal",
+    "apiHosts": ["https://tenant.invalid"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

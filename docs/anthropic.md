@@ -1,7 +1,7 @@
 # Claude API through Anthropic
 
 The `anthropic` catalog template connects the direct Claude Platform API at `https://api.anthropic.com`.
-The `anthropic` provider package offers model discovery, one non-streamed Messages response and input token counting.
+The `anthropic` package supports model discovery, text and structured-output Messages, input token counting and asynchronous Message Batches.
 Each named invocation makes exactly one upstream request, uses the shared bounded JSON reader and performs no automatic retry.
 It does not execute tools, browse, run an agent loop or manage a conversation on the server.
 
@@ -114,6 +114,28 @@ The package keeps all content blocks, including unknown future block types, and 
 It never interprets a returned tool request as permission to execute a tool.
 The named input does not accept `tools`, MCP configuration, files, images or networked-agent settings.
 Use native APIs for additional provider features with their documented contracts.
+
+## Structured results and batches
+
+For extraction or classification, add `output_config.format` to the inputs for `anthropic.messages.create` or `anthropic.messages.count-tokens`.
+Supply `type: "json_schema"` and a supported JSON Schema in `schema`.
+Use a model that supports the format.
+Check the returned stop reason, select the text block and validate its JSON against the application schema before saving a row. [Structured output](https://platform.claude.com/docs/en/build-with-claude/structured-outputs)
+
+Attach `anthropic.batches.create` to submit up to 1,000 independent Messages requests within the service's request size limit.
+Give each source row a unique `custom_id` and include its explicit model and output budget under `params`.
+Record the returned batch ID after submission.
+An interrupted submission can have a billable upstream outcome.
+Use `anthropic.batches.list` to inspect recent batches and `anthropic.batches.get` to read an existing batch's processing status and request counts.
+`anthropic.batches.cancel` requests cancellation and returns the provider's current state.
+Already-running requests can complete after cancellation was requested. [Batch processing](https://platform.claude.com/docs/en/build-with-claude/batch-processing)
+
+When processing has ended, invoke `anthropic.batches.results` with the batch ID.
+The named operation parses the fixed results endpoint as JSON Lines and preserves each record's `custom_id` and `result.type`.
+Join on that ID because the provider can deliver results out of submission order.
+Results may contain succeeded, errored, expired and canceled requests in the same batch.
+A named result is limited to 1,000 lines and 8 MiB.
+For a larger result, stream the documented `/v1/messages/batches/{id}/results` path through `service.fetch` using the definition's configured host and the same version and workspace headers. [Batch results](https://platform.claude.com/docs/en/api/messages/batches/results)
 
 ## Stream through the native SDK
 

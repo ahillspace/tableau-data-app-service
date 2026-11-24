@@ -457,9 +457,25 @@ summary {
   font-size: 13px;
   color: var(--muted);
 }
+.template-search {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-bottom: 16px;
+}
+.template-search label {
+  flex: 1 1 200px;
+}
+.template-search .hint {
+  padding-bottom: 6px;
+}
+.from-scratch {
+  margin-right: auto;
+}
 .templates {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
   gap: 10px;
 }
 .template {

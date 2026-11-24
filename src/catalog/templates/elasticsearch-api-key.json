@@ -1,0 +1,22 @@
+{
+  "id": "elasticsearch-api-key",
+  "name": "Elasticsearch api-key",
+  "description": "Replace tenant.invalid with the exact trusted HTTPS cluster origin and bind matching operation options. Encoded API key, not the key ID or raw secret.",
+  "definition": {
+    "displayName": "Elasticsearch api-key",
+    "ownership": "personal",
+    "apiHosts": ["https://tenant.invalid"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "header",
+      "name": "Authorization",
+      "prefix": "ApiKey "
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

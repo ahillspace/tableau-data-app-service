@@ -32,7 +32,10 @@ Bundle production assets locally, with CSP restricted to self, no inline script,
 Providers and Status & analytics are two separate top-level tabs, each with its own loading, empty, failure and retry states.
 The Providers table is searchable and filterable by method, ownership and state, with name, method, ownership, hosts, generation and connection counts.
 A keyboard-accessible side peek shows readable properties, secret set/setAt metadata and actions to edit, rotate, connect or retire.
-Add from template and from scratch lead to the same structured definition form.
+Add a provider opens a searchable template catalog.
+Search by provider, template ID, method, ownership or description, then select a result.
+Pressing Enter in the search field opens the sole matching template.
+The From scratch action opens the same definition form with blank setup.
 Explain redefinition consequences and the number of connections affected before submitting PUT.
 Secret inputs start empty and are never hydrated from reads; blank fields are omitted, clearing is a separate explicit action, and inputs reset after success or dismissal.
 The status view uses a service summary, compact process/state tables, a small request chart, histogram-derived percentile labels and a filterable audit table.

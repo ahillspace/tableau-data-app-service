@@ -58,7 +58,7 @@ test("OpenAI template validates sealed static project credentials and named desc
   assert.doesNotThrow(() => new Extensions({ providerPackages: [openaiProvider] }));
   assert.deepEqual(template.definition.apiHosts, ["https://api.openai.com/v1"]);
   assert.equal(template.definition.authentication.method, "static");
-  assert.equal(openaiProvider.operations.length, 5);
+  assert.equal(openaiProvider.operations.length, 6);
   for (const name of ["responses.create", "responses.input-tokens"])
     assert.equal(operation(name).input.safeParse({ input: "hello" }).success, false);
   for (const method of openaiProvider.operations) {
@@ -318,4 +318,45 @@ test("OpenAI failures are bounded and credential-safe with no business replay", 
     }),
     { code: "openai-response-too-large" },
   );
+});
+
+test("OpenAI embeddings preserve provider indices, dimensions and usage and reject incomplete or duplicate vectors", async () => {
+  const method = operation("embeddings.create");
+  const input = { model: "embedding-model", input: ["first", "second"], dimensions: 2 };
+  const vector = (index: number) => ({ index, object: "embedding", embedding: [0.1, -0.2] });
+  const run = async (data: unknown[]) =>
+    method.run({
+      input: method.input.parse(input),
+      options: { project: "proj_one" },
+      signal: AbortSignal.timeout(1000),
+      upstream: {
+        async request(r) {
+          assert.equal(r.path, "/embeddings");
+          assert.equal(r.method, "POST");
+          assert.equal(r.host, "https://api.openai.com/v1");
+          assert.deepEqual(JSON.parse(String(r.body)), { ...input, encoding_format: "float" });
+          return response({
+            object: "list",
+            model: input.model,
+            data,
+            usage: { prompt_tokens: 5, total_tokens: 5 },
+          });
+        },
+      },
+    });
+  const data = [vector(1), vector(0)];
+  assert.deepEqual(await run(data), {
+    object: "list",
+    model: input.model,
+    data,
+    usage: { prompt_tokens: 5, total_tokens: 5 },
+  });
+  for (const invalid of [
+    [vector(0)],
+    [vector(0), vector(0)],
+    [vector(0), vector(2)],
+    [vector(1), { ...vector(0), embedding: [1] }],
+  ])
+    await assert.rejects(run(invalid), { code: "openai-invalid-response" });
+  assert.ok(!method.input.safeParse({ ...input, input: [""] }).success);
 });

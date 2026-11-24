@@ -219,15 +219,46 @@ export class Providers {
       );
       if (workflow !== this.#workflow || !this.#dialogs.modal.open) return;
       element("modalBody").innerHTML =
-        `<p class="muted">Start with a template. Your definition is independent of future catalog changes.</p><div class="templates">${templates.map((t, i) => `<button class="template" type="button" data-template="${i}"><b>${esc(t.name)}</b><span>${esc(t.description)}</span></button>`).join("")}<button class="template" type="button" data-scratch><b>From scratch</b><span>Choose a supported method and API hosts.</span></button></div>`;
-      form.querySelectorAll<HTMLButtonElement>("[data-template]").forEach((b) => {
-        b.onclick = () => {
-          void this.#editor(newDefinition(templates[Number(b.dataset.template)]!.definition));
-        };
-      });
-      form.querySelector<HTMLButtonElement>("[data-scratch]")!.onclick = () => {
-        void this.#editor(newDefinition());
+        `<div class="template-search"><label class="field">Search templates<input id="templateSearch" type="search" placeholder="Provider, template ID or method" autocomplete="off"></label><span id="templateCount" class="hint" role="status"></span></div>
+        <div class="templates">${templates.map((t, i) => `<button class="template" type="button" data-template="${i}"><b>${esc(t.name)}</b><span>${esc(t.description)}</span></button>`).join("")}</div>`;
+      const buttons = [...form.querySelectorAll<HTMLButtonElement>("[data-template]")];
+      const search = element<HTMLInputElement>("templateSearch");
+      const count = element("templateCount");
+      const terms = templates.map((t) =>
+        [t.id, t.name, t.description, t.definition.authentication?.method, t.definition.ownership]
+          .join(" ")
+          .toLocaleLowerCase(),
+      );
+      const filter = () => {
+        const words = search.value.toLocaleLowerCase().trim().split(/\s+/).filter(Boolean);
+        let matches = 0;
+        for (const [i, button] of buttons.entries()) {
+          button.hidden = !words.every((word) => terms[i]!.includes(word));
+          if (!button.hidden) matches++;
+        }
+        count.textContent =
+          matches === 0
+            ? "No matching templates"
+            : matches === 1
+              ? "1 template"
+              : `${matches} templates`;
       };
+      for (const [i, button] of buttons.entries())
+        button.onclick = () => void this.#editor(newDefinition(templates[i]!.definition));
+      const scratch = document.createElement("button");
+      scratch.type = "button";
+      scratch.className = "flat from-scratch";
+      scratch.textContent = "From scratch";
+      scratch.onclick = () => void this.#editor(newDefinition());
+      element("modalFoot").prepend(scratch);
+      search.oninput = filter;
+      form.onsubmit = (event) => {
+        event.preventDefault();
+        const visible = buttons.filter((button) => !button.hidden);
+        if (visible.length === 1) visible[0]!.click();
+      };
+      filter();
+      search.focus();
     } catch (error) {
       if (workflow === this.#workflow && this.#dialogs.modal.open) showFormError(form, error);
     }

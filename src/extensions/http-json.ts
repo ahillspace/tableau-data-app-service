@@ -3,11 +3,7 @@ import type { ProviderResponse } from "./provider.ts";
 
 const maximumResponseBytes = 8 * 1024 * 1024;
 
-/** Decode one bounded response, including provider-specific error envelopes when requested. */
-export async function readProviderJsonBody(
-  response: ProviderResponse,
-  provider = "Provider",
-): Promise<unknown> {
+async function readText(response: ProviderResponse, provider: string): Promise<string> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of response.body) {
@@ -26,8 +22,11 @@ export async function readProviderJsonBody(
     }
     chunks.push(bytes);
   }
+  return Buffer.concat(chunks, size).toString("utf8");
+}
+function parseJson(text: string, provider: string): unknown {
   try {
-    return JSON.parse(Buffer.concat(chunks, size).toString("utf8"));
+    return JSON.parse(text);
   } catch {
     throw new ServiceError(
       502,
@@ -40,11 +39,15 @@ export async function readProviderJsonBody(
   }
 }
 
-/** Each operation owns its success envelope. This reader never retries a request. */
-export async function readProviderJson(
+/** Decode a bounded JSON body, including provider-specific error envelopes when requested. */
+export async function readProviderJsonBody(
   response: ProviderResponse,
   provider = "Provider",
 ): Promise<unknown> {
+  return parseJson(await readText(response, provider), provider);
+}
+
+function checkStatus(response: ProviderResponse, provider: string) {
   if (response.status === 429) {
     response.body.destroy();
     const header = response.headers.find(([name]) => name.toLowerCase() === "retry-after")?.[1];
@@ -74,5 +77,39 @@ export async function readProviderJson(
       },
     );
   }
+}
+
+/** Each operation owns its success envelope. These readers never retry a request. */
+export async function readProviderJson(
+  response: ProviderResponse,
+  provider = "Provider",
+): Promise<unknown> {
+  checkStatus(response, provider);
   return readProviderJsonBody(response, provider);
+}
+
+/** Parse complete JSON Lines records inside the same byte budget as a single JSON result. */
+export async function readProviderJsonLines(
+  response: ProviderResponse,
+  maxRows: number,
+  provider = "Provider",
+): Promise<unknown[]> {
+  checkStatus(response, provider);
+  const text = await readText(response, provider);
+  const rows: unknown[] = [];
+  let start = 0;
+  while (start < text.length) {
+    if (rows.length === maxRows)
+      throw new ServiceError(
+        502,
+        provider.toLowerCase() + "-response-too-large",
+        provider + " result exceeds the named operation row limit",
+        { upstream: "may-have-been-sent" },
+      );
+    const end = text.indexOf("\n", start);
+    rows.push(parseJson(text.slice(start, end < 0 ? undefined : end), provider));
+    if (end < 0) break;
+    start = end + 1;
+  }
+  return rows;
 }

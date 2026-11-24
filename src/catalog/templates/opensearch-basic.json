@@ -1,0 +1,20 @@
+{
+  "id": "opensearch-basic",
+  "name": "Opensearch basic",
+  "description": "Replace tenant.invalid with the exact trusted HTTPS cluster origin and bind matching operation options. Static username/password for a server configured for Basic authentication.",
+  "definition": {
+    "displayName": "Opensearch basic",
+    "ownership": "personal",
+    "apiHosts": ["https://tenant.invalid"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "basic"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

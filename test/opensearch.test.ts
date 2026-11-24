@@ -1,0 +1,294 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { Readable } from "node:stream";
+import test from "node:test";
+import { Extensions } from "../src/connections/extensions.ts";
+import { placeCredential } from "../src/connections/placement.ts";
+import type {
+  ConnectionDefinition,
+  OutgoingRequest,
+  StoredCredential,
+} from "../src/connections/types.ts";
+import { validateDefinition } from "../src/connections/validation.ts";
+import { opensearchProvider as provider } from "../src/extensions/opensearch/operations.ts";
+import { destination } from "../src/router/router.ts";
+
+const namespace = "opensearch";
+const template = JSON.parse(
+  readFileSync(
+    new URL(`../src/catalog/templates/${namespace}-basic.json`, import.meta.url),
+    "utf8",
+  ),
+);
+const checked = validateDefinition(
+  { ...template.definition, id: "search-fixture" },
+  { siteIds: new Set() },
+);
+assert.deepEqual(checked.errors, []);
+const definition = { ...checked.definition, version: 1, generation: 1 } as ConnectionDefinition;
+const config = { clusterOrigin: "https://tenant.invalid", index: "sales-2026" };
+const registry = new Extensions({ providerPackages: [provider] });
+function op(name: string) {
+  const r = registry.resolve(
+    `${namespace}.${name}`,
+    { contractMajor: 1, enabled: true, options: config },
+    definition,
+  );
+  assert.ok(r.ready);
+  return r.installed.operation;
+}
+const envelope = {
+  took: 1,
+  timed_out: false,
+  _shards: { total: 2, successful: 2, failed: 0 },
+  hits: {
+    total: { value: 10000, relation: "gte" },
+    max_score: null,
+    hits: [
+      {
+        _index: "sales-2026",
+        _id: "abc",
+        _score: null,
+        fields: { "category.keyword": ["book"], private: ["secret"] },
+        _source: { private: "secret" },
+        sort: ["book", "abc"],
+      },
+    ],
+  },
+};
+const caps = {
+  indices: ["sales-2026"],
+  fields: {
+    amount: {
+      double: {
+        type: "double",
+        searchable: true,
+        aggregatable: true,
+        non_aggregatable_indices: ["sales-old"],
+      },
+    },
+  },
+};
+const reply = (body: unknown, status = 200) => ({
+  status,
+  headers: [] as [string, string][],
+  body: Readable.from([JSON.stringify(body)]),
+});
+test(`${namespace} search uses scoped POST, selected docvalues and explicit total relation`, async () => {
+  const o = op("search");
+  const result = await o.run({
+    input: o.input.parse({
+      fields: ["category.keyword"],
+      filters: [
+        { kind: "term", field: "status", value: "paid" },
+        { kind: "range", field: "amount", gte: 1 },
+      ],
+      sort: [
+        { field: "category.keyword", order: "asc" },
+        { field: "document_id", order: "asc" },
+      ],
+      searchAfter: ["book", "aaa"],
+    }),
+    options: o.options.parse(config),
+    signal: AbortSignal.timeout(1000),
+    upstream: {
+      async request(req) {
+        assert.equal(req.method, "POST");
+        assert.equal(
+          destination(definition, req.path, req.host).url.pathname,
+          "/sales-2026/_search",
+        );
+        const body = JSON.parse(req.body as string);
+        assert.equal(body._source, false);
+        assert.deepEqual(body.docvalue_fields, ["category.keyword"]);
+        assert.deepEqual(body.search_after, ["book", "aaa"]);
+        assert.deepEqual(body.query.bool.filter, [
+          { term: { status: "paid" } },
+          { range: { amount: { gte: 1 } } },
+        ]);
+        assert.equal(body.timeout, "10000ms");
+        return reply(envelope);
+      },
+    },
+  });
+  o.output.parse(result);
+  assert.equal(JSON.stringify(result).includes("secret"), false);
+  assert.equal((result as { result: typeof envelope }).result.hits.total.relation, "gte");
+  assert.deepEqual((result as { nextSearchAfter: unknown }).nextSearchAfter, ["book", "abc"]);
+});
+test(`${namespace} timeout/shard failures preserve partial rows and safe failure metadata`, async () => {
+  const o = op("search");
+  const result = await o.run({
+    input: o.input.parse({}),
+    options: o.options.parse(config),
+    signal: AbortSignal.timeout(1000),
+    upstream: {
+      async request() {
+        return reply({
+          ...envelope,
+          timed_out: true,
+          _shards: {
+            total: 2,
+            successful: 1,
+            failed: 1,
+            failures: [
+              {
+                shard: 1,
+                index: "sales-2026",
+                reason: { type: "query_shard_exception", reason: "private" },
+              },
+            ],
+          },
+        });
+      },
+    },
+  });
+  assert.equal((result as { outcome: string }).outcome, "partial");
+  assert.equal(JSON.stringify(result).includes("private"), false);
+  assert.equal((result as { result: typeof envelope }).result.hits.hits.length, 1);
+});
+test(`${namespace} aggregation emits fixed DSL and preserves approximation information`, async () => {
+  const o = op("aggregations.query");
+  const aggregations = {
+    buckets: {
+      doc_count_error_upper_bound: 4,
+      sum_other_doc_count: 99,
+      buckets: [{ key: "book", doc_count: 10, total: { value: 12 } }],
+    },
+  };
+  const result = await o.run({
+    input: o.input.parse({
+      metrics: [{ name: "total", kind: "sum", field: "amount" }],
+      bucket: { kind: "terms", field: "category.keyword", size: 10 },
+    }),
+    options: o.options.parse(config),
+    signal: AbortSignal.timeout(1000),
+    upstream: {
+      async request(req) {
+        const body = JSON.parse(req.body as string);
+        assert.equal(body.size, 0);
+        assert.deepEqual(body.aggs, {
+          buckets: {
+            terms: { field: "category.keyword", size: 10, show_term_doc_count_error: true },
+            aggs: { total: { sum: { field: "amount" } } },
+          },
+        });
+        return reply({ ...envelope, hits: { hits: [] }, aggregations });
+      },
+    },
+  });
+  assert.deepEqual(
+    (result as { result: { aggregations: unknown } }).result.aggregations,
+    aggregations,
+  );
+});
+test(`${namespace} fieldcaps retain per-index type conflicts`, async () => {
+  const o = op("fields.capabilities");
+  const result = await o.run({
+    input: o.input.parse(o.example),
+    options: o.options.parse(config),
+    signal: AbortSignal.timeout(1000),
+    upstream: {
+      async request(req) {
+        assert.equal(req.method, "GET");
+        const url = destination(definition, req.path, req.host).url;
+        assert.equal(url.pathname, "/sales-2026/_field_caps");
+        assert.equal(url.searchParams.get("fields"), "amount,category.keyword");
+        return reply(caps);
+      },
+    },
+  });
+  assert.deepEqual((result as { result: unknown }).result, caps);
+});
+test(`${namespace} strict input rejects scripts, index expansion and unsafe continuation`, () => {
+  const o = op("search");
+  for (const value of [
+    { script: { source: "anything" } },
+    { query: { match_all: {} } },
+    { searchAfter: ["x"] },
+    { sort: [{ field: "x", order: "asc" }], searchAfter: ["x", "y"] },
+    { fields: ["*"] },
+    { size: 501 },
+  ])
+    assert.equal(o.input.safeParse(value).success, false);
+  for (const index of ["*", "_all", "sales,private", "../private", "cluster:sales"])
+    assert.equal(o.options.safeParse({ ...config, index }).success, false);
+  for (const clusterOrigin of [
+    "http://tenant.invalid",
+    "https://user:pass@tenant.invalid",
+    "https://tenant.invalid/path",
+  ])
+    assert.equal(o.options.safeParse({ ...config, clusterOrigin }).success, false);
+  assert.equal(
+    op("aggregations.query").input.safeParse({
+      metrics: [{ name: "total", kind: "sum", field: "amount" }],
+      bucket: {
+        kind: "date_histogram",
+        field: "time",
+        calendarInterval: "day",
+        start: "2026-01-01T00:00:00Z",
+        end: "2027-01-01T00:00:00Z",
+      },
+    }).success,
+    false,
+  );
+});
+test(`${namespace} safe provider failures are single-attempt`, async () => {
+  const o = op("search");
+  for (const [status, body, code] of [
+    [200, {}, `${namespace}-invalid-response`],
+    [403, { error: "secret" }, `${namespace}-http-error`],
+    [429, { error: "secret" }, `${namespace}-rate-limited`],
+  ] as const) {
+    let calls = 0;
+    await assert.rejects(
+      o.run({
+        input: o.input.parse({}),
+        options: o.options.parse(config),
+        signal: AbortSignal.timeout(1000),
+        upstream: {
+          async request() {
+            calls++;
+            return reply(body, status);
+          },
+        },
+      }),
+      (e: unknown) => {
+        assert.equal((e as { code: string }).code, code);
+        assert.equal(String(e).includes("secret"), false);
+        return true;
+      },
+    );
+    assert.equal(calls, 1);
+  }
+});
+test(`${namespace} static Basic and exact host binding`, () => {
+  const request = { method: "GET", target: "/", headers: [] } as OutgoingRequest;
+  placeCredential(request, template.definition.credentialPlacement, {
+    input: { kind: "basic", username: "fixture", password: "password" },
+  } as StoredCredential);
+  assert.equal(
+    request.headers[0]?.[1],
+    `Basic ${Buffer.from("fixture:password").toString("base64")}`,
+  );
+  assert.throws(() => destination(definition, "/sales/_search", "https://another.invalid"));
+});
+
+test("OpenSearch configured JWT backend uses Bearer without AWS signing", () => {
+  const t = JSON.parse(
+    readFileSync(new URL("../src/catalog/templates/opensearch-jwt.json", import.meta.url), "utf8"),
+  );
+  assert.deepEqual(
+    validateDefinition({ ...t.definition, id: "jwt-fixture" }, { siteIds: new Set() }).errors,
+    [],
+  );
+  const req = { method: "GET", target: "/", headers: [] } as OutgoingRequest;
+  placeCredential(req, t.definition.credentialPlacement, {
+    input: { kind: "token", value: "synthetic.jwt.value" },
+  } as StoredCredential);
+  assert.deepEqual(req.headers, [["authorization", "Bearer synthetic.jwt.value"]]);
+  assert.equal(
+    req.headers.some(([k]) => k.toLowerCase() === "x-amz-date"),
+    false,
+  );
+});

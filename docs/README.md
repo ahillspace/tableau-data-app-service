@@ -55,6 +55,11 @@ These documents specify the current service contract.
 | [Sentry](sentry.md) | Read project, issue, release and event-outcome data from the selected Sentry region. |
 | [dbt Cloud](dbt-cloud.md) | Inspect environments, jobs, runs, manifest nodes and model lineage. |
 | [Dropbox](dropbox.md) | Read file metadata, revisions, search results and folder change cursors. |
+| [Elasticsearch](elasticsearch.md) | Read indexed fields, paginate search results and aggregate metrics. |
+| [OpenSearch](opensearch.md) | Report on an authorized index using fields, search-after cursors and aggregations. |
+| [ClickHouse](clickhouse.md) | Inspect schemas and execute operator-bound, parameterized analytical reads. |
+| [Grafana](grafana.md) | Read dashboards, folders and projected data source metadata. |
+| [Fivetran](fivetran.md) | Inspect connections, destinations, schema selections and sync history. |
 | [Operator console](console.md) | Optional two-tab UI, shared operator transport and failure states. |
 | [Metrics](metrics.md) | Minute counts, merged histograms, freshness, boundedness and loss semantics. |
 | [Routing](routing.md) | Native request forwarding, streaming and destination checks. |

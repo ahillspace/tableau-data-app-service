@@ -95,6 +95,23 @@ const modelOutput = z
     owned_by: z.string(),
   })
   .catchall(z.json());
+const embeddingInput = z.strictObject({
+  model,
+  input: z.union([z.string().min(1), z.array(z.string().min(1)).min(1).max(128)]),
+  dimensions: z.int().positive().max(65536).optional(),
+});
+const embeddings = z.object({
+  object: z.literal("list"),
+  model: z.string(),
+  data: z.array(
+    z.object({
+      object: z.literal("embedding"),
+      index: z.int().nonnegative(),
+      embedding: z.array(z.number()).min(1),
+    }),
+  ),
+  usage: z.object({ prompt_tokens: z.int().nonnegative(), total_tokens: z.int().nonnegative() }),
+});
 const errors = [
   "openai-http-error",
   "openai-rate-limited",
@@ -177,6 +194,40 @@ export const openaiProvider: ProviderPackage = {
       example: { model: "gpt-5.3-codex" },
       run: (context, value, config) =>
         request(context, config, `/models/${encodeURIComponent(value.model)}`),
+    }),
+    operation({
+      name: "embeddings.create",
+      description:
+        "Create indexed float embeddings for one text input or a batch of up to 128 texts and return token usage",
+      input: embeddingInput,
+      output: embeddings,
+      example: {
+        model: "text-embedding-3-small",
+        input: ["Quarterly revenue", "Renewal forecast"],
+        dimensions: 256,
+      },
+      async run(context, input, config) {
+        const result = embeddings.safeParse(
+          await request(context, config, "/embeddings", { ...input, encoding_format: "float" }),
+        );
+        const count = typeof input.input === "string" ? 1 : input.input.length;
+        if (result.success) {
+          const { data } = result.data;
+          const dimensions = input.dimensions ?? data[0]?.embedding.length;
+          if (
+            data.length === count &&
+            new Set(data.map((v) => v.index)).size === count &&
+            data.every((v) => v.index < count && v.embedding.length === dimensions)
+          )
+            return result.data;
+        }
+        throw new ServiceError(
+          502,
+          "openai-invalid-response",
+          "OpenAI returned an incomplete or inconsistent embedding result",
+          { upstream: "may-have-been-sent" },
+        );
+      },
     }),
     operation({
       name: "responses.create",

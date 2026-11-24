@@ -1,6 +1,6 @@
 # OpenAI API inference for Data Apps
 
-The OpenAI provider package exposes five named operations for API model discovery, text or code generation, response usage inspection and input token counting.
+The OpenAI provider package supports API model discovery, text and code generation, response usage, input token counting and text embeddings.
 It uses the [Responses API](https://developers.openai.com/api/reference/resources/responses/methods/create), not a local Codex agent.
 The package performs no shell, tool or command execution, and does not run an autonomous coding loop.
 
@@ -25,6 +25,7 @@ No default model is selected.
 | --- | --- | --- |
 | `openai.models.list` | `{}` | Native model list visible to the connected API credential. |
 | `openai.models.get` | `{ model }` | One model's metadata. |
+| `openai.embeddings.create` | Explicit model, one text or an array of up to 128 texts, optional dimensions. | Float vectors with source indices, model identity and token usage. |
 | `openai.responses.create` | Required `model` and `input`; optional generation settings. | Full native response, including ordered `output`, `status`, `usage`, refusals, errors and incomplete details. |
 | `openai.responses.get` | `{ response_id }` | A response retained by OpenAI for this project; a nonstored response cannot be retrieved later. |
 | `openai.responses.input-tokens` | Required `model` and `input`; optional matching input settings. | Native `response.input_tokens` count without generating output. |
@@ -35,6 +36,15 @@ Model-specific availability and parameter support are enforced by OpenAI.
 The [GPT-5.3-Codex API guide](https://developers.openai.com/api/docs/guides/latest-model?model=gpt-5.3-codex) explicitly documents the `gpt-5.3-codex` coding model for the Responses API.
 That is an example callers can select, not a package default or a guarantee of access for every project.
 Calling a coding model here produces inference output; generated code is not executed.
+
+## Create embeddings for data rows
+
+Pass the selected embedding model and the input strings in source order.
+Use each returned vector's zero-based `index` to join it to the corresponding input.
+The named operation verifies that every input has one vector and all vectors have the expected dimension.
+Choose a smaller batch or request fewer dimensions on a compatible model when a result approaches the 8 MiB response limit.
+The API reports prompt and total token usage with the response.
+Keep the model and dimensions with stored vectors so later queries can use the same representation. [Embedding endpoint](https://developers.openai.com/api/reference/resources/embeddings/methods/create)
 
 ## Generate text, code or structured data
 

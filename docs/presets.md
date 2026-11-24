@@ -44,8 +44,8 @@ The same commands work before the operator creates a connection definition.
 | GitHub | [Repository, pull request, issue and CI reporting](github.md) |
 | Jira Cloud | [JQL searches, issue creation and project metadata](jira.md) |
 | Linear | [GraphQL projects, teams, cycles and issues](linear.md) |
-| Claude API | [Messages, model discovery and input token counts](anthropic.md) |
-| OpenAI API | [Responses, Codex models and usage](openai.md) |
+| Claude API | [Messages, structured output and asynchronous batches](anthropic.md) |
+| OpenAI API | [Responses, Codex models and embeddings](openai.md) |
 | MuleSoft | [Exchange assets, Anypoint inventory and API gateway credentials](mulesoft.md) |
 | Salesforce | [sObject metadata, SOQL and record changes](salesforce.md) |
 | Airtable | [Base metadata and record operations](airtable.md) |
@@ -71,6 +71,11 @@ The same commands work before the operator creates a connection definition.
 | Amplitude | [Event segmentation, retention and cohort inventory](amplitude.md) |
 | Mixpanel | [Saved reports, retention, events and properties](mixpanel.md) |
 | Dropbox | [File revisions, folder sync and search](dropbox.md) |
+| Elasticsearch | [Index searches, fields and aggregations](elasticsearch.md) |
+| OpenSearch | [Search results and aggregation accuracy](opensearch.md) |
+| ClickHouse | [Bound queries and database metadata](clickhouse.md) |
+| Grafana | [Dashboard, folder and data source inventories](grafana.md) |
+| Fivetran | [Connection metadata, schemas and sync history](fivetran.md) |
 | dbt Cloud | [Runs, artifacts, models and lineage](dbt-cloud.md) |
 | Box | [Files, folders, comments and metadata templates](box.md) |
 | Looker | [LookML fields, dashboards and inline queries](looker.md) |

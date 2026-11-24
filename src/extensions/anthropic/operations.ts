@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { ServiceError } from "../../platform/errors.ts";
-import { readProviderJson } from "../http-json.ts";
+import { readProviderJson, readProviderJsonLines } from "../http-json.ts";
 import { defineOperation, type ProviderContext, type ProviderPackage } from "../provider.ts";
 
 const host = "https://api.anthropic.com";
@@ -23,7 +23,44 @@ const conversation = {
     )
     .min(1),
   system: z.string().optional(),
+  output_config: z
+    .strictObject({
+      format: z.strictObject({
+        type: z.literal("json_schema"),
+        schema: z.record(z.string(), z.json()),
+      }),
+    })
+    .optional(),
 };
+const generateInput = z.strictObject({
+  ...conversation,
+  max_tokens: z.int().positive(),
+  stop_sequences: z.array(z.string()).max(100).optional(),
+});
+const batchId = z.string().regex(/^msgbatch_[A-Za-z0-9_-]{1,128}$/);
+const customId = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
+const count = z.int().nonnegative();
+const batch = z.object({
+  id: batchId,
+  type: z.literal("message_batch"),
+  processing_status: z.enum(["in_progress", "canceling", "ended"]),
+  request_counts: z.object({
+    processing: count,
+    succeeded: count,
+    errored: count,
+    canceled: count,
+    expired: count,
+  }),
+  created_at: z.string(),
+  expires_at: z.string(),
+  ended_at: z.string().nullable(),
+  archived_at: z.string().nullable().optional(),
+  cancel_initiated_at: z.string().nullable(),
+});
+const selectBatch = z.strictObject({ batchId });
+const batchPath = "/v1/messages/batches";
+const exampleBatch = { batchId: "msgbatch_example" };
+const maxBatchRows = 1000;
 const outputBlock = z.object({ type: z.string(), text: z.string().optional() }).catchall(z.json());
 const message = z
   .object({
@@ -52,20 +89,28 @@ async function request(
   path: string,
   body?: unknown,
 ) {
-  return readProviderJson(
-    await context.upstream.request({
-      host,
-      path,
-      method: body === undefined ? "GET" : "POST",
-      headers: [
-        ["accept", "application/json"],
-        ["anthropic-version", anthropicVersion],
-        ...(workspaceId ? [["anthropic-workspace-id", workspaceId] as [string, string]] : []),
-        ...(body === undefined ? [] : [["content-type", "application/json"] as [string, string]]),
-      ],
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    }),
-  );
+  return readProviderJson(await rawRequest(context, workspaceId, path, body));
+}
+
+function rawRequest(
+  context: ProviderContext,
+  workspaceId: string | undefined,
+  path: string,
+  body?: unknown,
+  accept = "application/json",
+) {
+  return context.upstream.request({
+    host,
+    path,
+    method: body === undefined ? "GET" : "POST",
+    headers: [
+      ["accept", accept],
+      ["anthropic-version", anthropicVersion],
+      ...(workspaceId ? [["anthropic-workspace-id", workspaceId] as [string, string]] : []),
+      ...(body === undefined ? [] : [["content-type", "application/json"] as [string, string]]),
+    ],
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
 }
 function operation<I extends z.ZodType, O extends z.ZodType>(config: {
   name: string;
@@ -91,14 +136,15 @@ function operation<I extends z.ZodType, O extends z.ZodType>(config: {
     errors,
     async run(context) {
       const value = await config.run(context, context.input, context.options.workspaceId);
-      if (!config.output.safeParse(value).success)
+      const parsed = config.output.safeParse(value);
+      if (!parsed.success)
         throw new ServiceError(
           502,
           "provider-invalid-response",
           "Claude API returned an unexpected response envelope",
           { upstream: "may-have-been-sent" },
         );
-      return value as z.input<O>;
+      return parsed.data as z.input<O>;
     },
   });
 }
@@ -140,11 +186,7 @@ export const anthropicProvider: ProviderPackage = {
       name: "anthropic.messages.create",
       description:
         "Generate one non-streamed response from an explicit Claude model and text conversation; never execute tools",
-      input: z.strictObject({
-        ...conversation,
-        max_tokens: z.int().positive(),
-        stop_sequences: z.array(z.string()).max(100).optional(),
-      }),
+      input: generateInput,
       output: message,
       example: {
         model: "CHOOSE_A_MODEL_ID_FROM_DISCOVERY",
@@ -153,6 +195,116 @@ export const anthropicProvider: ProviderPackage = {
       },
       run: (context, input, workspaceId) =>
         request(context, workspaceId, "/v1/messages", { ...input, stream: false }),
+    }),
+    operation({
+      name: "anthropic.batches.create",
+      description:
+        "Submit one batch of up to 1,000 independently identified text or structured-output requests.",
+      input: z.strictObject({
+        requests: z
+          .array(z.strictObject({ custom_id: customId, params: generateInput }))
+          .min(1)
+          .max(maxBatchRows)
+          .refine(
+            (rows) => new Set(rows.map((r) => r.custom_id)).size === rows.length,
+            "Custom IDs must be unique within a batch",
+          ),
+      }),
+      output: batch,
+      example: {
+        requests: [
+          {
+            custom_id: "report_1",
+            params: {
+              model: "CHOOSE_A_MODEL_ID_FROM_DISCOVERY",
+              max_tokens: 100,
+              messages: [{ role: "user", content: "Summarize the report." }],
+            },
+          },
+        ],
+      },
+      run: (c, input, w) => request(c, w, batchPath, input),
+    }),
+    operation({
+      name: "anthropic.batches.get",
+      description: "Get the current batch state, per-outcome counts and expiry timestamps.",
+      input: selectBatch,
+      output: batch,
+      example: exampleBatch,
+      run: (c, { batchId }, w) => request(c, w, batchPath + "/" + batchId),
+    }),
+    operation({
+      name: "anthropic.batches.list",
+      description: "List a workspace page of batch IDs, timestamps and completion counts.",
+      input: z
+        .strictObject({
+          after_id: batchId.optional(),
+          before_id: batchId.optional(),
+          limit: z.int().min(1).max(100).default(20),
+        })
+        .refine((x) => !(x.after_id && x.before_id), "Choose one direction"),
+      output: z.object({
+        data: z.array(batch),
+        has_more: z.boolean(),
+        first_id: batchId.nullable(),
+        last_id: batchId.nullable(),
+      }),
+      example: { limit: 20 },
+      run: (c, input, w) => {
+        const query = new URLSearchParams({ limit: String(input.limit) });
+        if (input.after_id) query.set("after_id", input.after_id);
+        if (input.before_id) query.set("before_id", input.before_id);
+        return request(c, w, batchPath + "?" + query);
+      },
+    }),
+    operation({
+      name: "anthropic.batches.cancel",
+      description:
+        "Request cancellation of one submitted batch and return its confirmed processing state.",
+      input: selectBatch,
+      output: batch,
+      example: exampleBatch,
+      run: (c, { batchId }, w) => request(c, w, batchPath + "/" + batchId + "/cancel", {}),
+    }),
+    operation({
+      name: "anthropic.batches.results",
+      description:
+        "Read up to 1,000 completed batch outcomes keyed by custom ID in provider delivery order.",
+      input: selectBatch,
+      output: z
+        .array(
+          z.object({
+            custom_id: customId,
+            result: z.discriminatedUnion("type", [
+              z.object({ type: z.literal("succeeded"), message }),
+              z.object({
+                type: z.literal("errored"),
+                error: z.object({
+                  type: z.literal("error"),
+                  error: z.object({ type: z.string() }),
+                }),
+              }),
+              z.object({ type: z.literal("canceled") }),
+              z.object({ type: z.literal("expired") }),
+            ]),
+          }),
+        )
+        .refine(
+          (rows) => new Set(rows.map((r) => r.custom_id)).size === rows.length,
+          "Expected unique result IDs",
+        ),
+      example: exampleBatch,
+      run: async (c, { batchId }, w) =>
+        readProviderJsonLines(
+          await rawRequest(
+            c,
+            w,
+            batchPath + "/" + batchId + "/results",
+            undefined,
+            "application/x-jsonl",
+          ),
+          maxBatchRows,
+        ),
     }),
     operation({
       name: "anthropic.messages.count-tokens",

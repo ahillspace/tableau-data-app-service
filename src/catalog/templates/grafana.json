@@ -1,0 +1,16 @@
+{
+  "id": "grafana",
+  "name": "Grafana instance reporting",
+  "description": "A sealed Grafana service account token for one exact instance, not a Grafana Cloud management token. Replace grafana.invalid before saving.",
+  "definition": {
+    "displayName": "Grafana",
+    "ownership": "shared",
+    "apiHosts": ["https://grafana.invalid"],
+    "authentication": { "method": "static" },
+    "credentialPlacement": { "kind": "bearer" },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

@@ -345,6 +345,41 @@
       "description": "Read file metadata, revisions, search results and folder change cursors."
     },
     {
+      "id": "elasticsearch",
+      "title": "Elasticsearch",
+      "path": "docs/elasticsearch.md",
+      "kind": "Guide",
+      "description": "Read indexed fields, paginate search results and aggregate metrics."
+    },
+    {
+      "id": "opensearch",
+      "title": "OpenSearch",
+      "path": "docs/opensearch.md",
+      "kind": "Guide",
+      "description": "Report on an authorized index using fields, search-after cursors and aggregations."
+    },
+    {
+      "id": "clickhouse",
+      "title": "ClickHouse",
+      "path": "docs/clickhouse.md",
+      "kind": "Guide",
+      "description": "Inspect schemas and execute operator-bound, parameterized analytical reads."
+    },
+    {
+      "id": "grafana",
+      "title": "Grafana",
+      "path": "docs/grafana.md",
+      "kind": "Guide",
+      "description": "Read dashboards, folders and projected data source metadata."
+    },
+    {
+      "id": "fivetran",
+      "title": "Fivetran",
+      "path": "docs/fivetran.md",
+      "kind": "Guide",
+      "description": "Inspect connections, destinations, schema selections and sync history."
+    },
+    {
       "id": "routing",
       "title": "Routing",
       "path": "docs/routing.md",
