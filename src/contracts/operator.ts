@@ -85,6 +85,7 @@ export type Authentication =
   | {
       method: "authorization_code";
       authorizationEndpoint: string;
+      ebayRuName?: string;
       tokenEndpoint: string;
       refreshEndpoint?: string;
       refreshRedirectUri?: boolean;

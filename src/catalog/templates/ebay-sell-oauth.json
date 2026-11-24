@@ -1,0 +1,59 @@
+{
+  "id": "ebay-sell-oauth",
+  "name": "eBay Sell seller OAuth",
+  "description": "Seller consent with confidential Basic exchange and registered eBay RuName; separate from application tokens.",
+  "definition": {
+    "ownership": "personal",
+    "scopes": [
+      "https://api.ebay.com/oauth/api_scope/sell.inventory.readonly",
+      "https://api.ebay.com/oauth/api_scope/sell.analytics.readonly",
+      "https://api.ebay.com/oauth/api_scope/commerce.identity.readonly"
+    ],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false,
+    "apiHosts": [
+      "https://api.ebay.com/sell/inventory/v1/inventory_item",
+      "https://api.ebay.com/sell/analytics/v1/traffic_report",
+      "https://apiz.ebay.com/commerce/identity/v1/user"
+    ],
+    "displayName": "eBay Sell seller OAuth",
+    "authentication": {
+      "method": "authorization_code",
+      "authorizationEndpoint": "https://auth.ebay.com/oauth2/authorize",
+      "tokenEndpoint": "https://api.ebay.com/identity/v1/oauth2/token",
+      "clientAuthentication": {
+        "method": "client_secret_basic",
+        "clientId": "YOUR_CLIENT_ID"
+      },
+      "pkce": "none",
+      "scopeParameter": {
+        "name": "scope",
+        "separator": " "
+      },
+      "response": {
+        "format": "json",
+        "rules": {
+          "successStatuses": [200],
+          "rejectedGrant": [
+            {
+              "path": ["error"],
+              "equals": "invalid_grant"
+            }
+          ]
+        },
+        "mapping": {
+          "accessToken": ["access_token"],
+          "refreshToken": ["refresh_token"],
+          "expiresIn": ["expires_in"],
+          "scope": ["scope"],
+          "scopeSeparator": " "
+        }
+      },
+      "ebayRuName": "YOUR_REGISTERED_RUNAME"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    }
+  }
+}

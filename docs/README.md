@@ -180,6 +180,13 @@ These documents specify the current service contract.
 | [Mattermost](mattermost.md) | Read channel activity and send opt-in reports with a tenant-scoped bot. |
 | [Plaid](plaid.md) | Read cached account snapshots, transaction changes and investment holdings with a sealed Plaid item. |
 | [GroqCloud](groq.md) | List allowed models and run bounded text or structured inference on supported Groq models. |
+| [OpenRouter](openrouter.md) | Run inference against an approved model and provider with explicit pricing and privacy controls. |
+| [Dynamics 365 Business Central](dynamics365-business-central.md) | Read account, ledger and inventory metrics scoped to a tenant, environment and company. |
+| [App Store Connect](app-store-connect.md) | Read existing app versions, analytics report requests and report instance metadata. |
+| [eBay Sell](ebay-sell.md) | Read seller-bound inventory and daily marketplace traffic using a verified user token. |
+| [Collibra](collibra.md) | Inspect scoped governance assets, domains, types and one-hop relations. |
+| [Atlan](atlan.md) | Read governed asset and glossary metadata and bounded one-hop lineage. |
+| [STAC imagery catalogs](stac.md) | Browse satellite scene metadata and safely page through location and date searches. |
 | [Operator console](console.md) | Optional two-tab UI, shared operator transport and failure states. |
 | [Metrics](metrics.md) | Minute counts, merged histograms, freshness, boundedness and loss semantics. |
 | [Routing](routing.md) | Native request forwarding, streaming and destination checks. |

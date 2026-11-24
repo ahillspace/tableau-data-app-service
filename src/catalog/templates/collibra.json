@@ -1,0 +1,20 @@
+{
+  "id": "collibra",
+  "name": "Collibra metadata reporting",
+  "description": "Replace reserved tenant.invalid with the exact approved tenant API endpoint. Import a restricted preissued service credential separately and configure fixed metadata scope.",
+  "definition": {
+    "displayName": "Collibra",
+    "ownership": "shared",
+    "apiHosts": ["https://tenant.invalid/rest/2.0"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "basic"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

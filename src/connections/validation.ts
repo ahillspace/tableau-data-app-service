@@ -133,6 +133,10 @@ const authentication = z
     z.strictObject({
       method: z.literal("authorization_code"),
       authorizationEndpoint: https,
+      ebayRuName: z
+        .string()
+        .regex(/^[A-Za-z0-9_-]{1,255}$/)
+        .optional(),
       tokenEndpoint: https,
       refreshEndpoint: https.optional(),
       refreshRedirectUri: z.boolean().optional(),
@@ -613,6 +617,33 @@ export function validateDefinition(
     });
     const d = parsed.data;
     validateSalesforceIdentity(d, errors);
+    if (d.authentication.method === "authorization_code" && d.authentication.ebayRuName) {
+      const a = d.authentication;
+      const sandbox = a.authorizationEndpoint === "https://auth.sandbox.ebay.com/oauth2/authorize";
+      const domain = sandbox ? "sandbox.ebay.com" : "ebay.com";
+      if (
+        a.authorizationEndpoint !== `https://auth.${domain}/oauth2/authorize` ||
+        a.tokenEndpoint !== `https://api.${domain}/identity/v1/oauth2/token` ||
+        (a.refreshEndpoint && a.refreshEndpoint !== a.tokenEndpoint) ||
+        d.apiHosts.some(
+          (h) => !["api", "apiz"].some((sub) => new URL(h).origin === `https://${sub}.${domain}`),
+        ) ||
+        d.privateHosts
+      )
+        errors.push({ path: "authentication.ebayRuName", rule: "same-ebay-environment" });
+      if (
+        d.credentialPlacement.kind !== "bearer" ||
+        a.clientAuthentication.method !== "client_secret_basic" ||
+        a.pkce !== "none" ||
+        a.refreshRedirectUri ||
+        a.tokenRequestFormat === "json" ||
+        a.scopeParameter.name !== "scope" ||
+        a.scopeParameter.separator !== " " ||
+        d.accountLookup ||
+        d.revocation
+      )
+        errors.push({ path: "authentication", rule: "ebay-native-authorization-code" });
+    }
     if (d.authentication.method === "client_credentials" && d.ownership !== "shared")
       errors.push({ path: "ownership", rule: "client-credentials-shared-only" });
     if (

@@ -544,6 +544,39 @@ test("direct service composition allocates enabled resources, isolates outages, 
       anonymous.assetSha256[href],
     );
   }
+  const catalogResponse = await request(anonymous.links.providerCatalog);
+  assert.equal(catalogResponse.status, 200);
+  const bytes = await catalogResponse.text();
+  assert.equal(
+    createHash("sha256").update(bytes).digest("hex"),
+    anonymous.assetSha256[anonymous.links.providerCatalog],
+  );
+  const catalog = JSON.parse(bytes);
+  assert.equal(catalog.catalogVersion, 1);
+  const packages = catalog.packages as {
+    id: string;
+    version: string;
+    operations: { name: string; description: string; contractMajor: number }[];
+  }[];
+  assert.ok(
+    packages.some(
+      (p) => p.id === "jira" && p.operations.some((o) => o.name.startsWith("jira.jsm.")),
+    ),
+  );
+  assert.ok(
+    packages.some(
+      (p) => p.id === "slack" && p.operations.some((o) => o.name === "slack.chat.post-message"),
+    ),
+  );
+  assert.ok(!packages.some((p) => p.id === "fixture"));
+  assert.equal(new Set(packages.map((p) => p.id)).size, packages.length);
+  assert.ok(
+    packages.every((p) =>
+      p.operations.every(
+        (o) => o.name.startsWith(p.id + ".") && o.description && o.contractMajor >= 1,
+      ),
+    ),
+  );
   const indexResponse = await request(anonymous.links.slackCapabilities);
   assert.match(indexResponse.headers.get("content-type") ?? "", /application\/json/);
   const indexBody = await indexResponse.text();

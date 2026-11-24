@@ -130,6 +130,13 @@ TDAS never derives a request destination from either token response.
 The combined exchange shares a single deadline and database connection lock.
 [Data Cloud Direct API authentication](https://developer.salesforce.com/docs/data/data-cloud-query-guide/references/data-cloud-query-api-reference/c360a-direct-api-connected-app.html)
 
+An eBay seller authorization-code definition sets `ebayRuName` to the name generated for its registered redirect URL.
+The service sends that name in the browser authorization request and initial form token exchange.
+The eBay application must register the service's normal OAuth callback URL as the accepted URL for that name.
+Callback state, identity binding, expiry and single-use enforcement still belong to the service.
+The refresh grant omits the redirect parameter.
+[Seller authorization and renewal](https://developer.ebay.com/develop/guides/sell/authorization)
+
 Domo's `domo-identity` format sends GET to the fixed Domo token endpoint with grant type and `data` scope in its query.
 The application secret travels only in HTTP Basic authentication.
 The sealed bearer is scoped to the Domo datasets API base and its reported lifetime.

@@ -19,6 +19,7 @@ Pages are top-level service windows that read the sign-in cookie; they are serve
 | `GET /v1/tools/contracts/operator.d.ts` | None | HTTP | Fetch the declaration used by the SDK's credential input type. |
 | `GET /v1/tools/example/index.html` | None | HTTP | Open the browser SDK discovery example. |
 | `GET /v1/tools/specification.html` | None | HTTP | Read the release's product and usage documentation. |
+| `GET /v1/tools/providers/index.json` | None | HTTP | Browse released provider packages, named operations and their connection requirements. |
 | `GET /v1/tools/providers/slack.json` | None | HTTP | Download the release's Slack method and event index with named operation coverage. |
 
 An anonymous response contains no installation inventory.

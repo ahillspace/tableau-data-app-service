@@ -1,0 +1,20 @@
+{
+  "id": "atlan",
+  "name": "Atlan metadata reporting",
+  "description": "Replace reserved tenant.invalid with the exact approved tenant API endpoint. Import a restricted preissued service credential separately and configure fixed metadata scope.",
+  "definition": {
+    "displayName": "Atlan",
+    "ownership": "shared",
+    "apiHosts": ["https://tenant.invalid"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

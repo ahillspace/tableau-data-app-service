@@ -1,0 +1,28 @@
+{
+  "id": "ebay-sell",
+  "name": "eBay Sell imported seller user token",
+  "description": "Consenting seller User access token, never an application token; upstream-managed renewal.",
+  "definition": {
+    "ownership": "personal",
+    "scopes": [
+      "https://api.ebay.com/oauth/api_scope/sell.inventory.readonly",
+      "https://api.ebay.com/oauth/api_scope/sell.analytics.readonly",
+      "https://api.ebay.com/oauth/api_scope/commerce.identity.readonly"
+    ],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false,
+    "apiHosts": [
+      "https://api.ebay.com/sell/inventory/v1/inventory_item",
+      "https://api.ebay.com/sell/analytics/v1/traffic_report",
+      "https://apiz.ebay.com/commerce/identity/v1/user"
+    ],
+    "displayName": "eBay Sell imported seller user token",
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    }
+  }
+}

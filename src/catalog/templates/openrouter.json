@@ -1,0 +1,23 @@
+{
+  "id": "openrouter",
+  "name": "Openrouter bounded inference",
+  "description": "Sealed provider API key for named completion and model metadata paths only.",
+  "definition": {
+    "ownership": "shared",
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false,
+    "apiHosts": [
+      "https://openrouter.ai/api/v1/chat/completions",
+      "https://openrouter.ai/api/v1/models"
+    ],
+    "displayName": "Openrouter bounded inference",
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    }
+  }
+}

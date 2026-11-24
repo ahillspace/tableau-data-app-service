@@ -6,6 +6,9 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import pkg from "../package.json" with { type: "json" };
+import specification from "../specification.json" with { type: "json" };
+import { builtInProviders } from "../src/extensions/builtins.ts";
+import { API_MAJOR } from "../src/extensions/provider.ts";
 import slackReference from "../src/extensions/slack/index-data.json" with { type: "json" };
 import { slackCoverage } from "../src/extensions/slack/operations.ts";
 import slackSurfaces from "../src/extensions/slack/surfaces.json" with { type: "json" };
@@ -66,6 +69,38 @@ try {
     return { ...method, operation: entry.operation, supportReason: entry.reason };
   });
   await mkdir(join(release, "providers"), { recursive: true });
+  const guides = new Set(specification.documents.map((d) => d.id));
+  const packages = builtInProviders
+    .map((pkg) => ({
+      id: pkg.id,
+      version: pkg.version,
+      ...(pkg.id === "slack"
+        ? {
+            guide: "/v1/tools/specification.html#documents/slack-capabilities",
+            reference: "/v1/tools/providers/slack.html",
+          }
+        : guides.has(pkg.id)
+          ? { guide: `/v1/tools/specification.html#documents/${pkg.id}` }
+          : {}),
+      operations: pkg.operations
+        .map(({ name, contractMajor, description, requirements }) => ({
+          name,
+          contractMajor,
+          description,
+          ...(requirements ? { requirements } : {}),
+        }))
+        .sort((a, b) => a.name.localeCompare(b.name, "en")),
+    }))
+    .sort((a, b) => a.id.localeCompare(b.id, "en"));
+  await writeFile(
+    join(release, "providers", "index.json"),
+    JSON.stringify({
+      catalogVersion: 1,
+      apiMajor: API_MAJOR,
+      releaseVersion: pkg.version,
+      packages,
+    }),
+  );
   const browserRoot = join(root, "src", "reference", "slack");
   await build({
     entryPoints: [join(browserRoot, "browser.ts")],

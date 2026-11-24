@@ -186,6 +186,13 @@ The same commands work before the operator creates a connection definition.
 | Mattermost | [Team channel reports](mattermost.md) |
 | Plaid | [Account snapshots, transaction sync and holdings](plaid.md) |
 | GroqCloud | [Text and structured inference](groq.md) |
+| OpenRouter | [Provider-bound model inference](openrouter.md) |
+| Dynamics 365 Business Central | [Company, finance and inventory reports](dynamics365-business-central.md) |
+| App Store Connect | [App versions and queued report metadata](app-store-connect.md) |
+| eBay Sell | [Seller inventory and marketplace traffic](ebay-sell.md) |
+| Collibra | [Governance assets and relations](collibra.md) |
+| Atlan | [Asset search and lineage](atlan.md) |
+| STAC | [Earth Search and Planetary Computer imagery metadata](stac.md) |
 | Domo | [Dataset schemas and CSV reports](domo.md) |
 | ArcGIS Feature Services | [Layers, attributes and statistics](arcgis-features.md) |
 | OGC API Features | [Collection and feature reporting](ogc-features.md) |
@@ -209,6 +216,15 @@ The same commands work before the operator creates a connection definition.
 | Mistral AI | [Chat, structured responses and embeddings](mistral.md) |
 | Hugging Face Hub | [Public model and dataset metadata](huggingface-hub.md) |
 | Confluence Cloud | [Spaces, pages and CQL search](confluence.md) |
+
+The public release catalog lists built-in package versions, operation names, descriptions, contract majors and connection requirements.
+Use `links.providerCatalog` in discovery to examine the bundled reference before choosing credentials.
+Operational availability, bindings and deployment-specific packages remain available through authenticated discovery.
+
+```sh
+curl -fsS "$SERVICE_ORIGIN/v1/tools/providers/index.json" |
+  jq -r '.packages[] | select(.id == "jira") | .operations[].name'
+```
 
 The [Slack capability index](slack-capabilities.md) lists native API facts and the operation bindings available to a Data App.
 

@@ -1220,6 +1220,55 @@
       "description": "List allowed models and run bounded text or structured inference on supported Groq models."
     },
     {
+      "id": "openrouter",
+      "title": "OpenRouter",
+      "path": "docs/openrouter.md",
+      "kind": "Guide",
+      "description": "Run inference against an approved model and provider with explicit pricing and privacy controls."
+    },
+    {
+      "id": "dynamics365-business-central",
+      "title": "Dynamics 365 Business Central",
+      "path": "docs/dynamics365-business-central.md",
+      "kind": "Guide",
+      "description": "Read account, ledger and inventory metrics scoped to a tenant, environment and company."
+    },
+    {
+      "id": "app-store-connect",
+      "title": "App Store Connect",
+      "path": "docs/app-store-connect.md",
+      "kind": "Guide",
+      "description": "Read existing app versions, analytics report requests and report instance metadata."
+    },
+    {
+      "id": "ebay-sell",
+      "title": "eBay Sell",
+      "path": "docs/ebay-sell.md",
+      "kind": "Guide",
+      "description": "Read seller-bound inventory and daily marketplace traffic using a verified user token."
+    },
+    {
+      "id": "collibra",
+      "title": "Collibra",
+      "path": "docs/collibra.md",
+      "kind": "Guide",
+      "description": "Inspect scoped governance assets, domains, types and one-hop relations."
+    },
+    {
+      "id": "atlan",
+      "title": "Atlan",
+      "path": "docs/atlan.md",
+      "kind": "Guide",
+      "description": "Read governed asset and glossary metadata and bounded one-hop lineage."
+    },
+    {
+      "id": "stac",
+      "title": "STAC imagery catalogs",
+      "path": "docs/stac.md",
+      "kind": "Guide",
+      "description": "Browse satellite scene metadata and safely page through location and date searches."
+    },
+    {
       "id": "routing",
       "title": "Routing",
       "path": "docs/routing.md",

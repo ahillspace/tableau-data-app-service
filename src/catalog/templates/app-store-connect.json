@@ -1,0 +1,31 @@
+{
+  "id": "app-store-connect",
+  "name": "App Store Connect existing report metadata",
+  "description": "Dedicated team API key ES256 JWT for existing app/report metadata; no report provisioning or downloads.",
+  "definition": {
+    "displayName": "App Store Connect existing report metadata",
+    "ownership": "shared",
+    "apiHosts": ["https://api.appstoreconnect.apple.com/v1"],
+    "authentication": {
+      "method": "signed_jwt_direct",
+      "jwt": {
+        "algorithm": "ES256",
+        "issuer": {
+          "credential": "issuer"
+        },
+        "audience": "appstoreconnect-v1",
+        "keyId": {
+          "credential": "keyId"
+        },
+        "ttlSeconds": 600
+      }
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

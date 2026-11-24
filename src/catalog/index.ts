@@ -12,12 +12,14 @@ import amplitudeProject from "./templates/amplitude-project.json" with { type: "
 import anthropic from "./templates/anthropic.json" with { type: "json" };
 import anthropicUsage from "./templates/anthropic-usage.json" with { type: "json" };
 import apiKey from "./templates/api-key.json" with { type: "json" };
+import appStoreConnect from "./templates/app-store-connect.json" with { type: "json" };
 import arcgisFeatures from "./templates/arcgis-features.json" with { type: "json" };
 import argocdApiToken from "./templates/argocd-api-token.json" with { type: "json" };
 import asanaOauth from "./templates/asana-oauth.json" with { type: "json" };
 import asanaPat from "./templates/asana-pat.json" with { type: "json" };
 import assemblyaiEu from "./templates/assemblyai-eu.json" with { type: "json" };
 import assemblyaiUs from "./templates/assemblyai-us.json" with { type: "json" };
+import atlan from "./templates/atlan.json" with { type: "json" };
 import awsAthena from "./templates/aws-athena.json" with { type: "json" };
 import awsCloudwatchLogs from "./templates/aws-cloudwatch-logs.json" with { type: "json" };
 import awsCostExplorer from "./templates/aws-cost-explorer.json" with { type: "json" };
@@ -50,6 +52,7 @@ import ckan from "./templates/ckan.json" with { type: "json" };
 import clickhouse from "./templates/clickhouse.json" with { type: "json" };
 import cloudflare from "./templates/cloudflare.json" with { type: "json" };
 import cohere from "./templates/cohere.json" with { type: "json" };
+import collibra from "./templates/collibra.json" with { type: "json" };
 import confluenceCloud from "./templates/confluence-cloud.json" with { type: "json" };
 import confluenceCloudOauth from "./templates/confluence-cloud-oauth.json" with { type: "json" };
 import contentfulEuDeliveryToken from "./templates/contentful-eu-delivery-token.json" with {
@@ -73,6 +76,11 @@ import docusignProduction from "./templates/docusign-production.json" with { typ
 import domo from "./templates/domo.json" with { type: "json" };
 import dremioAccessToken from "./templates/dremio-access-token.json" with { type: "json" };
 import dropbox from "./templates/dropbox.json" with { type: "json" };
+import dynamics365BusinessCentral from "./templates/dynamics365-business-central.json" with {
+  type: "json",
+};
+import ebaySell from "./templates/ebay-sell.json" with { type: "json" };
+import ebaySellOauth from "./templates/ebay-sell-oauth.json" with { type: "json" };
 import ecb from "./templates/ecb.json" with { type: "json" };
 import eia from "./templates/eia.json" with { type: "json" };
 import elasticsearchApiKey from "./templates/elasticsearch-api-key.json" with { type: "json" };
@@ -194,6 +202,7 @@ import openaiUsage from "./templates/openai-usage.json" with { type: "json" };
 import openalex from "./templates/openalex.json" with { type: "json" };
 import openaq from "./templates/openaq.json" with { type: "json" };
 import openfema from "./templates/openfema.json" with { type: "json" };
+import openrouter from "./templates/openrouter.json" with { type: "json" };
 import opensearchBasic from "./templates/opensearch-basic.json" with { type: "json" };
 import opensearchJwt from "./templates/opensearch-jwt.json" with { type: "json" };
 import oracleFusion from "./templates/oracle-fusion.json" with { type: "json" };
@@ -266,6 +275,8 @@ import snowflakePat from "./templates/snowflake-pat.json" with { type: "json" };
 import socrata from "./templates/socrata.json" with { type: "json" };
 import square from "./templates/square.json" with { type: "json" };
 import squareSandbox from "./templates/square-sandbox.json" with { type: "json" };
+import stacEarthSearch from "./templates/stac-earth-search.json" with { type: "json" };
+import stacPlanetaryComputer from "./templates/stac-planetary-computer.json" with { type: "json" };
 import stripe from "./templates/stripe.json" with { type: "json" };
 import supabasePublishableKey from "./templates/supabase-publishable-key.json" with {
   type: "json",
@@ -582,6 +593,15 @@ export const templates = loadCatalog([
   plaid,
   plaidProduction,
   groq,
+  openrouter,
+  dynamics365BusinessCentral,
+  appStoreConnect,
+  ebaySell,
+  ebaySellOauth,
+  collibra,
+  atlan,
+  stacEarthSearch,
+  stacPlanetaryComputer,
   googleServiceAccount,
   apiKey,
   oauth2,

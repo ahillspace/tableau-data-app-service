@@ -673,7 +673,7 @@ export class ConnectionService {
     for (const [key, value] of Object.entries({
       response_type: "code",
       client_id: auth.clientAuthentication.clientId as string,
-      redirect_uri: this.callbackUri,
+      redirect_uri: auth.ebayRuName ?? this.callbackUri,
       state,
       ...(auth.pkce === "S256"
         ? { code_challenge: pkceChallenge(verifier), code_challenge_method: "S256" }
@@ -762,7 +762,7 @@ export class ConnectionService {
         {
           grant_type: "authorization_code",
           code,
-          redirect_uri: this.callbackUri,
+          redirect_uri: auth.ebayRuName ?? this.callbackUri,
           ...(auth.pkce === "S256" ? { code_verifier: tx.pkce_verifier } : {}),
         },
         false,

@@ -1,0 +1,49 @@
+{
+  "id": "dynamics365-business-central",
+  "name": "Dynamics 365 Business Central reporting",
+  "description": "Single-tenant Entra application for exact Business Central environment/company reads; restrict Business Central application permission sets to read-only reporting access.",
+  "definition": {
+    "displayName": "Dynamics 365 Business Central reporting",
+    "ownership": "shared",
+    "apiHosts": [
+      "https://api.businesscentral.dynamics.com/v2.0/YOUR_TENANT_ID/Production/api/v2.0"
+    ],
+    "authentication": {
+      "method": "client_credentials",
+      "tokenEndpoint": "https://login.microsoftonline.com/YOUR_TENANT_ID/oauth2/v2.0/token",
+      "clientAuthentication": {
+        "method": "client_secret_post",
+        "clientId": "YOUR_APPLICATION_CLIENT_ID"
+      },
+      "scopeParameter": {
+        "name": "scope",
+        "separator": " "
+      },
+      "response": {
+        "format": "json",
+        "rules": {
+          "successStatuses": [200],
+          "rejectedGrant": [
+            {
+              "path": ["error"],
+              "equals": "invalid_grant"
+            }
+          ]
+        },
+        "mapping": {
+          "accessToken": ["access_token"],
+          "expiresIn": ["expires_in"],
+          "scope": ["scope"],
+          "scopeSeparator": " "
+        }
+      }
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": ["https://api.businesscentral.dynamics.com/.default"],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

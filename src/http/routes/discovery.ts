@@ -29,6 +29,7 @@ const links = {
   filesSdkTypes: "/v1/tools/sdk/files.d.ts",
   sdkExample: "/v1/tools/example/index.html",
   documentation: "/v1/tools/specification.html",
+  providerCatalog: "/v1/tools/providers/index.json",
   slackCapabilities: "/v1/tools/providers/slack.json",
   slackReference: "/v1/tools/providers/slack.html",
   viewerSignIn: "/v1/tools/specification.html#documents/identity/app-sign-in",
@@ -50,6 +51,7 @@ const assets = [
     "text/javascript",
   ],
   ["/v1/tools/providers/slack-reference.css", "release/providers/slack-reference.css", "text/css"],
+  [links.providerCatalog, "release/providers/index.json", "application/json"],
   [links.slackCapabilities, "release/providers/slack.json", "application/json"],
 ] as const;
 

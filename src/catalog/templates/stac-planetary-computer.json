@@ -1,0 +1,20 @@
+{
+  "id": "stac-planetary-computer",
+  "name": "STAC planetary-computer public metadata",
+  "description": "Anonymous satellite imagery metadata only; no asset signing or downloads.",
+  "definition": {
+    "displayName": "STAC planetary-computer public metadata",
+    "ownership": "shared",
+    "apiHosts": ["https://planetarycomputer.microsoft.com/api/stac/v1"],
+    "authentication": {
+      "method": "none"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}
