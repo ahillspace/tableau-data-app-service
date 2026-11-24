@@ -5,7 +5,12 @@
  */
 import { spawn } from "node:child_process";
 import { readFile } from "node:fs/promises";
-import type { ConnectResult, CredentialInput, DefinitionView } from "../contracts/operator.ts";
+import type {
+  CatalogTemplate,
+  ConnectResult,
+  CredentialInput,
+  DefinitionView,
+} from "../contracts/operator.ts";
 import {
   ApiError,
   type CliDeps,
@@ -63,6 +68,12 @@ const USAGE = `Usage: tdas <command>
   login --service <origin> [--viewer]      Sign in through Tableau in the browser
   logout [--viewer]                        Forget the stored bearer
   whoami [--viewer]                        Show the signed-in identity
+
+  catalog list                             List available connection templates
+  catalog show <id>                        Read one template and its definition defaults
+  packages list                            List installed provider packages and versions
+  packages show <id>                       Read all operation contracts in a package
+  packages operation <qualified-name>      Inspect one operation, its requirements and example
 
   definitions list
   definitions show <id>
@@ -250,6 +261,37 @@ async function run(argv: string[], deps: CliDeps): Promise<void> {
   const key = `${group ?? ""} ${action ?? ""}`;
   const [first, second, third] = rest;
   switch (key) {
+    case "catalog list": {
+      const { templates } = await client.call<{ templates: CatalogTemplate[] }>(
+        "GET",
+        "/v1/admin/catalog",
+      );
+      return print({
+        templates: templates.map(({ id, name, description }) => ({ id, name, description })),
+      });
+    }
+    case "catalog show":
+      return print(
+        await client.call("GET", `/v1/admin/catalog/${enc(need(first, "template ID"))}`),
+      );
+    case "packages list":
+      return print(await client.call("GET", "/v1/admin/packages"));
+    case "packages show":
+      return print(
+        await client.call("GET", `/v1/admin/packages/${enc(need(first, "package ID"))}`),
+      );
+    case "packages operation": {
+      const name = need(first, "qualified operation name");
+      const dot = name.indexOf(".");
+      if (dot < 1 || dot === name.length - 1)
+        throw new UsageError("Use a qualified name such as slack.chat.post-message");
+      return print(
+        await client.call(
+          "GET",
+          `/v1/admin/packages/${enc(name.slice(0, dot))}/operations/${enc(name)}`,
+        ),
+      );
+    }
     case "definitions list":
       return print(await client.call("GET", "/v1/admin/definitions"));
     case "definitions show":

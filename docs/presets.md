@@ -21,6 +21,21 @@ Operators can start from a template or configure the same finite protocol schema
 Templates contain no real tenant IDs, deployment URLs, audience sites, credentials or personal setup data.
 The runtime connection definition is the source of authority after creation.
 
+## Inspect the installed catalog
+
+Use the operator CLI to see the available setup templates and installed operation schemas.
+
+```sh
+tdas catalog list
+tdas catalog show jira-cloud-oauth
+tdas packages list
+tdas packages show jira
+tdas packages operation slack.chat.post-message
+```
+
+The last command returns the selected operation’s input, output, example, binding options and connection requirements.
+The same commands work before the operator creates a connection definition.
+
 ## Templates
 
 | Provider | Data App guide |

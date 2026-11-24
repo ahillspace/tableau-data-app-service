@@ -47,6 +47,8 @@ jq '.references[] | select(.id == "scopes")' slack.json
 
 ## Attach an operation
 
+Run `tdas packages operation slack.chat.post-message` with operator credentials to inspect a single Slack contract before binding it.
+
 Create a Slack bot or Slack user definition from the catalog, set its audience, configure the necessary Slack scopes and connect its owner.
 For example, posting an alert requires the Slack app's applicable `chat:write` grant and access to the destination conversation.
 When adding scopes, complete Slack's authorization process for the changed grant.

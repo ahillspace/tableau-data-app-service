@@ -87,6 +87,26 @@ export function adminRoutes(app: FastifyInstance, services: Services): void {
     await op(request);
     return { templates };
   });
+  app.get("/v1/admin/catalog/:id", async (request) => {
+    await op(request);
+    const id = param(request, "id");
+    const template = templates.find((entry) => entry.id === id);
+    if (!template) throw notFound("template-not-found", "No such catalog template");
+    return template;
+  });
+  app.get("/v1/admin/packages", async (request) => {
+    await op(request);
+    return { packages: definitions.extensions.packages() };
+  });
+  app.get("/v1/admin/packages/:id/operations/:name", async (request) => {
+    await op(request);
+    const contract = definitions.extensions.operationContract(
+      param(request, "id"),
+      param(request, "name"),
+    );
+    if (!contract) throw notFound("operation-not-found", "No such installed provider operation");
+    return contract;
+  });
   app.get("/v1/admin/packages/:id", async (request) => {
     await op(request);
     const contract = definitions.extensions.packageContract(param(request, "id"));

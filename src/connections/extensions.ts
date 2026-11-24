@@ -97,6 +97,14 @@ type InstalledOperation = {
   };
 };
 
+function operationContract({ operation, contract }: InstalledOperation) {
+  return {
+    name: operation.name,
+    ...contract,
+    ...(operation.requirements ? { requirements: operation.requirements } : {}),
+  };
+}
+
 function supportsDefinition(operation: ProviderOperation, definition: Definition): boolean {
   const requirements = operation.requirements;
   return (
@@ -223,14 +231,15 @@ export class Extensions {
   packageContract(id: string) {
     const version = this.#packages.get(id);
     if (version === undefined) return undefined;
-    const operations = [...this.#operations.entries()]
-      .filter(([name]) => name.startsWith(`${id}.`))
-      .map(([name, { contract, operation }]) => ({
-        name,
-        ...contract,
-        ...(operation.requirements ? { requirements: operation.requirements } : {}),
-      }));
+    const operations = [...this.#operations.values()]
+      .filter(({ operation }) => operation.name.startsWith(`${id}.`))
+      .map(operationContract);
     return { id, version, operations };
+  }
+  operationContract(packageId: string, name: string) {
+    if (!name.startsWith(`${packageId}.`)) return undefined;
+    const installed = this.#operations.get(name);
+    return installed && operationContract(installed);
   }
   validateBindings(definition: Definition, previous: OperationBindings = {}) {
     const operations = { ...definition.operations };
