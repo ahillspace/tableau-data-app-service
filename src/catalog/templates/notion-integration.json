@@ -1,0 +1,16 @@
+{
+  "id": "notion-integration",
+  "name": "Notion internal connection",
+  "description": "An internal Notion connection token using native Bearer authorization; explicitly share content with the connection and select its capabilities in Notion.",
+  "definition": {
+    "displayName": "Notion internal connection",
+    "ownership": "shared",
+    "apiHosts": ["https://api.notion.com/v1"],
+    "authentication": { "method": "static" },
+    "credentialPlacement": { "kind": "bearer" },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

@@ -23,6 +23,9 @@ These documents specify the current service contract.
 | [Claude API](anthropic.md) | Discover models, generate a Claude message and count input tokens. |
 | [OpenAI Responses API](openai.md) | Discover API models, run Codex-capable inference and inspect usage. |
 | [MuleSoft Anypoint Platform](mulesoft.md) | Find Exchange assets and inspect organization, environment and CloudHub inventory. |
+| [Salesforce Platform REST](salesforce.md) | Discover Salesforce objects, query records and apply individual record changes. |
+| [Airtable records and metadata](airtable.md) | Find bases and tables, page through records and submit bounded record changes. |
+| [Notion workspaces](notion.md) | Search shared content, query data sources and edit pages and blocks. |
 | [Operator console](console.md) | Optional two-tab UI, shared operator transport and failure states. |
 | [Metrics](metrics.md) | Minute counts, merged histograms, freshness, boundedness and loss semantics. |
 | [Routing](routing.md) | Native request forwarding, streaming and destination checks. |

@@ -1,0 +1,44 @@
+{
+  "id": "salesforce",
+  "name": "Salesforce Platform OAuth",
+  "description": "External Client App web server OAuth with PKCE for one explicit Salesforce My Domain tenant. Replace every tenant.invalid URL before saving.",
+  "definition": {
+    "displayName": "Salesforce Platform",
+    "ownership": "personal",
+    "apiHosts": ["https://tenant.invalid"],
+    "authentication": {
+      "method": "authorization_code",
+      "authorizationEndpoint": "https://tenant.invalid/services/oauth2/authorize",
+      "tokenEndpoint": "https://tenant.invalid/services/oauth2/token",
+      "clientAuthentication": { "method": "client_secret_post", "clientId": "YOUR_CONSUMER_KEY" },
+      "pkce": "S256",
+      "scopeParameter": { "name": "scope", "separator": " " },
+      "response": {
+        "format": "json",
+        "rules": {
+          "successStatuses": [200],
+          "rejectedGrant": [{ "path": ["error"], "equals": "invalid_grant" }]
+        },
+        "mapping": {
+          "accessToken": ["access_token"],
+          "refreshToken": ["refresh_token"],
+          "scope": ["scope"],
+          "scopeSeparator": " "
+        }
+      }
+    },
+    "credentialPlacement": { "kind": "bearer" },
+    "scopes": ["api", "refresh_token"],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false,
+    "revocation": {
+      "url": "https://tenant.invalid/services/oauth2/revoke",
+      "method": "POST",
+      "credential": "none",
+      "parameters": { "token": { "source": "accessToken" } },
+      "encoding": "form",
+      "response": { "successStatuses": [200] }
+    }
+  }
+}

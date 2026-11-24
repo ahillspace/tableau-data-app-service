@@ -32,6 +32,9 @@ The runtime connection definition is the source of authority after creation.
 | Claude API | [Messages, model discovery and input token counts](anthropic.md) |
 | OpenAI API | [Responses, Codex models and usage](openai.md) |
 | MuleSoft | [Exchange assets and Anypoint Platform inventory](mulesoft.md) |
+| Salesforce | [sObject metadata, SOQL and record changes](salesforce.md) |
+| Airtable | [Base metadata and record operations](airtable.md) |
+| Notion | [Data sources, pages and blocks](notion.md) |
 
 The [Slack capability index](slack-capabilities.md) lists native API facts and the operation bindings available to a Data App.
 

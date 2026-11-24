@@ -121,6 +121,27 @@
       "description": "Find Exchange assets and inspect organization, environment and CloudHub inventory."
     },
     {
+      "id": "salesforce",
+      "title": "Salesforce Platform REST",
+      "path": "docs/salesforce.md",
+      "kind": "Guide",
+      "description": "Discover Salesforce objects, query records and apply individual record changes."
+    },
+    {
+      "id": "airtable",
+      "title": "Airtable records and metadata",
+      "path": "docs/airtable.md",
+      "kind": "Guide",
+      "description": "Find bases and tables, page through records and submit bounded record changes."
+    },
+    {
+      "id": "notion",
+      "title": "Notion workspaces",
+      "path": "docs/notion.md",
+      "kind": "Guide",
+      "description": "Search shared content, query data sources and edit pages and blocks."
+    },
+    {
       "id": "routing",
       "title": "Routing",
       "path": "docs/routing.md",

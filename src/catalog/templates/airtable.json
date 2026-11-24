@@ -1,0 +1,16 @@
+{
+  "id": "airtable",
+  "name": "Airtable PAT",
+  "description": "Use a sealed personal access token restricted to the required Airtable scopes and bases.",
+  "definition": {
+    "displayName": "Airtable",
+    "ownership": "personal",
+    "apiHosts": ["https://api.airtable.com/v0"],
+    "authentication": { "method": "static" },
+    "credentialPlacement": { "kind": "bearer" },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

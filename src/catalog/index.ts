@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { definitionTemplateSchema, validateDefinition } from "../connections/validation.ts";
 import type { CatalogTemplate } from "../contracts/operator.ts";
+import airtable from "./templates/airtable.json" with { type: "json" };
 import anthropic from "./templates/anthropic.json" with { type: "json" };
 import apiKey from "./templates/api-key.json" with { type: "json" };
 import github from "./templates/github.json" with { type: "json" };
@@ -11,8 +12,10 @@ import linearApiKey from "./templates/linear-api-key.json" with { type: "json" }
 import linearOauth from "./templates/linear-oauth.json" with { type: "json" };
 import mulesoftExchange from "./templates/mulesoft-exchange.json" with { type: "json" };
 import mulesoftPlatform from "./templates/mulesoft-platform.json" with { type: "json" };
+import notionIntegration from "./templates/notion-integration.json" with { type: "json" };
 import oauth2 from "./templates/oauth2.json" with { type: "json" };
 import openai from "./templates/openai.json" with { type: "json" };
+import salesforce from "./templates/salesforce.json" with { type: "json" };
 import slackAudit from "./templates/slack-audit.json" with { type: "json" };
 import slackBot from "./templates/slack-bot.json" with { type: "json" };
 import slackScim from "./templates/slack-scim.json" with { type: "json" };
@@ -70,6 +73,9 @@ export const templates = loadCatalog([
   openai,
   mulesoftExchange,
   mulesoftPlatform,
+  salesforce,
+  airtable,
+  notionIntegration,
   googleServiceAccount,
   apiKey,
   oauth2,
