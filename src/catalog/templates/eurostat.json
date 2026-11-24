@@ -1,0 +1,16 @@
+{
+  "id": "eurostat",
+  "name": "Eurostat public statistics",
+  "description": "Search European statistical datasets, inspect dimensions and retrieve observations with publication-status flags.",
+  "definition": {
+    "displayName": "Eurostat",
+    "ownership": "shared",
+    "apiHosts": ["https://ec.europa.eu/eurostat/api/dissemination"],
+    "authentication": { "method": "none" },
+    "credentialPlacement": { "kind": "bearer" },
+    "audience": [],
+    "scopes": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

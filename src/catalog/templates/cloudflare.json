@@ -1,0 +1,16 @@
+{
+  "id": "cloudflare",
+  "name": "Cloudflare zone analytics",
+  "description": "A sealed scoped Cloudflare API token for zone discovery and GraphQL analytics, not a Global API Key or cloud storage credential.",
+  "definition": {
+    "displayName": "Cloudflare analytics",
+    "ownership": "shared",
+    "apiHosts": ["https://api.cloudflare.com/client/v4"],
+    "authentication": { "method": "static" },
+    "credentialPlacement": { "kind": "bearer" },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

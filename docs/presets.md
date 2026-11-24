@@ -88,6 +88,12 @@ The same commands work before the operator creates a connection definition.
 | Pinecone | [Vector indexes, namespaces, retrieval and upserts](pinecone.md) |
 | Qdrant | [Collections, point counts, vector queries, retrieval and upserts](qdrant.md) |
 | Trello | [Board, list, card and action reporting](trello.md) |
+| Eurostat | [European dataset discovery and statistical observations](eurostat.md) |
+| Harvest | [Time tracking and project reports](harvest.md) |
+| Xero | [Tenant-bound invoices and financial reports](xero.md) |
+| Cloudflare | [Zone discovery and HTTP traffic analytics](cloudflare.md) |
+| Fastly | [Services, historical traffic and real-time statistics](fastly.md) |
+| Metabase | [Collections, dashboards and saved-question results](metabase.md) |
 | Fivetran | [Connection metadata, schemas and sync history](fivetran.md) |
 | dbt Cloud | [Runs, artifacts, models and lineage](dbt-cloud.md) |
 | Box | [Files, folders, comments and metadata templates](box.md) |

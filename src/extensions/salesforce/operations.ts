@@ -2,14 +2,9 @@ import { z } from "zod";
 import { ServiceError } from "../../platform/errors.ts";
 import { readProviderJson, readProviderJsonBody } from "../http-json.ts";
 import { defineOperation, type ProviderContext, type ProviderPackage } from "../provider.ts";
+import { salesforceBulkOperations } from "./bulk.ts";
+import { salesforceOptions as options } from "./config.ts";
 
-const tenantOrigin = z
-  .string()
-  .regex(/^https:\/\/[a-z0-9][a-z0-9-]{0,62}\.(?:(?:sandbox|develop)\.)?my\.salesforce\.com$/);
-const options = z.strictObject({
-  tenantOrigin,
-  apiVersion: z.enum(["66.0", "67.0", "68.0"]).default("68.0"),
-});
 const empty = z.strictObject({});
 const objectName = z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,79}$/);
 const recordId = z.string().regex(/^(?:[A-Za-z0-9]{15}|[A-Za-z0-9]{18})$/);
@@ -149,6 +144,7 @@ export const salesforceProvider: ProviderPackage = {
   version: "1.0.0",
   apiMajor: 1,
   operations: [
+    ...salesforceBulkOperations,
     operation({
       name: "salesforce.versions.list",
       description: "List API versions published by the configured Salesforce tenant",

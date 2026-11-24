@@ -1,0 +1,16 @@
+{
+  "id": "metabase-api-key",
+  "name": "Metabase API key",
+  "description": "Static X-API-Key with permissions inherited from its assigned Metabase group. Replace tenant.invalid with one exact trusted /api base before credentials; named saved-card execution is separately allowlisted.",
+  "definition": {
+    "displayName": "Metabase API key",
+    "ownership": "personal",
+    "apiHosts": ["https://tenant.invalid/api"],
+    "authentication": { "method": "static" },
+    "credentialPlacement": { "kind": "header", "name": "X-API-Key" },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

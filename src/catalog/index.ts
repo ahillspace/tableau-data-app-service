@@ -20,6 +20,7 @@ import brevoApiKey from "./templates/brevo-api-key.json" with { type: "json" };
 import censusData from "./templates/census-data.json" with { type: "json" };
 import censusMetadata from "./templates/census-metadata.json" with { type: "json" };
 import clickhouse from "./templates/clickhouse.json" with { type: "json" };
+import cloudflare from "./templates/cloudflare.json" with { type: "json" };
 import confluenceCloud from "./templates/confluence-cloud.json" with { type: "json" };
 import confluenceCloudOauth from "./templates/confluence-cloud-oauth.json" with { type: "json" };
 import databricksOauth from "./templates/databricks-oauth.json" with { type: "json" };
@@ -32,6 +33,8 @@ import deeplPro from "./templates/deepl-pro.json" with { type: "json" };
 import dropbox from "./templates/dropbox.json" with { type: "json" };
 import elasticsearchApiKey from "./templates/elasticsearch-api-key.json" with { type: "json" };
 import elasticsearchBasic from "./templates/elasticsearch-basic.json" with { type: "json" };
+import eurostat from "./templates/eurostat.json" with { type: "json" };
+import fastly from "./templates/fastly.json" with { type: "json" };
 import fivetran from "./templates/fivetran.json" with { type: "json" };
 import fred from "./templates/fred.json" with { type: "json" };
 import gemini from "./templates/gemini.json" with { type: "json" };
@@ -46,6 +49,7 @@ import googleDrive from "./templates/google-drive.json" with { type: "json" };
 import googleServiceAccount from "./templates/google-service-account.json" with { type: "json" };
 import googleSheets from "./templates/google-sheets.json" with { type: "json" };
 import grafana from "./templates/grafana.json" with { type: "json" };
+import harvest from "./templates/harvest.json" with { type: "json" };
 import hubspotOauth from "./templates/hubspot-oauth.json" with { type: "json" };
 import hubspotPrivate from "./templates/hubspot-private.json" with { type: "json" };
 import intercom from "./templates/intercom.json" with { type: "json" };
@@ -58,6 +62,7 @@ import linearEvents from "./templates/linear-events.json" with { type: "json" };
 import linearOauth from "./templates/linear-oauth.json" with { type: "json" };
 import looker from "./templates/looker.json" with { type: "json" };
 import lookerOauth from "./templates/looker-oauth.json" with { type: "json" };
+import metabaseApiKey from "./templates/metabase-api-key.json" with { type: "json" };
 import microsoftGraph from "./templates/microsoft-graph.json" with { type: "json" };
 import mixpanelServiceAccount from "./templates/mixpanel-service-account.json" with {
   type: "json",
@@ -112,6 +117,7 @@ import trello from "./templates/trello.json" with { type: "json" };
 import twilioMessagingBasic from "./templates/twilio-messaging-basic.json" with { type: "json" };
 import usgs from "./templates/usgs.json" with { type: "json" };
 import worldbank from "./templates/worldbank.json" with { type: "json" };
+import xero from "./templates/xero.json" with { type: "json" };
 import zendeskOauth from "./templates/zendesk-oauth.json" with { type: "json" };
 import zendeskToken from "./templates/zendesk-token.json" with { type: "json" };
 
@@ -256,6 +262,12 @@ export const templates = loadCatalog([
   qdrant,
   trello,
   mulesoftMonitoring,
+  eurostat,
+  harvest,
+  xero,
+  cloudflare,
+  fastly,
+  metabaseApiKey,
   googleServiceAccount,
   apiKey,
   oauth2,

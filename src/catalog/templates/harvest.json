@@ -1,0 +1,16 @@
+{
+  "id": "harvest",
+  "name": "Harvest API v2 reporting",
+  "description": "A sealed Harvest personal access token for read-only reporting operations, with account selected by a public binding accountId header. Not a Harvest login password.",
+  "definition": {
+    "displayName": "Harvest",
+    "ownership": "personal",
+    "apiHosts": ["https://api.harvestapp.com/v2", "https://id.getharvest.com/api/v2"],
+    "authentication": { "method": "static" },
+    "credentialPlacement": { "kind": "bearer" },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

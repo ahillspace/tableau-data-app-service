@@ -172,3 +172,97 @@ See [Salesforce status/error responses](https://developer.salesforce.com/docs/pl
 A synthetic protocol test uses the real token-request and token-mapping functions to verify form client authentication, code verifier forwarding, refresh parameters, tenant endpoint selection, omitted expiry and refusal to adopt `instance_url` as credential routing state.
 It does not establish live consent, org policy, token expiry/refresh timing, object permissions or end-to-end deployed Salesforce access.
 No private Salesforce account, real credential or remote record mutation was used.
+
+## Bulk API 2.0 Query lifecycle
+
+Four additional operations extend the existing package for asynchronous read extraction through the same exact tenant and pinned API version.
+No ingest, record mutation, job deletion, parallel-download URL following or platform-event subscription is added.
+The shared tenant/version option schema now lives in `src/extensions/salesforce/config.ts`; ordinary REST behavior and templates remain unchanged.
+
+| Operation | Request under `/services/data/v{apiVersion}` | Contract |
+| --- | --- | --- |
+| `salesforce.bulk.query.create` | `POST /jobs/query` | Create one asynchronous query/queryAll job using COMMA CSV with LF line endings. |
+| `salesforce.bulk.query.get` | `GET /jobs/query/{jobId}` | Read current state, identity and selected counters. |
+| `salesforce.bulk.query.abort` | `PATCH /jobs/query/{jobId}` | Explicitly request state Aborted for a pending job. |
+| `salesforce.bulk.query.results` | `GET /jobs/query/{jobId}/results` | Read one bounded completed-job CSV result set with opaque locator paging. |
+
+The official [create reference](https://developer.salesforce.com/docs/platform/api-asynch/guide/query-create-job.html), [job information reference](https://developer.salesforce.com/docs/platform/api-asynch/guide/query-get-one-job.html), [abort reference](https://developer.salesforce.com/docs/platform/api-asynch/guide/query-abort-job.html), and [result reference](https://developer.salesforce.com/docs/platform/api-asynch/guide/query-get-job-results.html) define the routes, Bearer authentication and lifecycle.
+These resources are available from API version 47.0 onward; this package continues using its existing explicit supported-version options rather than a moving latest alias.
+The same tenant connection and normal Salesforce API/data permissions apply.
+A valid configuration does not establish Bulk entitlement, object/field visibility or access to another user's jobs.
+
+### Submit, persist identity, inspect status
+
+Call create with `{ "soql": "SELECT Id, Name FROM Account", "operation": "query" }`.
+The default query operation excludes deleted/archived rows.
+`queryAll` is explicit and can include merged/deleted records and archived Task/Event data under Salesforce's documented semantics.
+The request fixes contentType CSV, columnDelimiter COMMA and lineEnding LF so the named result reader has a clear data contract.
+No upload-complete step is required for a query job; successful creation normally returns UploadComplete and starts asynchronous processing.
+
+SOQL must begin with SELECT, but the helper is not a full SOQL parser or query planner.
+Salesforce rejects unsupported Bulk Query constructs, including GROUP BY, OFFSET, TYPEOF, aggregate functions such as COUNT(), compound fields/FIELDS(), and parent-to-child relationship queries, as documented in the create reference.
+Use individual address/geolocation components and supported child-to-parent relationships when appropriate.
+Creating a reporting job consumes provider resources and allocations even though it does not change business records.
+No job create or abort request is retried automatically.
+
+Persist the confirmed jobId, tenant and API version from the response before continuing.
+Then call get with that jobId until the returned state is terminal, using caller-managed bounded polling/backoff.
+The helper performs one request and does not run a hidden polling loop.
+The [job-state reference](https://developer.salesforce.com/docs/platform/api-asynch/guide/bulk-api-2-job-states.html) defines UploadComplete/InProgress as pending and JobComplete/Failed/Aborted as terminal.
+Named output maps them to pending, complete, failed and aborted respectively while retaining the projected native job record and actual HTTP status.
+Job metadata includes selected object/operation/date/version/format and processing counters when present; raw provider error messages and query-owner details are omitted.
+
+A create interrupted before a confirmed ID has an unknown outcome and can already have created a job.
+Do not blindly resubmit the query; inspect Salesforce's job inventory or UI before deciding whether another create is needed.
+If a valid job ID is present in an otherwise malformed successful create response, the result retains that confirmed ID for recovery.
+Subsequent failures always retain the supplied known job ID.
+The helper never turns a decoding/transport error into proof that no job exists.
+
+Abort sends exactly `{ "state": "Aborted" }` for an explicit job ID.
+The official API allows this only for UploadComplete/InProgress jobs, and requires the creator or Manage Data Integrations permission.
+A returned Aborted state confirms cancellation; another returned state remains visible instead of being reported as a successful abort.
+No business record is changed and no result/job deletion is requested.
+
+### Bounded CSV result sets
+
+Fetch results only after JobComplete, using the same tenant/API version that created the job; Salesforce returns HTTP 409 for a version mismatch.
+For example, pass `{ "jobId": "750000000000001AAA", "maxRecords": 1000 }` with your confirmed real job ID.
+The reader requests text/csv and identity transfer encoding, and supports the COMMA UTF-8 CSV dialect produced by named creates.
+Jobs created elsewhere with a different delimiter or unsupported encoding require a native reader with the correct format rather than guessing.
+The parser supports quoted commas, embedded line breaks, doubled quotes, LF/CRLF records and a UTF-8 BOM.
+It returns `columns` and ordered `rows` as arrays of text cells, preserving empty strings, decimal text, leading zeros and large numeric values without coercion into JSON numbers, dates or inferred nulls.
+Duplicate/empty headers, inconsistent row widths, malformed quoting and invalid UTF-8 fail explicitly.
+
+Each result call is bounded locally to maxRecords 1-10,000 (default 1,000), 8 MiB of CSV and 500 columns.
+These are helper bounds, not Salesforce's maximum extraction/file size.
+Reduce maxRecords when wide rows exceed the byte limit; oversized results are never silently truncated or reported as complete.
+A header-only CSV with zero records is preserved as empty rows.
+Returned row count must match Sforce-NumberOfRecords.
+
+Sforce-Locator is the sole continuation source.
+A provider value of the literal string null becomes JSON null and marks the last result set.
+Otherwise, copy the opaque locator into the next request with unchanged tenant, version, job and format.
+Do not guess/decode a locator or substitute a REST query-more URL.
+No result page is fetched automatically and no returned URL is followed or given credentials.
+A complete result-set response with a non-null locator is one page, not completion of the entire download.
+The official result reference documents that a locator is stable while the job exists and can be used to retrieve that same set again.
+This supports deliberate page recovery after a local read failure without creating another query job.
+
+### Outcomes, limits and verification
+
+Bulk operations use an explicit lifecycle envelope rather than the ordinary REST success/error wrapper.
+Outcome can be pending, complete, failed, aborted, error, unknown or rate-limited, with actual HTTP status when known, confirmed jobId when available, selected job/result evidence and a safe errorCode.
+HTTP 429 retains Retry-After whole seconds when present and does not replay.
+Other HTTP errors retain status and safe known Salesforce error codes; malformed/raw bodies never appear in public errors.
+Transport/decode failures preserve known identity with an unknown outcome and no row-success claim.
+Known Failed state uses BULK_JOB_FAILED without exposing arbitrary provider error text.
+
+The [Bulk limits reference](https://developer.salesforce.com/docs/platform/salesforce-app-limits-cheatsheet/guide/salesforce-app-limits-platform-bulkapi.html) documents query-job allocations, storage and result lifespan.
+At implementation time it lists 10,000 query jobs and 1 TB of generated query results per rolling 24 hours, with current remaining values available through the org limits API.
+Query results are available within seven days of completion; terminal jobs are eventually deleted according to provider retention.
+Download and persist needed results promptly rather than treating job IDs as durable data storage.
+The helper does not override provider quotas, fetch parallel-result manifests or claim support for pilot/beta job-result events.
+
+`test/salesforce-bulk.test.ts` adds a synthetic registered-template lifecycle, exact tenant/version wire checks, confirmed-ID recovery, explicit states, CSV quoting/null-text/decimal behavior, count/locator checks, final empty results, malformed/type/oversize failures, 404/429 and no replay.
+Together with the existing Salesforce suite, `node --test test/salesforce.test.ts test/salesforce-bulk.test.ts` passes fourteen tests.
+These are local contracts; no live org, credentials, Bulk job, SOQL execution, result data, abort or provider allocation was used.

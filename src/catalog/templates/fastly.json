@@ -1,0 +1,16 @@
+{
+  "id": "fastly",
+  "name": "Fastly service analytics",
+  "description": "A sealed read-only Fastly API token for service metadata, historical stats and the separately allowlisted real-time analytics origin.",
+  "definition": {
+    "displayName": "Fastly analytics",
+    "ownership": "shared",
+    "apiHosts": ["https://api.fastly.com", "https://rt.fastly.com"],
+    "authentication": { "method": "static" },
+    "credentialPlacement": { "kind": "header", "name": "Fastly-Key" },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

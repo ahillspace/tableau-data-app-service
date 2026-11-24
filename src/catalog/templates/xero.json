@@ -1,0 +1,62 @@
+{
+  "id": "xero",
+  "name": "Xero accounting reports OAuth",
+  "description": "Web-app OAuth for explicitly consented Xero organisations using granular balance-sheet and profit-and-loss read scopes.",
+  "definition": {
+    "displayName": "Xero",
+    "ownership": "personal",
+    "apiHosts": ["https://api.xero.com"],
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "authentication": {
+      "method": "authorization_code",
+      "authorizationEndpoint": "https://login.xero.com/identity/connect/authorize",
+      "tokenEndpoint": "https://identity.xero.com/connect/token",
+      "clientAuthentication": {
+        "method": "client_secret_basic",
+        "clientId": "YOUR_CLIENT_ID"
+      },
+      "pkce": "none",
+      "scopeParameter": {
+        "name": "scope",
+        "separator": " "
+      },
+      "response": {
+        "format": "json",
+        "rules": {
+          "successStatuses": [200],
+          "success": [
+            {
+              "path": ["refresh_token"],
+              "exists": true
+            },
+            {
+              "path": ["expires_in"],
+              "exists": true
+            }
+          ],
+          "rejectedGrant": [
+            {
+              "path": ["error"],
+              "equals": "invalid_grant"
+            }
+          ]
+        },
+        "mapping": {
+          "accessToken": ["access_token"],
+          "refreshToken": ["refresh_token"],
+          "expiresIn": ["expires_in"]
+        }
+      }
+    },
+    "scopes": [
+      "offline_access",
+      "accounting.reports.balancesheet.read",
+      "accounting.reports.profitandloss.read"
+    ],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

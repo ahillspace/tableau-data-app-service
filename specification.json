@@ -471,6 +471,48 @@
       "description": "Board, list, card and change reporting with board-bound reads."
     },
     {
+      "id": "eurostat",
+      "title": "Eurostat",
+      "path": "docs/eurostat.md",
+      "kind": "Guide",
+      "description": "European dataset discovery, dimension dictionaries and observations with publication flags."
+    },
+    {
+      "id": "harvest",
+      "title": "Harvest",
+      "path": "docs/harvest.md",
+      "kind": "Guide",
+      "description": "Time tracking, projects, clients and project time reports."
+    },
+    {
+      "id": "xero",
+      "title": "Xero",
+      "path": "docs/xero.md",
+      "kind": "Guide",
+      "description": "Tenant-bound invoices, accounting metadata and financial reports."
+    },
+    {
+      "id": "cloudflare",
+      "title": "Cloudflare",
+      "path": "docs/cloudflare.md",
+      "kind": "Guide",
+      "description": "Zone discovery and fixed-zone hourly HTTP analytics."
+    },
+    {
+      "id": "fastly",
+      "title": "Fastly",
+      "path": "docs/fastly.md",
+      "kind": "Guide",
+      "description": "Service inventory, historical traffic and real-time statistics."
+    },
+    {
+      "id": "metabase",
+      "title": "Metabase",
+      "path": "docs/metabase.md",
+      "kind": "Guide",
+      "description": "Collections, dashboards, saved questions and authorized query results."
+    },
+    {
       "id": "routing",
       "title": "Routing",
       "path": "docs/routing.md",

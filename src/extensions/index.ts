@@ -10,6 +10,7 @@ import { boxProvider } from "./box/operations.ts";
 import { brevoProvider } from "./brevo/operations.ts";
 import { censusProvider } from "./census/operations.ts";
 import { clickhouseProvider } from "./clickhouse/operations.ts";
+import { cloudflareProvider } from "./cloudflare/operations.ts";
 import { confluenceProvider } from "./confluence/operations.ts";
 import { databricksProvider } from "./databricks/operations.ts";
 import { datadogProvider } from "./datadog/operations.ts";
@@ -17,6 +18,8 @@ import { dbtcloudProvider } from "./dbt-cloud/operations.ts";
 import { deeplProvider } from "./deepl/operations.ts";
 import { dropboxProvider } from "./dropbox/operations.ts";
 import { elasticsearchProvider } from "./elasticsearch/operations.ts";
+import { eurostatProvider } from "./eurostat/operations.ts";
+import { fastlyProvider } from "./fastly/operations.ts";
 import { fivetranProvider } from "./fivetran/operations.ts";
 import { fredProvider } from "./fred/operations.ts";
 import { geminiProvider } from "./gemini/operations.ts";
@@ -24,11 +27,13 @@ import { githubProvider } from "./github/operations.ts";
 import { gitlabProvider } from "./gitlab/operations.ts";
 import { googleProvider } from "./google/operations.ts";
 import { grafanaProvider } from "./grafana/operations.ts";
+import { harvestProvider } from "./harvest/operations.ts";
 import { hubspotProvider } from "./hubspot/operations.ts";
 import { intercomProvider } from "./intercom/operations.ts";
 import { jiraProvider } from "./jira/operations.ts";
 import { linearProvider } from "./linear/operations.ts";
 import { lookerProvider } from "./looker/operations.ts";
+import { metabaseProvider } from "./metabase/operations.ts";
 import { microsoftgraphProvider } from "./microsoft-graph/operations.ts";
 import { mixpanelProvider } from "./mixpanel/operations.ts";
 import { mondayProvider } from "./monday/operations.ts";
@@ -55,12 +60,19 @@ import { trelloProvider } from "./trello/operations.ts";
 import { twilioProvider } from "./twilio/operations.ts";
 import { usgsProvider } from "./usgs/operations.ts";
 import { worldbankProvider } from "./worldbank/operations.ts";
+import { xeroProvider } from "./xero/operations.ts";
 import { zendeskProvider } from "./zendesk/operations.ts";
 
 /** Import trusted provider packages and Job handlers here to enable them for this deployment. */
 export function installedExtensions(): Extensions {
   return new Extensions({
     providerPackages: [
+      metabaseProvider,
+      fastlyProvider,
+      cloudflareProvider,
+      xeroProvider,
+      harvestProvider,
+      eurostatProvider,
       trelloProvider,
       qdrantProvider,
       pineconeProvider,
