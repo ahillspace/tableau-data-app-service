@@ -33,7 +33,7 @@ async function stream(t: TestContext, h: IntakeHarness, origin: string, id: stri
     headers: { "Tableau-Service-Authorization": `Bearer ${h.app.bearer}` },
     signal: abort.signal,
   });
-  assert.equal(response.status, 200, response.ok ? undefined : `${id}: ${await response.text()}`);
+  assert.equal(response.status, 200, response.ok ? id : `${id}: ${await response.text()}`);
   assert.match(response.headers.get("content-type") ?? "", /^text\/event-stream/);
   assert.ok(response.body);
   const reader = response.body.getReader();

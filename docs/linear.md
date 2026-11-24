@@ -127,3 +127,69 @@ The event carries the signed entity type, organization ID, action and selected r
 Linear's delivery header supplies the delivery ID.
 Descriptions, actor emails and previous field values stay out of the shipped projection.
 On reconnect, reconcile from the source to recover missed updates. [Linear webhooks](https://linear.app/developers/webhooks)
+
+## Extended issue and project reporting reads
+
+Twelve additional reads deepen the existing package without changing its credentials, OAuth flow or native GraphQL endpoint.
+They live in `src/extensions/linear/resources.ts` and share the existing GraphQL envelope/error implementation through `src/extensions/linear/graphql.ts`.
+The original operation IDs and public package export remain available.
+No new mutation is introduced by this section.
+
+| Operation | Typed selector | Selected reporting data |
+| --- | --- | --- |
+| `linear.issues.get` | `id` | Issue identity/status/dates, priority/estimate and compact project/milestone/cycle/team/assignee relationships. |
+| `linear.issues.history` | Issue `id`, cursor page | Recorded activity before/after IDs/values, label deltas and description/archive/trash indicators. |
+| `linear.comments.list` | Issue `id`, cursor page | Markdown comments, times, compact user and parent ID. |
+| `linear.comments.replies` | Comment `id`, cursor page | One page of thread children without recursive expansion. |
+| `linear.labels.list` | Optional `teamId`, archive flag, cursor page | Issue-label metadata and compact parent/team. |
+| `linear.issues.labels` | Issue `id`, cursor page | Current issue-label membership. |
+| `linear.states.get` | State `id` | Workflow state metadata, position/type and team. |
+| `linear.projects.get` | Project `id` | Project status, dates, description and native progress. |
+| `linear.projects.milestones` | Project `id`, cursor page | Milestone status, target date, ordering and progress. |
+| `linear.projects.issues` | Project `id`, cursor page | Project issue reporting fields and compact milestone relationship. |
+| `linear.cycles.get` | Cycle `id` | Cycle dates/state/progress and native count/scope history arrays. |
+| `linear.cycles.issues` | Cycle `id`, cursor page | Cycle issue reporting fields, priority and estimate. |
+
+Existing `linear.states.list`, `linear.cycles.list` and `linear.projects.list` remain the discovery paths for these direct/nested reads.
+For example, use a known issue ID with `{ "id": "issue-id", "first": 25 }` for `linear.issues.history`, then pass that nested connection's `pageInfo.endCursor` as `after` while `hasNextPage` is true.
+The same pattern applies independently to comments, replies, memberships, milestones and project/cycle issues.
+Each call fetches one nested connection, with first 1-100 (default 25), rather than expanding several unbounded nested lists in one request.
+Do not use the outer entity's ID or a different connection's cursor to continue a page.
+No helper follows a URL, fetches the next page automatically or claims full coverage from one page.
+
+The [GraphQL guide](https://linear.app/developers/graphql), [pagination guide](https://linear.app/developers/pagination), [filtering guide](https://linear.app/developers/filtering), and [official SDK fetching guide](https://linear.app/developers/sdk-fetching-and-modifying-data) establish the endpoint, variables and connection semantics.
+All 21 package GraphQL documents, including the twelve new documents, were validated locally against Linear's [published SDK schema at commit 2ca00918e3ae699a0aa1a6b07330b433397cd201](https://github.com/linear/linear/blob/2ca00918e3ae699a0aa1a6b07330b433397cd201/packages/sdk/src/schema.graphql).
+That was the current official master commit checked during implementation; it is recorded rather than implying that the provider schema is permanently frozen.
+No private workspace introspection or authenticated request was used for schema validation.
+
+History is recorded issue activity, not a full immutable audit trail or complete text revision store.
+Nullable before/after properties can mean no change, no prior value or a related record that is deleted or inaccessible.
+The selected ID fields preserve recorded state/assignee/project/cycle/team identifiers when a related resolver is null.
+`addedLabelIds` and `removedLabelIds` are changes from that history entry, not the current complete label set; use the separate membership page for current labels.
+`updatedDescription` reports an edit indicator and does not return prior description text.
+History title/actor names and comment/project text can contain sensitive organization data and are explicitly requested by these workflows.
+Compact users omit email addresses, and history does not recursively fetch all related resources or revisions.
+
+The label helper's optional team filter maps to `IssueLabelFilter.team.id.eq` through GraphQL variables.
+A team-only filter excludes workspace-only labels; omit it when the report needs labels across the token's visible workspace.
+`includeArchived` is explicit for label discovery and defaults false.
+Private team/project access, archived resources and organization permissions remain provider-controlled; an absent relationship or empty page is not proof that a resource does not exist.
+The label membership, history and comment calls do not implicitly widen the token's authority.
+
+Workflow state type and position retain Linear's native meanings; the helper does not assume one universal state pipeline across teams.
+Project/milestone progress is returned directly rather than recalculated from a partial issue list.
+Cycle history arrays retain their native order and values without inventing dates, merging unequal arrays or deriving a burn-down timeline without provider context.
+Timeless dates and timestamps remain their native JSON scalars.
+Multiple calls are not a shared snapshot, and issue updatedAt alone is not asserted to be a complete incremental watermark for comment/history/label changes.
+
+These reads preserve the existing `outcome`, `httpStatus`, `data` and safe `errors` envelope.
+Confirmed GraphQL data remains available with `outcome: partial` when an error accompanies it.
+No-data errors on HTTP 200 remain explicit error outcomes; HTTP 400 rate-limit envelopes retain their actual status and safe RATELIMITED code.
+Missing optional relationship data is not silently replaced, and no request is replayed automatically.
+The existing read access and native API key versus OAuth Bearer semantics apply; no additional scope or OAuth grant is invented.
+
+`test/linear-resources.test.ts` adds targeted synthetic coverage for history fields/cursors, label-filter variable mapping, comment partial results, safe no-data/HTTP400 errors and bounded inputs.
+The existing registry-driven tests also exercise every added operation's single POST, variables, exact GraphQL origin, safe error handling and credential behavior.
+Together `node --test test/linear.test.ts test/linear-resources.test.ts` passes 38 local tests.
+Offline official-schema validation supplements those synthetic contracts; neither proves live workspace visibility, token validity, history completeness or runtime performance.
+No live Linear action, credentials or data was used.
