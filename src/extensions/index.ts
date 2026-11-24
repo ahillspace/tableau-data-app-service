@@ -14,6 +14,8 @@ import { athenaProvider } from "./aws-athena/operations.ts";
 import { cloudWatchLogsProvider } from "./aws-cloudwatch-logs/operations.ts";
 import { costExplorerProvider } from "./aws-cost-explorer/operations.ts";
 import { dynamodbProvider } from "./aws-dynamodb/operations.ts";
+import { awsglueProvider } from "./aws-glue/operations.ts";
+import { awsredshiftdataProvider } from "./aws-redshift-data/operations.ts";
 import { azureBlobStorageProvider } from "./azure-blob-storage/operations.ts";
 import { azuredevopsProvider } from "./azure-devops/operations.ts";
 import { azureMonitorLogsProvider } from "./azure-monitor-logs/operations.ts";
@@ -23,6 +25,7 @@ import { bedrockProvider } from "./bedrock/operations.ts";
 import { bigcommerceProvider } from "./bigcommerce/operations.ts";
 import { bitbucketProvider } from "./bitbucket/operations.ts";
 import { blsProvider } from "./bls/operations.ts";
+import { boomiProvider } from "./boomi/operations.ts";
 import { boxProvider } from "./box/operations.ts";
 import { brevoProvider } from "./brevo/operations.ts";
 import { buildkiteProvider } from "./buildkite/operations.ts";
@@ -60,6 +63,7 @@ import { githubProvider } from "./github/operations.ts";
 import { gitlabProvider } from "./gitlab/operations.ts";
 import { googleProvider } from "./google/operations.ts";
 import { googleAdsProvider } from "./google-ads/operations.ts";
+import { googleCloudMonitoringProvider } from "./google-cloud-monitoring/operations.ts";
 import { googleCloudStorageProvider } from "./google-cloud-storage/operations.ts";
 import { googleWorkspaceReportsProvider } from "./google-workspace-reports/operations.ts";
 import { grafanaProvider } from "./grafana/operations.ts";
@@ -113,10 +117,13 @@ import { powerbiProvider } from "./powerbi/operations.ts";
 import { prometheusProvider } from "./prometheus/operations.ts";
 import { qdrantProvider } from "./qdrant/operations.ts";
 import { qlikCloudProvider } from "./qlik-cloud/operations.ts";
+import { qualtricsProvider } from "./qualtrics/operations.ts";
 import { quickBooksOnlineProvider } from "./quickbooks-online/operations.ts";
 import { recurlyProvider } from "./recurly/operations.ts";
 import { redashProvider } from "./redash/operations.ts";
 import { salesforceProvider } from "./salesforce/operations.ts";
+import { salesforceData360Provider } from "./salesforce-data360/operations.ts";
+import { salesforceMarketingCloudProvider } from "./salesforce-marketing-cloud/operations.ts";
 import { sanityProvider } from "./sanity/operations.ts";
 import { saps4hanaProvider } from "./sap-s4hana/operations.ts";
 import { searchConsoleProvider } from "./search-console/operations.ts";
@@ -132,6 +139,7 @@ import { snowflakeProvider } from "./snowflake/operations.ts";
 import { socrataProvider } from "./socrata/operations.ts";
 import { squareProvider } from "./square/operations.ts";
 import { stripeProvider } from "./stripe/operations.ts";
+import { surveymonkeyProvider } from "./surveymonkey/operations.ts";
 import { tableauProvider } from "./tableau/operations.ts";
 import { terraformProvider } from "./terraform/operations.ts";
 import { treasuryProvider } from "./treasury/operations.ts";
@@ -142,6 +150,7 @@ import { usaspendingProvider } from "./usaspending/operations.ts";
 import { usgsProvider } from "./usgs/operations.ts";
 import { webexProvider } from "./webex/operations.ts";
 import { woocommerceProvider } from "./woocommerce/operations.ts";
+import { workatoProvider } from "./workato/operations.ts";
 import { worldbankProvider } from "./worldbank/operations.ts";
 import { xeroProvider } from "./xero/operations.ts";
 import { youtubeProvider } from "./youtube/operations.ts";
@@ -152,6 +161,15 @@ import { zoomProvider } from "./zoom/operations.ts";
 export function installedExtensions(): Extensions {
   return new Extensions({
     providerPackages: [
+      surveymonkeyProvider,
+      qualtricsProvider,
+      boomiProvider,
+      salesforceMarketingCloudProvider,
+      salesforceData360Provider,
+      workatoProvider,
+      googleCloudMonitoringProvider,
+      awsredshiftdataProvider,
+      awsglueProvider,
       googleWorkspaceReportsProvider,
       microsoftPlannerProvider,
       microsoftTeamsProvider,

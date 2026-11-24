@@ -116,6 +116,20 @@ It sends the grant type, client ID and sealed client secret in an HTTPS POST que
 The API-only owner's email is discarded and business reads send the bearer in the Authorization header.
 [Marketo setup](marketo.md)
 
+Salesforce Marketing Cloud Engagement uses `sfmc-identity` on a shared client-credentials definition.
+The token request is JSON and carries the installed package's client ID, sealed client secret, numeric business unit MID and read scope.
+The definition binds the exact tenant authorization and REST hosts.
+An exchange must return that REST origin and a finite bearer lifetime before TDAS sends the business request.
+[Marketing Cloud access tokens](https://developer.salesforce.com/docs/marketing/marketing-cloud/guide/access-token-s2s.html)
+
+Salesforce Data 360 supports `dataCloudExchange: {salesforceOrigin}` on its shared Salesforce JWT bearer definition.
+TDAS signs the core JWT using the sealed consumer key, subject and RSA private key.
+It verifies the core org's returned instance URL, then exchanges its short-lived core access token at the fixed core org's `/services/a360/token` endpoint.
+The resulting Data 360 bearer and its expiry enter the normal sealed connection cache after the returned Data 360 instance matches the saved tenant.
+TDAS never derives a request destination from either token response.
+The combined exchange shares a single deadline and database connection lock.
+[Data Cloud Direct API authentication](https://developer.salesforce.com/docs/data/data-cloud-query-guide/references/data-cloud-query-api-reference/c360a-direct-api-connected-app.html)
+
 Domo's `domo-identity` format sends GET to the fixed Domo token endpoint with grant type and `data` scope in its query.
 The application secret travels only in HTTP Basic authentication.
 The sealed bearer is scoped to the Domo datasets API base and its reported lifetime.

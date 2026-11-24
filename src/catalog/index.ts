@@ -22,6 +22,8 @@ import awsAthena from "./templates/aws-athena.json" with { type: "json" };
 import awsCloudwatchLogs from "./templates/aws-cloudwatch-logs.json" with { type: "json" };
 import awsCostExplorer from "./templates/aws-cost-explorer.json" with { type: "json" };
 import awsDynamodb from "./templates/aws-dynamodb.json" with { type: "json" };
+import awsGlue from "./templates/aws-glue.json" with { type: "json" };
+import awsRedshiftData from "./templates/aws-redshift-data.json" with { type: "json" };
 import azureBlobStorage from "./templates/azure-blob-storage.json" with { type: "json" };
 import azureDevopsEvents from "./templates/azure-devops-events.json" with { type: "json" };
 import azureDevopsOauth from "./templates/azure-devops-oauth.json" with { type: "json" };
@@ -36,6 +38,7 @@ import bigcommerce from "./templates/bigcommerce.json" with { type: "json" };
 import bitbucketApiToken from "./templates/bitbucket-api-token.json" with { type: "json" };
 import bitbucketOauth from "./templates/bitbucket-oauth.json" with { type: "json" };
 import bls from "./templates/bls.json" with { type: "json" };
+import boomi from "./templates/boomi.json" with { type: "json" };
 import box from "./templates/box.json" with { type: "json" };
 import brevoApiKey from "./templates/brevo-api-key.json" with { type: "json" };
 import buildkite from "./templates/buildkite.json" with { type: "json" };
@@ -94,6 +97,12 @@ import googleAdsServiceAccount from "./templates/google-ads-service-account.json
 import googleAnalytics from "./templates/google-analytics.json" with { type: "json" };
 import googleBigquery from "./templates/google-bigquery.json" with { type: "json" };
 import googleCalendar from "./templates/google-calendar.json" with { type: "json" };
+import googleCloudMonitoringOauth from "./templates/google-cloud-monitoring-oauth.json" with {
+  type: "json",
+};
+import googleCloudMonitoringServiceAccount from "./templates/google-cloud-monitoring-service-account.json" with {
+  type: "json",
+};
 import googleCloudStorage from "./templates/google-cloud-storage.json" with { type: "json" };
 import googleDrive from "./templates/google-drive.json" with { type: "json" };
 import googleSearchConsole from "./templates/google-search-console.json" with { type: "json" };
@@ -199,6 +208,7 @@ import prometheusBasic from "./templates/prometheus-basic.json" with { type: "js
 import prometheusBearer from "./templates/prometheus-bearer.json" with { type: "json" };
 import qdrant from "./templates/qdrant.json" with { type: "json" };
 import qlikCloud from "./templates/qlik-cloud.json" with { type: "json" };
+import qualtrics from "./templates/qualtrics.json" with { type: "json" };
 import quickbooksOnline from "./templates/quickbooks-online.json" with { type: "json" };
 import quickbooksOnlineSandbox from "./templates/quickbooks-online-sandbox.json" with {
   type: "json",
@@ -208,6 +218,13 @@ import recurlyEu from "./templates/recurly-eu.json" with { type: "json" };
 import redashQueryKey from "./templates/redash-query-key.json" with { type: "json" };
 import redashUserKey from "./templates/redash-user-key.json" with { type: "json" };
 import salesforce from "./templates/salesforce.json" with { type: "json" };
+import salesforceData360 from "./templates/salesforce-data360.json" with { type: "json" };
+import salesforceData360Token from "./templates/salesforce-data360-token.json" with {
+  type: "json",
+};
+import salesforceMarketingCloud from "./templates/salesforce-marketing-cloud.json" with {
+  type: "json",
+};
 import sanityPublishedReadToken from "./templates/sanity-published-read-token.json" with {
   type: "json",
 };
@@ -249,6 +266,7 @@ import supabasePublishableKey from "./templates/supabase-publishable-key.json" w
 };
 import supabaseSecretKey from "./templates/supabase-secret-key.json" with { type: "json" };
 import supabaseUserJwt from "./templates/supabase-user-jwt.json" with { type: "json" };
+import surveymonkey from "./templates/surveymonkey.json" with { type: "json" };
 import tableau from "./templates/tableau.json" with { type: "json" };
 import terraformEnterpriseToken from "./templates/terraform-enterprise-token.json" with {
   type: "json",
@@ -262,6 +280,7 @@ import usaspending from "./templates/usaspending.json" with { type: "json" };
 import usgs from "./templates/usgs.json" with { type: "json" };
 import webexOauth from "./templates/webex-oauth.json" with { type: "json" };
 import woocommerce from "./templates/woocommerce.json" with { type: "json" };
+import workato from "./templates/workato.json" with { type: "json" };
 import worldbank from "./templates/worldbank.json" with { type: "json" };
 import xero from "./templates/xero.json" with { type: "json" };
 import youtubeOauth from "./templates/youtube-oauth.json" with { type: "json" };
@@ -540,6 +559,17 @@ export const templates = loadCatalog([
   microsoftTeamsDelivery,
   microsoftPlanner,
   googleWorkspaceReports,
+  awsGlue,
+  awsRedshiftData,
+  googleCloudMonitoringServiceAccount,
+  googleCloudMonitoringOauth,
+  workato,
+  salesforceData360,
+  salesforceData360Token,
+  salesforceMarketingCloud,
+  boomi,
+  qualtrics,
+  surveymonkey,
   googleServiceAccount,
   apiKey,
   oauth2,

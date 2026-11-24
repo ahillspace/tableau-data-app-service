@@ -84,6 +84,11 @@ It signs bodyless object GET/HEAD, ListObjectsV2 and HeadBucket with the S3 cano
 Configure an IAM policy for the intended bucket and prefixes before granting native access.
 [Amazon S3 setup and report examples](amazon-s3.md)
 
+For a Marketing Cloud Engagement connection, save the package client secret through the definition secret form and explicitly choose a business unit MID.
+For the Data 360 JWT grant, save the consumer key, subject and private key through the shared JWT credential form.
+Both check the token response against the operator-approved business endpoint.
+[Salesforce connection protocols](provider-protocol.md)
+
 Within a transaction, rotation increments the authoritative secret/credential generation and installation revision, invalidates derived tokens and prevents an older exchange from committing.
 Every checkout rechecks authoritative generations before reusing a derived token, even if the definition cache has not refreshed yet.
 Keep protocol-derived tokens sealed in the owner connection; a connection row lock coordinates exchange/refresh across replicas.

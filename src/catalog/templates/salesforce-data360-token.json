@@ -1,0 +1,20 @@
+{
+  "id": "salesforce-data360-token",
+  "name": "Salesforce Data 360 preissued token reporting",
+  "description": "Explicit imported Data 360 Direct API bearer token for one exact provisioned c360a tenant; no automatic renewal and no Salesforce core token reuse.",
+  "definition": {
+    "displayName": "Salesforce Data 360 preissued token reporting",
+    "ownership": "shared",
+    "apiHosts": ["https://replace-tenant.c360a.salesforce.com"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

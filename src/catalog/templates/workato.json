@@ -1,0 +1,20 @@
+{
+  "id": "workato",
+  "name": "Workato recipe and job reporting (US)",
+  "description": "Scoped Workato API client Bearer token, fixed documented data-center base and recipe-only reporting subtree.",
+  "definition": {
+    "ownership": "shared",
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false,
+    "apiHosts": ["https://app.workato.com/api/recipes"],
+    "displayName": "Workato recipe and job reporting (US)",
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    }
+  }
+}

@@ -1,0 +1,43 @@
+{
+  "id": "salesforce-marketing-cloud",
+  "name": "Salesforce Marketing Cloud Engagement reports",
+  "description": "Installed Package server-to-server client bound to one MID and exact matching Marketing Cloud auth/REST tenant origins; data_extensions_read only.",
+  "definition": {
+    "displayName": "Salesforce Marketing Cloud Engagement reports",
+    "ownership": "shared",
+    "apiHosts": ["https://replace-subdomain.rest.marketingcloudapis.com"],
+    "authentication": {
+      "method": "client_credentials",
+      "tokenEndpoint": "https://replace-subdomain.auth.marketingcloudapis.com/v2/token",
+      "clientAuthentication": {
+        "method": "client_secret_post",
+        "clientId": "YOUR_CLIENT_ID"
+      },
+      "scopeParameter": {
+        "name": "scope",
+        "separator": " "
+      },
+      "response": {
+        "format": "json",
+        "rules": {
+          "successStatuses": [200]
+        },
+        "mapping": {
+          "accessToken": ["access_token"],
+          "expiresIn": ["expires_in"]
+        }
+      },
+      "tokenRequestFormat": "sfmc-identity",
+      "tokenParameters": {
+        "account_id": "123456789"
+      }
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": ["data_extensions_read"],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

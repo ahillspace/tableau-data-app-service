@@ -99,7 +99,7 @@ export type Authentication =
     }
   | {
       method: "client_credentials";
-      tokenRequestFormat?: "form" | "marketo-identity" | "domo-identity";
+      tokenRequestFormat?: "form" | "marketo-identity" | "domo-identity" | "sfmc-identity";
       tokenEndpoint: string;
       clientAuthentication: ClientAuthentication;
       scopeParameter: ScopeParameter;
@@ -108,6 +108,7 @@ export type Authentication =
     }
   | {
       method: "jwt_bearer";
+      dataCloudExchange?: { salesforceOrigin: string };
       tokenEndpoint: string;
       clientAuthentication: ClientAuthentication;
       jwt: JwtClaims;

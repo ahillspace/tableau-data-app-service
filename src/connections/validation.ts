@@ -9,6 +9,7 @@ import { operationName } from "../extensions/provider.ts";
 import type { FieldError } from "../platform/errors.ts";
 import { fieldErrors } from "../platform/validation.ts";
 import { normalizeApiHost } from "./hosts.ts";
+import { validateSalesforceIdentity } from "./salesforce-identity.ts";
 import type { ConnectionDefinition, Definition, DefinitionWrite } from "./types.ts";
 
 export { normalizeApiHost } from "./hosts.ts";
@@ -147,7 +148,9 @@ const authentication = z
     }),
     z.strictObject({
       method: z.literal("client_credentials"),
-      tokenRequestFormat: z.enum(["form", "marketo-identity", "domo-identity"]).optional(),
+      tokenRequestFormat: z
+        .enum(["form", "marketo-identity", "domo-identity", "sfmc-identity"])
+        .optional(),
       tokenEndpoint: https,
       clientAuthentication,
       scopeParameter,
@@ -156,6 +159,7 @@ const authentication = z
     }),
     z.strictObject({
       method: z.literal("jwt_bearer"),
+      dataCloudExchange: z.strictObject({ salesforceOrigin: text }).optional(),
       tokenEndpoint: https,
       clientAuthentication,
       jwt,
@@ -569,6 +573,7 @@ const definitionSchema = z.strictObject({
     .optional(),
 });
 /** Catalog defaults use the same field schemas; incomplete top-level setup stays editable. */
+export type ParsedDefinition = z.output<typeof definitionSchema>;
 export const definitionTemplateSchema = definitionSchema.omit({ operations: true }).partial();
 export const IN_PLACE_FIELDS = new Set([
   "displayName",
@@ -603,6 +608,7 @@ export function validateDefinition(
       if (!context.siteIds.has(id)) errors.push({ path: `audience.${i}`, rule: "trusted-site" });
     });
     const d = parsed.data;
+    validateSalesforceIdentity(d, errors);
     if (d.authentication.method === "client_credentials" && d.ownership !== "shared")
       errors.push({ path: "ownership", rule: "client-credentials-shared-only" });
     if (

@@ -1122,6 +1122,69 @@
       "description": "Read fixed customer usage metrics and projected application audit activity."
     },
     {
+      "id": "aws-glue",
+      "title": "AWS Glue Data Catalog",
+      "path": "docs/aws-glue.md",
+      "kind": "Guide",
+      "description": "Read catalog, column, job-run and data-quality metadata for bound AWS resources."
+    },
+    {
+      "id": "aws-redshift-data",
+      "title": "Amazon Redshift Data API",
+      "path": "docs/aws-redshift-data.md",
+      "kind": "Guide",
+      "description": "Read schemas and approved statement results with explicit warehouse and statement identities."
+    },
+    {
+      "id": "google-cloud-monitoring",
+      "title": "Google Cloud Monitoring",
+      "path": "docs/google-cloud-monitoring.md",
+      "kind": "Guide",
+      "description": "Read metric descriptions and bounded time series with native value types and explicit aggregation."
+    },
+    {
+      "id": "workato",
+      "title": "Workato",
+      "path": "docs/workato.md",
+      "kind": "Guide",
+      "description": "Inspect recipes and projected job status and counts in a fixed region."
+    },
+    {
+      "id": "salesforce-data360",
+      "title": "Salesforce Data 360",
+      "path": "docs/salesforce-data360.md",
+      "kind": "Guide",
+      "description": "Read Data 360 entities and bounded reports using a verified tenant token exchange."
+    },
+    {
+      "id": "salesforce-marketing-cloud",
+      "title": "Marketing Cloud Engagement",
+      "path": "docs/salesforce-marketing-cloud.md",
+      "kind": "Guide",
+      "description": "Read selected data extension metadata and rows in a configured business unit."
+    },
+    {
+      "id": "boomi",
+      "title": "Boomi",
+      "path": "docs/boomi.md",
+      "kind": "Guide",
+      "description": "Inspect integration process and execution metadata under an approved Boomi account."
+    },
+    {
+      "id": "qualtrics",
+      "title": "Qualtrics",
+      "path": "docs/qualtrics.md",
+      "kind": "Guide",
+      "description": "Read metadata and allowlisted coded responses for a fixed survey."
+    },
+    {
+      "id": "surveymonkey",
+      "title": "SurveyMonkey",
+      "path": "docs/surveymonkey.md",
+      "kind": "Guide",
+      "description": "Read survey question metadata and aggregate closed-choice responses within a page."
+    },
+    {
       "id": "routing",
       "title": "Routing",
       "path": "docs/routing.md",

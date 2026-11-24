@@ -172,6 +172,15 @@ The same commands work before the operator creates a connection definition.
 | Microsoft Teams | [Team channels, messages and report delivery](microsoft-teams.md) |
 | Microsoft Planner | [Plan and task progress](microsoft-planner.md) |
 | Google Workspace Reports | [Organization usage and activity](google-workspace-reports.md) |
+| AWS Glue | [Catalog and job metadata](aws-glue.md) |
+| Amazon Redshift Data API | [Schemas and approved query results](aws-redshift-data.md) |
+| Google Cloud Monitoring | [Metric metadata and time series](google-cloud-monitoring.md) |
+| Workato | [Recipe and job reporting](workato.md) |
+| Salesforce Data 360 | [Metadata and bounded query reports](salesforce-data360.md) |
+| Marketing Cloud Engagement | [Data extensions and business unit grants](salesforce-marketing-cloud.md) |
+| Boomi | [Integration and execution reporting](boomi.md) |
+| Qualtrics | [Survey metadata and coded responses](qualtrics.md) |
+| SurveyMonkey | [Survey and choice summaries](surveymonkey.md) |
 | Domo | [Dataset schemas and CSV reports](domo.md) |
 | ArcGIS Feature Services | [Layers, attributes and statistics](arcgis-features.md) |
 | OGC API Features | [Collection and feature reporting](ogc-features.md) |

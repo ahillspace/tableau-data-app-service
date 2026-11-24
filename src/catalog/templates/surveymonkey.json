@@ -1,0 +1,20 @@
+{
+  "id": "surveymonkey",
+  "name": "Surveymonkey survey reporting",
+  "description": "Read-only survey reporting using a sealed preissued API credential. Configure fixed approved survey/questions and replace any reserved .invalid API host.",
+  "definition": {
+    "displayName": "Surveymonkey",
+    "ownership": "shared",
+    "apiHosts": ["https://api.surveymonkey.com/v3"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "id": "qualtrics",
+  "name": "Qualtrics survey reporting",
+  "description": "Read-only survey reporting using a sealed preissued API credential. Configure fixed approved survey/questions and replace any reserved .invalid API host.",
+  "definition": {
+    "displayName": "Qualtrics",
+    "ownership": "shared",
+    "apiHosts": ["https://tenant.invalid/API/v3"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "header",
+      "name": "X-API-TOKEN"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

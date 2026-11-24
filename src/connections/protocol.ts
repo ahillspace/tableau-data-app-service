@@ -8,6 +8,12 @@ import type { Outbound } from "../platform/outbound.ts";
 import { fieldErrors } from "../platform/validation.ts";
 import type { Account } from "./extensions.ts";
 import { webhookPath } from "./placement.ts";
+import {
+  marketingCloudToken,
+  returnedOrigin,
+  salesforceCloudToken,
+  salesforceCoreToken,
+} from "./salesforce-identity.ts";
 import { firstText, matches, select } from "./selectors.ts";
 import { leaseFor } from "./store.ts";
 import type {
@@ -339,7 +345,9 @@ export async function tokenRequest(
     ...(refresh && auth.method === "authorization_code" ? auth.refreshParameters : {}),
     ...parameters,
   });
-  const jsonRequest = auth.method === "authorization_code" && auth.tokenRequestFormat === "json";
+  const sfmc = auth.method === "client_credentials" && auth.tokenRequestFormat === "sfmc-identity";
+  const jsonRequest =
+    sfmc || (auth.method === "authorization_code" && auth.tokenRequestFormat === "json");
   const headers: [string, string][] = [
     [
       "content-type",
@@ -388,14 +396,19 @@ export async function tokenRequest(
   const queryGrant = format === "domo-identity" || format === "marketo-identity";
   const url = new URL(endpoint);
   if (queryGrant) url.search = body.toString();
+  let encoded: string | null = null;
+  if (!queryGrant) {
+    if (sfmc)
+      encoded = JSON.stringify({
+        ...Object.fromEntries(body),
+        account_id: Number(body.get("account_id")),
+      });
+    else encoded = jsonRequest ? JSON.stringify(Object.fromEntries(body)) : body.toString();
+  }
   const response = await outbound.request(url, {
     method: format === "domo-identity" ? "GET" : "POST",
     headers: queryGrant ? headers.filter(([key]) => key !== "content-type") : headers,
-    body: queryGrant
-      ? null
-      : jsonRequest
-        ? JSON.stringify(Object.fromEntries(body))
-        : body.toString(),
+    body: encoded,
     signal,
     privateHosts: definition.privateHosts,
   });
@@ -404,6 +417,51 @@ export async function tokenRequest(
       ? (auth.refreshResponse ?? auth.response)
       : auth.response;
   const result = await readProtocolBody(response.body, config.format);
+  if (sfmc && response.status === 200) {
+    const token = marketingCloudToken.safeParse(result);
+    if (
+      !token.success ||
+      !returnedOrigin(token.data.rest_instance_url, new URL(definition.apiHosts[0]!).origin)
+    )
+      return { status: response.status, body: null };
+    return {
+      status: response.status,
+      body: { access_token: token.data.access_token, expires_in: token.data.expires_in },
+    };
+  }
+  if (auth.method === "jwt_bearer" && auth.dataCloudExchange && response.status === 200) {
+    const grant = salesforceCoreToken.safeParse(result);
+    const core = auth.dataCloudExchange.salesforceOrigin;
+    if (!grant.success || !returnedOrigin(grant.data.instance_url, core))
+      return { status: 200, body: null };
+    // The core bearer lives only for this exchange. Never send it to the Data 360 resource origin.
+    const exchanged = await outbound.request(new URL("/services/a360/token", core), {
+      method: "POST",
+      headers: [
+        ["content-type", "application/x-www-form-urlencoded;charset=UTF-8"],
+        ["accept", "application/json"],
+      ],
+      body: new URLSearchParams({
+        grant_type: "urn:salesforce:grant-type:external:cdp",
+        subject_token: grant.data.access_token,
+        subject_token_type: "urn:ietf:params:oauth:token-type:access_token",
+      }).toString(),
+      signal,
+      privateHosts: false,
+    });
+    const exchangeBody = await readProtocolBody(exchanged.body, "json");
+    if (exchanged.status !== 200) return { status: exchanged.status, body: exchangeBody };
+    const token = salesforceCloudToken.safeParse(exchangeBody);
+    if (
+      !token.success ||
+      !returnedOrigin(token.data.instance_url, new URL(definition.apiHosts[0]!).origin)
+    )
+      return { status: 200, body: null };
+    return {
+      status: 200,
+      body: { access_token: token.data.access_token, expires_in: token.data.expires_in },
+    };
+  }
   if (queryGrant && response.status === 200) {
     const token = z
       .object({

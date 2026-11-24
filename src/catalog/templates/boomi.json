@@ -1,0 +1,20 @@
+{
+  "id": "boomi",
+  "name": "Boomi process and execution reporting (US)",
+  "description": "Account-bound Boomi API token in sealed Basic BOOMI_TOKEN username credentials; read query operations only.",
+  "definition": {
+    "displayName": "Boomi process and execution reporting (US)",
+    "ownership": "shared",
+    "apiHosts": ["https://api.boomi.com/api/rest/v1"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "basic"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

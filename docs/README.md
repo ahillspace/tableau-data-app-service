@@ -166,6 +166,15 @@ These documents specify the current service contract.
 | [Microsoft Teams](microsoft-teams.md) | Read bound team channels and deliver plain-text reports through a delegated connection. |
 | [Microsoft Planner](microsoft-planner.md) | Read plan, task and bucket metadata and report progress with page coverage. |
 | [Google Workspace reports](google-workspace-reports.md) | Read fixed customer usage metrics and projected application audit activity. |
+| [AWS Glue Data Catalog](aws-glue.md) | Read catalog, column, job-run and data-quality metadata for bound AWS resources. |
+| [Amazon Redshift Data API](aws-redshift-data.md) | Read schemas and approved statement results with explicit warehouse and statement identities. |
+| [Google Cloud Monitoring](google-cloud-monitoring.md) | Read metric descriptions and bounded time series with native value types and explicit aggregation. |
+| [Workato](workato.md) | Inspect recipes and projected job status and counts in a fixed region. |
+| [Salesforce Data 360](salesforce-data360.md) | Read Data 360 entities and bounded reports using a verified tenant token exchange. |
+| [Marketing Cloud Engagement](salesforce-marketing-cloud.md) | Read selected data extension metadata and rows in a configured business unit. |
+| [Boomi](boomi.md) | Inspect integration process and execution metadata under an approved Boomi account. |
+| [Qualtrics](qualtrics.md) | Read metadata and allowlisted coded responses for a fixed survey. |
+| [SurveyMonkey](surveymonkey.md) | Read survey question metadata and aggregate closed-choice responses within a page. |
 | [Operator console](console.md) | Optional two-tab UI, shared operator transport and failure states. |
 | [Metrics](metrics.md) | Minute counts, merged histograms, freshness, boundedness and loss semantics. |
 | [Routing](routing.md) | Native request forwarding, streaming and destination checks. |

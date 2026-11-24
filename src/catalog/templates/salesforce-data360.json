@@ -1,0 +1,48 @@
+{
+  "id": "salesforce-data360",
+  "name": "Salesforce Data 360 renewable JWT reporting",
+  "description": "Dedicated preauthorized integration-user JWT exchange to Salesforce core, then a separate pinned-origin Data 360 token exchange.",
+  "definition": {
+    "displayName": "Salesforce Data 360 renewable JWT reporting",
+    "ownership": "shared",
+    "apiHosts": ["https://replace-tenant.c360a.salesforce.com"],
+    "authentication": {
+      "method": "jwt_bearer",
+      "tokenEndpoint": "https://replace-tenant.my.salesforce.com/services/oauth2/token",
+      "clientAuthentication": {
+        "method": "none"
+      },
+      "jwt": {
+        "algorithm": "RS256",
+        "issuer": {
+          "credential": "issuer"
+        },
+        "subject": {
+          "credential": "subject"
+        },
+        "audience": "https://replace-tenant.my.salesforce.com",
+        "ttlSeconds": 180
+      },
+      "dataCloudExchange": {
+        "salesforceOrigin": "https://replace-tenant.my.salesforce.com"
+      },
+      "response": {
+        "format": "json",
+        "rules": {
+          "successStatuses": [200]
+        },
+        "mapping": {
+          "accessToken": ["access_token"],
+          "expiresIn": ["expires_in"]
+        }
+      }
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

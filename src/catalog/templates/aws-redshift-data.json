@@ -1,0 +1,22 @@
+{
+  "id": "aws-redshift-data",
+  "name": "Amazon Redshift Data API reporting",
+  "description": "Fixed-region read-only reporting with sealed AWS SigV4 credentials and optional STS session token. Configure fixed resource bindings separately.",
+  "definition": {
+    "displayName": "Amazon Redshift Data API",
+    "ownership": "shared",
+    "apiHosts": ["https://redshift-data.us-east-1.amazonaws.com"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "aws-sigv4",
+      "service": "redshift-data",
+      "region": "us-east-1"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}
