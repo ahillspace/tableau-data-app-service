@@ -2,7 +2,7 @@
 
 The `jira-cloud` template connects an Atlassian account with a scoped API token.
 Use `jira-cloud-oauth` to let each viewer authorize an Atlassian integration in their browser.
-The `jira` provider package adds nine named operations for project discovery, field inspection, enhanced JQL search, issue creation and comments.
+The `jira` provider package adds 19 named operations for project discovery, JQL search, issue changes, comments, worklogs and Jira Software reporting.
 Each invocation makes one upstream request and returns one response page or object.
 Native routing remains available for other Jira endpoints and payload shapes.
 

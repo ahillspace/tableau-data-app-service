@@ -1,6 +1,7 @@
 import { createPrivateKey, type KeyObject, randomUUID, sign } from "node:crypto";
 import { validateHeaderValue } from "node:http";
 import type { Readable } from "node:stream";
+import { z } from "zod";
 import { requiresCredentialPair } from "../contracts/operator.ts";
 import { invalid, ServiceError } from "../platform/errors.ts";
 import type { Outbound } from "../platform/outbound.ts";
@@ -12,6 +13,7 @@ import { leaseFor } from "./store.ts";
 import type {
   ConnectionDefinition,
   CredentialInput,
+  ExchangeJwtClaims,
   JwtClaims,
   ProtocolRequest,
   ResponseRules,
@@ -103,7 +105,11 @@ export function normalizeCredential(
       /[\r\n\0]/.test(input.value)
     )
       throw invalid([{ path: "credential.value", rule: "header-safe" }]);
-  } else if (method === "jwt_bearer" || method === "signed_jwt_direct") {
+  } else if (
+    method === "jwt_bearer" ||
+    method === "signed_jwt_exchange" ||
+    method === "signed_jwt_direct"
+  ) {
     if (input.kind !== "jwt") throw invalid([{ path: "credential.kind", rule: "jwt" }]);
     signingKey(input.privateKey, definition.authentication.jwt.algorithm);
     const subject = definition.authentication.jwt.subject;
@@ -114,7 +120,7 @@ export function normalizeCredential(
 }
 
 export function createJwt(
-  config: JwtClaims,
+  config: JwtClaims | ExchangeJwtClaims,
   privateKey: string,
   credential: Extract<CredentialInput, { kind: "jwt" }> | undefined,
   scopes: string[],
@@ -130,7 +136,11 @@ export function createJwt(
     subject = field(config.subject),
     keyId = field(config.keyId);
   const audience = typeof config.audience === "string" ? config.audience : selectedOrigin;
-  if (!issuer || !audience || (config.subject !== undefined && !subject))
+  if (
+    !issuer ||
+    (config.audience !== undefined && !audience) ||
+    (config.subject !== undefined && !subject)
+  )
     throw new ServiceError(409, "credential-incomplete", "JWT claims need credential metadata", {
       upstream: "not-sent",
     });
@@ -139,8 +149,8 @@ export function createJwt(
   const payload = {
     iss: issuer,
     ...(subject ? { sub: subject } : {}),
-    aud: audience,
-    iat,
+    ...(audience ? { aud: audience } : {}),
+    iat: iat - ("backdateSeconds" in config ? (config.backdateSeconds ?? 0) : 0),
     exp: iat + config.ttlSeconds,
     ...(config.scope ? { scope: scopes.join(config.scope.separator) } : {}),
     ...(clientAssertion ? { jti: randomUUID() } : {}),
@@ -229,7 +239,18 @@ export function readTokens(
     return { kind: "error", definitive: false, rejectsGrant: false };
   const expiry = m.expiresIn ? select(body, m.expiresIn) : undefined;
   const seconds = typeof expiry === "string" || typeof expiry === "number" ? Number(expiry) : NaN;
-  const expiresAt = now.getTime() + seconds * 1000;
+  let expiresAt = now.getTime() + seconds * 1000;
+  if (m.expiresAt) {
+    const absolute = select(body, m.expiresAt);
+    if (
+      !z.iso.datetime({ offset: true }).safeParse(absolute).success ||
+      typeof absolute !== "string"
+    )
+      return { kind: "error", definitive: false, rejectsGrant: false };
+    expiresAt = Date.parse(absolute);
+    if (!Number.isFinite(expiresAt) || expiresAt <= now.getTime())
+      return { kind: "error", definitive: false, rejectsGrant: false };
+  }
   if (
     expiry !== undefined &&
     (!Number.isFinite(seconds) ||
@@ -245,7 +266,9 @@ export function readTokens(
     credential: {
       accessToken,
       ...(typeof refresh === "string" ? { refreshToken: refresh } : {}),
-      ...(expiry !== undefined ? { expiresAt: new Date(expiresAt).toISOString() } : {}),
+      ...(expiry !== undefined || m.expiresAt
+        ? { expiresAt: new Date(expiresAt).toISOString() }
+        : {}),
     },
     account: account ? { id: account, name: firstText(body, m.accountName) ?? null } : null,
     scopes:
@@ -272,6 +295,26 @@ export async function tokenRequest(
     refresh && auth.method === "authorization_code"
       ? (auth.refreshEndpoint ?? auth.tokenEndpoint)
       : auth.tokenEndpoint;
+  if (auth.method === "signed_jwt_exchange") {
+    if (!parameters.assertion || refresh)
+      throw new ServiceError(
+        409,
+        "credential-incomplete",
+        "A signed exchange assertion is required",
+        { upstream: "not-sent" },
+      );
+    const response = await outbound.request(new URL(endpoint), {
+      method: "POST",
+      headers: [
+        ["accept", "application/json"],
+        ["user-agent", "Tableau-Data-App-Service"],
+        ["authorization", "Bearer " + parameters.assertion],
+      ],
+      signal,
+      privateHosts: definition.privateHosts,
+    });
+    return { status: response.status, body: await readBody(response.body, auth.response.format) };
+  }
   const body = new URLSearchParams({
     ...auth.tokenParameters,
     ...(refresh && auth.method === "authorization_code" ? auth.refreshParameters : {}),

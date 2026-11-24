@@ -302,7 +302,7 @@ export class Providers {
     const renderMethod = () => {
       const a = auth;
       element("methodFields").innerHTML =
-        `<div class="fields">${"authorizationEndpoint" in a ? field("Authorization endpoint", "authorizationEndpoint", a.authorizationEndpoint, "url", true) : ""}${"tokenEndpoint" in a ? field("Token endpoint", "tokenEndpoint", a.tokenEndpoint, "url", true) : ""}${"refreshEndpoint" in a || a.method === "authorization_code" ? field("Refresh endpoint (optional)", "refreshEndpoint", "refreshEndpoint" in a ? a.refreshEndpoint : "", "url", true) : ""}${"clientAuthentication" in a ? `${field("Client ID", "clientId", a.clientAuthentication.clientId ?? "")}<label class="field">Client authentication<select name="clientAuth">${["none", "client_secret_basic", "client_secret_post", "private_key_jwt"].map((m) => option(m, m, a.clientAuthentication.method)).join("")}</select></label>` : ""}${a.method === "authorization_code" ? `<label class="field">PKCE<select name="pkce">${option("S256", "S256", a.pkce)}${option("none", "None", a.pkce)}</select></label>` : ""}${"scopeParameter" in a ? `${field("Scope parameter", "scopeName", a.scopeParameter.name)}<label class="field">Scope separator<select name="scopeSeparator">${option(" ", "Space", a.scopeParameter.separator)}${option(",", "Comma", a.scopeParameter.separator)}</select></label>` : ""}${"jwt" in a ? `<label class="field">JWT algorithm<select name="jwtAlgorithm">${option("RS256", "RS256", a.jwt.algorithm)}${option("ES256", "ES256", a.jwt.algorithm)}</select></label>${field("JWT lifetime (seconds, 1-3600)", "jwtTtl", a.jwt.ttlSeconds, "number")}${field("JWT audience", "jwtAudience", typeof a.jwt.audience === "string" ? a.jwt.audience : "", "text", true)}${a.method === "signed_jwt_direct" ? `<label class="inline-check"><input type="checkbox" name="selectedOrigin" ${typeof a.jwt.audience === "object" ? "checked" : ""}> Use selected native origin as JWT audience</label>` : ""}<p class="hint">The signing credential belongs to a connection. Configure literal or credential-derived claims in advanced JSON.</p>` : ""}</div>`;
+        `<div class="fields">${"authorizationEndpoint" in a ? field("Authorization endpoint", "authorizationEndpoint", a.authorizationEndpoint, "url", true) : ""}${"tokenEndpoint" in a ? field("Token endpoint", "tokenEndpoint", a.tokenEndpoint, "url", true) : ""}${"refreshEndpoint" in a || a.method === "authorization_code" ? field("Refresh endpoint (optional)", "refreshEndpoint", "refreshEndpoint" in a ? a.refreshEndpoint : "", "url", true) : ""}${"clientAuthentication" in a ? `${field("Client ID", "clientId", a.clientAuthentication.clientId ?? "")}<label class="field">Client authentication<select name="clientAuth">${["none", "client_secret_basic", "client_secret_post", "private_key_jwt"].map((m) => option(m, m, a.clientAuthentication.method)).join("")}</select></label>` : ""}${a.method === "authorization_code" ? `<label class="field">PKCE<select name="pkce">${option("S256", "S256", a.pkce)}${option("none", "None", a.pkce)}</select></label>` : ""}${"scopeParameter" in a ? `${field("Scope parameter", "scopeName", a.scopeParameter.name)}<label class="field">Scope separator<select name="scopeSeparator">${option(" ", "Space", a.scopeParameter.separator)}${option(",", "Comma", a.scopeParameter.separator)}</select></label>` : ""}${"jwt" in a ? `<label class="field">JWT algorithm<select name="jwtAlgorithm">${option("RS256", "RS256", a.jwt.algorithm)}${option("ES256", "ES256", a.jwt.algorithm)}</select></label>${field("JWT lifetime (seconds, 1-3600)", "jwtTtl", a.jwt.ttlSeconds, "number")}${field("JWT audience", "jwtAudience", typeof a.jwt.audience === "string" ? a.jwt.audience : "", "text", a.method !== "signed_jwt_exchange")}${a.method === "signed_jwt_direct" ? `<label class="inline-check"><input type="checkbox" name="selectedOrigin" ${typeof a.jwt.audience === "object" ? "checked" : ""}> Use selected native origin as JWT audience</label>` : ""}<p class="hint">The signing credential belongs to a connection. Configure literal or credential-derived claims in advanced JSON.</p>` : ""}</div>`;
     };
     renderMethod();
     input<HTMLTextAreaElement>("advanced").value = JSON.stringify(protocol(), null, 2);
@@ -348,10 +348,15 @@ export class Providers {
       if ("jwt" in a) {
         a.jwt.algorithm = value("jwtAlgorithm") as "RS256" | "ES256";
         a.jwt.ttlSeconds = Number(value("jwtTtl"));
-        a.jwt.audience =
-          a.method === "signed_jwt_direct" && input<HTMLInputElement>("selectedOrigin").checked
-            ? { source: "selectedOrigin" }
-            : value("jwtAudience");
+        if (a.method === "signed_jwt_exchange") {
+          const audience = value("jwtAudience");
+          if (audience) a.jwt.audience = audience;
+          else delete a.jwt.audience;
+        } else
+          a.jwt.audience =
+            a.method === "signed_jwt_direct" && input<HTMLInputElement>("selectedOrigin").checked
+              ? { source: "selectedOrigin" }
+              : value("jwtAudience");
       }
       return a;
     };
@@ -546,7 +551,9 @@ export class Providers {
   #secret(d: DefinitionView): void {
     const destinations = [
       ...(d.ownership === "shared" &&
-      ["static", "jwt_bearer", "signed_jwt_direct"].includes(d.authentication.method)
+      ["static", "jwt_bearer", "signed_jwt_exchange", "signed_jwt_direct"].includes(
+        d.authentication.method,
+      )
         ? ["credential"]
         : []),
       "clientSecret",
@@ -567,6 +574,7 @@ export class Providers {
       const kind = d.credentialImport
         ? "import"
         : d.authentication.method === "jwt_bearer" ||
+            d.authentication.method === "signed_jwt_exchange" ||
             d.authentication.method === "signed_jwt_direct"
           ? "jwt"
           : requiresCredentialPair(d.credentialPlacement)

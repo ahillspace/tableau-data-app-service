@@ -534,6 +534,20 @@
       "description": "Realm-bound accounting reports and financial document metadata."
     },
     {
+      "id": "klaviyo",
+      "title": "Klaviyo",
+      "path": "docs/klaviyo.md",
+      "kind": "Guide",
+      "description": "Campaigns, messages, metrics and bounded event-time aggregates."
+    },
+    {
+      "id": "search-console",
+      "title": "Google Search Console",
+      "path": "docs/search-console.md",
+      "kind": "Guide",
+      "description": "Site and sitemap discovery, search analytics and indexed URL inspection."
+    },
+    {
       "id": "routing",
       "title": "Routing",
       "path": "docs/routing.md",

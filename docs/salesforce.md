@@ -1,7 +1,7 @@
 # Salesforce Platform REST
 
 The `salesforce` template uses an External Client App and OAuth web server flow with S256 PKCE.
-The `salesforce` package adds nine named operations for versions, sObject metadata, SOQL and individual record reads/writes.
+The `salesforce` package adds 13 named operations for versions, sObject metadata, SOQL, individual records and the Bulk API 2.0 query lifecycle.
 This integration targets Salesforce Platform REST, not Marketing Cloud, Data Cloud, SOAP, Bulk API or an Agentforce agent.
 Each operation makes one upstream request without automatic retries.
 

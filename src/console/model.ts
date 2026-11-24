@@ -11,6 +11,7 @@ export const METHODS: Authentication["method"][] = [
   "authorization_code",
   "client_credentials",
   "jwt_bearer",
+  "signed_jwt_exchange",
   "signed_jwt_direct",
   "static",
   "none",
@@ -73,6 +74,22 @@ export function defaultAuthentication(method: Authentication["method"]): Authent
       };
     case "jwt_bearer":
       return { method, tokenEndpoint: "", clientAuthentication: { method: "none" }, jwt, response };
+    case "signed_jwt_exchange":
+      return {
+        method,
+        tokenEndpoint: "",
+        jwt: {
+          algorithm: "RS256",
+          issuer: { credential: "issuer" },
+          ttlSeconds: 540,
+          backdateSeconds: 60,
+        },
+        response: {
+          format: "json",
+          rules: { successStatuses: [201] },
+          mapping: { accessToken: ["token"], expiresAt: ["expires_at"] },
+        },
+      };
     case "signed_jwt_direct":
       return { method, jwt };
     default:

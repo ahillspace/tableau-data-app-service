@@ -172,10 +172,12 @@ export function verifyJwt(
   expected: {
     key: KeyObject;
     algorithm: "RS256" | "ES256";
-    keyId: string;
+    keyId?: string;
     issuer: string;
     subject?: string;
-    audience: string;
+    audience?: string;
+    now?: Date;
+    backdateSeconds?: number;
     scope?: string;
     ttl: number;
     jti?: boolean;
@@ -205,9 +207,12 @@ export function verifyJwt(
   assert.equal(claims.sub, expected.subject);
   assert.equal(claims.aud, expected.audience);
   assert.equal(claims.scope, expected.scope);
-  const now = Math.floor(Date.now() / 1000);
-  assert.ok(Number.isInteger(claims.iat) && Math.abs(claims.iat - now) < 10);
-  assert.equal(claims.exp - claims.iat, expected.ttl);
+  const now = Math.floor((expected.now?.getTime() ?? Date.now()) / 1000);
+  assert.ok(
+    Number.isInteger(claims.iat) &&
+      Math.abs(claims.iat - (now - (expected.backdateSeconds ?? 0))) < 10,
+  );
+  assert.equal(claims.exp - claims.iat, expected.ttl + (expected.backdateSeconds ?? 0));
   assert.ok(claims.exp > now && claims.exp <= now + 3600);
   if (expected.jti) assert.ok(typeof claims.jti === "string" && claims.jti.length > 0);
   return claims;

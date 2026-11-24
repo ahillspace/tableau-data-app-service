@@ -12,6 +12,7 @@ Shared types are in [contracts](contracts.md) and the finite protocol schema is 
 | `authorization_code` | Browser authorization, optional PKCE and refresh. | Shared operator connection or personal viewer connection. |
 | `client_credentials` | Token exchange using the definition's application authentication. | Shared connection. |
 | `jwt_bearer` | Signed JWT assertion exchanged at the configured token endpoint. | Shared or personal connection key. |
+| `signed_jwt_exchange` | A signed JWT authenticates a POST that issues a token with an absolute expiry. | Shared or personal connection key. |
 | `signed_jwt_direct` | Signed JWT used directly on the native request. | Shared or personal connection key. |
 | `static` | Write-only token or structured Basic credential. | Shared or personal connection. |
 | `none` | No credential. | No connection required. |

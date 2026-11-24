@@ -1,0 +1,30 @@
+{
+  "id": "github-app",
+  "name": "GitHub App installation",
+  "description": "Use a sealed App signing key to obtain and renew installation-scoped tokens for GitHub API requests.",
+  "definition": {
+    "displayName": "GitHub App installation",
+    "ownership": "shared",
+    "authentication": {
+      "method": "signed_jwt_exchange",
+      "tokenEndpoint": "https://api.github.com/app/installations/YOUR_INSTALLATION_ID/access_tokens",
+      "jwt": {
+        "algorithm": "RS256",
+        "issuer": { "credential": "issuer" },
+        "ttlSeconds": 540,
+        "backdateSeconds": 60
+      },
+      "response": {
+        "format": "json",
+        "rules": { "successStatuses": [201] },
+        "mapping": { "accessToken": ["token"], "expiresAt": ["expires_at"] }
+      }
+    },
+    "apiHosts": ["https://api.github.com"],
+    "credentialPlacement": { "kind": "bearer" },
+    "audience": [],
+    "scopes": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

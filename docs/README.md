@@ -82,6 +82,8 @@ These documents specify the current service contract.
 | [Redash](redash.md) | Saved query metadata, cached results and dashboards. |
 | [Mailchimp](mailchimp.md) | Audience, campaign and aggregate delivery reporting. |
 | [QuickBooks Online](quickbooks-online.md) | Realm-bound accounting reports and financial document metadata. |
+| [Klaviyo](klaviyo.md) | Campaigns, messages, metrics and bounded event-time aggregates. |
+| [Google Search Console](search-console.md) | Site and sitemap discovery, search analytics and indexed URL inspection. |
 | [Operator console](console.md) | Optional two-tab UI, shared operator transport and failure states. |
 | [Metrics](metrics.md) | Minute counts, merged histograms, freshness, boundedness and loss semantics. |
 | [Routing](routing.md) | Native request forwarding, streaming and destination checks. |

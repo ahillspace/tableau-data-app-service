@@ -2042,3 +2042,101 @@ test("fixed webhook URLs are sealed, confined to one configured base and applied
   provider.assertComplete();
   await h.assertSafe(["synthetic-fixed-secret", secretPath]);
 });
+
+test("GitHub installation exchanges send only a signed App assertion to the issuer and reuse the resulting expiring token across replicas", {
+  timeout: 25000,
+}, async (t) => {
+  const { provider, h } = await fixture(t);
+  const other = await h.replica();
+  const template = templates.find((entry) => entry.id === "github-app");
+  assert.ok(template?.definition.authentication?.method === "signed_jwt_exchange");
+  const path = "/app/installations/123/access_tokens",
+    key = signingKey(),
+    issuer = "Iv1.SyntheticClient";
+  const setup = await h.create(
+    h.definition("installation", {
+      ...template.definition,
+      privateHosts: true,
+      apiHosts: [provider.origin],
+      audience: [h.siteId],
+      authentication: {
+        ...template.definition.authentication,
+        tokenEndpoint: provider.origin + path,
+      },
+    }),
+  );
+  assert.ok(setup.setup.actions.includes("set-credential"));
+  const attached = await h.request("/v1/admin/definitions/installation/secrets", {
+    method: "PUT",
+    json: {
+      expectedVersion: setup.version,
+      credential: { kind: "jwt", privateKey: key.privateKey, issuer },
+    },
+  });
+  assert.equal(attached.status, 200, await attached.clone().text());
+  const assertions: string[] = [];
+  function expectExchange(reply: Record<string, unknown>) {
+    provider.expect(
+      path,
+      (r) => {
+        assert.equal(r.method, "POST");
+        assert.equal(r.body.length, 0);
+        assert.ok(r.headers["user-agent"]);
+        assert.equal(r.url.search, "");
+        assert.match(r.headers.authorization ?? "", /^Bearer /);
+        const jwt = r.headers.authorization!.slice(7);
+        assertions.push(jwt);
+        const claims = verifyJwt(jwt, {
+          key: key.publicKey,
+          algorithm: "RS256",
+          issuer,
+          ttl: 540,
+          backdateSeconds: 60,
+          now: h.identity.clock.now(),
+        });
+        assert.deepEqual(Object.keys(claims).sort(), ["exp", "iat", "iss"]);
+      },
+      { status: 201, json: reply },
+    );
+  }
+  const expiry = () => new Date(h.identity.clock.now().getTime() + 120000).toISOString();
+  expectExchange({
+    token: "synthetic-installation-A",
+    expires_at: expiry(),
+    permissions: { contents: "read" },
+  });
+  for (const api of [h, other]) {
+    provider.expect("/native", (r) =>
+      assert.equal(r.headers.authorization, "Bearer synthetic-installation-A"),
+    );
+    assert.equal((await api.native("installation")).status, 200);
+  }
+  assert.equal(provider.count(path), 1);
+  h.identity.clock.offsetMs += 130000;
+  for (const invalid of [
+    {},
+    { expires_at: "tomorrow" },
+    { expires_at: new Date(0).toISOString() },
+  ]) {
+    expectExchange({ token: "synthetic-never-use", ...invalid });
+    const rejected = await h.native("installation");
+    assert.equal(rejected.status, 502);
+    assert.equal(provider.count("/native"), 2);
+  }
+  expectExchange({ token: "synthetic-installation-B", expires_at: expiry() });
+  provider.expect("/native", (r) =>
+    assert.equal(r.headers.authorization, "Bearer synthetic-installation-B"),
+  );
+  assert.equal((await h.native("installation")).status, 200);
+  assert.equal(provider.count(path), 5);
+  await h.assertSafe(
+    [
+      ...assertions,
+      key.privateKey,
+      "synthetic-installation-A",
+      "synthetic-installation-B",
+      "synthetic-never-use",
+    ],
+    [JSON.stringify(setup)],
+  );
+});

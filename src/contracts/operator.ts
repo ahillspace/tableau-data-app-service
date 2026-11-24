@@ -25,6 +25,7 @@ export type TokenMapping = {
   accessToken: Selector;
   refreshToken?: Selector;
   expiresIn?: Selector;
+  expiresAt?: Selector;
   scope?: Selector;
   scopeSeparator?: string;
   accountId?: Selector[];
@@ -44,6 +45,11 @@ export type JwtClaims = {
   scope?: { source: "scopes"; separator: " " | "," };
   keyId?: string | { credential: "keyId" };
   ttlSeconds: number;
+};
+/** A machine assertion sent as the bearer of a token exchange. The destination may omit aud. */
+export type ExchangeJwtClaims = Omit<JwtClaims, "audience"> & {
+  audience?: string;
+  backdateSeconds?: number;
 };
 export type ClientAuthentication =
   | { method: "none"; clientId?: string }
@@ -80,6 +86,12 @@ export type Authentication =
       clientAuthentication: ClientAuthentication;
       jwt: JwtClaims;
       tokenParameters?: Record<string, string>;
+      response: TokenResponseConfig;
+    }
+  | {
+      method: "signed_jwt_exchange";
+      tokenEndpoint: string;
+      jwt: ExchangeJwtClaims;
       response: TokenResponseConfig;
     }
   | { method: "signed_jwt_direct"; jwt: JwtClaims }

@@ -293,10 +293,12 @@ export class ConnectionService {
                 ? { [auth.scopeParameter.name]: d.scopes.join(auth.scopeParameter.separator) }
                 : {}),
             };
-          else if (auth.method === "jwt_bearer") {
+          else if (auth.method === "jwt_bearer" || auth.method === "signed_jwt_exchange") {
             if (credential.input?.kind !== "jwt") throw checkoutError("not-connected");
             parameters = {
-              grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+              ...(auth.method === "jwt_bearer"
+                ? { grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer" }
+                : {}),
               assertion: createJwt(
                 auth.jwt,
                 credential.input.privateKey,
@@ -465,7 +467,9 @@ export class ConnectionService {
               oauth: d.ownership === "personal" && d.authentication.method === "authorization_code",
               credential:
                 d.ownership === "personal" &&
-                ["static", "jwt_bearer", "signed_jwt_direct"].includes(d.authentication.method),
+                ["static", "jwt_bearer", "signed_jwt_exchange", "signed_jwt_direct"].includes(
+                  d.authentication.method,
+                ),
             },
             status:
               d.authentication.method === "none"

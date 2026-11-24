@@ -17,7 +17,7 @@ type ResponseRules = {
   rejectedGrant?: Predicate[];
 };
 type TokenMapping = {
-  accessToken: Selector; refreshToken?: Selector; expiresIn?: Selector;
+  accessToken: Selector; refreshToken?: Selector; expiresIn?: Selector; expiresAt?: Selector;
   scope?: Selector; scopeSeparator?: string;
   accountId?: Selector[]; accountName?: Selector[]; // first nonempty string, at most 4
 };
@@ -48,6 +48,9 @@ type Authentication =
   | { method: "jwt_bearer"; tokenEndpoint: string;
       clientAuthentication: ClientAuthentication; jwt: JwtClaims;
       tokenParameters?: Record<string,string>; response: TokenResponse }
+  | { method: "signed_jwt_exchange"; tokenEndpoint: string;
+      jwt: Omit<JwtClaims, "audience"> & { audience?: string; backdateSeconds?: number };
+      response: TokenResponse }
   | { method: "signed_jwt_direct"; jwt: JwtClaims }
   | { method: "static" }
   | { method: "none" };
@@ -74,6 +77,12 @@ Reject algorithm/key mismatch, insecure algorithms, unsupported header fields an
 Private_key_jwt uses the definition's signingPrivateKey and literal client claims; it cannot reference connection credential fields or a selected native origin.
 JWT bearer uses `grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer` and `assertion`, while private_key_jwt uses `client_assertion_type` and `client_assertion` independently.
 Signed_jwt_direct has no token endpoint and places its JWT on the native request.
+A `signed_jwt_exchange` posts a bearer assertion to the fixed token endpoint with an empty request body.
+It supports a literal or omitted JWT audience and a 0-300 second issued-at backdate for clock skew.
+The JWT expiration is measured from the signing time.
+This method requires an `expiresAt` response selector for an absolute timestamp with a timezone.
+Missing, invalid and past timestamps fail the exchange.
+A response mapping may specify either `expiresAt` or `expiresIn`.
 Only signed_jwt_direct permits selectedOrigin as audience; JWT bearer and private_key_jwt use an explicit configured audience.
 Static Basic placement takes a structured username/password credential and encodes it once according to HTTP Basic rules.
 Static `header-pair` placement uses the same write-only credential shape, sending its two values in the distinct `usernameHeader` and `passwordHeader` on the native request.

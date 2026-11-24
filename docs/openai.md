@@ -1,6 +1,6 @@
 # OpenAI API inference for Data Apps
 
-The OpenAI provider package supports API model discovery, text and code generation, response usage, input token counting and text embeddings.
+The OpenAI provider package supports API model discovery, text and code generation, response usage, input token counting, text embeddings and asynchronous batch inference.
 It uses the [Responses API](https://developers.openai.com/api/reference/resources/responses/methods/create), not a local Codex agent.
 The package performs no shell, tool or command execution, and does not run an autonomous coding loop.
 

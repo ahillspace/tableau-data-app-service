@@ -30,6 +30,7 @@ export const authenticationMethods = [
   "authorization_code",
   "client_credentials",
   "jwt_bearer",
+  "signed_jwt_exchange",
   "signed_jwt_direct",
 ] as const satisfies readonly Authentication["method"][];
 

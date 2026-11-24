@@ -97,6 +97,8 @@ The same commands work before the operator creates a connection definition.
 | Redash | [Saved query metadata, cached results and dashboards](redash.md) |
 | Mailchimp | [Audience, campaign and delivery reports](mailchimp.md) |
 | QuickBooks Online | [Accounting reports and financial documents](quickbooks-online.md) |
+| Klaviyo | [Campaign reporting and event-time metric aggregates](klaviyo.md) |
+| Google Search Console | [Search performance, indexed URLs and sitemaps](search-console.md) |
 | Fivetran | [Connection metadata, schemas and sync history](fivetran.md) |
 | dbt Cloud | [Runs, artifacts, models and lineage](dbt-cloud.md) |
 | Box | [Files, folders, comments and metadata templates](box.md) |

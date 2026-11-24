@@ -39,6 +39,7 @@ import fivetran from "./templates/fivetran.json" with { type: "json" };
 import fred from "./templates/fred.json" with { type: "json" };
 import gemini from "./templates/gemini.json" with { type: "json" };
 import github from "./templates/github.json" with { type: "json" };
+import githubApp from "./templates/github-app.json" with { type: "json" };
 import githubEvents from "./templates/github-events.json" with { type: "json" };
 import githubOauth from "./templates/github-oauth.json" with { type: "json" };
 import gitlab from "./templates/gitlab.json" with { type: "json" };
@@ -46,6 +47,7 @@ import googleAnalytics from "./templates/google-analytics.json" with { type: "js
 import googleBigquery from "./templates/google-bigquery.json" with { type: "json" };
 import googleCalendar from "./templates/google-calendar.json" with { type: "json" };
 import googleDrive from "./templates/google-drive.json" with { type: "json" };
+import googleSearchConsole from "./templates/google-search-console.json" with { type: "json" };
 import googleServiceAccount from "./templates/google-service-account.json" with { type: "json" };
 import googleSheets from "./templates/google-sheets.json" with { type: "json" };
 import grafana from "./templates/grafana.json" with { type: "json" };
@@ -57,6 +59,7 @@ import intercomAu from "./templates/intercom-au.json" with { type: "json" };
 import intercomEu from "./templates/intercom-eu.json" with { type: "json" };
 import jiraCloud from "./templates/jira-cloud.json" with { type: "json" };
 import jiraCloudOauth from "./templates/jira-cloud-oauth.json" with { type: "json" };
+import klaviyo from "./templates/klaviyo.json" with { type: "json" };
 import linearApiKey from "./templates/linear-api-key.json" with { type: "json" };
 import linearEvents from "./templates/linear-events.json" with { type: "json" };
 import linearOauth from "./templates/linear-oauth.json" with { type: "json" };
@@ -280,6 +283,9 @@ export const templates = loadCatalog([
   mailchimp,
   quickbooksOnline,
   quickbooksOnlineSandbox,
+  githubApp,
+  klaviyo,
+  googleSearchConsole,
   googleServiceAccount,
   apiKey,
   oauth2,

@@ -31,6 +31,7 @@ import { harvestProvider } from "./harvest/operations.ts";
 import { hubspotProvider } from "./hubspot/operations.ts";
 import { intercomProvider } from "./intercom/operations.ts";
 import { jiraProvider } from "./jira/operations.ts";
+import { klaviyoProvider } from "./klaviyo/operations.ts";
 import { linearProvider } from "./linear/operations.ts";
 import { lookerProvider } from "./looker/operations.ts";
 import { mailchimpProvider } from "./mailchimp/operations.ts";
@@ -50,6 +51,7 @@ import { qdrantProvider } from "./qdrant/operations.ts";
 import { quickBooksOnlineProvider } from "./quickbooks-online/operations.ts";
 import { redashProvider } from "./redash/operations.ts";
 import { salesforceProvider } from "./salesforce/operations.ts";
+import { searchConsoleProvider } from "./search-console/operations.ts";
 import { segmentProvider } from "./segment/operations.ts";
 import { sendgridProvider } from "./sendgrid/operations.ts";
 import { sentryProvider } from "./sentry/operations.ts";
@@ -70,6 +72,8 @@ import { zendeskProvider } from "./zendesk/operations.ts";
 export function installedExtensions(): Extensions {
   return new Extensions({
     providerPackages: [
+      searchConsoleProvider,
+      klaviyoProvider,
       quickBooksOnlineProvider,
       mailchimpProvider,
       redashProvider,

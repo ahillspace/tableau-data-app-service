@@ -1,14 +1,30 @@
 # GitHub named operations
 
-The GitHub provider package supplies 33 opt-in operations for GitHub.com Data Apps.
-Use the `github` personal token template or the `github-oauth` template for viewer sign-in through a GitHub OAuth App.
-An operator must explicitly attach each named operation to a compatible definition, and the viewer must connect an authorized token.
+The GitHub provider package supplies 54 opt-in operations for GitHub.com Data Apps.
+Choose `github` for personal tokens, `github-oauth` for viewer sign-in through an OAuth App, or `github-app` for a GitHub App installation.
+An operator attaches each named operation to a compatible definition and chooses its audience.
 Named operations do not add permissions to that token.
 
 Every request selects `https://api.github.com`, a fixed REST endpoint and verb, `Accept: application/vnd.github+json`, and `X-GitHub-Api-Version: 2026-03-10`.
 Inputs are strict, discoverable schemas with explicit repository identifiers, filters, pagination and mutation fields.
 Callers cannot supply tokens, arbitrary hosts, headers, methods or paths.
 The service's credential checkout injects the stored credential.
+
+## GitHub App installation
+
+Choose the `github-app` template for a shared installation.
+Replace `YOUR_INSTALLATION_ID` in the token endpoint with the numeric installation ID.
+Choose the installation whose repository selection and GitHub App permissions match the site's intended access.
+In the write-only shared credential form, set the issuer to the GitHub App client ID and supply its RSA private key in PEM format.
+GitHub also accepts the App ID as the issuer.
+The default exchange requests the installation's granted repositories and permissions.
+Attach the named operations needed by the Data App and consider the service's native routing permissions when choosing its site audience.
+
+At checkout, TDAS signs a short-lived RS256 assertion and presents it to the fixed installation token endpoint.
+The service then calls GitHub with the returned installation token, caching it until shortly before GitHub's absolute expiry.
+TDAS seals the signing key and token, with the same generation, disconnect and cross-replica coordination used for other machine credentials.
+GitHub records these API requests as the installation's activity.
+[GitHub App JWT claims](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-json-web-token-jwt-for-a-github-app) and [installation access tokens](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app).
 
 ## Viewer OAuth
 

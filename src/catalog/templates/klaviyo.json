@@ -1,0 +1,20 @@
+{
+  "id": "klaviyo",
+  "name": "Klaviyo campaign and metric reporting",
+  "description": "A sealed private Klaviyo API key with campaigns:read and metrics:read for reporting only, not a public site ID.",
+  "definition": {
+    "displayName": "Klaviyo reporting",
+    "ownership": "shared",
+    "apiHosts": ["https://a.klaviyo.com/api"],
+    "authentication": { "method": "static" },
+    "credentialPlacement": {
+      "kind": "header",
+      "name": "Authorization",
+      "prefix": "Klaviyo-API-Key "
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

@@ -39,15 +39,18 @@ const rules = z.strictObject({
 const response = z.strictObject({
   format: z.enum(["json", "form"]),
   rules,
-  mapping: z.strictObject({
-    accessToken: selector,
-    refreshToken: selector.optional(),
-    expiresIn: selector.optional(),
-    scope: selector.optional(),
-    scopeSeparator: z.string().min(1).max(8).optional(),
-    accountId: selectors.optional(),
-    accountName: selectors.optional(),
-  }),
+  mapping: z
+    .strictObject({
+      accessToken: selector,
+      refreshToken: selector.optional(),
+      expiresIn: selector.optional(),
+      expiresAt: selector.optional(),
+      scope: selector.optional(),
+      scopeSeparator: z.string().min(1).max(8).optional(),
+      accountId: selectors.optional(),
+      accountName: selectors.optional(),
+    })
+    .refine((m) => !(m.expiresAt && m.expiresIn), "Choose one expiry mapping"),
 });
 const https = text
   .refine((value) => {
@@ -150,6 +153,18 @@ const authentication = z
       jwt,
       tokenParameters: parameters.optional(),
       response,
+    }),
+    z.strictObject({
+      method: z.literal("signed_jwt_exchange"),
+      tokenEndpoint: https,
+      jwt: jwt.extend({
+        audience: text.optional(),
+        backdateSeconds: z.int().min(0).max(300).optional(),
+      }),
+      response: response.refine(
+        (r) => Boolean(r.mapping.expiresAt),
+        "Map the absolute token expiry",
+      ),
     }),
     z.strictObject({ method: z.literal("signed_jwt_direct"), jwt }),
     z.strictObject({ method: z.literal("static") }),
@@ -483,10 +498,13 @@ export function validateDefinition(
       errors.push({ path: "credentialPlacement", rule: "static-header-pair-only" });
     if (
       d.credentialImport &&
-      !["jwt_bearer", "signed_jwt_direct"].includes(d.authentication.method)
+      !["jwt_bearer", "signed_jwt_exchange", "signed_jwt_direct"].includes(d.authentication.method)
     )
       errors.push({ path: "credentialImport", rule: "jwt-method-only" });
-    if (d.credentialImport?.tokenEndpoint && d.authentication.method !== "jwt_bearer")
+    if (
+      d.credentialImport?.tokenEndpoint &&
+      !["jwt_bearer", "signed_jwt_exchange"].includes(d.authentication.method)
+    )
       errors.push({ path: "credentialImport.tokenEndpoint", rule: "token-endpoint-required" });
   }
   return { definition: parsed.data as Definition, errors };
