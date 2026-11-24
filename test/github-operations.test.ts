@@ -19,7 +19,7 @@ const response = (
 
 test("GitHub package installs typed documented operations without execution or credential administration", () => {
   assert.doesNotThrow(() => new Extensions({ providerPackages: [githubProvider] }));
-  assert.equal(githubProvider.operations.length, 54);
+  assert.equal(githubProvider.operations.length, 60);
   for (const method of githubProvider.operations) {
     assert.equal(method.input.safeParse(method.example).success, true, method.name);
     for (const key of ["token", "headers", "host", "url", "authorization", "command"])

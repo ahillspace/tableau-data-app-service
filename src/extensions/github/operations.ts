@@ -8,6 +8,8 @@ import {
   type ProviderResponse,
 } from "../provider.ts";
 
+import { githubGraphqlOperations } from "./graphql.ts";
+
 export const githubApiVersion = "2026-03-10";
 const segment = z
   .string()
@@ -1077,5 +1079,5 @@ export const githubProvider: ProviderPackage = {
   id: "github",
   version: "1.0.0",
   apiMajor: API_MAJOR,
-  operations: descriptors.map(operation),
+  operations: [...descriptors.map(operation), ...githubGraphqlOperations],
 };

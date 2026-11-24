@@ -1,11 +1,11 @@
 # GitHub named operations
 
-The GitHub provider package supplies 54 opt-in operations for GitHub.com Data Apps.
+The GitHub provider package supplies 60 opt-in operations for GitHub.com Data Apps.
 Choose `github` for personal tokens, `github-oauth` for viewer sign-in through an OAuth App, or `github-app` for a GitHub App installation.
 An operator attaches each named operation to a compatible definition and chooses its audience.
 Named operations do not add permissions to that token.
 
-Every request selects `https://api.github.com`, a fixed REST endpoint and verb, `Accept: application/vnd.github+json`, and `X-GitHub-Api-Version: 2026-03-10`.
+The 54 REST operations select `https://api.github.com`, a fixed REST endpoint and verb, `Accept: application/vnd.github+json`, and `X-GitHub-Api-Version: 2026-03-10`.
 Inputs are strict, discoverable schemas with explicit repository identifiers, filters, pagination and mutation fields.
 Callers cannot supply tokens, arbitrary hosts, headers, methods or paths.
 The service's credential checkout injects the stored credential.
@@ -182,3 +182,47 @@ The new endpoint paths/arguments and response projections were checked against t
 Behavioral tests exercise each added ID through synthetic upstream requests/results, including filenames, cross-fork refs, attempt jobs/steps, nullable conclusions, artifact digests/expiry, release-asset paging, deployment payload removal, policy projections, suite/status joins, comparison file limits, malformed results and rate/permission failures.
 Documentation sources: [workflow runs and attempts](https://docs.github.com/en/rest/actions/workflow-runs), [workflow jobs](https://docs.github.com/en/rest/actions/workflow-jobs), [workflow identity](https://docs.github.com/en/rest/actions/workflows), [artifacts](https://docs.github.com/en/rest/actions/artifacts), [release assets](https://docs.github.com/en/rest/releases/assets), [deployments](https://docs.github.com/en/rest/deployments/deployments), [status retention](https://docs.github.com/en/rest/deployments/statuses), [environments and plan limits](https://docs.github.com/en/rest/deployments/environments), [check suites](https://docs.github.com/en/rest/checks/suites), [check runs](https://docs.github.com/en/rest/checks/runs), [commit statuses](https://docs.github.com/en/rest/commits/statuses), and [commit/compare pagination](https://docs.github.com/en/rest/commits/commits).
 No authenticated provider call, workflow execution, environment change or repository mutation was used to verify this expansion.
+
+
+## Projects v2 and Discussions GraphQL reports
+
+Six additional read operations use authenticated `POST https://api.github.com/graphql`, separately from REST routing and REST version headers.
+Anonymous GraphQL and GitHub Enterprise Server are not supported by these named operations.
+Existing REST operations and permissions remain unchanged.
+
+Bind `github.projects-v2.get`, `github.projects-v2.fields`, and `github.projects-v2.items` with operator options `{ "owner": "example-org", "ownerType": "organization", "projectNumber": 7, "fieldNames": ["Status", "Iteration"] }`.
+Use `ownerType: "user"` for an approved user-owned project.
+Callers cannot change that project binding.
+Fields return one connection page, including single-select options and iteration configuration.
+Items return at most 50 rows per call, identities for issues, pull requests or draft issues, and up to 20 explicitly selected field names.
+Null content remains unavailable rather than disappearing from the report.
+Text, number, date, single-select and iteration values are projected; other value types retain their type identity only.
+GitHub resolves `fieldValueByName` by name, so operators must review duplicate or renamed fields.
+Iteration/options arrays are not independently paginated and are locally capped at 1,000 entries.
+No issue bodies, draft bodies, authors or nested repository connections are expanded.
+
+Bind `github.discussions.categories`, `github.discussions.list`, and `github.discussions.get` with `{ "owner": "example-org", "repository": "example-repo" }`.
+List operations accept `first` (1-100) and opaque `after`; discussion lists optionally filter `categoryId` and `answered` and order by most recently updated.
+The detail operation accepts a discussion number.
+Results include category, status, timestamps and comment counts, without comment bodies or author identities.
+Each connection returns its own `pageInfo`; callers explicitly request subsequent pages.
+There is no automatic traversal, cross-connection completeness claim or snapshot consistency guarantee.
+
+Use a classic PAT with `read:project` for project reads, or a GitHub App installation granted organization Projects read access where GitHub supports that owner and installation.
+Issue and pull request content additionally depends on repository selection and the corresponding read permissions; project access alone does not grant private content access.
+Do not assume an organization installation can read arbitrary user-owned projects.
+Discussions require repository Discussions read access for an App, or `repo` for private repositories / `public_repo` for public repositories with classic PAT or OAuth authorization.
+The stock OAuth template's `read:user` consent is insufficient for these reports; configure and obtain the required consent before attaching them.
+Fine-grained token availability and owner/resource selection must be checked against GitHub's current token permissions rather than inferred from a successful REST request.
+TDAS acquires no additional tokens or permissions through these operations.
+
+GraphQL HTTP 200 can contain failures: `outcome` is `partial` when usable requested root data accompanies errors, `error` when errors leave no usable root, and `unavailable` for an explicitly null requested root without errors.
+Safe error types are retained while upstream messages and paths are omitted.
+HTTP 400 GraphQL error envelopes remain distinguishable through `httpStatus`; HTTP 429 uses the shared bounded HTTP failure and retry hint without replaying a request.
+Malformed envelopes, mismatched project numbers and oversized connection pages fail explicitly.
+
+Sources: [GitHub Projects API authentication and queries](https://docs.github.com/en/issues/planning-and-tracking-with-projects/automating-your-project/using-the-api-to-manage-projects), [Discussions GraphQL guide](https://docs.github.com/en/graphql/guides/using-the-graphql-api-for-discussions), and the [official public GraphQL schema](https://docs.github.com/public/fpt/schema.docs.graphql).
+Executable synthetic coverage is in `test/github-graphql.test.ts`, alongside the unchanged REST contract suites.
+All six query documents were validated against the downloaded official schema using GraphQL validation, for both organization and user project query roots.
+No live GitHub tenant or token was used.
+The existing Actions artifact, deployment/status, environment and check suite/run reporting already covers the requested follow-on areas, so this change adds no duplicate REST operations.

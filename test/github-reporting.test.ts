@@ -90,7 +90,7 @@ test("GitHub reporting additions expose exactly documented strict read ids", () 
     "commits.get",
     "commits.compare",
   ];
-  assert.equal(githubProvider.operations.length, 54);
+  assert.equal(githubProvider.operations.length, 60);
   for (const id of ids) {
     const op = operation(id);
     assert.ok(op.input.safeParse(op.example).success, id);
