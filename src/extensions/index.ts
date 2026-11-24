@@ -40,6 +40,7 @@ import { pagerdutyProvider } from "./pagerduty/operations.ts";
 import { pineconeProvider } from "./pinecone/operations.ts";
 import { postgrestProvider } from "./postgrest/operations.ts";
 import { powerbiProvider } from "./powerbi/operations.ts";
+import { qdrantProvider } from "./qdrant/operations.ts";
 import { salesforceProvider } from "./salesforce/operations.ts";
 import { segmentProvider } from "./segment/operations.ts";
 import { sendgridProvider } from "./sendgrid/operations.ts";
@@ -59,6 +60,7 @@ import { zendeskProvider } from "./zendesk/operations.ts";
 export function installedExtensions(): Extensions {
   return new Extensions({
     providerPackages: [
+      qdrantProvider,
       pineconeProvider,
       intercomProvider,
       brevoProvider,

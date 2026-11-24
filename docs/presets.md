@@ -86,6 +86,7 @@ The same commands work before the operator creates a connection definition.
 | Brevo | [Transactional and campaign email analytics](brevo.md) |
 | Intercom | [Workspace contacts, companies and conversations](intercom.md) |
 | Pinecone | [Vector indexes, namespaces, retrieval and upserts](pinecone.md) |
+| Qdrant | [Collections, point counts, vector queries, retrieval and upserts](qdrant.md) |
 | Fivetran | [Connection metadata, schemas and sync history](fivetran.md) |
 | dbt Cloud | [Runs, artifacts, models and lineage](dbt-cloud.md) |
 | Box | [Files, folders, comments and metadata templates](box.md) |
@@ -184,7 +185,12 @@ The package index contains deployment descriptors and can be read before creatin
 
 An operator attaches an installed operation under a definition's `operations` map.
 A binding records the operation's contract major, `enabled` flag and typed nonsecret options.
-Use `tdas definitions update <id> <changes.json>` or the versioned definition PATCH to edit the map.
+Use `tdas definitions bind <id> <operation> [<options.json>]` to enable one operation at its installed contract major or change its nonsecret options.
+Omitting the options file preserves existing options and uses an empty object for a first binding.
+Supplying the file replaces that operation's options.
+Use `tdas definitions unbind <id> <operation>` to remove a binding.
+Both commands preserve the rest of the map, check the version before writing and leave the version alone when the requested state already holds.
+Use `tdas definitions update <id> <changes.json>` or the versioned definition PATCH to replace the operation map in one request.
 To detach a binding and retain the options, submit the same entry with `enabled: false`.
 Redefinition carries existing bindings forward disabled until the operator explicitly reattaches them.
 Write provider credentials through the definition's existing secret and credential fields.

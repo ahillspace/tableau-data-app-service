@@ -78,6 +78,7 @@ import pineconeControl from "./templates/pinecone-control.json" with { type: "js
 import pineconeIndex from "./templates/pinecone-index.json" with { type: "json" };
 import postgrestJwt from "./templates/postgrest-jwt.json" with { type: "json" };
 import powerbi from "./templates/powerbi.json" with { type: "json" };
+import qdrant from "./templates/qdrant.json" with { type: "json" };
 import salesforce from "./templates/salesforce.json" with { type: "json" };
 import segment from "./templates/segment.json" with { type: "json" };
 import segmentEu from "./templates/segment-eu.json" with { type: "json" };
@@ -250,6 +251,7 @@ export const templates = loadCatalog([
   intercomAu,
   pineconeControl,
   pineconeIndex,
+  qdrant,
   googleServiceAccount,
   apiKey,
   oauth2,

@@ -5,6 +5,7 @@
  */
 import { spawn } from "node:child_process";
 import { readFile } from "node:fs/promises";
+import { isDeepStrictEqual } from "node:util";
 import type {
   CatalogTemplate,
   ConnectResult,
@@ -81,6 +82,8 @@ const USAGE = `Usage: tdas <command>
   definitions create <file.json>
   definitions secret <id> <field>          Set a write-only clientSecret, signingSecret, signingPrivateKey or credential
   definitions connect <id>                 Authorize a shared connection
+  definitions bind <id> <operation> [<options.json>]  Enable one installed operation
+  definitions unbind <id> <operation>       Remove one binding
   definitions update <id> [<changes.json>] [--audience add|remove <site>] [--enable] [--disable]
   definitions redefine <id> <file.json>    Ends existing connections
   definitions retire <id>                  Ends existing connections
@@ -201,6 +204,13 @@ const need = (value: string | undefined, what: string): string => {
 
 const enc = encodeURIComponent;
 
+function operationPath(name: string): string {
+  const dot = name.indexOf(".");
+  if (dot < 1 || dot === name.length - 1)
+    throw new UsageError("Use a qualified name such as slack.chat.post-message");
+  return `/v1/admin/packages/${enc(name.slice(0, dot))}/operations/${enc(name)}`;
+}
+
 async function run(argv: string[], deps: CliDeps): Promise<void> {
   const { positional, options } = parse(argv);
   const [group, action, ...rest] = positional;
@@ -281,18 +291,10 @@ async function run(argv: string[], deps: CliDeps): Promise<void> {
       return print(
         await client.call("GET", `/v1/admin/packages/${enc(need(first, "package ID"))}`),
       );
-    case "packages operation": {
-      const name = need(first, "qualified operation name");
-      const dot = name.indexOf(".");
-      if (dot < 1 || dot === name.length - 1)
-        throw new UsageError("Use a qualified name such as slack.chat.post-message");
+    case "packages operation":
       return print(
-        await client.call(
-          "GET",
-          `/v1/admin/packages/${enc(name.slice(0, dot))}/operations/${enc(name)}`,
-        ),
+        await client.call("GET", operationPath(need(first, "qualified operation name"))),
       );
-    }
     case "definitions list":
       return print(await client.call("GET", "/v1/admin/definitions"));
     case "definitions show":
@@ -350,6 +352,36 @@ async function run(argv: string[], deps: CliDeps): Promise<void> {
       deps.err("Approve the shared connection in the browser:");
       deps.out(started.url);
       return await deps.open(started.url);
+    }
+    case "definitions bind":
+    case "definitions unbind": {
+      const id = need(first, "definition ID");
+      const name = need(second, "qualified operation name");
+      const installedPath = operationPath(name);
+      if (rest.length > (action === "bind" ? 3 : 2))
+        throw new UsageError(`Too many arguments to definitions ${action}`);
+      const path = `/v1/admin/definitions/${enc(id)}`;
+      const state = await client.call<{ definition: DefinitionView }>("GET", path);
+      const { version, operations = {} } = state.definition;
+      const changes: Record<string, unknown> = { ...operations };
+      if (action === "unbind") {
+        if (!Object.hasOwn(changes, name)) return print(state);
+        delete changes[name];
+      } else {
+        const { contractMajor } = await client.call<{ contractMajor: number }>(
+          "GET",
+          installedPath,
+        );
+        const options = third ? await readJson(third) : (operations[name]?.options ?? {});
+        if (typeof options !== "object" || options === null || Array.isArray(options))
+          throw new UsageError("Operation options must be a JSON object");
+        const binding = { contractMajor, enabled: true, options };
+        if (isDeepStrictEqual(operations[name], binding)) return print(state);
+        changes[name] = binding;
+      }
+      return print(
+        await client.call("PATCH", path, { expectedVersion: version, operations: changes }),
+      );
     }
     case "definitions update": {
       const id = need(first, "definition ID");

@@ -1,0 +1,16 @@
+{
+  "id": "qdrant",
+  "name": "Qdrant exact cluster database API",
+  "description": "Database API key for one exact HTTPS Qdrant cluster, not a Cloud Management Key. Replace cluster.invalid and preserve the configured REST port before saving.",
+  "definition": {
+    "displayName": "Qdrant database",
+    "ownership": "shared",
+    "apiHosts": ["https://cluster.invalid:6333"],
+    "authentication": { "method": "static" },
+    "credentialPlacement": { "kind": "header", "name": "api-key" },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

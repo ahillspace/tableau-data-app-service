@@ -91,6 +91,8 @@ tdas apps
 | `login --service <origin>`, `logout`, `whoami` | Sign in through the browser, sign out, or inspect an operator identity. Add `--viewer` to use a separate viewer credential. |
 | `definitions list`, `definitions show <id>` | Read definitions. |
 | `definitions create <file.json>` | Create a definition. |
+| `definitions bind <id> <qualified-operation> [<options.json>]` | Enable one installed operation and optionally replace its nonsecret options. |
+| `definitions unbind <id> <qualified-operation>` | Remove an individual operation binding. |
 | `definitions secret <id> <field>` | Write clientSecret, signingSecret, signingPrivateKey or a shared credential using piped stdin, --from-file, hidden prompt or warned --value. |
 | `definitions connect <id>` | Shared authorization_code setup in the browser, or synchronous local client_credentials setup with no browser. |
 | `definitions update <id> [<changes.json>] [--audience add\|remove <site>] [--enable] [--disable]` | Change in place. |

@@ -55,20 +55,14 @@ For example, posting an alert requires the Slack app's applicable `chat:write` g
 When adding scopes, complete Slack's authorization process for the changed grant.
 Use a personal Slack connection when the upstream action should use the viewer's Slack identity.
 
-For a new definition with no existing operations, save this change as `operations.json`.
-When updating an established definition, include the bindings that should continue to be available because the operations field replaces the map.
-
-```json
-{
-  "operations": {
-    "slack.chat.post-message": { "contractMajor": 1, "enabled": true, "options": {} }
-  }
-}
-```
+Enable posting for the selected definition while preserving its other operation bindings.
 
 ```sh
-tdas definitions update workspace-chat operations.json
+tdas definitions bind workspace-chat slack.chat.post-message
 ```
+
+To remove this permission from the definition, run `tdas definitions unbind workspace-chat slack.chat.post-message`.
+Both commands check the version of the definition and report a conflict if another operator changes it during the update.
 
 After sign-in, the Data App can inspect the selected definition's operations in authenticated discovery.
 Call the attached name with the arguments in its contract.

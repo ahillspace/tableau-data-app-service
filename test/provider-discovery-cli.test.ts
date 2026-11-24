@@ -4,7 +4,7 @@ import { type CliDeps, tdas } from "../src/cli/tdas.ts";
 import { slackProvider } from "../src/extensions/slack/operations.ts";
 import { intakeFixture } from "./support/intake.ts";
 
-test("an operator can inspect templates, installed packages and a single Slack capability from the CLI before binding", async (t) => {
+test("an operator can inspect templates, installed packages and a single Slack capability and manage individual bindings through the CLI", async (t) => {
   const f = await intakeFixture(false, [slackProvider]);
   t.after(() => f.close());
   const out: string[] = [],
@@ -48,6 +48,58 @@ test("an operator can inspect templates, installed packages and a single Slack c
   assert.equal(await tdas(["packages", "operation", "slack.unavailable"], deps), 1);
   assert.equal((await f.call("/v1/admin/packages/slack/operations/github.issues.get")).status, 404);
   assert.equal((await f.call("/v1/admin/catalog/missing")).status, 404);
+  const created = await f.call("/v1/admin/definitions", {
+    body: {
+      id: "workspace-chat",
+      displayName: "Workspace chat",
+      enabled: true,
+      ownership: "shared",
+      authentication: { method: "static" },
+      scopes: [],
+      apiHosts: ["https://slack.com/api"],
+      credentialPlacement: { kind: "bearer" },
+      audience: [f.siteId],
+      operations: {},
+    },
+  });
+  assert.equal(created.status, 201, await created.clone().text());
+  const id = "workspace-chat";
+  const first = await run("definitions", "bind", id, name);
+  const binding = { contractMajor: contract.contractMajor, enabled: true, options: {} };
+  assert.deepEqual(first.definition.operations, { [name]: binding });
+  const repeated = await run("definitions", "bind", id, name);
+  assert.equal(first.definition.version, repeated.definition.version);
+  const next = "slack.chat.update";
+  const second = await run("definitions", "bind", id, next);
+  assert.deepEqual(second.definition.operations, { [name]: binding, [next]: binding });
+  assert.equal(await tdas(["definitions", "bind", id, "slack.unavailable"], deps), 1);
+  const detached = await run("definitions", "unbind", id, name);
+  assert.deepEqual(detached.definition.operations, { [next]: binding });
+  assert.equal(
+    (await run("definitions", "unbind", id, name)).definition.version,
+    detached.definition.version,
+  );
+  const raced = {
+    ...deps,
+    fetch: (async (input, init) => {
+      if (init?.method === "PATCH") {
+        const other = await f.call("/v1/admin/definitions/" + id, {
+          method: "PATCH",
+          body: {
+            expectedVersion: detached.definition.version,
+            displayName: "Changed concurrently",
+          },
+        });
+        assert.equal(other.status, 200);
+      }
+      return fetch(input, init);
+    }) as typeof fetch,
+  };
+  assert.equal(await tdas(["definitions", "unbind", id, next], raced), 1);
+  assert.match(err.join("\n"), /definition-conflict/);
+  const afterRace = await run("definitions", "show", id);
+  assert.deepEqual(afterRace.definition.operations, { [next]: binding });
+  assert.equal(afterRace.definition.displayName, "Changed concurrently");
   for (const path of [
     "/v1/admin/packages",
     "/v1/admin/catalog/slack-commands",
