@@ -870,6 +870,27 @@
       "description": "Inspect blob versions and read projected reports with conditional requests."
     },
     {
+      "id": "cohere",
+      "title": "Cohere",
+      "path": "docs/cohere.md",
+      "kind": "Guide",
+      "description": "Embed text and rerank documents with model and billing metadata."
+    },
+    {
+      "id": "mistral",
+      "title": "Mistral AI",
+      "path": "docs/mistral.md",
+      "kind": "Guide",
+      "description": "Complete text or structured chat and embed documents."
+    },
+    {
+      "id": "huggingface-hub",
+      "title": "Hugging Face Hub",
+      "path": "docs/huggingface-hub.md",
+      "kind": "Guide",
+      "description": "Search public model and dataset metadata and inspect individual records."
+    },
+    {
       "id": "routing",
       "title": "Routing",
       "path": "docs/routing.md",

@@ -1,0 +1,20 @@
+{
+  "id": "mistral",
+  "name": "mistral data apps",
+  "description": "Bounded provider operations with explicit access and usage contracts.",
+  "definition": {
+    "displayName": "mistral",
+    "ownership": "shared",
+    "apiHosts": ["https://api.mistral.ai"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

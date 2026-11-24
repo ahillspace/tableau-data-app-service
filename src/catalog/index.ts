@@ -36,6 +36,7 @@ import circleci from "./templates/circleci.json" with { type: "json" };
 import ckan from "./templates/ckan.json" with { type: "json" };
 import clickhouse from "./templates/clickhouse.json" with { type: "json" };
 import cloudflare from "./templates/cloudflare.json" with { type: "json" };
+import cohere from "./templates/cohere.json" with { type: "json" };
 import confluenceCloud from "./templates/confluence-cloud.json" with { type: "json" };
 import confluenceCloudOauth from "./templates/confluence-cloud-oauth.json" with { type: "json" };
 import contentfulEuDeliveryToken from "./templates/contentful-eu-delivery-token.json" with {
@@ -94,6 +95,7 @@ import honeycombUsConfigurationKey from "./templates/honeycomb-us-configuration-
 };
 import hubspotOauth from "./templates/hubspot-oauth.json" with { type: "json" };
 import hubspotPrivate from "./templates/hubspot-private.json" with { type: "json" };
+import huggingfaceHub from "./templates/huggingface-hub.json" with { type: "json" };
 import intercom from "./templates/intercom.json" with { type: "json" };
 import intercomAu from "./templates/intercom-au.json" with { type: "json" };
 import intercomEu from "./templates/intercom-eu.json" with { type: "json" };
@@ -118,6 +120,7 @@ import microsoftEntraReporting from "./templates/microsoft-entra-reporting.json"
   type: "json",
 };
 import microsoftGraph from "./templates/microsoft-graph.json" with { type: "json" };
+import mistral from "./templates/mistral.json" with { type: "json" };
 import mixpanelServiceAccount from "./templates/mixpanel-service-account.json" with {
   type: "json",
 };
@@ -444,6 +447,9 @@ export const templates = loadCatalog([
   azureBlobStorage,
   jiraAdminEvents,
   azureDevopsEvents,
+  cohere,
+  mistral,
+  huggingfaceHub,
   googleServiceAccount,
   apiKey,
   oauth2,

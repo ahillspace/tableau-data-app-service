@@ -1,0 +1,20 @@
+{
+  "id": "huggingface-hub",
+  "name": "huggingface-hub data apps",
+  "description": "Bounded provider operations with explicit access and usage contracts.",
+  "definition": {
+    "displayName": "huggingface-hub",
+    "ownership": "shared",
+    "apiHosts": ["https://huggingface.co/api"],
+    "authentication": {
+      "method": "none"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

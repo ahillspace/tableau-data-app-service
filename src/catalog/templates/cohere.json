@@ -1,0 +1,20 @@
+{
+  "id": "cohere",
+  "name": "cohere data apps",
+  "description": "Bounded provider operations with explicit access and usage contracts.",
+  "definition": {
+    "displayName": "cohere",
+    "ownership": "shared",
+    "apiHosts": ["https://api.cohere.com"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

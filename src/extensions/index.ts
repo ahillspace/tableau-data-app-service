@@ -24,6 +24,7 @@ import { circleciProvider } from "./circleci/operations.ts";
 import { ckanProvider } from "./ckan/operations.ts";
 import { clickhouseProvider } from "./clickhouse/operations.ts";
 import { cloudflareProvider } from "./cloudflare/operations.ts";
+import { cohereProvider } from "./cohere/operations.ts";
 import { confluenceProvider } from "./confluence/operations.ts";
 import { contentfulProvider } from "./contentful/operations.ts";
 import { crossrefProvider } from "./crossref/operations.ts";
@@ -52,6 +53,7 @@ import { grafanaProvider } from "./grafana/operations.ts";
 import { harvestProvider } from "./harvest/operations.ts";
 import { honeycombProvider } from "./honeycomb/operations.ts";
 import { hubspotProvider } from "./hubspot/operations.ts";
+import { huggingfacehubProvider } from "./huggingface-hub/operations.ts";
 import { intercomProvider } from "./intercom/operations.ts";
 import { jiraProvider } from "./jira/operations.ts";
 import { klaviyoProvider } from "./klaviyo/operations.ts";
@@ -62,6 +64,7 @@ import { lookerProvider } from "./looker/operations.ts";
 import { mailchimpProvider } from "./mailchimp/operations.ts";
 import { metabaseProvider } from "./metabase/operations.ts";
 import { microsoftgraphProvider } from "./microsoft-graph/operations.ts";
+import { mistralProvider } from "./mistral/operations.ts";
 import { mixpanelProvider } from "./mixpanel/operations.ts";
 import { mondayProvider } from "./monday/operations.ts";
 import { mulesoftProvider } from "./mulesoft/operations.ts";
@@ -118,6 +121,9 @@ import { zendeskProvider } from "./zendesk/operations.ts";
 export function installedExtensions(): Extensions {
   return new Extensions({
     providerPackages: [
+      huggingfacehubProvider,
+      mistralProvider,
+      cohereProvider,
       azureBlobStorageProvider,
       googleCloudStorageProvider,
       oraclefusionProvider,

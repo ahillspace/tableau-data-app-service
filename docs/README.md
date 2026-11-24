@@ -130,6 +130,9 @@ These documents specify the current service contract.
 | [Oracle Fusion Cloud Financials](oracle-fusion.md) | Read accounts payable and accounts receivable invoices. |
 | [Google Cloud Storage](google-cloud-storage.md) | List object generations and read checksum-verified CSV or JSON reports. |
 | [Azure Blob Storage](azure-blob-storage.md) | Inspect blob versions and read projected reports with conditional requests. |
+| [Cohere](cohere.md) | Embed text and rerank documents with model and billing metadata. |
+| [Mistral AI](mistral.md) | Complete text or structured chat and embed documents. |
+| [Hugging Face Hub](huggingface-hub.md) | Search public model and dataset metadata and inspect individual records. |
 | [Operator console](console.md) | Optional two-tab UI, shared operator transport and failure states. |
 | [Metrics](metrics.md) | Minute counts, merged histograms, freshness, boundedness and loss semantics. |
 | [Routing](routing.md) | Native request forwarding, streaming and destination checks. |

@@ -158,6 +158,9 @@ The same commands work before the operator creates a connection definition.
 | Power BI | [Workspace inventory, semantic model queries and refreshes](powerbi.md) |
 | PagerDuty | [Incident reporting, analytics and service inventory](pagerduty.md) |
 | Datadog | [Metrics, events and log reporting](datadog.md) |
+| Cohere | [Embeddings and document reranking](cohere.md) |
+| Mistral AI | [Chat, structured responses and embeddings](mistral.md) |
+| Hugging Face Hub | [Public model and dataset metadata](huggingface-hub.md) |
 | Confluence Cloud | [Spaces, pages and CQL search](confluence.md) |
 
 The [Slack capability index](slack-capabilities.md) lists native API facts and the operation bindings available to a Data App.
