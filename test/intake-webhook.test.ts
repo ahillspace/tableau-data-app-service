@@ -33,7 +33,7 @@ async function stream(t: TestContext, h: IntakeHarness, origin: string, id: stri
     headers: { "Tableau-Service-Authorization": `Bearer ${h.app.bearer}` },
     signal: abort.signal,
   });
-  assert.equal(response.status, 200);
+  assert.equal(response.status, 200, response.ok ? undefined : `${id}: ${await response.text()}`);
   assert.match(response.headers.get("content-type") ?? "", /^text\/event-stream/);
   assert.ok(response.body);
   const reader = response.body.getReader();
@@ -494,5 +494,94 @@ test("Slack signed commands and block actions acknowledge empty and fan out only
       [SECRET, callbackSecret, "private message", "private state"],
       [JSON.stringify(received.events)],
     );
+  }
+});
+
+test("GitHub and Linear receivers publish selected change metadata, and Linear enforces its signed body timestamp", {
+  timeout: 25000,
+}, async (t) => {
+  const { h, other } = await fixture(t);
+  const now = Date.now(),
+    sensitive = "private synthetic content";
+  const receivers = ["github-events", "linear-events"];
+  for (const slug of receivers) {
+    const template = templates.find((x) => x.id === slug);
+    assert.ok(template?.definition.webhook);
+    await h.create(
+      h.definition(slug, {
+        ...template.definition,
+        audience: [h.siteId],
+        secrets: { signingSecret: SECRET },
+      }),
+    );
+  }
+  for (const slug of receivers) {
+    const s = await stream(t, h, other.origin, slug);
+    const github = slug === "github-events";
+    const data = github
+      ? {
+          action: "opened",
+          repository: { id: 10, full_name: "demo/reports" },
+          issue: { number: 8, body: sensitive },
+          sender: { email: sensitive },
+        }
+      : {
+          action: "update",
+          type: "Issue",
+          organizationId: "org-1",
+          data: { id: "issue-1", teamId: "team-1", description: sensitive },
+          updatedFrom: { description: sensitive },
+          actor: { id: "actor-1", email: sensitive },
+          webhookTimestamp: now,
+        };
+    const post = (value: unknown, signBytes?: Buffer) => {
+      const body = Buffer.from(JSON.stringify(value, null, 2));
+      const sig = createHmac("sha256", SECRET)
+        .update(signBytes ?? body)
+        .digest("hex");
+      const headers: Record<string, string> = github
+        ? { "x-github-event": "issues", "x-hub-signature-256": "sha256=" + sig }
+        : {
+            "linear-event": "untrusted-header-label",
+            "linear-delivery": "delivery-1",
+            "linear-signature": sig,
+            "linear-timestamp": String(now),
+          };
+      return h.request("/v1/events/ingest/" + slug, {
+        method: "POST",
+        headers: { "content-type": "application/json", ...headers },
+        body: new Uint8Array(body),
+      });
+    };
+    assert.equal((await post(data, Buffer.from("other"))).status, 401);
+    if (!github) {
+      for (const time of [now - 65000, now + 65000, String(now), null]) {
+        const response = await post({ ...data, webhookTimestamp: time });
+        assert.equal(response.status, 401);
+        assert.ok(!(await response.text()).includes(sensitive));
+      }
+    }
+    const result = await post(data);
+    assert.equal(result.status, 200);
+    assert.equal(await result.text(), "");
+    await until(() => s.events.length === 1, "repository or workspace change");
+    const event = s.events[0]!;
+    assert.equal(event.account, github ? "demo/reports" : "org-1");
+    assert.equal(event.type, github ? "issues" : "Issue");
+    assert.deepEqual(
+      event.payload,
+      github
+        ? { action: "opened", repositoryId: 10, repository: "demo/reports", issueNumber: 8 }
+        : {
+            action: "update",
+            entityId: "issue-1",
+            teamId: "team-1",
+            actorId: "actor-1",
+            organizationId: "org-1",
+            webhookTimestamp: now,
+          },
+    );
+    if (!github) assert.equal(event.id, "delivery-1");
+    await h.assertSafe([SECRET, sensitive], [JSON.stringify(s.events)]);
   }
 });

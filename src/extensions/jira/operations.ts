@@ -2,6 +2,7 @@ import { z } from "zod";
 import { ServiceError } from "../../platform/errors.ts";
 import { readProviderJson } from "../http-json.ts";
 import { defineOperation, type ProviderContext, type ProviderPackage } from "../provider.ts";
+import { jiraResourceOperations } from "./resources.ts";
 
 const host = "https://api.atlassian.com";
 const options = z.strictObject({ cloudId: z.uuid() });
@@ -105,6 +106,7 @@ export const jiraProvider: ProviderPackage = {
   version: "1.0.0",
   apiMajor: 1,
   operations: [
+    ...jiraResourceOperations,
     defineOperation({
       name: "jira.sites.list",
       contractMajor: 1,

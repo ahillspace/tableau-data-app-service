@@ -190,6 +190,7 @@ type Webhook = {
         form?: { jsonParameter?: string; when?: Predicate; fields: Record<string, Selector> };
         encoding: "hex" | "base64";
         timestamp?: { header: string; toleranceSeconds: number };
+        bodyTimestamp?: { path: Selector; unit: "seconds" | "milliseconds"; toleranceSeconds: number };
         parts: ({ literal: string } | { timestamp: true } | { rawBody: true })[] }
     | { kind: "compound-hmac"; algorithm: "sha256"; header: string;
         timestampKey: string; signatureKey: string; encoding: "hex";
@@ -201,7 +202,7 @@ type Webhook = {
     | { kind: "query-echo"; parameter: string; response: "text" };
   event: {
     batch?: Selector; id?: EventValue; type: EventValue;
-    account: EventValue[]; payload?: Selector;
+    account: EventValue[]; payload?: Selector | { fields: Record<string, Selector> };
     omit?: Selector[];
   };
 };
@@ -220,6 +221,8 @@ All configured locations/names are validated with bounded lengths; malformed or 
 The JWT bearer grant and JWT client authentication use different OAuth parameters, as specified by [RFC 7523](https://datatracker.ietf.org/doc/html/rfc7523).
 The service imposes the one-hour TTL limit and finite selectors as its own bounded configuration choices.
 Slack verification signs the timestamp and original body with a version prefix, following [Slack request verification](https://docs.slack.dev/authentication/verifying-requests-from-slack/).
+For JSON HMAC deliveries, `bodyTimestamp` checks a numeric timestamp in the verified body against the selected tolerance in either direction.
+Use `event.payload.fields` to publish only selected named values while retaining event ID, type and account extraction from the original signed item.
 GitHub verification signs the original payload without a timestamp, following [GitHub delivery validation](https://docs.github.com/en/webhooks/using-webhooks/validating-webhook-deliveries).
 Stripe's official [webhook implementation](https://github.com/stripe/stripe-node/blob/master/src/Webhooks.ts) establishes timestamp-dot-body signing and repeated signature handling.
 Graph basic notification validation and plain-text token echo follow [Microsoft's webhook delivery contract](https://learn.microsoft.com/en-us/graph/change-notifications-delivery-webhooks).

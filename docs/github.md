@@ -90,3 +90,15 @@ Protocol behavior follows GitHub's [API version guidance](https://docs.github.co
 CI metadata also follows the [workflow inventory](https://docs.github.com/en/rest/actions/workflows) and [commit status](https://docs.github.com/en/rest/commits/statuses) endpoint contracts.
 Automated package tests exercise fixed routing, strict inputs, native shapes, safe pagination, issue/comment payloads, primary and secondary throttling, redacted errors and absence of retries with synthetic responses.
 No authenticated provider call or live mutation was used for this implementation.
+
+## Receive change notifications
+
+Create a `github-events` definition, enable service Events, select a Tableau site audience and save the webhook's signing secret in operator setup.
+In the GitHub repository, organization or app webhook settings, choose the events the Data App uses, set the payload content type to `application/json`, and use the HTTPS service route `/v1/events/ingest/{definitionId}`.
+For an issue or pull-request dashboard, subscribe to the corresponding GitHub event types.
+The service verifies the SHA-256 HMAC over the original request bytes, acknowledges delivery, and publishes selected repository, issue, pull-request, release or workflow identifiers to signed-in subscribers.
+The provider's event-type header labels the notification.
+The content digest identifies identical signed bodies.
+GitHub's signature includes the body and carries no trusted event age.
+Use notifications to refresh authoritative rows with the connected GitHub definition.
+The live event stream can miss deliveries during disconnection. [Webhook delivery validation](https://docs.github.com/en/webhooks/using-webhooks/validating-webhook-deliveries) [Event payloads](https://docs.github.com/en/webhooks/webhook-events-and-payloads)

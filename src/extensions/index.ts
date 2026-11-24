@@ -5,7 +5,9 @@ import { amplitudeProvider } from "./amplitude/operations.ts";
 import { anthropicProvider } from "./anthropic/operations.ts";
 import { asanaProvider } from "./asana/operations.ts";
 import { assemblyaiProvider } from "./assemblyai/operations.ts";
+import { azuredevopsProvider } from "./azure-devops/operations.ts";
 import { boxProvider } from "./box/operations.ts";
+import { brevoProvider } from "./brevo/operations.ts";
 import { censusProvider } from "./census/operations.ts";
 import { clickhouseProvider } from "./clickhouse/operations.ts";
 import { confluenceProvider } from "./confluence/operations.ts";
@@ -23,6 +25,7 @@ import { gitlabProvider } from "./gitlab/operations.ts";
 import { googleProvider } from "./google/operations.ts";
 import { grafanaProvider } from "./grafana/operations.ts";
 import { hubspotProvider } from "./hubspot/operations.ts";
+import { intercomProvider } from "./intercom/operations.ts";
 import { jiraProvider } from "./jira/operations.ts";
 import { linearProvider } from "./linear/operations.ts";
 import { lookerProvider } from "./looker/operations.ts";
@@ -34,6 +37,7 @@ import { notionProvider } from "./notion/operations.ts";
 import { openaiProvider } from "./openai/operations.ts";
 import { opensearchProvider } from "./opensearch/operations.ts";
 import { pagerdutyProvider } from "./pagerduty/operations.ts";
+import { pineconeProvider } from "./pinecone/operations.ts";
 import { postgrestProvider } from "./postgrest/operations.ts";
 import { powerbiProvider } from "./powerbi/operations.ts";
 import { salesforceProvider } from "./salesforce/operations.ts";
@@ -55,6 +59,10 @@ import { zendeskProvider } from "./zendesk/operations.ts";
 export function installedExtensions(): Extensions {
   return new Extensions({
     providerPackages: [
+      pineconeProvider,
+      intercomProvider,
+      brevoProvider,
+      azuredevopsProvider,
       sendgridProvider,
       twilioProvider,
       postgrestProvider,

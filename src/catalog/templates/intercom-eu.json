@@ -1,0 +1,20 @@
+{
+  "id": "intercom-eu",
+  "name": "Intercom EU access token",
+  "description": "Use a sealed private-app access token with read users/companies and read conversations permissions for this workspace.",
+  "definition": {
+    "displayName": "Intercom EU access token",
+    "ownership": "personal",
+    "apiHosts": ["https://api.eu.intercom.io"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

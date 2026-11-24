@@ -1,0 +1,21 @@
+{
+  "id": "pinecone-control",
+  "name": "Pinecone control-plane discovery",
+  "description": "Separate exact-host Pinecone API-key definition. Index host must be verified by an operator; returned control-plane hosts are never followed automatically.",
+  "definition": {
+    "displayName": "Pinecone control-plane discovery",
+    "ownership": "shared",
+    "apiHosts": ["https://api.pinecone.io"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "header",
+      "name": "Api-Key"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

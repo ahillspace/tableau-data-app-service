@@ -13,7 +13,10 @@ import asanaOauth from "./templates/asana-oauth.json" with { type: "json" };
 import asanaPat from "./templates/asana-pat.json" with { type: "json" };
 import assemblyaiEu from "./templates/assemblyai-eu.json" with { type: "json" };
 import assemblyaiUs from "./templates/assemblyai-us.json" with { type: "json" };
+import azureDevopsOauth from "./templates/azure-devops-oauth.json" with { type: "json" };
+import azureDevopsPat from "./templates/azure-devops-pat.json" with { type: "json" };
 import box from "./templates/box.json" with { type: "json" };
+import brevoApiKey from "./templates/brevo-api-key.json" with { type: "json" };
 import censusData from "./templates/census-data.json" with { type: "json" };
 import censusMetadata from "./templates/census-metadata.json" with { type: "json" };
 import clickhouse from "./templates/clickhouse.json" with { type: "json" };
@@ -33,6 +36,7 @@ import fivetran from "./templates/fivetran.json" with { type: "json" };
 import fred from "./templates/fred.json" with { type: "json" };
 import gemini from "./templates/gemini.json" with { type: "json" };
 import github from "./templates/github.json" with { type: "json" };
+import githubEvents from "./templates/github-events.json" with { type: "json" };
 import githubOauth from "./templates/github-oauth.json" with { type: "json" };
 import gitlab from "./templates/gitlab.json" with { type: "json" };
 import googleAnalytics from "./templates/google-analytics.json" with { type: "json" };
@@ -44,9 +48,13 @@ import googleSheets from "./templates/google-sheets.json" with { type: "json" };
 import grafana from "./templates/grafana.json" with { type: "json" };
 import hubspotOauth from "./templates/hubspot-oauth.json" with { type: "json" };
 import hubspotPrivate from "./templates/hubspot-private.json" with { type: "json" };
+import intercom from "./templates/intercom.json" with { type: "json" };
+import intercomAu from "./templates/intercom-au.json" with { type: "json" };
+import intercomEu from "./templates/intercom-eu.json" with { type: "json" };
 import jiraCloud from "./templates/jira-cloud.json" with { type: "json" };
 import jiraCloudOauth from "./templates/jira-cloud-oauth.json" with { type: "json" };
 import linearApiKey from "./templates/linear-api-key.json" with { type: "json" };
+import linearEvents from "./templates/linear-events.json" with { type: "json" };
 import linearOauth from "./templates/linear-oauth.json" with { type: "json" };
 import looker from "./templates/looker.json" with { type: "json" };
 import lookerOauth from "./templates/looker-oauth.json" with { type: "json" };
@@ -66,6 +74,8 @@ import opensearchBasic from "./templates/opensearch-basic.json" with { type: "js
 import opensearchJwt from "./templates/opensearch-jwt.json" with { type: "json" };
 import pagerdutyApiToken from "./templates/pagerduty-api-token.json" with { type: "json" };
 import pagerdutyOauthToken from "./templates/pagerduty-oauth-token.json" with { type: "json" };
+import pineconeControl from "./templates/pinecone-control.json" with { type: "json" };
+import pineconeIndex from "./templates/pinecone-index.json" with { type: "json" };
 import postgrestJwt from "./templates/postgrest-jwt.json" with { type: "json" };
 import powerbi from "./templates/powerbi.json" with { type: "json" };
 import salesforce from "./templates/salesforce.json" with { type: "json" };
@@ -230,6 +240,16 @@ export const templates = loadCatalog([
   supabaseSecretKey,
   twilioMessagingBasic,
   sendgridApiKey,
+  githubEvents,
+  linearEvents,
+  azureDevopsPat,
+  azureDevopsOauth,
+  brevoApiKey,
+  intercom,
+  intercomEu,
+  intercomAu,
+  pineconeControl,
+  pineconeIndex,
   googleServiceAccount,
   apiKey,
   oauth2,

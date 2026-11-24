@@ -1,0 +1,20 @@
+{
+  "id": "intercom",
+  "name": "Intercom US access token",
+  "description": "Use a sealed private-app access token with read users/companies and read conversations permissions for this workspace.",
+  "definition": {
+    "displayName": "Intercom US access token",
+    "ownership": "personal",
+    "apiHosts": ["https://api.intercom.io"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

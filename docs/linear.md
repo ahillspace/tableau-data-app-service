@@ -115,3 +115,15 @@ The tests send no requests to Linear.
 All nine GraphQL documents were additionally parsed and validated locally against the pinned official schema using the reference `graphql` validator outside the repository.
 That schema check establishes document compatibility at the recorded revision; it does not prove live entitlements, permissions, private team access or mutation acceptance.
 No provider credentials, private workspace actions, deployments or paid calls were used.
+
+## Receive workspace changes
+
+Use the `linear-events` template for data-change notifications.
+Enable service Events, select the Tableau site audience and save the Linear signing secret with the receiving definition.
+In the Linear workspace or OAuth app settings, select the intended teams and event categories and set the HTTPS callback to `/v1/events/ingest/{definitionId}`.
+The receiver checks Linear's hex SHA-256 signature over the original bytes and the signed `webhookTimestamp` in milliseconds within 60 seconds of the service clock.
+An open Data App can subscribe to this definition using `service.events.subscribe` and use its connected Linear definition to reload the affected issue, project or cycle.
+The event carries the signed entity type, organization ID, action and selected relationship IDs.
+Linear's delivery header supplies the delivery ID.
+Descriptions, actor emails and previous field values stay out of the shipped projection.
+On reconnect, reconcile from the source to recover missed updates. [Linear webhooks](https://linear.app/developers/webhooks)

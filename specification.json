@@ -429,6 +429,34 @@
       "description": "Read aggregate email statistics, category performance and subuser inventory."
     },
     {
+      "id": "azure-devops",
+      "title": "Azure DevOps",
+      "path": "docs/azure-devops.md",
+      "kind": "Guide",
+      "description": "Projects, work items, pipelines, releases and Analytics OData."
+    },
+    {
+      "id": "brevo",
+      "title": "Brevo",
+      "path": "docs/brevo.md",
+      "kind": "Guide",
+      "description": "Transactional and campaign email delivery statistics."
+    },
+    {
+      "id": "intercom",
+      "title": "Intercom",
+      "path": "docs/intercom.md",
+      "kind": "Guide",
+      "description": "Contacts, companies, conversations and conversation-part reporting."
+    },
+    {
+      "id": "pinecone",
+      "title": "Pinecone",
+      "path": "docs/pinecone.md",
+      "kind": "Guide",
+      "description": "Index discovery, namespace statistics, vector queries, fetches and opt-in upserts."
+    },
+    {
       "id": "routing",
       "title": "Routing",
       "path": "docs/routing.md",

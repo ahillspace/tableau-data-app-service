@@ -205,6 +205,19 @@ const eventValue = z.union([
   z.strictObject({ header }),
   z.strictObject({ literal: text }),
 ]);
+const eventFields = z
+  .record(
+    z
+      .string()
+      .regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/)
+      .refine((s) => s !== "constructor" && s !== "prototype"),
+    selector,
+  )
+  .refine(
+    (fields) => Object.keys(fields).length > 0 && Object.keys(fields).length <= 32,
+    "select:1-32-fields",
+  );
+
 export const webhookSchema = z.strictObject({
   verification: z.discriminatedUnion("kind", [
     z
@@ -218,23 +231,19 @@ export const webhookSchema = z.strictObject({
               .regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/)
               .optional(),
             when: predicate.optional(),
-            fields: z
-              .record(
-                z
-                  .string()
-                  .regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/)
-                  .refine((s) => s !== "constructor" && s !== "prototype"),
-                selector,
-              )
-              .refine(
-                (fields) => Object.keys(fields).length > 0 && Object.keys(fields).length <= 32,
-                "select:1-32-fields",
-              ),
+            fields: eventFields,
           })
           .optional(),
         header,
         prefix: headerValue,
         encoding: z.enum(["hex", "base64"]),
+        bodyTimestamp: z
+          .strictObject({
+            path: selector,
+            unit: z.enum(["seconds", "milliseconds"]),
+            toleranceSeconds: z.int().min(1).max(3600),
+          })
+          .optional(),
         timestamp: z
           .strictObject({ header, toleranceSeconds: z.number().int().min(1).max(3600) })
           .optional(),
@@ -250,6 +259,12 @@ export const webhookSchema = z.strictObject({
           .max(5),
       })
       .superRefine((v, ctx) => {
+        if (v.bodyTimestamp && (v.form || !v.parts.some((p) => "rawBody" in p)))
+          ctx.addIssue({
+            code: "custom",
+            path: ["bodyTimestamp"],
+            message: "signed-json-body-required",
+          });
         if (v.parts.some((p) => "timestamp" in p) && !v.timestamp)
           ctx.addIssue({
             code: "custom",
@@ -292,7 +307,7 @@ export const webhookSchema = z.strictObject({
     id: eventValue.optional(),
     type: eventValue,
     account: z.array(eventValue).min(1).max(4),
-    payload: selector.optional(),
+    payload: z.union([selector, z.strictObject({ fields: eventFields })]).optional(),
     omit: z.array(selector).max(8).optional(),
   }),
 });

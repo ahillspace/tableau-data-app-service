@@ -1,0 +1,16 @@
+{
+  "id": "brevo-api-key",
+  "name": "Brevo reporting API key",
+  "description": "Static Brevo v3 API key on the api-key header for campaign and aggregate transactional reports. Token authority is provider-controlled; these named workflows never send mail.",
+  "definition": {
+    "displayName": "Brevo reporting API key",
+    "ownership": "personal",
+    "apiHosts": ["https://api.brevo.com/v3"],
+    "authentication": { "method": "static" },
+    "credentialPlacement": { "kind": "header", "name": "api-key" },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

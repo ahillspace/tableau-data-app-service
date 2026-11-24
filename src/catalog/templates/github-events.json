@@ -1,0 +1,69 @@
+{
+  "id": "github-events",
+  "name": "GitHub repository events",
+  "description": "Receive signed repository changes, issue and pull request numbers, and workflow identifiers.",
+  "definition": {
+    "displayName": "GitHub repository events",
+    "ownership": "shared",
+    "apiHosts": ["https://api.github.com"],
+    "authentication": {
+      "method": "none"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false,
+    "webhook": {
+      "verification": {
+        "kind": "hmac",
+        "algorithm": "sha256",
+        "encoding": "hex",
+        "header": "x-hub-signature-256",
+        "prefix": "sha256=",
+        "parts": [
+          {
+            "rawBody": true
+          }
+        ]
+      },
+      "event": {
+        "type": {
+          "header": "x-github-event"
+        },
+        "account": [
+          {
+            "json": ["repository", "full_name"]
+          },
+          {
+            "json": ["organization", "login"]
+          },
+          {
+            "json": ["installation", "id"]
+          }
+        ],
+        "payload": {
+          "fields": {
+            "action": ["action"],
+            "repositoryId": ["repository", "id"],
+            "repository": ["repository", "full_name"],
+            "issueNumber": ["issue", "number"],
+            "pullRequestNumber": ["pull_request", "number"],
+            "discussionNumber": ["discussion", "number"],
+            "ref": ["ref"],
+            "before": ["before"],
+            "after": ["after"],
+            "workflowRunId": ["workflow_run", "id"],
+            "workflowStatus": ["workflow_run", "status"],
+            "workflowConclusion": ["workflow_run", "conclusion"],
+            "releaseId": ["release", "id"],
+            "deploymentId": ["deployment", "id"],
+            "checkRunId": ["check_run", "id"]
+          }
+        }
+      }
+    }
+  }
+}

@@ -118,6 +118,11 @@ export type Webhook = {
         encoding: "hex" | "base64";
         form?: SignedForm;
         timestamp?: { header: string; toleranceSeconds: number };
+        bodyTimestamp?: {
+          path: Selector;
+          unit: "seconds" | "milliseconds";
+          toleranceSeconds: number;
+        };
         parts: ({ literal: string } | { timestamp: true } | { rawBody: true })[];
       }
     | {
@@ -145,7 +150,7 @@ export type Webhook = {
     id?: EventValue;
     type: EventValue;
     account: EventValue[];
-    payload?: Selector;
+    payload?: Selector | { fields: Record<string, Selector> };
     omit?: Selector[];
   };
 };

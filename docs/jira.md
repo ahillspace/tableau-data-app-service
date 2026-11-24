@@ -164,3 +164,61 @@ Do not interpret an HTTP error, a transport timeout or JSON decoding failure as 
 Routes and envelopes were checked against Atlassian's [published REST v3 OpenAPI](https://dac-static.atlassian.com/cloud/jira/platform/swagger-v3.v3.json).
 These are local contract tests, not a live Jira permission, token-consent or tenant-configuration check.
 No live private API request, credential, issue or comment was created during verification.
+
+## Extended resource and Jira Software reads
+
+The package now includes ten additional resource reads in `src/extensions/jira/resources.ts`.
+They reuse the existing connection and fixed `cloudId` gateway authority without enabling a new credential flow or automatically broadening scopes.
+All operations issue one GET, return the method's bounded native page/envelope with selected fields, and never follow returned pagination URLs.
+
+| Operation | Route after `/ex/jira/{cloudId}/rest/` | Paging |
+| --- | --- | --- |
+| `jira.issues.changelog` | `api/3/issue/{issueIdOrKey}/changelog` | Offset page, oldest history first. |
+| `jira.comments.list` | `api/3/issue/{issueIdOrKey}/comment` | Offset page and explicit creation-order choice. |
+| `jira.worklogs.list` | `api/3/issue/{issueIdOrKey}/worklog` | Offset page, optional started-time bounds. |
+| `jira.projects.versions` | `api/3/project/{projectIdOrKey}/version` | Offset page with query/state/order filters. |
+| `jira.issues.links` | `api/3/issue/{issueIdOrKey}?fields=issuelinks` | One visible link field. |
+| `jira.issues.transitions` | `api/3/issue/{issueIdOrKey}/transitions` | Available transition discovery. |
+| `jira.software.boards.list` | `agile/1.0/board` | Visible board offset page. |
+| `jira.software.sprints.list` | `agile/1.0/board/{boardId}/sprint` | Offset page with optional active/future/closed state filters. |
+| `jira.software.boards.issues` | `software/1.0/board/{boardId}/issue` | Opaque next-page token. |
+| `jira.software.sprints.issues` | `software/1.0/sprint/{sprintId}/issue` | Opaque next-page token. |
+
+The official [issue API](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issues/), [comments](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issue-comments/), [worklogs](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issue-worklogs/), and [project versions](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-project-versions/) define the platform contracts.
+The [Board API](https://developer.atlassian.com/cloud/jira/software/rest/api-group-board/) and [Sprint API](https://developer.atlassian.com/cloud/jira/software/rest/api-group-sprint/) define the Software contracts.
+Routes, parameters, deprecation flags, security declarations and response examples were checked against the [current platform OpenAPI](https://dac-static.atlassian.com/cloud/jira/platform/swagger-v3.v3.json) and [Software OpenAPI](https://dac-static.atlassian.com/cloud/jira/software/swagger.v3.json).
+The old `agile/1.0/board/{id}/issue` and sprint issue routes are deprecated in that source; these helpers use their current `software/1.0` replacements rather than adding a new dependency on legacy offset issue reporting.
+
+All platform resource reads above accept the existing classic `read:jira-work` grant, subject to the caller's actual permissions and issue security.
+Software reads require additional granular scopes; the default platform template does not silently acquire them.
+For an opt-in Software connection, configure the needed scopes and obtain fresh consent before calling those operations.
+Board discovery requires `read:board-scope:jira-software` and `read:project:jira`.
+Sprint discovery requires `read:sprint:jira-software`.
+Board issue reporting requires `read:board-scope:jira-software` and `read:issue-details:jira`.
+Sprint issue reporting requires `read:sprint:jira-software`, `read:issue-details:jira` and `read:jql:jira`.
+The [Software scope guide](https://developer.atlassian.com/cloud/jira/software/scopes-for-oauth-2-3LO-and-forge-apps/) describes this separate authority.
+Scopes never override project permissions, product access or board visibility.
+For example, the board issue endpoint documents an empty result when the caller cannot view the board; emptiness does not prove that the board has no issues.
+Boards that do not support sprints can fail sprint discovery; no synthetic empty sprint list is substituted.
+
+Offset pages default to `startAt: 0` and `maxResults: 50`, capped locally at 100.
+Worklog start bounds are Unix epoch milliseconds and must be ordered when both are supplied.
+Use returned `startAt`, `maxResults`, `total` and/or `isLast` to plan the next call; a server may cap the requested size.
+Software issue pages instead accept `nextPageToken` and `maxResults`, preserving nullable terminal tokens and `isLast`.
+Keep tokens opaque and use the same board/sprint, JQL and field contract on continuation.
+No total or offset is invented for token pages.
+All searches/pages reflect caller visibility and can change while work is updated; they are not a database snapshot.
+
+Changelog items retain field identifiers and before/after strings, which can include sensitive application values.
+Comment/worklog bodies retain ADF; compact authors include account ID/display name when provided, while email/avatar/profile data is omitted.
+Worklogs preserve seconds spent and native timestamps rather than converting them into inferred staffing/utilization metrics.
+Version reads expose release and archival state/dates without changing them.
+Link reads preserve inward/outward semantics and compact linked issue status/summary.
+Transition discovery reports available transitions without bypassing workflow conditions or executing a transition.
+Software issue reports fix fields to summary, status, type, project, priority, creation/update/resolution dates, sprint/closed sprint and flagged metadata.
+They do not request full comment, worklog, description or arbitrary custom-field payloads.
+Use the existing explicitly selected issue/native interfaces for a broader reporting contract.
+
+`test/jira-resources.test.ts` adds thirteen synthetic registry/wire tests covering all ten operations, exact gateway routes, Software replacement/token paging, state-list serialization, projection, invalid inputs, millisecond ranges, malformed success/403/429 errors and no replay.
+Together with existing Jira tests, `node --test test/jira.test.ts test/jira-resources.test.ts` passes seventeen tests.
+No live Jira account, Software entitlement, OAuth consent, issue history, comment, worklog, board or transition was accessed or changed.

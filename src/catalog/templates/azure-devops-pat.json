@@ -1,0 +1,24 @@
+{
+  "id": "azure-devops-pat",
+  "name": "Azure DevOps PAT",
+  "description": "Replace all reserved instance placeholders with the exact organization bases and configure credentials before saving. Reporting only.",
+  "definition": {
+    "displayName": "Azure DevOps organization",
+    "ownership": "personal",
+    "apiHosts": [
+      "https://devops.invalid/organization",
+      "https://releases.invalid/organization",
+      "https://analytics.invalid/organization"
+    ],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "basic"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

@@ -82,6 +82,10 @@ The same commands work before the operator creates a connection definition.
 | PostgREST and Supabase | [Filtered rows and counts](postgrest.md) |
 | Twilio Messaging | [Message delivery and media metadata](twilio.md) |
 | Twilio SendGrid | [Category and delivery statistics](sendgrid.md) |
+| Azure DevOps | [Projects, work items, builds, releases and Analytics OData](azure-devops.md) |
+| Brevo | [Transactional and campaign email analytics](brevo.md) |
+| Intercom | [Workspace contacts, companies and conversations](intercom.md) |
+| Pinecone | [Vector indexes, namespaces, retrieval and upserts](pinecone.md) |
 | Fivetran | [Connection metadata, schemas and sync history](fivetran.md) |
 | dbt Cloud | [Runs, artifacts, models and lineage](dbt-cloud.md) |
 | Box | [Files, folders, comments and metadata templates](box.md) |

@@ -21,13 +21,16 @@ function header(delivery: EventDelivery, name: string): string | undefined {
 }
 function timestamp(raw: string | undefined, tolerance: number, now: Date): string {
   if (!raw || !/^\d{1,12}$/.test(raw)) throw invalid();
-  if (Math.abs(now.getTime() - Number(raw) * 1000) > tolerance * 1000)
+  checkAge(Number(raw) * 1000, tolerance, now);
+  return raw;
+}
+function checkAge(timeMs: number, tolerance: number, now: Date) {
+  if (Math.abs(now.getTime() - timeMs) > tolerance * 1000)
     throw new ServiceError(
       401,
       "event-too-old",
       "The delivery timestamp is outside the verification window",
     );
-  return raw;
 }
 function validSignature(given: string, expected: Buffer, encoding: "hex" | "base64"): boolean {
   if (encoding === "hex" ? !/^[0-9a-fA-F]{64}$/.test(given) : !/^[A-Za-z0-9+/]{43}=$/.test(given))
@@ -79,8 +82,11 @@ function signedForm(form: SignedForm, delivery: EventDelivery): unknown {
     (form.when && !matches(value, form.when))
   )
     throw new ServiceError(400, "event-invalid", "The form does not match the enabled event type");
+  return projectFields(value, form.fields);
+}
+function projectFields(value: unknown, fields: Record<string, Selector>) {
   const selected: Record<string, unknown> = Object.create(null);
-  for (const [name, path] of Object.entries(form.fields)) {
+  for (const [name, path] of Object.entries(fields)) {
     const field = select(value, path);
     if (field !== undefined) selected[name] = field;
   }
@@ -163,6 +169,15 @@ export function verifyDelivery(
     )
       throw invalid();
     parsed = verification.form ? signedForm(verification.form, delivery) : parseJson(delivery.body);
+    if (verification.bodyTimestamp) {
+      const time = select(parsed, verification.bodyTimestamp.path);
+      if (typeof time !== "number" || !Number.isSafeInteger(time) || time <= 0) throw invalid();
+      checkAge(
+        time * (verification.bodyTimestamp.unit === "seconds" ? 1000 : 1),
+        verification.bodyTimestamp.toleranceSeconds,
+        delivery.now,
+      );
+    }
   } else if (verification.kind === "compound-hmac") {
     const raw = header(delivery, verification.header);
     if (!raw || raw.length > 16384) throw invalid();
@@ -229,7 +244,11 @@ export function verifyDelivery(
       id: eventValue(item, config.event.id, delivery) ?? `${digest}:${index}`,
       type,
       account,
-      payload: config.event.payload ? select(item, config.event.payload) : item,
+      payload: !config.event.payload
+        ? item
+        : Array.isArray(config.event.payload)
+          ? select(item, config.event.payload)
+          : projectFields(item, config.event.payload.fields),
     });
   }
   return { response: { status: 200 }, events };

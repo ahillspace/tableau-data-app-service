@@ -1,0 +1,67 @@
+{
+  "id": "linear-events",
+  "name": "Linear workspace events",
+  "description": "Receive signed, time-checked activity from a Linear workspace with selected entity and relationship IDs.",
+  "definition": {
+    "displayName": "Linear workspace events",
+    "ownership": "shared",
+    "apiHosts": ["https://api.linear.app"],
+    "authentication": {
+      "method": "none"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false,
+    "webhook": {
+      "verification": {
+        "kind": "hmac",
+        "algorithm": "sha256",
+        "encoding": "hex",
+        "header": "linear-signature",
+        "prefix": "",
+        "parts": [
+          {
+            "rawBody": true
+          }
+        ],
+        "bodyTimestamp": {
+          "path": ["webhookTimestamp"],
+          "unit": "milliseconds",
+          "toleranceSeconds": 60
+        }
+      },
+      "event": {
+        "type": {
+          "json": ["type"]
+        },
+        "id": {
+          "header": "linear-delivery"
+        },
+        "account": [
+          {
+            "json": ["organizationId"]
+          }
+        ],
+        "payload": {
+          "fields": {
+            "action": ["action"],
+            "entityId": ["data", "id"],
+            "issueId": ["data", "issueId"],
+            "projectId": ["data", "projectId"],
+            "teamId": ["data", "teamId"],
+            "stateId": ["data", "stateId"],
+            "actorId": ["actor", "id"],
+            "createdAt": ["createdAt"],
+            "updatedAt": ["data", "updatedAt"],
+            "organizationId": ["organizationId"],
+            "webhookTimestamp": ["webhookTimestamp"]
+          }
+        }
+      }
+    }
+  }
+}
