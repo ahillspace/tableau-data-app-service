@@ -28,6 +28,12 @@ These documents specify the current service contract.
 | [Notion workspaces](notion.md) | Search shared content, query data sources and edit pages and blocks. |
 | [Google Sheets and BigQuery](google.md) | Work with spreadsheet ranges, warehouse metadata, parameterized queries and result pages. |
 | [Microsoft Graph](microsoft-graph.md) | Read OneDrive files, workbook tables and SharePoint lists with delegated Microsoft access. |
+| [Databricks SQL and Unity Catalog](databricks.md) | Browse warehouses and catalog tables, execute SQL statements and read inline results. |
+| [Snowflake SQL API](snowflake.md) | Run and inspect SQL statements and read compressed result partitions. |
+| [HubSpot CRM](hubspot.md) | Search CRM objects, inspect properties and associations and submit record changes. |
+| [FRED and ALFRED](fred.md) | Find economic series and compare observations across real-time periods and vintages. |
+| [World Bank Indicators](worldbank.md) | Compare country indicators and inspect statistical sources, regions and income groups. |
+| [Stripe reporting](stripe.md) | Read customers, invoices, subscriptions, payments, payouts, catalog prices and balance activity. |
 | [Operator console](console.md) | Optional two-tab UI, shared operator transport and failure states. |
 | [Metrics](metrics.md) | Minute counts, merged histograms, freshness, boundedness and loss semantics. |
 | [Routing](routing.md) | Native request forwarding, streaming and destination checks. |

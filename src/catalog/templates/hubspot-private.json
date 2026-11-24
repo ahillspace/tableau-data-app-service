@@ -1,0 +1,16 @@
+{
+  "id": "hubspot-private",
+  "name": "HubSpot private app",
+  "description": "Use a sealed HubSpot private app access token with explicitly selected CRM scopes.",
+  "definition": {
+    "displayName": "HubSpot private app",
+    "ownership": "shared",
+    "apiHosts": ["https://api.hubapi.com"],
+    "authentication": { "method": "static" },
+    "credentialPlacement": { "kind": "bearer" },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

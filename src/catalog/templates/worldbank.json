@@ -1,0 +1,16 @@
+{
+  "id": "worldbank",
+  "name": "World Bank Indicators",
+  "description": "Read public economic and development indicators, metadata and country classifications from the World Bank.",
+  "definition": {
+    "displayName": "World Bank Indicators",
+    "ownership": "shared",
+    "apiHosts": ["https://api.worldbank.org/v2"],
+    "authentication": { "method": "none" },
+    "credentialPlacement": { "kind": "bearer" },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "id": "stripe",
+  "name": "Stripe reporting",
+  "description": "Use a sealed account-scoped restricted API key with read-only permissions for selected Stripe reporting resources.",
+  "definition": {
+    "displayName": "Stripe reporting",
+    "ownership": "shared",
+    "apiHosts": ["https://api.stripe.com"],
+    "authentication": { "method": "static" },
+    "credentialPlacement": { "kind": "bearer" },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

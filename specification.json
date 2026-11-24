@@ -156,6 +156,48 @@
       "description": "Read OneDrive files, workbook tables and SharePoint lists with delegated Microsoft access."
     },
     {
+      "id": "databricks",
+      "title": "Databricks SQL and Unity Catalog",
+      "path": "docs/databricks.md",
+      "kind": "Guide",
+      "description": "Browse warehouses and catalog tables, execute SQL statements and read inline results."
+    },
+    {
+      "id": "snowflake",
+      "title": "Snowflake SQL API",
+      "path": "docs/snowflake.md",
+      "kind": "Guide",
+      "description": "Run and inspect SQL statements and read compressed result partitions."
+    },
+    {
+      "id": "hubspot",
+      "title": "HubSpot CRM",
+      "path": "docs/hubspot.md",
+      "kind": "Guide",
+      "description": "Search CRM objects, inspect properties and associations and submit record changes."
+    },
+    {
+      "id": "fred",
+      "title": "FRED and ALFRED",
+      "path": "docs/fred.md",
+      "kind": "Guide",
+      "description": "Find economic series and compare observations across real-time periods and vintages."
+    },
+    {
+      "id": "worldbank",
+      "title": "World Bank Indicators",
+      "path": "docs/worldbank.md",
+      "kind": "Guide",
+      "description": "Compare country indicators and inspect statistical sources, regions and income groups."
+    },
+    {
+      "id": "stripe",
+      "title": "Stripe reporting",
+      "path": "docs/stripe.md",
+      "kind": "Guide",
+      "description": "Read customers, invoices, subscriptions, payments, payouts, catalog prices and balance activity."
+    },
+    {
       "id": "routing",
       "title": "Routing",
       "path": "docs/routing.md",

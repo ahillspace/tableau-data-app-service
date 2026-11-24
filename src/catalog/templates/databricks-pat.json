@@ -1,0 +1,16 @@
+{
+  "id": "databricks-pat",
+  "name": "Databricks workspace PAT",
+  "description": "Personal access token for one exact Databricks workspace. Replace workspace.invalid with the workspace origin before saving.",
+  "definition": {
+    "displayName": "Databricks workspace",
+    "ownership": "personal",
+    "apiHosts": ["https://workspace.invalid"],
+    "authentication": { "method": "static" },
+    "credentialPlacement": { "kind": "bearer" },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "id": "fred",
+  "name": "Federal Reserve Economic Data (FRED)",
+  "description": "Connect a viewer's FRED API v1 key for economic series, release metadata, observations and ALFRED vintages.",
+  "definition": {
+    "displayName": "FRED and ALFRED",
+    "ownership": "personal",
+    "apiHosts": ["https://api.stlouisfed.org/fred"],
+    "authentication": { "method": "static" },
+    "credentialPlacement": { "kind": "query", "name": "api_key" },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

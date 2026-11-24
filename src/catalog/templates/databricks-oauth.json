@@ -1,0 +1,34 @@
+{
+  "id": "databricks-oauth",
+  "name": "Databricks workspace OAuth M2M",
+  "description": "Shared service-principal OAuth client credentials for one workspace. Replace workspace.invalid consistently before saving.",
+  "definition": {
+    "displayName": "Databricks service principal",
+    "ownership": "shared",
+    "apiHosts": ["https://workspace.invalid"],
+    "authentication": {
+      "method": "client_credentials",
+      "tokenEndpoint": "https://workspace.invalid/oidc/v1/token",
+      "clientAuthentication": {
+        "method": "client_secret_basic",
+        "clientId": "YOUR_SERVICE_PRINCIPAL_CLIENT_ID"
+      },
+      "scopeParameter": { "name": "scope", "separator": " " },
+      "response": {
+        "format": "json",
+        "rules": { "successStatuses": [200] },
+        "mapping": {
+          "accessToken": ["access_token"],
+          "expiresIn": ["expires_in"],
+          "scope": ["scope"],
+          "scopeSeparator": " "
+        }
+      }
+    },
+    "credentialPlacement": { "kind": "bearer" },
+    "scopes": ["all-apis"],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

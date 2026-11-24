@@ -1,0 +1,20 @@
+{
+  "id": "snowflake-oauth-token",
+  "name": "Snowflake OAuth access token",
+  "description": "Replace the reserved tenant.invalid placeholder with one exact Snowflake account URL before setup; supply a OAuth access token and bind matching SQL operation accountOrigin/tokenType options.",
+  "definition": {
+    "displayName": "Snowflake SQL API (OAuth access token)",
+    "ownership": "personal",
+    "apiHosts": ["https://tenant.invalid/api/v2"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

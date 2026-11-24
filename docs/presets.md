@@ -37,6 +37,12 @@ The runtime connection definition is the source of authority after creation.
 | Notion | [Data sources, pages and blocks](notion.md) |
 | Google Sheets and BigQuery | [Cell ranges, SQL jobs and result pages](google.md) |
 | Microsoft Graph | [OneDrive, Excel and SharePoint](microsoft-graph.md) |
+| Databricks | [SQL statements, warehouses and Unity Catalog](databricks.md) |
+| Snowflake | [SQL execution and result partitions](snowflake.md) |
+| HubSpot | [CRM reporting, associations and record changes](hubspot.md) |
+| FRED and ALFRED | [Economic series and historical vintages](fred.md) |
+| World Bank | [Country and indicator datasets](worldbank.md) |
+| Stripe | [Billing, payment and payout reporting](stripe.md) |
 
 The [Slack capability index](slack-capabilities.md) lists native API facts and the operation bindings available to a Data App.
 

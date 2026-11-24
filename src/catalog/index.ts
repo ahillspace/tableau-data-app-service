@@ -4,10 +4,15 @@ import type { CatalogTemplate } from "../contracts/operator.ts";
 import airtable from "./templates/airtable.json" with { type: "json" };
 import anthropic from "./templates/anthropic.json" with { type: "json" };
 import apiKey from "./templates/api-key.json" with { type: "json" };
+import databricksOauth from "./templates/databricks-oauth.json" with { type: "json" };
+import databricksPat from "./templates/databricks-pat.json" with { type: "json" };
+import fred from "./templates/fred.json" with { type: "json" };
 import github from "./templates/github.json" with { type: "json" };
 import googleBigquery from "./templates/google-bigquery.json" with { type: "json" };
 import googleServiceAccount from "./templates/google-service-account.json" with { type: "json" };
 import googleSheets from "./templates/google-sheets.json" with { type: "json" };
+import hubspotOauth from "./templates/hubspot-oauth.json" with { type: "json" };
+import hubspotPrivate from "./templates/hubspot-private.json" with { type: "json" };
 import jiraCloud from "./templates/jira-cloud.json" with { type: "json" };
 import jiraCloudOauth from "./templates/jira-cloud-oauth.json" with { type: "json" };
 import linearApiKey from "./templates/linear-api-key.json" with { type: "json" };
@@ -24,6 +29,10 @@ import slackBot from "./templates/slack-bot.json" with { type: "json" };
 import slackScim from "./templates/slack-scim.json" with { type: "json" };
 import slackStatus from "./templates/slack-status.json" with { type: "json" };
 import slackUser from "./templates/slack-user.json" with { type: "json" };
+import snowflakeOauthToken from "./templates/snowflake-oauth-token.json" with { type: "json" };
+import snowflakePat from "./templates/snowflake-pat.json" with { type: "json" };
+import stripe from "./templates/stripe.json" with { type: "json" };
+import worldbank from "./templates/worldbank.json" with { type: "json" };
 
 const templateSchema = z.strictObject({
   id: z.string().regex(/^[a-z][a-z0-9-]{0,62}$/),
@@ -82,6 +91,15 @@ export const templates = loadCatalog([
   googleSheets,
   googleBigquery,
   microsoftGraph,
+  databricksPat,
+  databricksOauth,
+  snowflakePat,
+  snowflakeOauthToken,
+  hubspotPrivate,
+  hubspotOauth,
+  fred,
+  worldbank,
+  stripe,
   googleServiceAccount,
   apiKey,
   oauth2,
