@@ -1,0 +1,20 @@
+{
+  "id": "pinterest-ads-token",
+  "name": "pinterest-ads-token reporting",
+  "description": "Read-only named advertising metadata/reporting with separately obtained sealed access token.",
+  "definition": {
+    "displayName": "pinterest-ads-token",
+    "ownership": "shared",
+    "apiHosts": ["https://api.pinterest.com/v5"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

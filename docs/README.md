@@ -138,6 +138,10 @@ These documents specify the current service contract.
 | [Cisco Webex](webex.md) | Read rooms, meetings and host-authorized attendance. |
 | [Meta Marketing](meta-marketing.md) | Read ad accounts, campaigns and attributed advertising insights. |
 | [Slack public metadata](slack-public.md) | Read audit actions, event schemas and OpenID signing metadata. |
+| [Pinterest Ads](pinterest-ads.md) | Report account and campaign performance with explicit attribution windows and currency. |
+| [Slack interactive reports](slack-block-kit.md) | Respond to external-menu suggestions and validate signed report modals. |
+| [Adobe Analytics](adobe-analytics.md) | Discover report components and run company- and report-suite-scoped analytics reports. |
+| [Adobe Marketo Engage](marketo.md) | Page through activity feeds and read program metadata at a configured instance. |
 | [Operator console](console.md) | Optional two-tab UI, shared operator transport and failure states. |
 | [Metrics](metrics.md) | Minute counts, merged histograms, freshness, boundedness and loss semantics. |
 | [Routing](routing.md) | Native request forwarding, streaming and destination checks. |

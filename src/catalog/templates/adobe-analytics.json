@@ -1,0 +1,51 @@
+{
+  "id": "adobe-analytics",
+  "name": "Adobe Analytics 2.0",
+  "description": "Adobe IMS OAuth Server-to-Server with client identifier header and sealed bearer custody.",
+  "definition": {
+    "displayName": "Adobe Analytics 2.0",
+    "ownership": "shared",
+    "apiHosts": ["https://analytics.adobe.io"],
+    "authentication": {
+      "method": "client_credentials",
+      "tokenEndpoint": "https://ims-na1.adobelogin.com/ims/token/v3",
+      "clientAuthentication": {
+        "method": "client_secret_post",
+        "clientId": "YOUR_CLIENT_ID"
+      },
+      "scopeParameter": {
+        "name": "scope",
+        "separator": ","
+      },
+      "response": {
+        "format": "json",
+        "rules": {
+          "successStatuses": [200],
+          "rejectedGrant": [
+            {
+              "path": ["error"],
+              "equals": "invalid_client"
+            }
+          ]
+        },
+        "mapping": {
+          "accessToken": ["access_token"],
+          "expiresIn": ["expires_in"]
+        }
+      }
+    },
+    "credentialPlacement": {
+      "kind": "bearer-client-id",
+      "name": "x-api-key"
+    },
+    "scopes": [
+      "openid",
+      "AdobeID",
+      "read_organizations",
+      "additional_info.projectedProductContext"
+    ],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

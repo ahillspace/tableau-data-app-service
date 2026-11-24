@@ -43,6 +43,7 @@ export function placeCredential(
   placement: Placement,
   credential: StoredCredential,
   apiBase?: string,
+  clientId?: string,
 ): void {
   const token =
     credential.accessToken ?? (credential.input?.kind === "token" ? credential.input.value : "");
@@ -84,6 +85,12 @@ export function placeCredential(
       if (credential.input?.kind !== "basic") throw new Error("Credential pair unavailable");
       setHeader(request, placement.usernameHeader, credential.input.username);
       setHeader(request, placement.passwordHeader, credential.input.password);
+      return;
+    case "bearer-client-id":
+      if (!clientId || !credential.accessToken)
+        throw invalid([{ path: "credential", rule: "oauth-client-and-access-token-required" }]);
+      setHeader(request, "authorization", `Bearer ${credential.accessToken}`);
+      setHeader(request, placement.name, clientId);
       return;
     case "bearer":
       setHeader(request, "authorization", `Bearer ${token}`);

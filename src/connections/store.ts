@@ -104,6 +104,9 @@ export function leaseFor(
           definition.credentialPlacement,
           credential,
           definition.apiHosts[0],
+          "clientAuthentication" in definition.authentication
+            ? definition.authentication.clientAuthentication.clientId
+            : undefined,
         );
     },
   };

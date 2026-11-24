@@ -1,0 +1,47 @@
+{
+  "id": "pinterest-ads",
+  "name": "Pinterest Ads reporting OAuth",
+  "description": "Confidential Pinterest OAuth with ads:read only and continuous refresh tokens.",
+  "definition": {
+    "displayName": "Pinterest Ads",
+    "ownership": "personal",
+    "apiHosts": ["https://api.pinterest.com/v5"],
+    "authentication": {
+      "method": "authorization_code",
+      "authorizationEndpoint": "https://www.pinterest.com/oauth/",
+      "tokenEndpoint": "https://api.pinterest.com/v5/oauth/token",
+      "clientAuthentication": {
+        "method": "client_secret_basic",
+        "clientId": "YOUR_PINTEREST_APP_ID"
+      },
+      "pkce": "none",
+      "scopeParameter": {
+        "name": "scope",
+        "separator": ","
+      },
+      "response": {
+        "format": "json",
+        "rules": {
+          "successStatuses": [200, 201]
+        },
+        "mapping": {
+          "accessToken": ["access_token"],
+          "refreshToken": ["refresh_token"],
+          "expiresIn": ["expires_in"],
+          "scope": ["scope"],
+          "scopeSeparator": ","
+        }
+      },
+      "tokenParameters": {
+        "continuous_refresh": "true"
+      }
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": ["ads:read"],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

@@ -2154,3 +2154,57 @@ test("GitHub installation exchanges send only a signed App assertion to the issu
     [JSON.stringify(setup)],
   );
 });
+
+test("OAuth supplies both the bearer and its own client ID to the selected API without forwarding the application secret", async (t) => {
+  const { h, provider } = await fixture(t);
+  const authentication: Authentication = {
+    method: "client_credentials",
+    tokenEndpoint: provider.origin + "/token",
+    clientAuthentication: { method: "client_secret_post", clientId: CLIENT },
+    scopeParameter: { name: "scope", separator: "," },
+    response: tokenResponse,
+  };
+  const credentialPlacement = { kind: "bearer-client-id", name: "X-Api-Key" } as const;
+  for (const bad of [
+    { authentication: { method: "static" } as const },
+    { apiHosts: [provider.origin, "https://*.example.test"] },
+    { credentialPlacement: { ...credentialPlacement, name: "Authorization" } },
+    {
+      authentication: {
+        ...authentication,
+        clientAuthentication: { method: "client_secret_post" as const, clientId: "bad\nheader" },
+      },
+    },
+  ]) {
+    const r = await h.request("/v1/admin/definitions", {
+      method: "POST",
+      json: h.definition("bad-ims", { authentication, credentialPlacement, ...bad }),
+    });
+    assert.equal(r.status, 400);
+  }
+  await h.create(
+    h.definition("ims", { authentication, credentialPlacement, secrets: { clientSecret: SECRET } }),
+  );
+  provider.expect(
+    "/token",
+    (r) => {
+      assert.equal(r.form.get("client_secret"), SECRET);
+      assert.equal(r.form.get("client_id"), CLIENT);
+      assert.equal(r.headers["x-api-key"], undefined);
+    },
+    { json: { access_token: TOKEN, expires_in: 900 } },
+  );
+  provider.expect("/reports", (r) => {
+    assert.equal(r.headers.authorization, "Bearer " + TOKEN);
+    assert.equal(r.headers["x-api-key"], CLIENT);
+    assert.ok(!JSON.stringify(r.headers).includes(SECRET));
+    assert.ok(!r.url.href.includes(SECRET));
+  });
+  const result = await h.request("/v1/native/ims/reports", {
+    bearer: h.app.bearer,
+    headers: { authorization: "Bearer bogus", "x-api-key": "spoofed" },
+  });
+  assert.equal(result.status, 200, await result.text());
+  provider.assertComplete();
+  await h.assertSafe([SECRET, TOKEN]);
+});

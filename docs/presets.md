@@ -159,6 +159,10 @@ The same commands work before the operator creates a connection definition.
 | PagerDuty | [Incident reporting, analytics and service inventory](pagerduty.md) |
 | Datadog | [Metrics, events and log reporting](datadog.md) |
 | Tableau | [Site-scoped inventory and personal access tokens](tableau.md) |
+| Adobe Analytics | [Report suite components and metrics](adobe-analytics.md) |
+| Adobe Marketo Engage | [Lead activity feeds and programs](marketo.md) |
+| Pinterest Ads | [Campaign and account analytics](pinterest-ads.md) |
+| Slack interactive reports | [Menu suggestions and modal validation](slack-block-kit.md) |
 | Meta Marketing | [Ad accounts, campaigns and insights](meta-marketing.md) |
 | Slack public metadata | [Audit vocabulary and OpenID metadata](slack-public.md) |
 | Cisco Webex | [Rooms, meetings and attendance](webex.md) |

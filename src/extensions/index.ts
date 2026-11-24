@@ -1,4 +1,5 @@
 import { Extensions } from "../connections/extensions.ts";
+import { adobeAnalyticsProvider } from "./adobe-analytics/operations.ts";
 import { airbyteProvider } from "./airbyte/operations.ts";
 import { airtableProvider } from "./airtable/operations.ts";
 import { amplitudeProvider } from "./amplitude/operations.ts";
@@ -62,6 +63,7 @@ import { linkedinMarketingProvider } from "./linkedin-marketing/operations.ts";
 import { lokiProvider } from "./loki/operations.ts";
 import { lookerProvider } from "./looker/operations.ts";
 import { mailchimpProvider } from "./mailchimp/operations.ts";
+import { marketoProvider } from "./marketo/operations.ts";
 import { metamarketingProvider } from "./meta-marketing/operations.ts";
 import { metabaseProvider } from "./metabase/operations.ts";
 import { microsoftgraphProvider } from "./microsoft-graph/operations.ts";
@@ -84,6 +86,7 @@ import { oraclefusionProvider } from "./oracle-fusion/operations.ts";
 import { pagerdutyProvider } from "./pagerduty/operations.ts";
 import { pandadocProvider } from "./pandadoc/operations.ts";
 import { pineconeProvider } from "./pinecone/operations.ts";
+import { pinterestadsProvider } from "./pinterest-ads/operations.ts";
 import { pipedriveProvider } from "./pipedrive/operations.ts";
 import { postgrestProvider } from "./postgrest/operations.ts";
 import { powerbiProvider } from "./powerbi/operations.ts";
@@ -125,6 +128,9 @@ import { zoomProvider } from "./zoom/operations.ts";
 export function installedExtensions(): Extensions {
   return new Extensions({
     providerPackages: [
+      marketoProvider,
+      adobeAnalyticsProvider,
+      pinterestadsProvider,
       metamarketingProvider,
       webexProvider,
       zoomProvider,

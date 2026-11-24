@@ -1,5 +1,7 @@
+import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { AWS_JSON_SERVICES } from "../contracts/operator.ts";
+import { blockKitResponsesSchema } from "../events/block-kit.ts";
 import { operationName } from "../extensions/provider.ts";
 import type { FieldError } from "../platform/errors.ts";
 import { fieldErrors } from "../platform/validation.ts";
@@ -254,6 +256,7 @@ export const webhookSchema = z
           algorithm: z.literal("sha256"),
           form: z
             .strictObject({
+              blockKit: blockKitResponsesSchema.optional(),
               jsonParameter: z
                 .string()
                 .regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/)
@@ -287,6 +290,27 @@ export const webhookSchema = z
             .max(5),
         })
         .superRefine((v, ctx) => {
+          if (
+            v.form?.blockKit &&
+            (v.form.jsonParameter !== "payload" ||
+              v.header.toLowerCase() !== "x-slack-signature" ||
+              v.prefix !== "v0=" ||
+              v.encoding !== "hex" ||
+              v.timestamp?.header.toLowerCase() !== "x-slack-request-timestamp" ||
+              v.timestamp.toleranceSeconds > 300 ||
+              !isDeepStrictEqual(v.parts, [
+                { literal: "v0:" },
+                { timestamp: true },
+                { literal: ":" },
+                { rawBody: true },
+              ]))
+          ) {
+            ctx.addIssue({
+              code: "custom",
+              path: ["form", "blockKit"],
+              message: "slack-v0-signed-payload-required",
+            });
+          }
           if (v.bodyTimestamp && (v.form || !v.parts.some((p) => "rawBody" in p)))
             ctx.addIssue({
               code: "custom",
@@ -344,6 +368,12 @@ export const webhookSchema = z
     }),
   })
   .superRefine((v, ctx) => {
+    if (v.verification.kind === "hmac" && v.verification.form?.blockKit && v.handshake)
+      ctx.addIssue({
+        code: "custom",
+        path: ["handshake"],
+        message: "block-kit-replies-require-verified-form",
+      });
     if (v.verification.kind !== "http-basic") return;
     if (v.handshake)
       ctx.addIssue({
@@ -388,6 +418,13 @@ const placement = z.discriminatedUnion("kind", [
       .regex(/^[a-z]{2}(?:-[a-z][a-z0-9]*)+-[1-9][0-9]*$/),
   }),
   z.strictObject({ kind: z.literal("bearer") }),
+  z.strictObject({
+    kind: z.literal("bearer-client-id"),
+    name: credentialHeader.refine(
+      (v) => v.toLowerCase() !== "authorization",
+      "distinct-client-id-header",
+    ),
+  }),
   z.strictObject({ kind: z.literal("basic") }),
   z.strictObject({ kind: z.literal("basic-api-key") }),
   z
@@ -552,6 +589,20 @@ export function validateDefinition(
     const d = parsed.data;
     if (d.authentication.method === "client_credentials" && d.ownership !== "shared")
       errors.push({ path: "ownership", rule: "client-credentials-shared-only" });
+    if (d.credentialPlacement.kind === "bearer-client-id") {
+      const a = d.authentication;
+      if (
+        !("clientAuthentication" in a) ||
+        !a.clientAuthentication.clientId ||
+        !/^[\x21-\x7e]+$/.test(a.clientAuthentication.clientId)
+      )
+        errors.push({
+          path: "authentication.clientAuthentication.clientId",
+          rule: "header-safe-oauth-client-id",
+        });
+      if (d.apiHosts.length !== 1 || d.apiHosts[0]!.includes("*"))
+        errors.push({ path: "apiHosts", rule: "one-concrete-api-base" });
+    }
     if (d.authentication.method === "tableau_pat") {
       const { siteId, apiVersion } = d.authentication;
       const base = new URL(d.apiHosts[0]!);

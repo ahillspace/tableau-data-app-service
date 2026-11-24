@@ -683,3 +683,121 @@ test("one Slack interactivity URL acknowledges five signed callback types and pr
   }
   await h.assertSafe([SECRET, hidden], [JSON.stringify(received.events)]);
 });
+
+test("Slack replies to signed menu queries and invalid modals synchronously and publishes only an accepted submission across replicas", {
+  timeout: 20000,
+}, async (t) => {
+  const { h, other } = await fixture(t);
+  const entry = templates.find((t) => t.id === "slack-interactive-reports");
+  assert.ok(entry?.definition.webhook);
+  const webhook = structuredClone(entry.definition.webhook);
+  const v = webhook.verification;
+  assert.ok(v.kind === "hmac" && v.form?.blockKit);
+  const cfg = v.form.blockKit;
+  const menu = cfg.menus[0]!,
+    view = cfg.views[0]!,
+    title = view.fields[0]!,
+    choice = view.fields[1]!;
+  assert.ok(title.kind === "text" && choice.kind === "choice");
+  const appId = cfg.appId,
+    team = cfg.teamIds[0];
+  for (const weakened of [
+    { ...v, parts: [{ rawBody: true }] },
+    { ...v, timestamp: { header: "x-slack-request-timestamp", toleranceSeconds: 601 } },
+    { ...v, form: { ...v.form, jsonParameter: "other" } },
+  ]) {
+    const rejected = await h.request("/v1/admin/definitions", {
+      method: "POST",
+      json: h.definition("unsigned", {
+        webhook: { ...webhook, verification: weakened } as Webhook,
+        secrets: { signingSecret: SECRET },
+      }),
+    });
+    assert.equal(rejected.status, 400);
+  }
+  const bypass = await h.request("/v1/admin/definitions", {
+    method: "POST",
+    json: h.definition("unsigned", {
+      webhook: {
+        ...webhook,
+        handshake: { kind: "query-echo", parameter: "challenge", response: "text" },
+      },
+      secrets: { signingSecret: SECRET },
+    }),
+  });
+  assert.equal(bypass.status, 400);
+  await h.create(h.definition("slack-report", { webhook, secrets: { signingSecret: SECRET } }));
+  const received = await stream(t, h, other.origin, "slack-report");
+  const sensitive = "synthetic-never-broadcast-modal-text";
+  const submit = (fields: Record<string, unknown>, forged = false, stale = false) => {
+    const payload = {
+      api_app_id: appId,
+      team: { id: team },
+      user: { id: "U1" },
+      response_url: sensitive,
+      bot_access_token: sensitive,
+      ...fields,
+    };
+    const body = Buffer.from(new URLSearchParams({ payload: JSON.stringify(payload) }).toString());
+    const stamp = String(Math.floor(Date.now() / 1000) - (stale ? 1000 : 0));
+    return h.request("/v1/events/ingest/slack-report", {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        ...signed("slack", forged ? Buffer.from("different") : body, stamp),
+      },
+      body,
+    });
+  };
+  const suggestion = {
+    type: "block_suggestion",
+    action_id: menu.actionId,
+    value: menu.options[0]!.label.toUpperCase(),
+  };
+  assert.equal((await submit(suggestion, true)).status, 401);
+  assert.equal((await submit(suggestion, false, true)).status, 401);
+  assert.equal((await submit({ ...suggestion, team: { id: "TOTHER" } })).status, 403);
+  const options = await submit(suggestion);
+  assert.equal(options.status, 200);
+  assert.match(options.headers.get("content-type") ?? "", /application\/json/);
+  assert.deepEqual(await options.json(), {
+    options: [
+      { text: { type: "plain_text", text: menu.options[0]!.label }, value: menu.options[0]!.value },
+    ],
+  });
+  const modal = (value: string) => ({
+    type: "view_submission",
+    view: {
+      id: "V1",
+      callback_id: view.callbackId,
+      private_metadata: sensitive,
+      state: {
+        values: {
+          [title.blockId]: { [title.actionId]: { type: "plain_text_input", value } },
+          [choice.blockId]: {
+            [choice.actionId]: {
+              type: "static_select",
+              selected_option: { value: choice.values[0] },
+            },
+          },
+        },
+      },
+    },
+  });
+  const invalid = await submit(modal(""));
+  assert.deepEqual(await invalid.json(), {
+    response_action: "errors",
+    errors: { [title.blockId]: title.error },
+  });
+  const good = await submit(modal(sensitive));
+  assert.equal(good.status, 200);
+  assert.equal(await good.text(), "");
+  await until(() => received.events.length > 0, "accepted modal arrives at second replica");
+  assert.deepEqual(
+    received.events.map((e) => e.type),
+    ["view_submission"],
+  );
+  assert.equal(received.events[0]!.account, team);
+  assert.equal((received.events[0]!.payload as { viewId: string }).viewId, "V1");
+  await h.assertSafe([SECRET, sensitive], [JSON.stringify(received.events)]);
+});

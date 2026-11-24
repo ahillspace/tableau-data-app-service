@@ -45,7 +45,8 @@ Each collection records a stable `id`, a `kind` that distinguishes input schemas
 These links do not add operation bindings or install a receiver, workflow runtime or webhook authority.
 The `supplemental.workflows` entries identify report workflows and steps, including external report uploads, List export handles and bounded remote references.
 The `supplemental.inbound` entries identify the templates that receive signed slash commands, Block Kit actions, shortcuts and modal lifecycle callbacks.
-Modal submission validation and dynamic option suggestions require an application callback handler.
+The [interactive report template](slack-block-kit.md) answers signed external-menu suggestions and validates modal submissions against configured choices and field rules.
+Applications can host their own callback when options or validation depend on live data.
 
 ```sh
 jq '.references[] | select(.id == "block-kit")' slack.json

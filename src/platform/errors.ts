@@ -1,5 +1,5 @@
+import type { ConfirmedResource } from "../contracts/operator.ts";
 export type FieldError = { path: string; rule: string };
-export type ConfirmedResource = { kind: string; id: string };
 export type UpstreamState = "not-sent" | "may-have-been-sent";
 
 export type ServiceErrorBody = {

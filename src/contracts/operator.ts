@@ -3,6 +3,7 @@ export const AWS_JSON_SERVICES = ["athena", "ce", "dynamodb", "logs"] as const;
 export type AwsJsonService = (typeof AWS_JSON_SERVICES)[number];
 export type Placement =
   | { kind: "bearer" }
+  | { kind: "bearer-client-id"; name: string }
   | { kind: "webhook-url" }
   | { kind: "aws-sigv4"; service: AwsJsonService; region: string }
   | { kind: "header"; name: string; prefix?: string }
@@ -126,7 +127,29 @@ export type CredentialImport = {
   fields: { privateKey: Selector; issuer: Selector; subject?: Selector; keyId?: Selector };
   tokenEndpoint?: Selector;
 };
+/** Finite synchronous Slack responses; no executable validators or remote option sources. */
+export type BlockKitResponses = {
+  appId: string;
+  teamIds: string[];
+  menus: { actionId: string; options: { label: string; value: string }[] }[];
+  views: {
+    callbackId: string;
+    fields: (
+      | {
+          blockId: string;
+          actionId: string;
+          kind: "text";
+          minLength: number;
+          maxLength: number;
+          error: string;
+        }
+      | { blockId: string; actionId: string; kind: "choice"; values: string[]; error: string }
+    )[];
+  }[];
+};
+
 export type SignedForm = {
+  blockKit?: BlockKitResponses;
   jsonParameter?: string;
   when?: Predicate;
   fields: Record<string, Selector>;
@@ -314,3 +337,6 @@ export type AuditEntry = {
   subject: string | null;
   detail: Record<string, unknown>;
 };
+
+/** Identity confirmed by a provider before a later operation step failed. */
+export type ConfirmedResource = { kind: string; id: string };

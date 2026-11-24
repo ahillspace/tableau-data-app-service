@@ -2,6 +2,7 @@ import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { matches, remove, select } from "../connections/selectors.ts";
 import type { EventValue, Selector, SignedForm, Webhook } from "../contracts/operator.ts";
 import { ServiceError } from "../platform/errors.ts";
+import { blockKitResponse } from "./block-kit.ts";
 export type EventDelivery = {
   headers: Record<string, string | string[] | undefined>;
   rawHeaders?: readonly string[];
@@ -53,7 +54,7 @@ function parseJson(body: Buffer | string): unknown {
     throw new ServiceError(400, "event-invalid", "The delivery is not valid JSON");
   }
 }
-/** Decode a verified form and keep only fields explicitly selected for the event audience. */
+/** Decode a signature-verified form for callback responses and subsequent event projection. */
 function signedForm(form: SignedForm, delivery: EventDelivery): unknown {
   const mediaType = header(delivery, "content-type")?.split(";", 1)[0]?.trim().toLowerCase();
   if (mediaType !== "application/x-www-form-urlencoded")
@@ -83,7 +84,7 @@ function signedForm(form: SignedForm, delivery: EventDelivery): unknown {
     (form.when && !matches(value, form.when))
   )
     throw new ServiceError(400, "event-invalid", "The form does not match the enabled event type");
-  return projectFields(value, form.fields);
+  return value;
 }
 function projectFields(value: unknown, fields: Record<string, Selector>) {
   const selected: Record<string, unknown> = Object.create(null);
@@ -196,7 +197,18 @@ export function verifyDelivery(
       !validSignature(given.slice(verification.prefix.length), mac.digest(), verification.encoding)
     )
       throw invalid();
-    parsed = verification.form ? signedForm(verification.form, delivery) : parseJson(delivery.body);
+    if (verification.form) {
+      const value = signedForm(verification.form, delivery);
+      if (verification.form.blockKit) {
+        const reply = blockKitResponse(verification.form.blockKit, value);
+        if (reply)
+          return {
+            response: { status: 200, contentType: "application/json", body: reply.body },
+            events: [],
+          };
+      }
+      parsed = projectFields(value, verification.form.fields);
+    } else parsed = parseJson(delivery.body);
     if (verification.bodyTimestamp) {
       const time = select(parsed, verification.bodyTimestamp.path);
       if (typeof time !== "number" || !Number.isSafeInteger(time) || time <= 0) throw invalid();

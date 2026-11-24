@@ -46,6 +46,7 @@ App bearers and operator bearers use the same header and are told apart by the `
 type Method = "authorization_code" | "client_credentials" | "jwt_bearer"
   | "signed_jwt_exchange" | "signed_jwt_direct" | "tableau_pat" | "static" | "none";
 type Placement = { kind: "bearer" }
+  | { kind: "bearer-client-id"; name: string }
   | { kind: "webhook-url" }
   | { kind: "aws-sigv4"; service: "athena" | "ce" | "dynamodb" | "logs"; region: string }
   | { kind: "basic-api-key" }

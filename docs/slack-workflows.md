@@ -104,7 +104,7 @@ Configure the command in the Slack app, request the `commands` scope and install
 A Slack app has one Interactivity Request URL.
 Use this action receiver for apps whose interactive callbacks require only an empty acknowledgment.
 Use `slack-interactivity` when the same Slack request URL should receive buttons, shortcuts and modal lifecycle events.
-Modal validation and external-select suggestions require a callback backend that returns an immediate, data-dependent Slack response. [Slash commands](https://docs.slack.dev/interactivity/implementing-slash-commands/) [Interaction handling](https://docs.slack.dev/interactivity/handling-user-interaction/)
+Use `slack-interactive-reports` for fixed external-select suggestions and bounded modal validation; dynamic remote-data suggestions need a dedicated callback backend. [Slash commands](https://docs.slack.dev/interactivity/implementing-slash-commands/) [Interaction handling](https://docs.slack.dev/interactivity/handling-user-interaction/)
 
 The service verifies the timestamp and HMAC over the original form bytes, reads the configured fields, and returns an empty HTTP 200 before publishing.
 Slack expects that acknowledgment within three seconds.
@@ -165,7 +165,8 @@ A view-closed event can also carry `cleared: false` or `true`.
 The projection excludes the source message, modal state, action values, private metadata, trigger IDs and response URLs.
 An operator can explicitly map a known modal field from `view.state.values` into a named event field when its value is appropriate for every viewer of that definition.
 Use `slack-actions` when a dedicated Block Kit receiver should include the selected actions.
-Applications that need to open another modal using a trigger, validate form fields immediately or return suggestions need a callback backend that handles those responses directly.
+Use [interactive reports](slack-block-kit.md) for immediate fixed menu suggestions and bounded modal field validation.
+Opening another modal using a trigger or returning dynamic remote-data suggestions still requires a dedicated callback backend.
 [Slack shortcuts payloads](https://docs.slack.dev/reference/interaction-payloads/shortcuts-interaction-payload/) and [view submissions and close notifications](https://docs.slack.dev/reference/interaction-payloads/view-interactions-payload/).
 
 ## Export a Slack List with a matching job handle

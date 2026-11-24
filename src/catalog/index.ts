@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { definitionTemplateSchema, validateDefinition } from "../connections/validation.ts";
 import type { CatalogTemplate } from "../contracts/operator.ts";
+import adobeAnalytics from "./templates/adobe-analytics.json" with { type: "json" };
 import airbyteCloud from "./templates/airbyte-cloud.json" with { type: "json" };
 import airtable from "./templates/airtable.json" with { type: "json" };
 import amplitudeDeveloperToken from "./templates/amplitude-developer-token.json" with {
@@ -115,6 +116,7 @@ import lokiBearer from "./templates/loki-bearer.json" with { type: "json" };
 import looker from "./templates/looker.json" with { type: "json" };
 import lookerOauth from "./templates/looker-oauth.json" with { type: "json" };
 import mailchimp from "./templates/mailchimp.json" with { type: "json" };
+import marketo from "./templates/marketo.json" with { type: "json" };
 import metaMarketing from "./templates/meta-marketing.json" with { type: "json" };
 import metabaseApiKey from "./templates/metabase-api-key.json" with { type: "json" };
 import microsoftEntraReporting from "./templates/microsoft-entra-reporting.json" with {
@@ -157,6 +159,8 @@ import pagerdutyOauthToken from "./templates/pagerduty-oauth-token.json" with { 
 import pandadoc from "./templates/pandadoc.json" with { type: "json" };
 import pineconeControl from "./templates/pinecone-control.json" with { type: "json" };
 import pineconeIndex from "./templates/pinecone-index.json" with { type: "json" };
+import pinterestAds from "./templates/pinterest-ads.json" with { type: "json" };
+import pinterestAdsToken from "./templates/pinterest-ads-token.json" with { type: "json" };
 import pipedrive from "./templates/pipedrive.json" with { type: "json" };
 import pipedriveOauth from "./templates/pipedrive-oauth.json" with { type: "json" };
 import postgrestJwt from "./templates/postgrest-jwt.json" with { type: "json" };
@@ -190,6 +194,9 @@ import slackAuditPublic from "./templates/slack-audit-public.json" with { type: 
 import slackBot from "./templates/slack-bot.json" with { type: "json" };
 import slackCommands from "./templates/slack-commands.json" with { type: "json" };
 import slackIncomingWebhook from "./templates/slack-incoming-webhook.json" with { type: "json" };
+import slackInteractiveReports from "./templates/slack-interactive-reports.json" with {
+  type: "json",
+};
 import slackInteractivity from "./templates/slack-interactivity.json" with { type: "json" };
 import slackOpenidPublic from "./templates/slack-openid-public.json" with { type: "json" };
 import slackScim from "./templates/slack-scim.json" with { type: "json" };
@@ -464,6 +471,11 @@ export const templates = loadCatalog([
   slackAuditPublic,
   slackOpenidPublic,
   metaMarketing,
+  slackInteractiveReports,
+  pinterestAds,
+  pinterestAdsToken,
+  adobeAnalytics,
+  marketo,
   googleServiceAccount,
   apiKey,
   oauth2,

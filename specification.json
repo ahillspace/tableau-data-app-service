@@ -79,6 +79,13 @@
       "description": "Read audit event schemas, action names and OpenID signing metadata."
     },
     {
+      "id": "slack-block-kit",
+      "title": "Slack interactive reports",
+      "path": "docs/slack-block-kit.md",
+      "kind": "Guide",
+      "description": "Respond to external-menu suggestions and validate signed report modals."
+    },
+    {
       "id": "slack-enterprise",
       "title": "Slack organization reporting",
       "path": "docs/slack-enterprise.md",
@@ -924,6 +931,27 @@
       "path": "docs/meta-marketing.md",
       "kind": "Guide",
       "description": "Read ad accounts, campaigns and attributed advertising insights."
+    },
+    {
+      "id": "pinterest-ads",
+      "title": "Pinterest Ads",
+      "path": "docs/pinterest-ads.md",
+      "kind": "Guide",
+      "description": "Report account and campaign performance with explicit attribution windows and currency."
+    },
+    {
+      "id": "adobe-analytics",
+      "title": "Adobe Analytics",
+      "path": "docs/adobe-analytics.md",
+      "kind": "Guide",
+      "description": "Discover report components and run company- and report-suite-scoped analytics reports."
+    },
+    {
+      "id": "marketo",
+      "title": "Adobe Marketo Engage",
+      "path": "docs/marketo.md",
+      "kind": "Guide",
+      "description": "Page through activity feeds and read program metadata at a configured instance."
     },
     {
       "id": "routing",

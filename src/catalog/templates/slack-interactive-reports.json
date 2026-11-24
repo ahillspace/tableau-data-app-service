@@ -1,0 +1,131 @@
+{
+  "id": "slack-interactive-reports",
+  "name": "Slack interactive reports",
+  "description": "Signed interactive report callbacks with fixed external-menu options and synchronous modal validation; only selected callback identifiers enter the event stream.",
+  "definition": {
+    "displayName": "Slack interactive reports",
+    "ownership": "shared",
+    "apiHosts": ["https://slack.com/api"],
+    "authentication": {
+      "method": "none"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false,
+    "webhook": {
+      "verification": {
+        "kind": "hmac",
+        "algorithm": "sha256",
+        "header": "x-slack-signature",
+        "prefix": "v0=",
+        "encoding": "hex",
+        "timestamp": {
+          "header": "x-slack-request-timestamp",
+          "toleranceSeconds": 300
+        },
+        "parts": [
+          {
+            "literal": "v0:"
+          },
+          {
+            "timestamp": true
+          },
+          {
+            "literal": ":"
+          },
+          {
+            "rawBody": true
+          }
+        ],
+        "form": {
+          "jsonParameter": "payload",
+          "when": {
+            "path": ["type"],
+            "oneOf": [
+              "block_actions",
+              "shortcut",
+              "message_action",
+              "view_submission",
+              "view_closed",
+              "block_suggestion"
+            ]
+          },
+          "fields": {
+            "interactionType": ["type"],
+            "userId": ["user", "id"],
+            "workspaceId": ["team", "id"],
+            "enterpriseId": ["enterprise", "id"],
+            "appId": ["api_app_id"],
+            "channelId": ["channel", "id"],
+            "actionId": ["actions", "0", "action_id"],
+            "blockId": ["actions", "0", "block_id"],
+            "shortcutId": ["callback_id"],
+            "viewId": ["view", "id"],
+            "viewCallbackId": ["view", "callback_id"],
+            "messageTs": ["message_ts"],
+            "containerMessageTs": ["container", "message_ts"],
+            "cleared": ["is_cleared"]
+          },
+          "blockKit": {
+            "appId": "A123EXAMPLE",
+            "teamIds": ["T123EXAMPLE"],
+            "menus": [
+              {
+                "actionId": "report_kind",
+                "options": [
+                  {
+                    "label": "Weekly pipeline",
+                    "value": "weekly_pipeline"
+                  },
+                  {
+                    "label": "Customer support",
+                    "value": "customer_support"
+                  }
+                ]
+              }
+            ],
+            "views": [
+              {
+                "callbackId": "report_request",
+                "fields": [
+                  {
+                    "blockId": "report_title",
+                    "actionId": "title",
+                    "kind": "text",
+                    "minLength": 1,
+                    "maxLength": 100,
+                    "error": "Enter a report title between 1 and 100 characters."
+                  },
+                  {
+                    "blockId": "report_category",
+                    "actionId": "category",
+                    "kind": "choice",
+                    "values": ["weekly_pipeline", "customer_support"],
+                    "error": "Choose an available report category."
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "event": {
+        "type": {
+          "json": ["interactionType"]
+        },
+        "account": [
+          {
+            "json": ["workspaceId"]
+          },
+          {
+            "json": ["enterpriseId"]
+          }
+        ]
+      }
+    }
+  }
+}

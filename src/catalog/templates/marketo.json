@@ -1,0 +1,20 @@
+{
+  "id": "marketo",
+  "name": "Marketo Engage reporting",
+  "description": "Preissued Marketo instance access token in a sealed shared credential, with Bearer-header reporting.",
+  "definition": {
+    "displayName": "Marketo Engage reporting",
+    "ownership": "shared",
+    "apiHosts": ["https://tenant.invalid/rest"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

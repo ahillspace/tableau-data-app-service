@@ -1,10 +1,6 @@
-import type { ConfirmedResource } from "../platform/errors.ts";
+import type { ConfirmedResource, CredentialInput } from "../contracts/operator.js";
 
-export type { ConfirmedResource } from "../platform/errors.ts";
-
-import type { CredentialInput } from "../contracts/operator.js";
-
-export type { CredentialInput };
+export type { ConfirmedResource, CredentialInput };
 
 /**
  * The browser SDK for Data Apps. It holds the service bearer in memory only, signs in through a

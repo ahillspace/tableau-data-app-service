@@ -92,6 +92,9 @@ A provider 401 discards only the session used on that request, preserving the or
 Sign-in rejection with Tableau code 401001 requires the connection owner to replace or correct their setup.
 Explicit disconnect drops local access and attempts to sign out the last cached session.
 See [Tableau reporting](tableau.md) for sites, permissions and upstream expiry.
+With `bearer-client-id` placement, the service replaces the Authorization header with the issued bearer and sets one named header from the same OAuth application’s configured client ID.
+This placement requires a single concrete API base and a client identifier suitable for a header.
+The definition owns the client ID and the application secret remains confined to token acquisition.
 Static Basic placement takes a structured username/password credential and encodes it once according to HTTP Basic rules.
 Static `basic-api-key` placement accepts one raw sealed token and sends it as the HTTP Basic username with an empty password.
 The service encodes the username and trailing colon at dispatch and replaces any caller-supplied Authorization header.
@@ -192,6 +195,10 @@ The engine supports these verifier primitives rather than provider names in rout
 Signed parts are an array of at most 5 `{literal:string}`, `{timestamp:true}` or `{rawBody:true}` values, not a string template language.
 Timestamps are strict epoch seconds and tolerance checks both old and far-future values.
 No timestamp is required when the protocol does not supply one.
+A signed Slack form may carry declarative Block Kit responses for fixed option menus and modal validation.
+The app ID and workspace list are exact, and the service verifies Slack’s timestamped signature before evaluating these rules.
+Suggestion queries and rejected submissions receive immediate replies and never enter the event stream.
+See [interactive Slack reports](slack-block-kit.md) for limits and configuration.
 The handshake union is `verified-json-echo` with a predicate/path and `query-echo` with a parameter and plain-text response.
 A query echo is a protocol handshake only, runs before business verification, emits no event and uses `text/plain; charset=utf-8`, no-store and nosniff.
 Event mapping uses bounded selectors for event ID/type/account, optional first-present account selectors and optional one-level batch iteration of at most 1000 items.

@@ -39,6 +39,7 @@ export const authenticationMethods = [
 
 export const placementKinds = [
   "bearer",
+  "bearer-client-id",
   "header",
   "query",
   "basic",

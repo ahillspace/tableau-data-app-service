@@ -404,6 +404,20 @@
       "transport": "signed-form-json-parameter",
       "acknowledgment": "empty-200",
       "source": "https://docs.slack.dev/reference/interaction-payloads/view-interactions-payload/"
+    },
+    {
+      "type": "block_suggestion",
+      "template": "slack-interactive-reports",
+      "transport": "signed-form-json-parameter",
+      "acknowledgment": "fixed-filtered-options-200-no-event",
+      "source": "https://docs.slack.dev/reference/interaction-payloads/block_suggestion-payload/"
+    },
+    {
+      "type": "view_submission",
+      "template": "slack-interactive-reports",
+      "transport": "signed-form-json-parameter",
+      "acknowledgment": "fixed-validation-errors-200-no-event-or-empty-200-projected-event",
+      "source": "https://docs.slack.dev/surfaces/modals/"
     }
   ],
   "workflows": [
