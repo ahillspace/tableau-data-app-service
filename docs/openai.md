@@ -137,3 +137,45 @@ Malformed, unexpected or oversized responses produce `openai-invalid-response` o
 The shared `upstream` field indicates whether the request may have been sent; do not replay a possible paid generation automatically.
 Automated tests cover template validity, explicit model selection, fixed paths and project headers, text and role inputs, storage defaults, full ordered output and usage, token counting, credential rejection, limits and failure behavior with synthetic responses.
 No authenticated OpenAI call, paid inference or live mutation was used for verification.
+
+## Batch inference over Data App rows
+
+Attach the batch operations that the app needs to the same OpenAI project definition.
+The Batch API accepts tagged JSONL requests and processes them asynchronously within its supported 24-hour window.
+Each file targets one endpoint and one model.
+Match resulting rows to source records using `custom_id`, since OpenAI can return records out of input order.
+[OpenAI Batch API guide](https://developers.openai.com/api/docs/guides/batch)
+
+| Operation | Use in a Data App |
+| --- | --- |
+| `openai.batches.upload-input` | Supply `endpoint` and an array of `{ custom_id, body }` rows for Responses or embeddings. The service constructs a batch-purpose multipart file and returns its OpenAI file ID. |
+| `openai.batches.create` | Supply that `input_file_id` and its endpoint to submit a billable batch. Save the returned batch ID before scheduling a later status check. |
+| `openai.batches.list` | List one page of project batches. Use the returned `last_id` as `after` when `has_more` is true. |
+| `openai.batches.get` | Inspect a known ID, including status, validation errors, lifecycle timestamps and request counts when available. |
+| `openai.batches.results` | Pass a batch ID and `kind: "output"` or `"error"`. TDAS resolves the selected file from the batch and returns native rows with per-request successes and failures. A null file ID and empty rows identify a file that is unavailable for the reported state. |
+| `openai.batches.cancel` | Request cancellation once and inspect the returned state. A batch can stay in `cancelling` while work finishes, and completed requests can still incur charges. |
+
+For example, create the input file for a classification job using stable row IDs.
+
+```ts
+const endpoint = "/v1/responses";
+const file = await service.capability<{ id: string }>("models", "openai.batches.upload-input", {
+  endpoint,
+  requests: tickets.map(({ id, summary }) => ({
+    custom_id: id,
+    body: { model: selectedModel, input: summary, instructions: "Classify this ticket by topic." },
+  })),
+});
+const batch = await service.capability<{ id: string; status: string }>(
+  "models", "openai.batches.create", { endpoint, input_file_id: file.id },
+);
+```
+
+Saving the file ID also lets an operator identify the input if submission fails before the app receives a batch ID.
+A lost submission response can leave a live batch in the project.
+Reconcile the input file ID against the batch list before issuing a second create.
+The named upload accepts at most 256 rows and 2 MiB of encoded JSONL, subject to the deployment's request limits.
+The results operation returns a complete file of up to 1,000 rows and 8 MiB per call.
+Larger files can be streamed through the native Files content route with the project's normal access.
+Batch input and result files have their own provider retention even when an individual Responses request uses `store: false`.
+[Files upload](https://developers.openai.com/api/reference/resources/files/methods/create) and [batch creation](https://developers.openai.com/api/reference/resources/batches/methods/create).

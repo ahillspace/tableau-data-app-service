@@ -72,6 +72,7 @@ These documents specify the current service contract.
 | [Intercom](intercom.md) | Contacts, companies, conversations and conversation-part reporting. |
 | [Pinecone](pinecone.md) | Index discovery, namespace statistics, vector queries, fetches and opt-in upserts. |
 | [Qdrant](qdrant.md) | Collection metadata, filtered vector retrieval, counts and opt-in writes. |
+| [Trello](trello.md) | Board, list, card and change reporting with board-bound reads. |
 | [Operator console](console.md) | Optional two-tab UI, shared operator transport and failure states. |
 | [Metrics](metrics.md) | Minute counts, merged histograms, freshness, boundedness and loss semantics. |
 | [Routing](routing.md) | Native request forwarding, streaming and destination checks. |

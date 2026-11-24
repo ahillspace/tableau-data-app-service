@@ -142,3 +142,96 @@ const inventory = await response.json();
 
 The business API owner defines the actual route, payload, limits and response.
 The service forwards one native request to the saved base.
+
+## Extended runtime metadata and Metrics API reporting
+
+Six additional reads deepen the package without broadening the existing Exchange or Platform connection destinations.
+Three metadata reads reuse the platform template: `mulesoft.cloudhub.applications.get`, `mulesoft.cloudhub.schedules.list` and `mulesoft.apis.get`.
+Three Metrics API operations require the separate opt-in `mulesoft-monitoring` template: `mulesoft.monitoring.metrics.list`, `mulesoft.monitoring.metrics.describe` and `mulesoft.monitoring.metrics.query`.
+All remain US control-plane workflows; no implicit regional host substitution is added.
+
+The [CloudHub API reference](https://docs.mulesoft.com/cloudhub/cloudhub-api-reference), [CloudHub public API portal](https://anypoint.mulesoft.com/exchange/portals/anypoint-platform/f1e97bc6-315a-4490-82a7-23abe036327a.anypoint-platform/cloudhub-api/), [CloudHub OpenAPI](https://dev-portal.mulesoft.com/apis/cloudhub/api.yaml) and [API Manager OpenAPI](https://dev-portal.mulesoft.com/apis/api-manager/api.yaml) establish the metadata routes and authority.
+Single-app metadata uses `GET /cloudhub/api/applications/{domain}` with explicit organization/environment headers and Read Applications authority.
+Output contains selected domain/status/runtime/worker/region metadata, excluding application properties, package/download details, owners and network configuration.
+Schedules use `GET /cloudhub/api/applications/{domain}/schedules` with the same context headers and return selected identity, enabled/status, last-run and schedule fields.
+Execution URLs are omitted and no scheduler is run or changed.
+These are CloudHub 1.0 routes; the official CloudHub reference explicitly warns that these schedule endpoints do not return CloudHub 2.0 scheduler/domain details.
+
+API instance metadata uses `GET /apimanager/api/v1/organizations/{organizationId}/environments/{environmentId}/apis/{environmentApiId}`.
+View APIs Configuration is required by the source's connected-app permission declaration.
+The result projects version/deprecation/activity metadata and compact deployment/runtime identity, excluding endpoint addresses, policy/configuration payloads and other unrelated data.
+The existing `mulesoft.apis.list` discovers environment instances; it pages assets with nested instances, while the new get selects one explicit instance.
+No proxy deployment, policy application or credential administration is performed.
+
+### Metrics API connection and authority
+
+`mulesoft-monitoring` uses the already supported US connected-app client_credentials grant with form client_secret_post and Bearer placement.
+Its only data base is `https://anypoint.mulesoft.com/observability/api/v1`.
+The existing Platform template does not acquire this authority automatically.
+The same documented missing-expiry/connect recovery limitation described above applies to this copied grant configuration.
+Configure the connected app's access only for the business groups/environments/entities needed by the Data App.
+The [official Metrics API access-control page](https://anypoint.mulesoft.com/exchange/portals/anypoint-platform/f1e97bc6-315a-4490-82a7-23abe036327a.anypoint-platform/metrics-api/minor/1.0/pages/5pb-gye/Access%20Control/) states that users/connected apps inherit metric read access from Mule entities: Runtime Manager Read application for applications and API Manager View APIs Configuration for APIs, including Flex Gateway APIs.
+Metric discovery or a configured connection does not prove visibility of any particular runtime entity or time period.
+
+The [Metrics API portal](https://anypoint.mulesoft.com/exchange/portals/anypoint-platform/f1e97bc6-315a-4490-82a7-23abe036327a.anypoint-platform/metrics-api/minor/1.0/) and [published OpenAPI](https://dev-portal.mulesoft.com/apis/metrics/api.yaml) prove the exact routes, Bearer header, body and envelope.
+Use `metrics.list` for `GET /metric_types`, then `metrics.describe` for `GET /metric_types/{metricName}:describe` before relying on a measurement/dimension in a deployment.
+The descriptor returns native names, attributes, measurements and optional labels/descriptions/data types.
+Some older examples use shorter metric namespace aliases; the named query accepts the current documented namespaces below and does not invent an alias fallback.
+
+### Bounded aggregate time-series queries
+
+`mulesoft.monitoring.metrics.query` issues one non-mutating `POST /metrics:search` with a generated AMQL query.
+It accepts organizationId (the business-group/sub-organization ID), environmentId, metric, measurement, aggregate, startTime/endTime epoch milliseconds and interval.
+Metrics are restricted to `mulesoft.app.inbound`, `mulesoft.app.outbound`, `mulesoft.app.message`, `mulesoft.api.summary` or `mulesoft.entity`.
+Measurements are restricted per metric to the documented requests/response-time/size or message-count choices.
+Aggregation choices are sum, avg, min, max and count, preserving the distinction between summing a measured count and counting values.
+No percentile interpretation is invented from conflicting percentage examples.
+Optional entityId restricts app.id, api.instance.id or entity.id as appropriate.
+Optional groupBy is none, entity or API summary status group; client IP, URL path, geographic and arbitrary private attributes are not named query dimensions.
+
+The generated query always includes timestamp, at least one aggregate, required timestamp/business-group/environment filters, ascending time order and the selected time-series interval.
+Identifiers are validated before interpolation, and no raw AMQL, string expression, arbitrary dimension or mutable request is accepted.
+For example, use:
+
+```json
+{
+  "organizationId": "business-group-id",
+  "environmentId": "environment-id",
+  "metric": "mulesoft.app.inbound",
+  "measurement": "requests",
+  "aggregate": "sum",
+  "startTime": 1767225600000,
+  "endTime": 1767229200000,
+  "interval": "PT5M",
+  "limit": 500,
+  "offset": 0
+}
+```
+
+The [supported-metrics page](https://anypoint.mulesoft.com/exchange/portals/anypoint-platform/f1e97bc6-315a-4490-82a7-23abe036327a.anypoint-platform/metrics-api/minor/1.0/pages/gk6-9r3/Supported%20Metrics/) documents 30-day metric retention, one-minute granularity for seven days and five-minute granularity for thirty days.
+Local windows are ordered and bounded to seven days for PT1M or thirty days for PT5M/PT1H/P1D.
+These span bounds do not prove that a requested older time range still exists; retention, metric support and actual visibility remain provider facts.
+The [official examples](https://anypoint.mulesoft.com/exchange/portals/anypoint-platform/f1e97bc6-315a-4490-82a7-23abe036327a.anypoint-platform/metrics-api/minor/1.0/pages/r4i-g1p/Examples/) establish app request-volume and API status-group query patterns.
+The current monitoring documentation warns that endpoint.type and endpoint.operation are no longer valid attributes of mulesoft.api.summary; the helper does not emit them.
+
+Limit is 1-2000, default 500; offset is locally bounded to 1,000,000.
+Only URI pagination parameters are sent, avoiding a conflicting LIMIT/OFFSET in the AMQL body.
+Output includes actual httpStatus, generated query, native scalar rows and nullable nextOffset/hasMore evidence.
+Pagination links are validated against the exact Metrics API origin/route and used only to extract a strictly advancing numeric offset; they are never requested or given credentials.
+Missing pagination metadata stays unknown instead of claiming complete collection from a short page.
+Time-series timestamps retain epoch-millisecond bucket starts and returned values are not filled, aligned, converted into rates or declared exact across missing buckets.
+Every call returns one bounded page, not a snapshot or full environment rollup.
+HTTP, 429, malformed and oversized responses use the existing safe MuleSoft error contract without replay.
+
+### Deferred surfaces and evidence
+
+The [CloudHub 2.0 API reference](https://docs.mulesoft.com/cloudhub-2/ch2-api-reference) establishes distinct Runtime Fabric and Application Manager bases.
+The [Application Manager OpenAPI](https://dev-portal.mulesoft.com/apis/amc-application-manager/api.yaml) lists deployment metadata, but its inspected list operation expresses filtering/paging as a deploymentQuery object without a sufficiently clear tested wire encoding in the public examples used here.
+No named CloudHub 2.0 deployment inventory, private-space/network or mutable runtime operation is invented to close that gap.
+An operator can define an independently scoped native integration once its destination, permission and query contract are verified for the intended deployment.
+Existing Exchange asset/version reads remain metadata discovery; neither Exchange Graph nor API Manager inventory is relabeled as operational traffic analytics.
+
+`test/mulesoft.test.ts` now exercises all thirteen package operations through their validated real templates.
+`test/mulesoft-monitoring.test.ts` adds AMQL scope/time/measurement/granularity checks, safe next-offset extraction, unknown completeness, untrusted link/HTTP/malformed failures, no replay and existing-template destination isolation.
+Together `node --test test/mulesoft.test.ts test/mulesoft-monitoring.test.ts` passes 26 synthetic tests.
+No live tenant, metric row, runtime application, scheduler, API instance, deployment or credential was accessed or changed.

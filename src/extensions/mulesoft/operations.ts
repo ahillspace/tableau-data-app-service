@@ -2,6 +2,7 @@ import { z } from "zod";
 import { ServiceError } from "../../platform/errors.ts";
 import { readProviderJson, readProviderJsonBody } from "../http-json.ts";
 import { API_MAJOR, defineOperation, type ProviderPackage } from "../provider.ts";
+import { mulesoftMonitoringOperations } from "./monitoring.ts";
 
 const graphHost = "https://anypoint.mulesoft.com/graph/api/v2";
 const accountsHost = "https://anypoint.mulesoft.com/accounts/api";
@@ -174,6 +175,105 @@ export const mulesoftProvider: ProviderPackage = {
   version: "1.0.0",
   apiMajor: API_MAJOR,
   operations: [
+    ...mulesoftMonitoringOperations,
+    rest(
+      "cloudhub.applications.get",
+      cloudHost,
+      z.strictObject({ organizationId: segment, environmentId: segment, domain: segment }),
+      z.object({
+        id: z.string().optional(),
+        domain: z.string(),
+        status: z.string(),
+        fullDomain: z.string().optional(),
+        lastUpdateTime: z.number().optional(),
+        muleVersion: z.union([z.string(), z.object({ version: z.string() })]).optional(),
+        workers: z.union([z.number(), z.object({ amount: z.number().optional() })]).optional(),
+        workerType: z.string().optional(),
+        region: z.string().optional(),
+      }),
+      (input) => ({
+        path: `/applications/${encodeURIComponent(input.domain)}`,
+        headers: [
+          ["X-ANYPNT-ORG-ID", input.organizationId],
+          ["X-ANYPNT-ENV-ID", input.environmentId],
+        ],
+      }),
+      { organizationId: "org-id", environmentId: "env-id", domain: "example-app" },
+      "Read projected CloudHub 1.0 app/runtime status metadata with Read Applications authority; exclude properties, package, owner and network configuration.",
+    ),
+    rest(
+      "cloudhub.schedules.list",
+      cloudHost,
+      z.strictObject({ organizationId: segment, environmentId: segment, domain: segment }),
+      z.array(
+        z.object({
+          id: z.string(),
+          flow: z.string().optional(),
+          name: z.string().optional(),
+          enabled: z.boolean().optional(),
+          status: z.string().optional(),
+          lastRun: z.string().nullable().optional(),
+          schedule: z
+            .object({
+              timeUnit: z.string().optional(),
+              period: z.number().optional(),
+              cronExpression: z.string().optional(),
+              timeZone: z.string().optional(),
+            })
+            .optional(),
+        }),
+      ),
+      (input) => ({
+        path: `/applications/${encodeURIComponent(input.domain)}/schedules`,
+        headers: [
+          ["X-ANYPNT-ORG-ID", input.organizationId],
+          ["X-ANYPNT-ENV-ID", input.environmentId],
+        ],
+      }),
+      { organizationId: "org-id", environmentId: "env-id", domain: "example-app" },
+      "Read CloudHub 1.0 scheduler metadata without execution URLs or running/changing jobs; not CloudHub 2.0 schedules.",
+    ),
+    rest(
+      "apis.get",
+      apisHost,
+      z.strictObject({
+        organizationId: segment,
+        environmentId: segment,
+        environmentApiId: segment,
+      }),
+      z.object({
+        apiId: z.number().optional(),
+        organizationId: z.string(),
+        environmentId: z.string(),
+        instanceLabel: z.string().nullable().optional(),
+        autodiscoveryInstanceName: z.string().nullable().optional(),
+        assetVersion: z.string().nullable().optional(),
+        productVersion: z.string().nullable().optional(),
+        deprecated: z.boolean().optional(),
+        lastActiveDate: z.string().nullable().optional(),
+        endpoint: z
+          .object({
+            id: z.number().optional(),
+            type: z.string().optional(),
+            deploymentType: z.string().optional(),
+          })
+          .optional(),
+        deployment: z
+          .object({
+            id: z.number().optional(),
+            applicationName: z.string().nullable().optional(),
+            gatewayVersion: z.string().nullable().optional(),
+            type: z.string().optional(),
+          })
+          .optional(),
+      }),
+      ({ organizationId, environmentId, environmentApiId }) => ({
+        path: `/organizations/${encodeURIComponent(organizationId)}/environments/${encodeURIComponent(environmentId)}/apis/${encodeURIComponent(environmentApiId)}`,
+      }),
+      { organizationId: "org-id", environmentId: "env-id", environmentApiId: "1" },
+      "Read one API Manager environment instance's projected version/status/runtime metadata; View APIs Configuration is required, and endpoint/configuration secrets are omitted.",
+    ),
+
     graph(
       "assets.search",
       z.strictObject({

@@ -87,6 +87,7 @@ The same commands work before the operator creates a connection definition.
 | Intercom | [Workspace contacts, companies and conversations](intercom.md) |
 | Pinecone | [Vector indexes, namespaces, retrieval and upserts](pinecone.md) |
 | Qdrant | [Collections, point counts, vector queries, retrieval and upserts](qdrant.md) |
+| Trello | [Board, list, card and action reporting](trello.md) |
 | Fivetran | [Connection metadata, schemas and sync history](fivetran.md) |
 | dbt Cloud | [Runs, artifacts, models and lineage](dbt-cloud.md) |
 | Box | [Files, folders, comments and metadata templates](box.md) |

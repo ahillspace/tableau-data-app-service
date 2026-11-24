@@ -102,3 +102,67 @@ The content digest identifies identical signed bodies.
 GitHub's signature includes the body and carries no trusted event age.
 Use notifications to refresh authoritative rows with the connected GitHub definition.
 The live event stream can miss deliveries during disconnection. [Webhook delivery validation](https://docs.github.com/en/webhooks/using-webhooks/validating-webhook-deliveries) [Event payloads](https://docs.github.com/en/webhooks/webhook-events-and-payloads)
+
+## Expanded engineering reporting
+
+The GitHub package now has 54 named operations, including 21 additional read operations for CI attempts, artifact inventories, deployment history, check suites and commit comparisons.
+They use the existing exact GitHub.com origin, sealed credentials, `2026-03-10` version header, JSON media type and error/rate-limit handling.
+No workflow dispatch, rerun/cancel, deployment creation, environment mutation, binary download, log retrieval or secret administration is added.
+The existing four issue/comment mutation operations and original native response contracts remain unchanged.
+
+| Added operation names after `github.` | Reporting use |
+| --- | --- |
+| `actions.workflow`, `actions.workflow-runs` | Workflow file identity/state and that workflow's filtered run history, including run number, attempt, branch/SHA, trigger and conclusions. |
+| `actions.run-attempt`, `actions.attempt-jobs` | A specific attempt and its jobs/ordered step conclusions, distinct from the latest attempt. |
+| `actions.artifacts`, `actions.run-artifacts`, `actions.artifact` | Repository/run artifact identity, bytes, digest, expiry and originating-run joins. |
+| `releases.assets` | Separately page release asset names, types, byte sizes, digests and download counts. |
+| `deployments.list`, `deployments.get` | Deployment identity, ref/SHA, task and environment observations. |
+| `deployments.statuses`, `deployments.status` | Timestamped deployment status history and one status observation. |
+| `environments.list`, `environments.get` | Environment names/timestamps and bounded protection-policy summaries. |
+| `checks.suites`, `checks.suite`, `checks.suite-runs` | Suite/app/pull-request joins and check run status/conclusion/timing/annotation counts. |
+| `statuses.list` | Every returned commit-status update, including repeated contexts, rather than only the latest combined status. |
+| `commits.list`, `commits.get`, `commits.compare` | Commit lineage/messages, file-change counts, and explicit base/head comparisons. |
+
+Workflow IDs accept a positive numeric ID or a single workflow file name such as `ci.yml`; file names and environment names are URL encoded rather than interpreted as paths.
+Environment names can contain `/` and are encoded as one path segment.
+Run history supports the documented actor/branch/event/status/date/check-suite/SHA filters.
+Run-attempt inputs require the exact positive attempt number, and attempt jobs avoid accidentally combining retries when computing CI success or duration metrics.
+Job summaries retain runner labels/identity and ordered step metadata without requesting job logs or runner credentials.
+Artifact byte sizes, expiry flags/timestamps and digests are native provider metadata; expired artifacts remain useful reporting rows and do not imply download availability.
+Release asset metadata is a separate inventory from workflow artifacts and does not claim to be a Software Bill of Materials or a security verdict.
+
+These new reporting results still use `{ data, pagination }`, but `data` is explicitly projected rather than preserving every additive native field.
+The selected projections omit artifact/release download links, external log/target/environment URLs, deployment `payload`, commit file patches/raw content links, commit signature payloads and commit author email addresses.
+Environment summaries omit reviewer identities and never query environment secrets or variables.
+Check run summaries omit annotation bodies and verbose output text; the native check-count and conclusion are reporting observations rather than proof that a commit is safe to deploy.
+Commit messages, workflow/job names and deployment descriptions remain business text from the authorized repository.
+The original operation projections continue to follow the earlier native-result contract, including recursive removal of `temp_clone_token`.
+Malformed JSON shapes now fail before returning a result, using the existing `provider-invalid-response` error instead of exposing validation details.
+
+All added list operations use explicit caller page/per-page inputs and extract only a compatible, strictly advancing `Link` next-page number.
+Duplicate or nonadvancing `page` parameters are ignored as unsupported continuation; no provider URL is followed or returned.
+Keep the original filters when advancing pages and join by stable run/job/artifact/deployment/check/commit identities.
+No total count, short page or absence of a supported continuation certifies complete historical coverage.
+Workflow-run searches using the documented filters still cap at 1000 results; divide time windows and reconcile by run identity when the Data App needs a longer history.
+GitHub retains previous deployment statuses for 90 days, while the current deployment status is not subject to that previous-status retention rule.
+Do not treat the status history as an immutable audit log or infer that a missing old status never existed.
+
+`commits.compare` requires separate `base` and `head` refs and always sends `page` and `per_page` (default 1 and 100), avoiding the unpaged comparison's 250-commit default cap.
+Cross-fork forms such as `head: "contributor:feature/report"` remain encoded values.
+A comparison returns chronological commits and native ahead/behind/total counts; the last commit on one page may not be the final commit in the comparison.
+Changed files are available only on comparison page one and are capped by GitHub at 300 for the entire comparison.
+An omitted later-page `files` field stays omitted and is not replaced by an invented empty list.
+`commits.get` pages the file list while repeating static commit metadata, with GitHub's 3000-file maximum still applying.
+Neither operation requests diff/patch media, source files or executable code.
+
+Fine-grained token permissions remain endpoint specific: Actions read for workflows/jobs/artifacts and environment inventory, Deployments read for deployment records/statuses, Checks read for suites/runs, Commit statuses read for status history, and Contents read for commits/release assets.
+Both listing and getting an environment use Actions read according to the current endpoint reference.
+Classic OAuth/PAT access to private repositories commonly needs the broad `repo` scope; choose narrower fine-grained permissions when available instead of assuming the package grants them.
+Environment availability and protection features depend on repository visibility and GitHub plan, and a valid token does not bypass those product limits.
+A forbidden response stays distinct from primary/secondary rate limiting, and a 404 may still conceal an inaccessible private resource.
+No operation retries a request or widens repository permissions.
+
+The new endpoint paths/arguments and response projections were checked against the current official [GitHub OpenAPI description](https://github.com/github/rest-api-description/blob/main/descriptions/api.github.com/api.github.com.json), including successful offline execution against all 21 official response examples.
+Behavioral tests exercise each added ID through synthetic upstream requests/results, including filenames, cross-fork refs, attempt jobs/steps, nullable conclusions, artifact digests/expiry, release-asset paging, deployment payload removal, policy projections, suite/status joins, comparison file limits, malformed results and rate/permission failures.
+Documentation sources: [workflow runs and attempts](https://docs.github.com/en/rest/actions/workflow-runs), [workflow jobs](https://docs.github.com/en/rest/actions/workflow-jobs), [workflow identity](https://docs.github.com/en/rest/actions/workflows), [artifacts](https://docs.github.com/en/rest/actions/artifacts), [release assets](https://docs.github.com/en/rest/releases/assets), [deployments](https://docs.github.com/en/rest/deployments/deployments), [status retention](https://docs.github.com/en/rest/deployments/statuses), [environments and plan limits](https://docs.github.com/en/rest/deployments/environments), [check suites](https://docs.github.com/en/rest/checks/suites), [check runs](https://docs.github.com/en/rest/checks/runs), [commit statuses](https://docs.github.com/en/rest/commits/statuses), and [commit/compare pagination](https://docs.github.com/en/rest/commits/commits).
+No authenticated provider call, workflow execution, environment change or repository mutation was used to verify this expansion.

@@ -51,6 +51,7 @@ import { slackProvider } from "./slack/operations.ts";
 import { smartsheetProvider } from "./smartsheet/operations.ts";
 import { snowflakeProvider } from "./snowflake/operations.ts";
 import { stripeProvider } from "./stripe/operations.ts";
+import { trelloProvider } from "./trello/operations.ts";
 import { twilioProvider } from "./twilio/operations.ts";
 import { usgsProvider } from "./usgs/operations.ts";
 import { worldbankProvider } from "./worldbank/operations.ts";
@@ -60,6 +61,7 @@ import { zendeskProvider } from "./zendesk/operations.ts";
 export function installedExtensions(): Extensions {
   return new Extensions({
     providerPackages: [
+      trelloProvider,
       qdrantProvider,
       pineconeProvider,
       intercomProvider,

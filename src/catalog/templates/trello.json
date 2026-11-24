@@ -1,0 +1,16 @@
+{
+  "id": "trello",
+  "name": "Trello sealed key and user token",
+  "description": "Sealed static OAuth header parameters containing both Trello API key and user token, obtained separately. No secrets belong in binding options or query strings.",
+  "definition": {
+    "displayName": "Trello",
+    "ownership": "personal",
+    "apiHosts": ["https://api.trello.com/1"],
+    "authentication": { "method": "static" },
+    "credentialPlacement": { "kind": "header", "name": "Authorization", "prefix": "OAuth " },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

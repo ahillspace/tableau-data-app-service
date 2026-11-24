@@ -11,7 +11,7 @@ import { mulesoftProvider } from "../src/extensions/mulesoft/operations.ts";
 import { ServiceError } from "../src/platform/errors.ts";
 import type { Outbound, OutboundRequest } from "../src/platform/outbound.ts";
 
-function definition(kind: "exchange" | "platform") {
+function definition(kind: "exchange" | "platform" | "monitoring") {
   const template = JSON.parse(
     readFileSync(
       new URL(`../src/catalog/templates/mulesoft-${kind}.json`, import.meta.url),
@@ -35,7 +35,13 @@ const op = (name: string) => {
   const resolved = extensions.resolve(
     name,
     { contractMajor: 1, enabled: true, options: {} },
-    definition(name.startsWith("mulesoft.exchange.") ? "exchange" : "platform"),
+    definition(
+      name.startsWith("mulesoft.exchange.")
+        ? "exchange"
+        : name.startsWith("mulesoft.monitoring.")
+          ? "monitoring"
+          : "platform",
+    ),
   );
   assert.ok(resolved.ready);
   return resolved.installed.operation;
@@ -65,6 +71,54 @@ for (const operation of mulesoftProvider.operations) {
             assert.deepEqual(body.variables, installed.input.parse(installed.example));
             assert.match(body.query, /^query TdasExchange/);
             return response({ data: { assets: [] } });
+          }
+          const extended: Record<string, { path: string; host: string; body: unknown }> = {
+            "mulesoft.monitoring.metrics.list": {
+              host: "observability/api/v1",
+              path: "/metric_types",
+              body: [{ name: "mulesoft.app.inbound" }],
+            },
+            "mulesoft.monitoring.metrics.describe": {
+              host: "observability/api/v1",
+              path: "/metric_types/mulesoft.api.summary:describe",
+              body: { name: "mulesoft.api.summary", attributes: [], measurements: [] },
+            },
+            "mulesoft.monitoring.metrics.query": {
+              host: "observability/api/v1",
+              path: "/metrics:search",
+              body: { data: [{ timestamp: 1767225600000, value: 10 }] },
+            },
+            "mulesoft.cloudhub.applications.get": {
+              host: "cloudhub/api",
+              path: "/applications/example-app",
+              body: {
+                domain: "example-app",
+                status: "STARTED",
+                properties: { secret: "must-not-return" },
+              },
+            },
+            "mulesoft.cloudhub.schedules.list": {
+              host: "cloudhub/api",
+              path: "/applications/example-app/schedules",
+              body: [{ id: "schedule-id", enabled: true, "run-href": "must-not-return" }],
+            },
+            "mulesoft.apis.get": {
+              host: "apimanager/api/v1",
+              path: "/organizations/org-id/environments/env-id/apis/1",
+              body: {
+                organizationId: "org-id",
+                environmentId: "env-id",
+                apiId: 1,
+                endpoint: { uri: "must-not-return" },
+              },
+            },
+          };
+          const extra = extended[operation.name];
+          if (extra) {
+            assert.equal(request.host, `https://anypoint.mulesoft.com/${extra.host}`);
+            assert.equal(request.path.split("?")[0], extra.path);
+            assert.equal(request.method, operation.name.endsWith("metrics.query") ? "POST" : "GET");
+            return response(extra.body);
           }
           assert.equal(request.method, "GET");
           const expectedRoutes: Record<string, [string, string]> = {

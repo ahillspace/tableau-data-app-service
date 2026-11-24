@@ -1,0 +1,45 @@
+{
+  "id": "mulesoft-monitoring",
+  "name": "MuleSoft Monitoring metrics (US)",
+  "description": "Separate opt-in US Metrics API connection. Connected app must have Read Applications and/or View APIs Configuration for the business group/environment entities queried.",
+  "definition": {
+    "displayName": "MuleSoft Monitoring metrics (US)",
+    "ownership": "shared",
+    "apiHosts": ["https://anypoint.mulesoft.com/observability/api/v1"],
+    "authentication": {
+      "method": "client_credentials",
+      "tokenEndpoint": "https://anypoint.mulesoft.com/accounts/api/v2/oauth2/token",
+      "clientAuthentication": {
+        "method": "client_secret_post",
+        "clientId": "YOUR_CLIENT_ID"
+      },
+      "scopeParameter": {
+        "name": "scope",
+        "separator": " "
+      },
+      "response": {
+        "format": "json",
+        "rules": {
+          "successStatuses": [200],
+          "rejectedGrant": [
+            {
+              "path": ["error"],
+              "equals": "invalid_client"
+            }
+          ]
+        },
+        "mapping": {
+          "accessToken": ["access_token"],
+          "expiresIn": ["expires_in"]
+        }
+      }
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

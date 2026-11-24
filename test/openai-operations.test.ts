@@ -58,7 +58,7 @@ test("OpenAI template validates sealed static project credentials and named desc
   assert.doesNotThrow(() => new Extensions({ providerPackages: [openaiProvider] }));
   assert.deepEqual(template.definition.apiHosts, ["https://api.openai.com/v1"]);
   assert.equal(template.definition.authentication.method, "static");
-  assert.equal(openaiProvider.operations.length, 6);
+  assert.equal(openaiProvider.operations.length, 12);
   for (const name of ["responses.create", "responses.input-tokens"])
     assert.equal(operation(name).input.safeParse({ input: "hello" }).success, false);
   for (const method of openaiProvider.operations) {

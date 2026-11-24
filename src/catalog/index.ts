@@ -66,6 +66,7 @@ import monday from "./templates/monday.json" with { type: "json" };
 import mulesoftClientBasic from "./templates/mulesoft-client-basic.json" with { type: "json" };
 import mulesoftClientHeaders from "./templates/mulesoft-client-headers.json" with { type: "json" };
 import mulesoftExchange from "./templates/mulesoft-exchange.json" with { type: "json" };
+import mulesoftMonitoring from "./templates/mulesoft-monitoring.json" with { type: "json" };
 import mulesoftPlatform from "./templates/mulesoft-platform.json" with { type: "json" };
 import notionIntegration from "./templates/notion-integration.json" with { type: "json" };
 import oauth2 from "./templates/oauth2.json" with { type: "json" };
@@ -107,6 +108,7 @@ import supabasePublishableKey from "./templates/supabase-publishable-key.json" w
 };
 import supabaseSecretKey from "./templates/supabase-secret-key.json" with { type: "json" };
 import supabaseUserJwt from "./templates/supabase-user-jwt.json" with { type: "json" };
+import trello from "./templates/trello.json" with { type: "json" };
 import twilioMessagingBasic from "./templates/twilio-messaging-basic.json" with { type: "json" };
 import usgs from "./templates/usgs.json" with { type: "json" };
 import worldbank from "./templates/worldbank.json" with { type: "json" };
@@ -252,6 +254,8 @@ export const templates = loadCatalog([
   pineconeControl,
   pineconeIndex,
   qdrant,
+  trello,
+  mulesoftMonitoring,
   googleServiceAccount,
   apiKey,
   oauth2,

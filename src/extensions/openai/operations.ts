@@ -1,75 +1,18 @@
 import { z } from "zod";
 import { ServiceError } from "../../platform/errors.ts";
-import { readProviderJson } from "../http-json.ts";
+import { API_MAJOR, type ProviderPackage } from "../provider.ts";
+import { batchOperations } from "./batches.ts";
 import {
-  API_MAJOR,
-  defineOperation,
-  type ProviderContext,
-  type ProviderPackage,
-} from "../provider.ts";
-
-const host = "https://api.openai.com/v1";
-const options = z.strictObject({
-  organization: z
-    .string()
-    .regex(/^[A-Za-z0-9_-]+$/)
-    .optional(),
-  project: z
-    .string()
-    .regex(/^[A-Za-z0-9_-]+$/)
-    .optional(),
-});
-type Options = z.output<typeof options>;
-const model = z
-  .string()
-  .min(1)
-  .max(255)
-  .regex(/^[A-Za-z0-9_.:-]+$/)
-  .refine((value) => value !== "." && value !== "..");
-const responseId = z.string().regex(/^resp_[A-Za-z0-9_-]+$/);
-const textContent = z.union([
-  z.string(),
-  z.array(z.strictObject({ type: z.literal("input_text"), text: z.string() })),
-]);
-const input = z.union([
-  z.string(),
-  z.array(
-    z.strictObject({
-      type: z.literal("message").optional(),
-      role: z.enum(["user", "assistant", "system", "developer"]),
-      content: textContent,
-      phase: z.enum(["commentary", "final_answer"]).nullable().optional(),
-    }),
-  ),
-]);
-const format = z.discriminatedUnion("type", [
-  z.strictObject({ type: z.literal("text") }),
-  z.strictObject({ type: z.literal("json_object") }),
-  z.strictObject({
-    type: z.literal("json_schema"),
-    name: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
-    schema: z.record(z.string(), z.json()),
-    strict: z.boolean().nullable().optional(),
-    description: z.string().optional(),
-  }),
-]);
-const text = z.strictObject({
-  format: format.optional(),
-  verbosity: z.enum(["low", "medium", "high"]).optional(),
-});
-const reasoning = z.strictObject({
-  effort: z.enum(["none", "minimal", "low", "medium", "high", "xhigh", "max"]).optional(),
-  summary: z.enum(["auto", "concise", "detailed"]).nullable().optional(),
-});
-const common = {
+  common,
+  embeddingBody,
+  embeddingInput,
+  generationBody,
+  generationInput,
   model,
-  input,
-  instructions: z.string().optional(),
-  previous_response_id: responseId.optional(),
-  text: text.optional(),
-  reasoning: reasoning.optional(),
-  truncation: z.enum(["auto", "disabled"]).optional(),
-};
+  responseId,
+} from "./inputs.ts";
+import { operation, request } from "./protocol.ts";
+
 const usage = z
   .object({
     input_tokens: z.number().int().nonnegative(),
@@ -95,11 +38,6 @@ const modelOutput = z
     owned_by: z.string(),
   })
   .catchall(z.json());
-const embeddingInput = z.strictObject({
-  model,
-  input: z.union([z.string().min(1), z.array(z.string().min(1)).min(1).max(128)]),
-  dimensions: z.int().positive().max(65536).optional(),
-});
 const embeddings = z.object({
   object: z.literal("list"),
   model: z.string(),
@@ -112,69 +50,12 @@ const embeddings = z.object({
   ),
   usage: z.object({ prompt_tokens: z.int().nonnegative(), total_tokens: z.int().nonnegative() }),
 });
-const errors = [
-  "openai-http-error",
-  "openai-rate-limited",
-  "openai-invalid-response",
-  "openai-response-too-large",
-];
-
-async function request(context: ProviderContext, config: Options, path: string, body?: unknown) {
-  return readProviderJson(
-    await context.upstream.request({
-      host,
-      path,
-      method: body === undefined ? "GET" : "POST",
-      headers: [
-        ["accept", "application/json"],
-        ...(body === undefined ? [] : [["content-type", "application/json"] as [string, string]]),
-        ...(config.organization
-          ? [["openai-organization", config.organization] as [string, string]]
-          : []),
-        ...(config.project ? [["openai-project", config.project] as [string, string]] : []),
-      ],
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    }),
-    "OpenAI",
-  );
-}
-function operation<I extends z.ZodType, O extends z.ZodType>(config: {
-  name: string;
-  description: string;
-  input: I;
-  output: O;
-  example: z.JSONType;
-  run(context: ProviderContext, input: z.output<I>, options: Options): Promise<unknown>;
-}) {
-  return defineOperation({
-    name: `openai.${config.name}`,
-    contractMajor: 1,
-    description: `${config.description}. Fixed OpenAI API endpoint; JSON results up to 8 MiB. No automatic retries.`,
-    requirements: { apiHosts: [host], authentication: ["static"], connection: true },
-    options,
-    input: config.input,
-    output: config.output,
-    example: config.example,
-    errors,
-    async run(context) {
-      const value = await config.run(context, context.input, context.options);
-      if (!config.output.safeParse(value).success)
-        throw new ServiceError(
-          502,
-          "openai-invalid-response",
-          "OpenAI returned an unexpected response envelope",
-          { upstream: "may-have-been-sent" },
-        );
-      return value as z.input<O>;
-    },
-  });
-}
-
 export const openaiProvider: ProviderPackage = {
   id: "openai",
   version: "1.0.0",
   apiMajor: API_MAJOR,
   operations: [
+    ...batchOperations,
     operation({
       name: "models.list",
       description:
@@ -208,7 +89,7 @@ export const openaiProvider: ProviderPackage = {
       },
       async run(context, input, config) {
         const result = embeddings.safeParse(
-          await request(context, config, "/embeddings", { ...input, encoding_format: "float" }),
+          await request(context, config, "/embeddings", embeddingBody(input)),
         );
         const count = typeof input.input === "string" ? 1 : input.input.length;
         if (result.success) {
@@ -233,17 +114,7 @@ export const openaiProvider: ProviderPackage = {
       name: "responses.create",
       description:
         "Generate text or code with an explicitly selected model; preserves ordered output, usage, refusals and incomplete state; defaults to no response storage",
-      input: z.strictObject({
-        ...common,
-        max_output_tokens: z.number().int().positive().optional(),
-        temperature: z.number().min(0).max(2).optional(),
-        top_p: z.number().min(0).max(1).optional(),
-        store: z.boolean().default(false),
-        metadata: z
-          .record(z.string().max(64), z.string().max(512))
-          .refine((value) => Object.keys(value).length <= 16)
-          .optional(),
-      }),
+      input: generationInput,
       output: response,
       example: {
         model: "gpt-5.3-codex",
@@ -251,13 +122,7 @@ export const openaiProvider: ProviderPackage = {
         store: false,
       },
       run: (context, value, config) =>
-        request(context, config, "/responses", {
-          ...value,
-          stream: false,
-          background: false,
-          tools: [],
-          tool_choice: "none",
-        }),
+        request(context, config, "/responses", generationBody(value)),
     }),
     operation({
       name: "responses.get",

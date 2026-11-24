@@ -46,6 +46,510 @@ const repoExample = { owner: "octocat", repo: "Hello-World" };
 const issueExample = { ...repoExample, issue_number: 1 };
 const pullExample = { ...repoExample, pull_number: 1 };
 
+// Reporting projections intentionally omit payloads, log/download URLs and commit patches.
+const timestamp = z.string().nullable().optional();
+const nonnegative = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
+const actor = z.object({ id: identifier, login: z.string() }).nullable();
+const workflow = z.object({
+  id: identifier,
+  name: z.string().optional(),
+  path: z.string().optional(),
+  state: z.string().optional(),
+  created_at: timestamp,
+  updated_at: timestamp,
+  deleted_at: timestamp,
+  html_url: z.string().optional(),
+});
+const runSummary = z.object({
+  id: identifier,
+  workflow_id: identifier.optional(),
+  check_suite_id: identifier.optional(),
+  name: z.string().nullable().optional(),
+  display_title: z.string().optional(),
+  head_branch: z.string().nullable().optional(),
+  head_sha: z.string().optional(),
+  run_number: nonnegative.optional(),
+  run_attempt: identifier.optional(),
+  event: z.string().optional(),
+  status: z.string().nullable().optional(),
+  conclusion: z.string().nullable().optional(),
+  created_at: timestamp,
+  updated_at: timestamp,
+  run_started_at: timestamp,
+  actor: actor.optional(),
+  triggering_actor: actor.optional(),
+  html_url: z.string().nullable().optional(),
+});
+const jobSummary = z.object({
+  id: identifier,
+  run_id: identifier,
+  run_attempt: identifier.optional(),
+  name: z.string().optional(),
+  workflow_name: z.string().nullable().optional(),
+  head_sha: z.string().optional(),
+  head_branch: z.string().nullable().optional(),
+  status: z.string().nullable().optional(),
+  conclusion: z.string().nullable().optional(),
+  created_at: timestamp,
+  started_at: timestamp,
+  completed_at: timestamp,
+  html_url: z.string().nullable().optional(),
+  steps: z
+    .array(
+      z.object({
+        number: nonnegative,
+        name: z.string(),
+        status: z.string(),
+        conclusion: z.string().nullable().optional(),
+        started_at: timestamp,
+        completed_at: timestamp,
+      }),
+    )
+    .optional(),
+  labels: z.array(z.string()).optional(),
+  runner_id: z.number().int().nullable().optional(),
+  runner_name: z.string().nullable().optional(),
+  runner_group_id: z.number().int().nullable().optional(),
+  runner_group_name: z.string().nullable().optional(),
+});
+const artifact = z.object({
+  id: identifier,
+  name: z.string(),
+  size_in_bytes: nonnegative,
+  expired: z.boolean(),
+  created_at: timestamp,
+  updated_at: timestamp,
+  expires_at: timestamp,
+  digest: z.string().nullable().optional(),
+  workflow_run: z
+    .object({
+      id: identifier.optional(),
+      repository_id: identifier.optional(),
+      head_repository_id: identifier.optional(),
+      head_branch: z.string().nullable().optional(),
+      head_sha: z.string().optional(),
+    })
+    .nullable()
+    .optional(),
+});
+const releaseAsset = z.object({
+  id: identifier,
+  name: z.string(),
+  label: z.string().nullable().optional(),
+  state: z.string().optional(),
+  content_type: z.string().optional(),
+  size: nonnegative,
+  digest: z.string().nullable().optional(),
+  download_count: nonnegative.optional(),
+  created_at: timestamp,
+  updated_at: timestamp,
+  uploader: actor.optional(),
+});
+const deployment = z.object({
+  id: identifier,
+  sha: z.string(),
+  ref: z.string(),
+  task: z.string().optional(),
+  original_environment: z.string().optional(),
+  environment: z.string(),
+  description: z.string().nullable().optional(),
+  creator: actor.optional(),
+  created_at: timestamp,
+  updated_at: timestamp,
+  transient_environment: z.boolean().optional(),
+  production_environment: z.boolean().optional(),
+});
+const deploymentStatus = z.object({
+  id: identifier,
+  state: z.string(),
+  environment: z.string().optional(),
+  description: z.string().nullable().optional(),
+  creator: actor.optional(),
+  created_at: timestamp,
+  updated_at: timestamp,
+});
+const environment = z.object({
+  id: identifier,
+  name: z.string(),
+  created_at: timestamp,
+  updated_at: timestamp,
+  html_url: z.string().optional(),
+  protection_rules: z
+    .array(
+      z.object({
+        id: identifier.optional(),
+        type: z.string(),
+        wait_timer: nonnegative.optional(),
+        prevent_self_review: z.boolean().optional(),
+      }),
+    )
+    .optional(),
+  deployment_branch_policy: z
+    .object({ protected_branches: z.boolean(), custom_branch_policies: z.boolean() })
+    .nullable()
+    .optional(),
+});
+const checkSuite = z.object({
+  id: identifier,
+  head_branch: z.string().nullable().optional(),
+  head_sha: z.string(),
+  status: z.string().nullable().optional(),
+  conclusion: z.string().nullable().optional(),
+  before: z.string().nullable().optional(),
+  after: z.string().nullable().optional(),
+  created_at: timestamp,
+  updated_at: timestamp,
+  latest_check_runs_count: nonnegative.optional(),
+  app: z
+    .object({ id: identifier, slug: z.string().optional(), name: z.string() })
+    .nullable()
+    .optional(),
+  pull_requests: z
+    .array(
+      z.object({
+        id: identifier,
+        number: identifier,
+        head: z.object({ ref: z.string(), sha: z.string() }).optional(),
+        base: z.object({ ref: z.string(), sha: z.string() }).optional(),
+      }),
+    )
+    .nullable()
+    .optional(),
+});
+const checkRun = z.object({
+  id: identifier,
+  name: z.string(),
+  head_sha: z.string(),
+  external_id: z.string().nullable().optional(),
+  status: z.string(),
+  conclusion: z.string().nullable().optional(),
+  started_at: timestamp,
+  completed_at: timestamp,
+  html_url: z.string().nullable().optional(),
+  check_suite: z.object({ id: identifier }).nullable().optional(),
+  output: z
+    .object({ title: z.string().nullable().optional(), annotations_count: nonnegative.optional() })
+    .optional(),
+});
+const commitStatus = z.object({
+  id: identifier,
+  state: z.string(),
+  context: z.string(),
+  description: z.string().nullable().optional(),
+  created_at: timestamp,
+  updated_at: timestamp,
+  creator: actor.optional(),
+});
+const commit = z.object({
+  sha: z.string(),
+  html_url: z.string().optional(),
+  commit: z.object({
+    message: z.string(),
+    author: z.object({ name: z.string().optional(), date: timestamp }).nullable().optional(),
+    committer: z.object({ name: z.string().optional(), date: timestamp }).nullable().optional(),
+    comment_count: nonnegative.optional(),
+  }),
+  author: actor.optional(),
+  committer: actor.optional(),
+  parents: z.array(z.object({ sha: z.string() })).optional(),
+});
+const changedFile = z.object({
+  sha: z.string().optional(),
+  filename: z.string(),
+  previous_filename: z.string().optional(),
+  status: z.string(),
+  additions: nonnegative,
+  deletions: nonnegative,
+  changes: nonnegative,
+});
+const comparison = z.object({
+  status: z.string(),
+  ahead_by: nonnegative,
+  behind_by: nonnegative,
+  total_commits: nonnegative,
+  base_commit: commit,
+  merge_base_commit: commit,
+  commits: z.array(commit),
+  files: z.array(changedFile).optional(),
+});
+const workflowId = z.union([
+  identifier,
+  z
+    .string()
+    .min(1)
+    .max(255)
+    .regex(/^[^/\\?#\x00-\x1f]+$/)
+    .refine((v) => v !== "." && v !== ".."),
+]);
+const runFilters = {
+  actor: segment.optional(),
+  branch: z.string().max(1024).optional(),
+  event: z.string().max(255).optional(),
+  status: z
+    .enum([
+      "completed",
+      "action_required",
+      "cancelled",
+      "failure",
+      "neutral",
+      "skipped",
+      "stale",
+      "success",
+      "timed_out",
+      "in_progress",
+      "queued",
+      "requested",
+      "waiting",
+      "pending",
+    ])
+    .optional(),
+  created: z.string().max(255).optional(),
+  exclude_pull_requests: z.boolean().optional(),
+  check_suite_id: identifier.optional(),
+  head_sha: z.string().max(255).optional(),
+};
+const reportingDescriptors: Descriptor[] = [
+  {
+    name: "actions.workflow",
+    path: "/repos/{owner}/{repo}/actions/workflows/{workflow_id}",
+    shape: { ...repository, workflow_id: workflowId },
+    output: workflow,
+    description: "Get workflow identity, file path and enabled/deleted state without execution",
+    example: { ...repoExample, workflow_id: "ci.yml" },
+  },
+  {
+    name: "actions.workflow-runs",
+    path: "/repos/{owner}/{repo}/actions/workflows/{workflow_id}/runs",
+    shape: { ...repository, workflow_id: workflowId, ...paging, ...runFilters },
+    output: z.object({ total_count: nonnegative, workflow_runs: z.array(runSummary) }),
+    description: "List one workflow's run summaries; filtered searches cap at 1000 results",
+    example: { ...repoExample, workflow_id: "ci.yml" },
+  },
+  {
+    name: "actions.run-attempt",
+    path: "/repos/{owner}/{repo}/actions/runs/{run_id}/attempts/{attempt_number}",
+    shape: {
+      ...repository,
+      run_id: identifier,
+      attempt_number: identifier,
+      exclude_pull_requests: z.boolean().optional(),
+    },
+    output: runSummary,
+    description: "Get a specific workflow run attempt without logs, rerun or dispatch",
+    example: { ...repoExample, run_id: 1, attempt_number: 2 },
+  },
+  {
+    name: "actions.attempt-jobs",
+    path: "/repos/{owner}/{repo}/actions/runs/{run_id}/attempts/{attempt_number}/jobs",
+    shape: { ...repository, run_id: identifier, attempt_number: identifier, ...paging },
+    output: z.object({ total_count: nonnegative, jobs: z.array(jobSummary) }),
+    description: "List jobs, runner allocation and ordered step conclusions for one attempt",
+    example: { ...repoExample, run_id: 1, attempt_number: 2 },
+  },
+  {
+    name: "actions.artifacts",
+    path: "/repos/{owner}/{repo}/actions/artifacts",
+    shape: { ...repository, ...paging, name: z.string().max(255).optional() },
+    output: z.object({ total_count: nonnegative, artifacts: z.array(artifact) }),
+    description: "List repository artifact size, expiry, digest and run joins; no download links",
+    example: repoExample,
+  },
+  {
+    name: "actions.run-artifacts",
+    path: "/repos/{owner}/{repo}/actions/runs/{run_id}/artifacts",
+    shape: {
+      ...repository,
+      run_id: identifier,
+      ...paging,
+      name: z.string().max(255).optional(),
+      direction,
+    },
+    output: z.object({ total_count: nonnegative, artifacts: z.array(artifact) }),
+    description: "List a run's artifact metadata without downloading archives",
+    example: { ...repoExample, run_id: 1 },
+  },
+  {
+    name: "actions.artifact",
+    path: "/repos/{owner}/{repo}/actions/artifacts/{artifact_id}",
+    shape: { ...repository, artifact_id: identifier },
+    output: artifact,
+    description: "Get one artifact's identity, byte size, expiry and digest without content",
+    example: { ...repoExample, artifact_id: 1 },
+  },
+  {
+    name: "releases.assets",
+    path: "/repos/{owner}/{repo}/releases/{release_id}/assets",
+    shape: { ...repository, release_id: identifier, ...paging },
+    output: z.array(releaseAsset),
+    description:
+      "Page release asset identities, byte sizes, digests and download counts without binary links",
+    example: { ...repoExample, release_id: 1 },
+  },
+  {
+    name: "deployments.list",
+    path: "/repos/{owner}/{repo}/deployments",
+    shape: {
+      ...repository,
+      ...paging,
+      sha: z.string().max(255).optional(),
+      ref: ref.optional(),
+      task: z.string().max(255).optional(),
+      environment: z.string().max(255).optional(),
+    },
+    output: z.array(deployment),
+    description:
+      "List deployment identities, refs and environment metadata with arbitrary payloads omitted",
+    example: repoExample,
+  },
+  {
+    name: "deployments.get",
+    path: "/repos/{owner}/{repo}/deployments/{deployment_id}",
+    shape: { ...repository, deployment_id: identifier },
+    output: deployment,
+    description:
+      "Get deployment identity and environment observations without triggering a deployment",
+    example: { ...repoExample, deployment_id: 1 },
+  },
+  {
+    name: "deployments.statuses",
+    path: "/repos/{owner}/{repo}/deployments/{deployment_id}/statuses",
+    shape: { ...repository, deployment_id: identifier, ...paging },
+    output: z.array(deploymentStatus),
+    description: "List deployment status history; GitHub retains previous statuses for 90 days",
+    example: { ...repoExample, deployment_id: 1 },
+  },
+  {
+    name: "deployments.status",
+    path: "/repos/{owner}/{repo}/deployments/{deployment_id}/statuses/{status_id}",
+    shape: { ...repository, deployment_id: identifier, status_id: identifier },
+    output: deploymentStatus,
+    description: "Get one deployment status without external log or environment URLs",
+    example: { ...repoExample, deployment_id: 1, status_id: 2 },
+  },
+  {
+    name: "environments.list",
+    path: "/repos/{owner}/{repo}/environments",
+    shape: { ...repository, ...paging },
+    output: z.object({ total_count: nonnegative, environments: z.array(environment) }),
+    description:
+      "List deployment environment identities and projected protection-policy metadata; no secrets",
+    example: repoExample,
+  },
+  {
+    name: "environments.get",
+    path: "/repos/{owner}/{repo}/environments/{environment_name}",
+    shape: {
+      ...repository,
+      environment_name: z
+        .string()
+        .min(1)
+        .max(255)
+        .refine((v) => v !== "." && v !== ".." && !/[\x00-\x1f]/.test(v)),
+    },
+    output: environment,
+    description:
+      "Get one named deployment environment without modifying protection or reading secrets",
+    example: { ...repoExample, environment_name: "production" },
+  },
+  {
+    name: "checks.suites",
+    path: "/repos/{owner}/{repo}/commits/{ref}/check-suites",
+    shape: {
+      ...repository,
+      ref,
+      ...paging,
+      app_id: identifier.optional(),
+      check_name: z.string().max(255).optional(),
+    },
+    output: z.object({ total_count: nonnegative, check_suites: z.array(checkSuite) }),
+    description:
+      "List check suites for a ref with app identity, status, conclusion and pull-request joins",
+    example: { ...repoExample, ref: "main" },
+  },
+  {
+    name: "checks.suite",
+    path: "/repos/{owner}/{repo}/check-suites/{check_suite_id}",
+    shape: { ...repository, check_suite_id: identifier },
+    output: checkSuite,
+    description: "Get one check suite without creating or rerequesting checks",
+    example: { ...repoExample, check_suite_id: 1 },
+  },
+  {
+    name: "checks.suite-runs",
+    path: "/repos/{owner}/{repo}/check-suites/{check_suite_id}/check-runs",
+    shape: {
+      ...repository,
+      check_suite_id: identifier,
+      ...paging,
+      check_name: z.string().max(255).optional(),
+      status: z.enum(["queued", "in_progress", "completed"]).optional(),
+      filter: z.enum(["latest", "all"]).optional(),
+    },
+    output: z.object({ total_count: nonnegative, check_runs: z.array(checkRun) }),
+    description: "List a suite's check run summaries without annotations, log bodies or execution",
+    example: { ...repoExample, check_suite_id: 1 },
+  },
+  {
+    name: "statuses.list",
+    path: "/repos/{owner}/{repo}/commits/{ref}/statuses",
+    shape: { ...repository, ref, ...paging },
+    output: z.array(commitStatus),
+    description: "List commit-status history by context, distinct from the latest combined status",
+    example: { ...repoExample, ref: "main" },
+  },
+  {
+    name: "commits.list",
+    path: "/repos/{owner}/{repo}/commits",
+    shape: {
+      ...repository,
+      ...paging,
+      sha: ref.optional(),
+      path: z.string().max(4096).optional(),
+      author: z.string().max(255).optional(),
+      committer: z.string().max(255).optional(),
+      since,
+      until: z.iso.datetime({ offset: true }).optional(),
+    },
+    output: z.array(commit),
+    description:
+      "List commit identities, messages and parent joins with optional branch/path/author/time filters",
+    example: repoExample,
+  },
+  {
+    name: "commits.get",
+    path: "/repos/{owner}/{repo}/commits/{ref}",
+    shape: { ...repository, ref, ...paging },
+    output: commit.extend({
+      stats: z
+        .object({
+          total: nonnegative.optional(),
+          additions: nonnegative.optional(),
+          deletions: nonnegative.optional(),
+        })
+        .optional(),
+      files: z.array(changedFile).optional(),
+    }),
+    description:
+      "Get commit metadata and paged changed-file summaries; no patches, signatures or file content; 3000-file cap",
+    example: { ...repoExample, ref: "main" },
+  },
+  {
+    name: "commits.compare",
+    path: "/repos/{owner}/{repo}/compare/{base}...{head}",
+    shape: {
+      ...repository,
+      base: ref.refine((v) => !v.includes("...")),
+      head: ref.refine((v) => !v.includes("...")),
+      page: identifier.default(1),
+      per_page: z.number().int().min(1).max(100).default(100),
+    },
+    output: comparison,
+    description:
+      "Compare explicit base/head refs with paged chronological commits; files appear only on page one and cap at 300",
+    example: { ...repoExample, base: "main", head: "feature" },
+  },
+];
+
 /** Explicit endpoint inventory. Every path, verb and input is deployment-owned. */
 const descriptors: Descriptor[] = [
   {
@@ -406,6 +910,7 @@ const descriptors: Descriptor[] = [
     description: "List available issue assignees",
     example: repoExample,
   },
+  ...reportingDescriptors,
 ];
 
 function header(response: ProviderResponse, name: string): string | undefined {
@@ -447,8 +952,15 @@ function nextPage(response: ProviderResponse, path: string): number | undefined 
         url.pathname !== path.split("?")[0]
       )
         continue;
-      const page = url.searchParams.get("page");
-      if (page && /^\d+$/.test(page) && Number.isSafeInteger(Number(page)) && Number(page) > 0)
+      const pages = url.searchParams.getAll("page");
+      const page = pages.length === 1 ? pages[0] : undefined;
+      const current = new URL(path, "https://api.github.com").searchParams.get("page") ?? "1";
+      if (
+        page &&
+        /^\d+$/.test(page) &&
+        Number.isSafeInteger(Number(page)) &&
+        Number(page) > Number(current)
+      )
         return Number(page);
     } catch {
       /* A malformed provider Link is not a caller-supplied continuation. */
@@ -547,8 +1059,16 @@ function operation(descriptor: Descriptor) {
           key === "temp_clone_token" ? undefined : value,
         ),
       );
+      const parsed = (descriptor.output ?? object).safeParse(data);
+      if (!parsed.success)
+        throw new ServiceError(
+          502,
+          "provider-invalid-response",
+          "GitHub returned an unexpected reporting response",
+          { upstream: "may-have-been-sent" },
+        );
       const page = nextPage(response, path);
-      return { data, pagination: page === undefined ? {} : { nextPage: page } };
+      return { data: parsed.data, pagination: page === undefined ? {} : { nextPage: page } };
     },
   });
 }

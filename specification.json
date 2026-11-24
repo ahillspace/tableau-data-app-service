@@ -464,6 +464,13 @@
       "description": "Collection metadata, filtered vector retrieval, counts and opt-in writes."
     },
     {
+      "id": "trello",
+      "title": "Trello",
+      "path": "docs/trello.md",
+      "kind": "Guide",
+      "description": "Board, list, card and change reporting with board-bound reads."
+    },
+    {
       "id": "routing",
       "title": "Routing",
       "path": "docs/routing.md",
