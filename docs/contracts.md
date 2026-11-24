@@ -125,6 +125,7 @@ type ServiceErrorBody = {
     message: string;         // human-readable, never contains a secret
     fields?: { path: string; rule: string }[];   // validation failures
     upstream?: "not-sent" | "may-have-been-sent";
+    upstreamStatus?: number; // Observed provider HTTP status when a named operation reports an upstream HTTP failure.
     retryAfterSeconds?: number; // Provider delay accompanying a rate-limit response.
   };
 };

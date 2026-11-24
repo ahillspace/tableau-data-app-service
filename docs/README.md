@@ -26,7 +26,7 @@ These documents specify the current service contract.
 | [Salesforce Platform REST](salesforce.md) | Discover Salesforce objects, query records and apply individual record changes. |
 | [Airtable records and metadata](airtable.md) | Find bases and tables, page through records and submit bounded record changes. |
 | [Notion workspaces](notion.md) | Search shared content, query data sources and edit pages and blocks. |
-| [Google Sheets and BigQuery](google.md) | Work with spreadsheet ranges, warehouse metadata, parameterized queries and result pages. |
+| [Google Workspace, Analytics and BigQuery](google.md) | Work with spreadsheets, SQL, Drive inventory, Calendar availability and GA4 reports. |
 | [Microsoft Graph](microsoft-graph.md) | Read OneDrive files, workbook tables and SharePoint lists with delegated Microsoft access. |
 | [Databricks SQL and Unity Catalog](databricks.md) | Browse warehouses and catalog tables, execute SQL statements and read inline results. |
 | [Snowflake SQL API](snowflake.md) | Run and inspect SQL statements and read compressed result partitions. |
@@ -43,6 +43,7 @@ These documents specify the current service contract.
 | [Datadog](datadog.md) | Read metrics, logs, events and service inventory with scoped API and application keys. |
 | [Power BI](powerbi.md) | Discover workspaces and semantic models, run DAX queries and inspect refreshes. |
 | [Box](box.md) | Browse file metadata, folders, versions, collections, comments and search results. |
+| [Mixpanel](mixpanel.md) | Query saved Insights reports, retention, events and property values with a service account. |
 | [Operator console](console.md) | Optional two-tab UI, shared operator transport and failure states. |
 | [Metrics](metrics.md) | Minute counts, merged histograms, freshness, boundedness and loss semantics. |
 | [Routing](routing.md) | Native request forwarding, streaming and destination checks. |

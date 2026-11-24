@@ -16,7 +16,10 @@ import fred from "./templates/fred.json" with { type: "json" };
 import github from "./templates/github.json" with { type: "json" };
 import githubOauth from "./templates/github-oauth.json" with { type: "json" };
 import gitlab from "./templates/gitlab.json" with { type: "json" };
+import googleAnalytics from "./templates/google-analytics.json" with { type: "json" };
 import googleBigquery from "./templates/google-bigquery.json" with { type: "json" };
+import googleCalendar from "./templates/google-calendar.json" with { type: "json" };
+import googleDrive from "./templates/google-drive.json" with { type: "json" };
 import googleServiceAccount from "./templates/google-service-account.json" with { type: "json" };
 import googleSheets from "./templates/google-sheets.json" with { type: "json" };
 import hubspotOauth from "./templates/hubspot-oauth.json" with { type: "json" };
@@ -26,6 +29,9 @@ import jiraCloudOauth from "./templates/jira-cloud-oauth.json" with { type: "jso
 import linearApiKey from "./templates/linear-api-key.json" with { type: "json" };
 import linearOauth from "./templates/linear-oauth.json" with { type: "json" };
 import microsoftGraph from "./templates/microsoft-graph.json" with { type: "json" };
+import mixpanelServiceAccount from "./templates/mixpanel-service-account.json" with {
+  type: "json",
+};
 import mulesoftClientBasic from "./templates/mulesoft-client-basic.json" with { type: "json" };
 import mulesoftClientHeaders from "./templates/mulesoft-client-headers.json" with { type: "json" };
 import mulesoftExchange from "./templates/mulesoft-exchange.json" with { type: "json" };
@@ -136,6 +142,10 @@ export const templates = loadCatalog([
   datadogApiKeys,
   powerbi,
   box,
+  mixpanelServiceAccount,
+  googleDrive,
+  googleCalendar,
+  googleAnalytics,
   googleServiceAccount,
   apiKey,
   oauth2,

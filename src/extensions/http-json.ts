@@ -55,6 +55,7 @@ export async function readProviderJson(
       `${provider} rate limit reached; the operation was not retried`,
       {
         upstream: "may-have-been-sent",
+        upstreamStatus: 429,
         ...(seconds !== undefined && Number.isSafeInteger(seconds)
           ? { retryAfterSeconds: seconds }
           : {}),
@@ -68,6 +69,7 @@ export async function readProviderJson(
       `${provider.toLowerCase()}-http-error`,
       `${provider} returned HTTP ${response.status}`,
       {
+        upstreamStatus: response.status,
         upstream: "may-have-been-sent",
       },
     );

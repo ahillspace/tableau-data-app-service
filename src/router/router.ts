@@ -358,6 +358,7 @@ export class NativeRouter {
       if (error instanceof ServiceError && error.code !== "sign-in-required")
         throw new ServiceError(error.status, error.code, error.message, {
           ...(error.fields ? { fields: error.fields } : {}),
+          ...(error.upstreamStatus !== undefined ? { upstreamStatus: error.upstreamStatus } : {}),
           ...(error.retryAfterSeconds !== undefined
             ? { retryAfterSeconds: error.retryAfterSeconds }
             : {}),

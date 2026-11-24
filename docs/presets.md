@@ -50,7 +50,7 @@ The same commands work before the operator creates a connection definition.
 | Salesforce | [sObject metadata, SOQL and record changes](salesforce.md) |
 | Airtable | [Base metadata and record operations](airtable.md) |
 | Notion | [Data sources, pages and blocks](notion.md) |
-| Google Sheets and BigQuery | [Cell ranges, SQL jobs and result pages](google.md) |
+| Google Workspace, Analytics and BigQuery | [Sheets, SQL, Drive, Calendar and GA4](google.md) |
 | Microsoft Graph | [OneDrive, Excel and SharePoint](microsoft-graph.md) |
 | Databricks | [SQL statements, warehouses and Unity Catalog](databricks.md) |
 | Snowflake | [SQL execution and result partitions](snowflake.md) |
@@ -63,6 +63,7 @@ The same commands work before the operator creates a connection definition.
 | GitLab | [Project, merge request and pipeline data](gitlab.md) |
 | Asana | [Portfolio, project and task data](asana.md) |
 | Shopify | [Catalog, inventory and order reporting](shopify.md) |
+| Mixpanel | [Saved reports, retention, events and properties](mixpanel.md) |
 | Box | [Files, folders, comments and metadata templates](box.md) |
 | Power BI | [Workspace inventory, semantic model queries and refreshes](powerbi.md) |
 | Datadog | [Metrics, events and log reporting](datadog.md) |

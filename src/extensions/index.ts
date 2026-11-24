@@ -14,6 +14,7 @@ import { hubspotProvider } from "./hubspot/operations.ts";
 import { jiraProvider } from "./jira/operations.ts";
 import { linearProvider } from "./linear/operations.ts";
 import { microsoftgraphProvider } from "./microsoft-graph/operations.ts";
+import { mixpanelProvider } from "./mixpanel/operations.ts";
 import { mulesoftProvider } from "./mulesoft/operations.ts";
 import { notionProvider } from "./notion/operations.ts";
 import { openaiProvider } from "./openai/operations.ts";
@@ -31,6 +32,7 @@ import { zendeskProvider } from "./zendesk/operations.ts";
 export function installedExtensions(): Extensions {
   return new Extensions({
     providerPackages: [
+      mixpanelProvider,
       boxProvider,
       powerbiProvider,
       datadogProvider,

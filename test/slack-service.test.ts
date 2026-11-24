@@ -21,7 +21,7 @@ test("installed Slack operations use caller bindings, sealed credentials, and su
   const path = `/v1/capabilities/slack/${name}`;
   const credential = "synthetic-slack-service-token";
   const sent: { url: string; authorization: string | undefined; body: unknown }[] = [];
-  let limited = false;
+  let failureStatus = 0;
   const original = f.h.outbound.request.bind(f.h.outbound);
   t.mock.method(f.h.outbound, "request", async (url: URL, init: OutboundRequest) => {
     if (url.hostname !== "slack.com") return original(url, init);
@@ -30,9 +30,9 @@ test("installed Slack operations use caller bindings, sealed credentials, and su
       authorization: init.headers.find(([key]) => key.toLowerCase() === "authorization")?.[1],
       body: JSON.parse(String(init.body)),
     });
-    return limited
+    return failureStatus
       ? {
-          status: 429,
+          status: failureStatus,
           headers: [["Retry-After", "17"]] as [string, string][],
           body: Readable.from(["not JSON"]),
         }
@@ -100,7 +100,7 @@ test("installed Slack operations use caller bindings, sealed credentials, and su
   });
   assert.equal(unbound.status, 404);
   assert.equal(sent.length, 1);
-  limited = true;
+  failureStatus = 429;
   const rateLimit = await f.call(path, { bearer: f.app.bearer, body: { input } });
   assert.equal(rateLimit.status, 429);
   assert.equal(rateLimit.headers.get("retry-after"), "17");
@@ -109,6 +109,7 @@ test("installed Slack operations use caller bindings, sealed credentials, and su
       code: "slack-rate-limited",
       message: "Slack rate limit reached; the operation was not retried",
       retryAfterSeconds: 17,
+      upstreamStatus: 429,
       upstream: "may-have-been-sent",
     },
   });
@@ -130,10 +131,18 @@ test("installed Slack operations use caller bindings, sealed credentials, and su
   await assert.rejects(service.capability("slack", name, input), {
     code: "slack-rate-limited",
     retryAfterSeconds: 17,
+    upstreamStatus: 429,
     upstream: "may-have-been-sent",
   });
   assert.deepEqual(sdkCalls, [path]);
   assert.equal(sent.length, 3);
+  failureStatus = 410;
+  await assert.rejects(service.capability("slack", name, input), {
+    status: 502,
+    code: "slack-http-error",
+    upstreamStatus: 410,
+    upstream: "may-have-been-sent",
+  });
   const current = await f.call("/v1/admin/definitions/slack").then((response) => response.json());
   const detach = await f.call("/v1/admin/definitions/slack", {
     method: "PATCH",
@@ -142,7 +151,7 @@ test("installed Slack operations use caller bindings, sealed credentials, and su
   assert.equal(detach.status, 200, await detach.clone().text());
   const detached = await f.call(path, { bearer: f.app.bearer, body: { input } });
   assert.equal(detached.status, 404);
-  assert.equal(sent.length, 3);
+  assert.equal(sent.length, 4);
   assert.equal(
     [...f.lines, ...f.h.lines, ...f.c.lines].some((line) => line.includes(credential)),
     false,

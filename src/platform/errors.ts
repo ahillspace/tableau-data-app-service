@@ -7,6 +7,7 @@ export type ServiceErrorBody = {
     message: string;
     fields?: FieldError[];
     upstream?: UpstreamState;
+    upstreamStatus?: number;
     retryAfterSeconds?: number;
   };
 };
@@ -17,6 +18,7 @@ export class ServiceError extends Error {
   readonly code: string;
   readonly fields: FieldError[] | undefined;
   readonly upstream: UpstreamState | undefined;
+  readonly upstreamStatus: number | undefined;
   readonly retryAfterSeconds: number | undefined;
 
   constructor(
@@ -26,6 +28,7 @@ export class ServiceError extends Error {
     extra: {
       fields?: FieldError[];
       upstream?: UpstreamState;
+      upstreamStatus?: number;
       retryAfterSeconds?: number;
       cause?: unknown;
     } = {},
@@ -36,6 +39,7 @@ export class ServiceError extends Error {
     this.code = code;
     this.fields = extra.fields;
     this.upstream = extra.upstream;
+    this.upstreamStatus = extra.upstreamStatus;
     this.retryAfterSeconds = extra.retryAfterSeconds;
   }
 
@@ -46,6 +50,7 @@ export class ServiceError extends Error {
         message: this.message,
         ...(this.fields ? { fields: this.fields } : {}),
         ...(this.upstream ? { upstream: this.upstream } : {}),
+        ...(this.upstreamStatus !== undefined ? { upstreamStatus: this.upstreamStatus } : {}),
         ...(this.retryAfterSeconds !== undefined
           ? { retryAfterSeconds: this.retryAfterSeconds }
           : {}),

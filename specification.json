@@ -143,10 +143,10 @@
     },
     {
       "id": "google",
-      "title": "Google Sheets and BigQuery",
+      "title": "Google Workspace, Analytics and BigQuery",
       "path": "docs/google.md",
       "kind": "Guide",
-      "description": "Work with spreadsheet ranges, warehouse metadata, parameterized queries and result pages."
+      "description": "Work with spreadsheets, SQL, Drive inventory, Calendar availability and GA4 reports."
     },
     {
       "id": "microsoft-graph",
@@ -259,6 +259,13 @@
       "path": "docs/box.md",
       "kind": "Guide",
       "description": "Browse file metadata, folders, versions, collections, comments and search results."
+    },
+    {
+      "id": "mixpanel",
+      "title": "Mixpanel",
+      "path": "docs/mixpanel.md",
+      "kind": "Guide",
+      "description": "Query saved Insights reports, retention, events and property values with a service account."
     },
     {
       "id": "routing",

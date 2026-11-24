@@ -196,3 +196,244 @@ test("BigQuery metadata, empty pages and errors preserve provider pagination and
     (e: unknown) => e instanceof ServiceError && e.code === "provider-invalid-response",
   );
 });
+
+test("Drive file pages exclude download and resource credentials while retaining shared drive filters and incomplete results", async () => {
+  const file = { id: "example_file", name: "Totals", size: "9007199254740993" };
+  const q = "'folder_id' in parents and trashed = false";
+  const result = await call(
+    "drive.files.list",
+    { driveId: "team_drive", q, pageToken: "next+/=" },
+    {
+      files: [
+        { ...file, resourceKey: "temporary", webContentLink: "private", thumbnailLink: "private" },
+      ],
+      incompleteSearch: true,
+      nextPageToken: "another",
+    },
+  );
+  assert.deepEqual(result, { files: [file], incompleteSearch: true, nextPageToken: "another" });
+  assert.equal(last().host, "https://www.googleapis.com/drive/v3");
+  const url = new URL(last().path, last().host);
+  assert.equal(url.pathname, "/files");
+  assert.equal(url.searchParams.get("corpora"), "drive");
+  assert.equal(url.searchParams.get("q"), q);
+  assert.equal(url.searchParams.get("pageToken"), "next+/=");
+  assert.equal(url.searchParams.get("supportsAllDrives"), "true");
+  assert.doesNotMatch(url.searchParams.get("fields")!, /resourceKey|Link/);
+  assert.deepEqual(
+    await call(
+      "drive.files.get",
+      { fileId: file.id },
+      { ...file, exportLinks: { secret: "private" } },
+    ),
+    file,
+  );
+  assert.deepEqual(await call("drive.drives.list", {}, {}), {});
+  assert.equal(
+    operation("drive.files.get").input.safeParse({ fileId: "../download" }).success,
+    false,
+  );
+});
+
+test("Drive change pages retain deletions and distinguish the next page from the next durable checkpoint", async () => {
+  const token = "abc+/=";
+  assert.deepEqual(
+    await call("drive.changes.start", { driveId: "team_drive" }, { startPageToken: token }),
+    { startPageToken: token },
+  );
+  const removal = { changeType: "file", fileId: "old", removed: true };
+  const page = { changes: [removal], nextPageToken: "another" };
+  assert.deepEqual(
+    await call("drive.changes.list", { driveId: "team_drive", pageToken: token }, page),
+    page,
+  );
+  const url = new URL(last().path, last().host);
+  assert.equal(url.pathname, "/changes");
+  assert.equal(url.searchParams.get("pageToken"), token);
+  assert.equal(url.searchParams.get("includeRemoved"), "true");
+  assert.deepEqual(
+    await call("drive.changes.list", { pageToken: "another" }, { newStartPageToken: "commit" }),
+    { newStartPageToken: "commit" },
+  );
+  await assert.rejects(call("drive.changes.list", { pageToken: token }, { changes: [] }), {
+    code: "provider-invalid-response",
+  });
+});
+
+test("GA4 historical reports serialize dimensions, filters, sorting and int64 offsets and keep thresholding and quota information", async () => {
+  const input = {
+    propertyId: "12345",
+    dateRanges: [{ startDate: "28daysAgo", endDate: "yesterday" }],
+    metrics: ["activeUsers"],
+    dimensions: ["country"],
+    dimensionFilters: [
+      { fieldName: "country", matchType: "EXACT", value: "Japan" },
+      { fieldName: "city", matchType: "BEGINS_WITH", value: "Tokyo", caseSensitive: true },
+    ],
+    orderBy: [{ by: "metric", name: "activeUsers", desc: true }],
+    offset: 250,
+    limit: 5,
+    returnPropertyQuota: true,
+  };
+  const output = {
+    dimensionHeaders: [{ name: "country" }],
+    metricHeaders: [{ name: "activeUsers", type: "TYPE_INTEGER" }],
+    rows: [
+      { dimensionValues: [{ value: "Japan" }], metricValues: [{ value: "9007199254740993" }] },
+    ],
+    metadata: { subjectToThresholding: true, dataLossFromOtherRow: true },
+    propertyQuota: { tokensPerDay: { remaining: 50 } },
+    rowCount: 253,
+  };
+  assert.deepEqual(await call("analytics.reports.run", input, output), output);
+  assert.equal(last().host, "https://analyticsdata.googleapis.com/v1beta");
+  assert.equal(last().method, "POST");
+  assert.equal(last().path, "/properties/12345:runReport");
+  assert.deepEqual(JSON.parse(String(last().body)), {
+    dateRanges: input.dateRanges,
+    dimensions: [{ name: "country" }],
+    metrics: [{ name: "activeUsers" }],
+    dimensionFilter: {
+      andGroup: {
+        expressions: [
+          {
+            filter: {
+              fieldName: "country",
+              stringFilter: { matchType: "EXACT", value: "Japan", caseSensitive: false },
+            },
+          },
+          {
+            filter: {
+              fieldName: "city",
+              stringFilter: { matchType: "BEGINS_WITH", value: "Tokyo", caseSensitive: true },
+            },
+          },
+        ],
+      },
+    },
+    orderBys: [{ metric: { metricName: "activeUsers" }, desc: true }],
+    offset: "250",
+    limit: "5",
+    returnPropertyQuota: true,
+  });
+  const empty = { metricHeaders: [{ name: "activeUsers", type: "TYPE_INTEGER" }], rowCount: 0 };
+  assert.deepEqual(
+    await call(
+      "analytics.reports.realtime",
+      {
+        propertyId: "12",
+        metrics: ["activeUsers"],
+        minuteRanges: [{ startMinutesAgo: 10, endMinutesAgo: 0 }],
+      },
+      empty,
+    ),
+    empty,
+  );
+  assert.equal(last().path, "/properties/12:runRealtimeReport");
+  assert.equal("offset" in JSON.parse(String(last().body)), false);
+  assert.ok(
+    !operation("analytics.reports.realtime").input.safeParse({
+      propertyId: "12",
+      metrics: ["a"],
+      minuteRanges: [{ startMinutesAgo: 2, endMinutesAgo: 4 }],
+    }).success,
+  );
+  assert.deepEqual(
+    await call("analytics.accounts.list", { pageToken: "next" }, { nextPageToken: "final" }),
+    { nextPageToken: "final" },
+  );
+  assert.equal(last().host, "https://analyticsadmin.googleapis.com/v1beta");
+  await call(
+    "analytics.metadata.get",
+    { propertyId: "12" },
+    { name: "properties/12/metadata", metrics: [], comparisons: [] },
+  );
+  assert.equal(last().path, "/properties/12/metadata");
+});
+
+test("Calendar event windows expand recurrences and distinguish all-day dates from timed events", async () => {
+  const calendarId = "team#calendar@example.com",
+    timeMin = "2026-03-01T00:00:00-08:00",
+    timeMax = "2026-03-08T00:00:00-08:00";
+  const allDay = { id: "a", start: { date: "2026-03-01" }, end: { date: "2026-03-02" } },
+    timed = { id: "b", start: { dateTime: timeMin, timeZone: "America/Los_Angeles" } };
+  const result = await call(
+    "calendar.events.list",
+    { calendarId, timeMin, timeMax },
+    {
+      kind: "calendar#events",
+      items: [
+        { ...allDay, attendees: [{ email: "private" }], conferenceData: { entryPoints: [] } },
+        timed,
+      ],
+      nextPageToken: "next",
+    },
+  );
+  assert.deepEqual(result, {
+    kind: "calendar#events",
+    items: [allDay, timed],
+    nextPageToken: "next",
+  });
+  const url = new URL(last().path, last().host);
+  assert.equal(last().host, "https://www.googleapis.com/calendar/v3");
+  assert.equal(url.pathname, "/calendars/team%23calendar%40example.com/events");
+  assert.equal(url.searchParams.get("singleEvents"), "true");
+  assert.equal(url.searchParams.get("orderBy"), "startTime");
+  assert.equal(url.searchParams.get("timeMin"), timeMin);
+  assert.ok(
+    !operation("calendar.events.list").input.safeParse({ calendarId, timeMin, timeMax: timeMin })
+      .success,
+  );
+  assert.ok(!operation("calendar.calendars.get").input.safeParse({ calendarId: ".." }).success);
+  await call(
+    "calendar.events.get",
+    { calendarId, eventId: "a" },
+    { ...allDay, hangoutLink: "private" },
+  );
+  assert.ok(last().path.startsWith("/calendars/team%23calendar%40example.com/events/a?"));
+  await call("calendar.calendars.list", {}, { kind: "calendar#calendarList", items: [] });
+  assert.ok(last().path.startsWith("/users/me/calendarList?"));
+});
+
+test("Calendar sync preserves deletions and checkpoints, surfaces expired tokens, and free/busy preserves per-calendar errors", async () => {
+  const changed = { id: "old", status: "cancelled" },
+    first = { kind: "calendar#events", items: [changed], nextPageToken: "p2" };
+  const input = { calendarId: "primary", syncToken: "opaque+/=" };
+  assert.deepEqual(await call("calendar.events.sync", input, first), first);
+  const done = { kind: "calendar#events", nextSyncToken: "new" };
+  assert.deepEqual(await call("calendar.events.sync", { ...input, pageToken: "p2" }, done), done);
+  const url = new URL(last().path, last().host);
+  assert.equal(url.searchParams.get("showDeleted"), "true");
+  assert.equal(url.searchParams.get("singleEvents"), "false");
+  assert.equal(url.searchParams.get("pageToken"), "p2");
+  assert.equal(url.searchParams.get("syncToken"), input.syncToken);
+  assert.equal(url.searchParams.has("orderBy"), false);
+  await assert.rejects(call("calendar.events.sync", input, { kind: "calendar#events" }), {
+    code: "provider-invalid-response",
+  });
+  await assert.rejects(
+    call("calendar.events.sync", input, { error: { message: "private" } }, 410),
+    { code: "provider-http-error", upstreamStatus: 410 },
+  );
+  const timeMin = "2026-03-01T00:00:00Z",
+    timeMax = "2026-03-02T00:00:00Z",
+    range = { timeMin, timeMax };
+  const output = {
+    kind: "calendar#freeBusy",
+    ...range,
+    calendars: {
+      primary: { busy: [{ start: timeMin, end: timeMax }] },
+      other: { errors: [{ reason: "notFound" }], busy: [] },
+    },
+  };
+  assert.deepEqual(
+    await call("calendar.freebusy.query", { calendarIds: ["primary", "other"], ...range }, output),
+    output,
+  );
+  assert.equal(last().path, "/freeBusy");
+  assert.deepEqual(JSON.parse(String(last().body)), {
+    ...range,
+    calendarExpansionMax: 50,
+    items: [{ id: "primary" }, { id: "other" }],
+  });
+});

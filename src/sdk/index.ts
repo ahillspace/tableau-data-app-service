@@ -22,13 +22,19 @@ export class ServiceError extends Error {
   readonly status: number;
   readonly fields: FieldError[] | undefined;
   readonly upstream: Upstream | undefined;
+  readonly upstreamStatus: number | undefined;
   readonly retryAfterSeconds: number | undefined;
 
   constructor(
     code: string,
     message: string,
     status = 0,
-    extra: { fields?: FieldError[]; upstream?: Upstream; retryAfterSeconds?: number } = {},
+    extra: {
+      fields?: FieldError[];
+      upstream?: Upstream;
+      upstreamStatus?: number;
+      retryAfterSeconds?: number;
+    } = {},
   ) {
     super(message);
     this.name = "ServiceError";
@@ -36,6 +42,7 @@ export class ServiceError extends Error {
     this.status = status;
     this.fields = extra.fields;
     this.upstream = extra.upstream;
+    this.upstreamStatus = extra.upstreamStatus;
     this.retryAfterSeconds = extra.retryAfterSeconds;
   }
 }
@@ -177,6 +184,7 @@ async function errorFrom(response: Response): Promise<ServiceError> {
           message?: string;
           fields?: FieldError[];
           upstream?: Upstream;
+          upstreamStatus?: number;
           retryAfterSeconds?: number;
         };
       }
@@ -194,6 +202,12 @@ async function errorFrom(response: Response): Promise<ServiceError> {
     {
       ...(error?.fields ? { fields: error.fields } : {}),
       ...(error?.upstream ? { upstream: error.upstream } : {}),
+      ...(typeof error?.upstreamStatus === "number" &&
+      Number.isInteger(error.upstreamStatus) &&
+      error.upstreamStatus >= 100 &&
+      error.upstreamStatus <= 599
+        ? { upstreamStatus: error.upstreamStatus }
+        : {}),
       ...(error?.retryAfterSeconds !== undefined
         ? { retryAfterSeconds: error.retryAfterSeconds }
         : {}),

@@ -50,7 +50,8 @@ export function googleOperation<I extends z.ZodType, O extends z.ZodType>(
           ...(request.body === undefined ? {} : { body: JSON.stringify(request.body) }),
         }),
       );
-      if (!output.safeParse(value).success)
+      const parsed = output.safeParse(value);
+      if (!parsed.success)
         throw new ServiceError(
           502,
           "provider-invalid-response",
@@ -59,7 +60,7 @@ export function googleOperation<I extends z.ZodType, O extends z.ZodType>(
             upstream: "may-have-been-sent",
           },
         );
-      return value as z.input<O>;
+      return parsed.data as z.input<O>;
     },
   });
 }
