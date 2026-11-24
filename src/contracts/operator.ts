@@ -1,6 +1,7 @@
 export type Ownership = "shared" | "personal";
 export type Placement =
   | { kind: "bearer" }
+  | { kind: "webhook-url" }
   | { kind: "header"; name: string; prefix?: string }
   | { kind: "query"; name: string }
   | { kind: "basic" }

@@ -255,6 +255,7 @@ export class NativeRouter {
     signal.throwIfAborted();
     const chosen = destination(lease.definition, request.path, request.host);
     const outgoing: OutgoingRequest = {
+      method: request.method,
       target: chosen.target,
       headers: forwardableRequestHeaders(request.headers ?? []),
     };

@@ -1,0 +1,20 @@
+{
+  "id": "slack-incoming-webhook",
+  "name": "Slack incoming webhook",
+  "description": "Send fixed-channel messages with a write-only incoming webhook URL.",
+  "definition": {
+    "displayName": "Slack incoming webhook",
+    "ownership": "shared",
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "webhook-url"
+    },
+    "apiHosts": ["https://hooks.slack.com/services"],
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

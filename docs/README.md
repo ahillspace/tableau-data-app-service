@@ -60,6 +60,13 @@ These documents specify the current service contract.
 | [ClickHouse](clickhouse.md) | Inspect schemas and execute operator-bound, parameterized analytical reads. |
 | [Grafana](grafana.md) | Read dashboards, folders and projected data source metadata. |
 | [Fivetran](fivetran.md) | Inspect connections, destinations, schema selections and sync history. |
+| [Airbyte Cloud](airbyte.md) | Inspect connections, jobs, sources, destinations and stream properties. |
+| [AssemblyAI](assemblyai.md) | Upload audio and inspect asynchronous regional transcription results. |
+| [DeepL](deepl.md) | Discover translation languages, inspect usage and translate ordered text batches. |
+| [Segment](segment.md) | Inspect workspace sources, destinations, warehouses and tracking-plan schemas. |
+| [PostgREST and Supabase](postgrest.md) | Read scoped table projections and count matched rows in PostgreSQL HTTP APIs. |
+| [Twilio Messaging](twilio.md) | Read regional message and media delivery metadata. |
+| [Twilio SendGrid](sendgrid.md) | Read aggregate email statistics, category performance and subuser inventory. |
 | [Operator console](console.md) | Optional two-tab UI, shared operator transport and failure states. |
 | [Metrics](metrics.md) | Minute counts, merged histograms, freshness, boundedness and loss semantics. |
 | [Routing](routing.md) | Native request forwarding, streaming and destination checks. |

@@ -1,0 +1,20 @@
+{
+  "id": "postgrest-jwt",
+  "name": "PostgREST JWT",
+  "description": "Standalone PostgREST JWT with a least-authority database role. Replace tenant.invalid with one exact trusted API base before entering credentials.",
+  "definition": {
+    "displayName": "PostgREST JWT",
+    "ownership": "personal",
+    "apiHosts": ["https://tenant.invalid"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "id": "deepl-free",
+  "name": "DeepL API Free",
+  "description": "Separate DeepL API subscription key for this exact free endpoint. Not a browser translation subscription.",
+  "definition": {
+    "displayName": "DeepL API Free",
+    "ownership": "shared",
+    "apiHosts": ["https://api-free.deepl.com"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "header",
+      "name": "Authorization",
+      "prefix": "DeepL-Auth-Key "
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

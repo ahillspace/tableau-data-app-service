@@ -1,8 +1,10 @@
 import { Extensions } from "../connections/extensions.ts";
+import { airbyteProvider } from "./airbyte/operations.ts";
 import { airtableProvider } from "./airtable/operations.ts";
 import { amplitudeProvider } from "./amplitude/operations.ts";
 import { anthropicProvider } from "./anthropic/operations.ts";
 import { asanaProvider } from "./asana/operations.ts";
+import { assemblyaiProvider } from "./assemblyai/operations.ts";
 import { boxProvider } from "./box/operations.ts";
 import { censusProvider } from "./census/operations.ts";
 import { clickhouseProvider } from "./clickhouse/operations.ts";
@@ -10,6 +12,7 @@ import { confluenceProvider } from "./confluence/operations.ts";
 import { databricksProvider } from "./databricks/operations.ts";
 import { datadogProvider } from "./datadog/operations.ts";
 import { dbtcloudProvider } from "./dbt-cloud/operations.ts";
+import { deeplProvider } from "./deepl/operations.ts";
 import { dropboxProvider } from "./dropbox/operations.ts";
 import { elasticsearchProvider } from "./elasticsearch/operations.ts";
 import { fivetranProvider } from "./fivetran/operations.ts";
@@ -31,8 +34,11 @@ import { notionProvider } from "./notion/operations.ts";
 import { openaiProvider } from "./openai/operations.ts";
 import { opensearchProvider } from "./opensearch/operations.ts";
 import { pagerdutyProvider } from "./pagerduty/operations.ts";
+import { postgrestProvider } from "./postgrest/operations.ts";
 import { powerbiProvider } from "./powerbi/operations.ts";
 import { salesforceProvider } from "./salesforce/operations.ts";
+import { segmentProvider } from "./segment/operations.ts";
+import { sendgridProvider } from "./sendgrid/operations.ts";
 import { sentryProvider } from "./sentry/operations.ts";
 import { servicenowProvider } from "./servicenow/operations.ts";
 import { shopifyProvider } from "./shopify/operations.ts";
@@ -40,6 +46,7 @@ import { slackProvider } from "./slack/operations.ts";
 import { smartsheetProvider } from "./smartsheet/operations.ts";
 import { snowflakeProvider } from "./snowflake/operations.ts";
 import { stripeProvider } from "./stripe/operations.ts";
+import { twilioProvider } from "./twilio/operations.ts";
 import { usgsProvider } from "./usgs/operations.ts";
 import { worldbankProvider } from "./worldbank/operations.ts";
 import { zendeskProvider } from "./zendesk/operations.ts";
@@ -48,6 +55,13 @@ import { zendeskProvider } from "./zendesk/operations.ts";
 export function installedExtensions(): Extensions {
   return new Extensions({
     providerPackages: [
+      sendgridProvider,
+      twilioProvider,
+      postgrestProvider,
+      segmentProvider,
+      deeplProvider,
+      assemblyaiProvider,
+      airbyteProvider,
       fivetranProvider,
       grafanaProvider,
       clickhouseProvider,

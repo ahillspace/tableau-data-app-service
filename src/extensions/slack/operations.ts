@@ -4,6 +4,7 @@ import { readProviderJson } from "../http-json.ts";
 import { API_MAJOR, defineOperation, type ProviderPackage } from "../provider.ts";
 import { slackEnterpriseOperations } from "./enterprise.ts";
 import reference from "./index-data.json" with { type: "json" };
+import { slackIncomingWebhook } from "./webhook.ts";
 
 type Method = (typeof reference.methods)[number];
 const reserved =
@@ -273,5 +274,6 @@ export const slackProvider: ProviderPackage = {
   operations: [
     ...reference.methods.filter((method) => slackMethodCoverage(method).supported).map(operation),
     ...slackEnterpriseOperations,
+    slackIncomingWebhook,
   ],
 };

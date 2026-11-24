@@ -1,0 +1,20 @@
+{
+  "id": "segment",
+  "name": "Segment Public API US",
+  "description": "Use a sealed workspace-specific Public API token with read permissions; not a Config API token or analytics write key.",
+  "definition": {
+    "displayName": "Segment Public API US",
+    "ownership": "personal",
+    "apiHosts": ["https://api.segmentapis.com"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "id": "twilio-messaging-basic",
+  "name": "Twilio Messaging API key (US1)",
+  "description": "Static Basic API key SID/secret for US1 Messaging metadata. Bind matching Account SID in options; redefine the exact documented IE1 base and supply region-specific credentials for IE1.",
+  "definition": {
+    "displayName": "Twilio Messaging API key (US1)",
+    "ownership": "personal",
+    "apiHosts": ["https://api.twilio.com/2010-04-01"],
+    "authentication": { "method": "static" },
+    "credentialPlacement": { "kind": "basic" },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

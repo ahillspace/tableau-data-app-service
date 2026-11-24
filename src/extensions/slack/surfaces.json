@@ -320,6 +320,17 @@
       "availability": "Enterprise only; form encoded POST. Named package implements reads only; writes remain native-only.",
       "source": "https://docs.slack.dev/reference/legal-holds-api-reference/",
       "nativeRouting": "Requires a definition allowing this concrete API base; named operation availability is separate."
+    },
+    {
+      "domain": "incoming-webhook",
+      "method": "POST",
+      "path": "/{workspace}/{service}/{secret}",
+      "apiHost": "https://hooks.slack.com/services",
+      "namedOperation": "slack.webhooks.post",
+      "authentication": "Fixed, operator-authorized incoming webhook URL stored as a sealed credential.",
+      "availability": "A Slack app with incoming webhooks enabled and a webhook installed for the chosen channel.",
+      "source": "https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks/",
+      "nativeRouting": "POST to the connection root. The service supplies the sealed path at dispatch."
     }
   ],
   "inbound": [

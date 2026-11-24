@@ -1,0 +1,21 @@
+{
+  "id": "supabase-publishable-key",
+  "name": "Supabase publishable API key",
+  "description": "Current sb_publishable_ key on apikey; anonymous database role unless separately authenticated. Not a JWT. Replace tenant.invalid with one exact trusted API base before entering credentials.",
+  "definition": {
+    "displayName": "Supabase publishable API key",
+    "ownership": "personal",
+    "apiHosts": ["https://tenant.invalid/rest/v1"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "header",
+      "name": "apikey"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

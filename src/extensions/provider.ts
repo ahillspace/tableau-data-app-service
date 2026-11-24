@@ -1,6 +1,6 @@
 import type { Readable } from "node:stream";
 import { z } from "zod";
-import type { Authentication, Ownership } from "../contracts/operator.ts";
+import type { Authentication, Ownership, Placement } from "../contracts/operator.ts";
 
 export const API_MAJOR = 1;
 export const operationName = /^[a-z][a-z0-9-]{0,62}(\.[a-z][a-z0-9-]{0,62})+$/;
@@ -33,7 +33,17 @@ export const authenticationMethods = [
   "signed_jwt_direct",
 ] as const satisfies readonly Authentication["method"][];
 
+export const placementKinds = [
+  "bearer",
+  "header",
+  "query",
+  "basic",
+  "header-pair",
+  "webhook-url",
+] as const satisfies readonly Placement["kind"][];
+
 export type OperationRequirements = {
+  credentialPlacements?: readonly Placement["kind"][];
   authentication?: readonly Authentication["method"][];
   ownership?: readonly Ownership[];
   apiHosts?: readonly string[];

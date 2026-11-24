@@ -157,3 +157,76 @@ test("installed Slack operations use caller bindings, sealed credentials, and su
     false,
   );
 });
+
+test("a Slack incoming webhook bound to a sealed URL returns only the confirmed plain-text acknowledgment", async (t) => {
+  const f = await intakeFixture(false, [slackProvider]);
+  t.after(() => f.close());
+  const operation = "slack.webhooks.post",
+    host = "https://hooks.slack.com/services",
+    secretPath = "/Tdemo/Bdemo/fake-secret-for-local-test";
+  const original = f.h.outbound.request.bind(f.h.outbound);
+  let wireCalls = 0,
+    reply = "ok";
+  t.mock.method(f.h.outbound, "request", async (url: URL, init: OutboundRequest) => {
+    if (url.origin !== "https://hooks.slack.com") return original(url, init);
+    wireCalls++;
+    assert.equal(url.href, host + "/");
+    assert.equal(init.rawTarget, "/services" + secretPath);
+    assert.equal(init.method, "POST");
+    assert.equal(
+      init.headers.some(([k]) => k.toLowerCase() === "authorization"),
+      false,
+    );
+    assert.deepEqual(JSON.parse(String(init.body)), { text: "report", thread_ts: "123.456" });
+    return { status: 200, headers: [], body: Readable.from([reply]) };
+  });
+  const create = await f.call("/v1/admin/definitions", {
+    body: {
+      id: "hook",
+      displayName: "Channel alerts",
+      ownership: "shared",
+      authentication: { method: "static" },
+      apiHosts: [host],
+      credentialPlacement: { kind: "webhook-url" },
+      audience: [f.siteId],
+      scopes: [],
+      enabled: true,
+      credential: { kind: "token", value: host + secretPath },
+      operations: { [operation]: { enabled: true, contractMajor: 1, options: {} } },
+    },
+  });
+  assert.equal(create.status, 201, await create.clone().text());
+  assert.ok(!(await create.text()).includes(secretPath));
+  const call = (input: unknown) =>
+    f.call("/v1/capabilities/hook/" + operation, { bearer: f.app.bearer, body: { input } });
+  const invalid = await call({ text: "report", channel: "Coverride" });
+  assert.equal(invalid.status, 400);
+  const input = { text: "report", thread_ts: "123.456" };
+  const okay = await call(input);
+  assert.equal(okay.status, 200, await okay.clone().text());
+  assert.deepEqual(await okay.json(), { result: { accepted: true } });
+  reply = secretPath;
+  const refused = await call(input);
+  assert.equal(refused.status, 502);
+  assert.ok(!(await refused.text()).includes(secretPath));
+  assert.equal(wireCalls, 2);
+  const incompatible = await f.call("/v1/admin/definitions", {
+    body: {
+      id: "wrong",
+      displayName: "Incompatible placement",
+      ownership: "shared",
+      authentication: { method: "static" },
+      apiHosts: [host],
+      credentialPlacement: { kind: "bearer" },
+      audience: [f.siteId],
+      scopes: [],
+      enabled: true,
+      operations: { [operation]: { enabled: true, contractMajor: 1, options: {} } },
+    },
+  });
+  assert.equal(incompatible.status, 400);
+  assert.deepEqual((await incompatible.json()).error.fields, [
+    { path: "operations." + operation, rule: "operation-definition-requirements" },
+  ]);
+  assert.equal(wireCalls, 2);
+});

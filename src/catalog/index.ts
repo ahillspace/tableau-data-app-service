@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { definitionTemplateSchema, validateDefinition } from "../connections/validation.ts";
 import type { CatalogTemplate } from "../contracts/operator.ts";
+import airbyteCloud from "./templates/airbyte-cloud.json" with { type: "json" };
 import airtable from "./templates/airtable.json" with { type: "json" };
 import amplitudeDeveloperToken from "./templates/amplitude-developer-token.json" with {
   type: "json",
@@ -10,6 +11,8 @@ import anthropic from "./templates/anthropic.json" with { type: "json" };
 import apiKey from "./templates/api-key.json" with { type: "json" };
 import asanaOauth from "./templates/asana-oauth.json" with { type: "json" };
 import asanaPat from "./templates/asana-pat.json" with { type: "json" };
+import assemblyaiEu from "./templates/assemblyai-eu.json" with { type: "json" };
+import assemblyaiUs from "./templates/assemblyai-us.json" with { type: "json" };
 import box from "./templates/box.json" with { type: "json" };
 import censusData from "./templates/census-data.json" with { type: "json" };
 import censusMetadata from "./templates/census-metadata.json" with { type: "json" };
@@ -21,6 +24,8 @@ import databricksPat from "./templates/databricks-pat.json" with { type: "json" 
 import datadogApiKeys from "./templates/datadog-api-keys.json" with { type: "json" };
 import dbtCloud from "./templates/dbt-cloud.json" with { type: "json" };
 import dbtCloudDiscovery from "./templates/dbt-cloud-discovery.json" with { type: "json" };
+import deeplFree from "./templates/deepl-free.json" with { type: "json" };
+import deeplPro from "./templates/deepl-pro.json" with { type: "json" };
 import dropbox from "./templates/dropbox.json" with { type: "json" };
 import elasticsearchApiKey from "./templates/elasticsearch-api-key.json" with { type: "json" };
 import elasticsearchBasic from "./templates/elasticsearch-basic.json" with { type: "json" };
@@ -61,8 +66,12 @@ import opensearchBasic from "./templates/opensearch-basic.json" with { type: "js
 import opensearchJwt from "./templates/opensearch-jwt.json" with { type: "json" };
 import pagerdutyApiToken from "./templates/pagerduty-api-token.json" with { type: "json" };
 import pagerdutyOauthToken from "./templates/pagerduty-oauth-token.json" with { type: "json" };
+import postgrestJwt from "./templates/postgrest-jwt.json" with { type: "json" };
 import powerbi from "./templates/powerbi.json" with { type: "json" };
 import salesforce from "./templates/salesforce.json" with { type: "json" };
+import segment from "./templates/segment.json" with { type: "json" };
+import segmentEu from "./templates/segment-eu.json" with { type: "json" };
+import sendgridApiKey from "./templates/sendgrid-api-key.json" with { type: "json" };
 import sentryAuthToken from "./templates/sentry-auth-token.json" with { type: "json" };
 import servicenowBasic from "./templates/servicenow-basic.json" with { type: "json" };
 import servicenowOauthToken from "./templates/servicenow-oauth-token.json" with { type: "json" };
@@ -71,6 +80,7 @@ import slackActions from "./templates/slack-actions.json" with { type: "json" };
 import slackAudit from "./templates/slack-audit.json" with { type: "json" };
 import slackBot from "./templates/slack-bot.json" with { type: "json" };
 import slackCommands from "./templates/slack-commands.json" with { type: "json" };
+import slackIncomingWebhook from "./templates/slack-incoming-webhook.json" with { type: "json" };
 import slackScim from "./templates/slack-scim.json" with { type: "json" };
 import slackStatus from "./templates/slack-status.json" with { type: "json" };
 import slackUser from "./templates/slack-user.json" with { type: "json" };
@@ -81,6 +91,12 @@ import smartsheetOauth from "./templates/smartsheet-oauth.json" with { type: "js
 import snowflakeOauthToken from "./templates/snowflake-oauth-token.json" with { type: "json" };
 import snowflakePat from "./templates/snowflake-pat.json" with { type: "json" };
 import stripe from "./templates/stripe.json" with { type: "json" };
+import supabasePublishableKey from "./templates/supabase-publishable-key.json" with {
+  type: "json",
+};
+import supabaseSecretKey from "./templates/supabase-secret-key.json" with { type: "json" };
+import supabaseUserJwt from "./templates/supabase-user-jwt.json" with { type: "json" };
+import twilioMessagingBasic from "./templates/twilio-messaging-basic.json" with { type: "json" };
 import usgs from "./templates/usgs.json" with { type: "json" };
 import worldbank from "./templates/worldbank.json" with { type: "json" };
 import zendeskOauth from "./templates/zendesk-oauth.json" with { type: "json" };
@@ -200,6 +216,20 @@ export const templates = loadCatalog([
   clickhouse,
   grafana,
   fivetran,
+  slackIncomingWebhook,
+  airbyteCloud,
+  assemblyaiUs,
+  assemblyaiEu,
+  deeplFree,
+  deeplPro,
+  segment,
+  segmentEu,
+  postgrestJwt,
+  supabasePublishableKey,
+  supabaseUserJwt,
+  supabaseSecretKey,
+  twilioMessagingBasic,
+  sendgridApiKey,
   googleServiceAccount,
   apiKey,
   oauth2,

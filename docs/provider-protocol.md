@@ -84,6 +84,13 @@ The console masks both values and labels them with the configured header names.
 Refresh/exchange uses the existing honest `upstream: not-sent | may-have-been-sent` classification, with `refresh-uncertain` or `exchange-uncertain` after an ambiguous send.
 Do not automatically replay the business request or claim that an uncertain credential exchange was refused.
 
+A static definition can select `credentialPlacement: { kind: "webhook-url" }` and one exact HTTPS base.
+The operator or personal owner supplies a token-shaped credential containing the full webhook URL.
+The origin and public path prefix must match, and the remaining literal path segments may contain letters, numbers, dots, underscores, hyphens and tildes.
+Root POST requests use that private path at dispatch.
+Query strings, fragments, embedded credentials, path traversal, wildcard bases and credentialed protocol callbacks are rejected.
+The public connection definition, discovery and service logs retain the public base.
+
 ## Catalog and import
 
 ```ts

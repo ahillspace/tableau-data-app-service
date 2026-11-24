@@ -88,6 +88,15 @@ export async function readProviderJson(
   return readProviderJsonBody(response, provider);
 }
 
+/** Some webhook APIs acknowledge success with a short text response. */
+export async function readProviderText(
+  response: ProviderResponse,
+  provider = "Provider",
+): Promise<string> {
+  checkStatus(response, provider);
+  return readText(response, provider);
+}
+
 /** Parse complete JSON Lines records inside the same byte budget as a single JSON result. */
 export async function readProviderJsonLines(
   response: ProviderResponse,

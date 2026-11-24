@@ -75,6 +75,13 @@ The same commands work before the operator creates a connection definition.
 | OpenSearch | [Search results and aggregation accuracy](opensearch.md) |
 | ClickHouse | [Bound queries and database metadata](clickhouse.md) |
 | Grafana | [Dashboard, folder and data source inventories](grafana.md) |
+| Airbyte Cloud | [Connections, streams and sync jobs](airbyte.md) |
+| AssemblyAI | [Audio upload and asynchronous transcription](assemblyai.md) |
+| DeepL | [Text translation, supported languages and usage](deepl.md) |
+| Segment | [Source, destination, warehouse and tracking-plan metadata](segment.md) |
+| PostgREST and Supabase | [Filtered rows and counts](postgrest.md) |
+| Twilio Messaging | [Message delivery and media metadata](twilio.md) |
+| Twilio SendGrid | [Category and delivery statistics](sendgrid.md) |
 | Fivetran | [Connection metadata, schemas and sync history](fivetran.md) |
 | dbt Cloud | [Runs, artifacts, models and lineage](dbt-cloud.md) |
 | Box | [Files, folders, comments and metadata templates](box.md) |
@@ -120,6 +127,7 @@ Live calls require an authorized project, service-account identity, model and lo
 ### Generic API key
 
 - Uses static acquisition with explicit bearer, named header, query parameter or HTTP Basic placement.
+- A definition using `webhook-url` accepts one sealed endpoint under its configured HTTPS base and permits root POST requests.
 - Accepts a shared operator credential or a personal owner credential through the same connections owner.
 
 ### Generic OAuth 2.0
@@ -163,7 +171,7 @@ Provider operations and Job handlers are explicit code extensions.
 An independently built provider package can import `defineOperation` and `ProviderPackage` from `tableau-data-app-service/provider`.
 The package declares an ID, package version, supported TDAS API major and qualified operation names under its ID.
 Each operation declares a contract major, description and JSON-compatible validation schemas for input, output and nonsecret options.
-It can require particular authentication methods, ownership, configured API destinations or a connected provider.
+It can require particular authentication methods, ownership, configured API destinations, credential placement kinds or a connected provider.
 The deployment imports trusted provider packages explicitly in `src/extensions/index.ts`; duplicate or invalid descriptors prevent startup.
 Templates prefill native setup independently of the packages present in an installation.
 

@@ -1,3 +1,4 @@
+import { invalid } from "../platform/errors.ts";
 import type { OutgoingRequest, Placement, StoredCredential } from "./types.ts";
 
 function decodeName(raw: string): string {
@@ -6,6 +7,30 @@ function decodeName(raw: string): string {
   } catch {
     return raw;
   }
+}
+
+/** A secret endpoint is confined to the configured origin and literal path prefix. */
+export function webhookPath(base: string | undefined, value: string): string {
+  if (base) {
+    const allowed = new URL(base);
+    const prefix = allowed.pathname.replace(/\/$/, "") + "/";
+    const start = allowed.origin + prefix;
+    if (value.startsWith(start)) {
+      const suffix = value.slice(start.length);
+      const segments = suffix.split("/");
+      if (
+        suffix.length <= 2048 &&
+        segments.every(
+          (segment) => segment !== "." && segment !== ".." && /^[A-Za-z0-9._~-]+$/.test(segment),
+        )
+      )
+        return prefix + suffix;
+    }
+  }
+  throw invalid(
+    [{ path: "credential.value", rule: "fixed-webhook-url" }],
+    "The webhook URL must use the configured API base and a literal path",
+  );
 }
 
 /**
@@ -17,10 +42,25 @@ export function placeCredential(
   request: OutgoingRequest,
   placement: Placement,
   credential: StoredCredential,
+  apiBase?: string,
 ): void {
   const token =
     credential.accessToken ?? (credential.input?.kind === "token" ? credential.input.value : "");
   switch (placement.kind) {
+    case "webhook-url": {
+      const basePath = apiBase ? new URL(apiBase).pathname.replace(/\/$/, "") : undefined;
+      if (
+        request.method !== "POST" ||
+        basePath === undefined ||
+        (request.target !== basePath && request.target !== basePath + "/")
+      )
+        throw invalid(
+          [{ path: "path", rule: "webhook-root-post" }],
+          "A fixed webhook accepts a POST to the definition root",
+        );
+      request.target = webhookPath(apiBase, token);
+      return;
+    }
     case "basic": {
       if (credential.input?.kind !== "basic") throw new Error("Basic credential unavailable");
       setHeader(

@@ -1,0 +1,16 @@
+{
+  "id": "sendgrid-api-key",
+  "name": "SendGrid reporting API key (global)",
+  "description": "Static Bearer SendGrid API key with only required reporting read scopes. Global v3 API; explicitly redefine the exact EU base for EU regional subusers.",
+  "definition": {
+    "displayName": "SendGrid reporting API key (global)",
+    "ownership": "personal",
+    "apiHosts": ["https://api.sendgrid.com/v3"],
+    "authentication": { "method": "static" },
+    "credentialPlacement": { "kind": "bearer" },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

@@ -6,6 +6,7 @@ import { invalid, ServiceError } from "../platform/errors.ts";
 import type { Outbound } from "../platform/outbound.ts";
 import { fieldErrors } from "../platform/validation.ts";
 import type { Account } from "./extensions.ts";
+import { webhookPath } from "./placement.ts";
 import { firstText, matches, select } from "./selectors.ts";
 import { leaseFor } from "./store.ts";
 import type {
@@ -85,6 +86,8 @@ export function normalizeCredential(
     const basic = requiresCredentialPair(definition.credentialPlacement);
     if (input.kind !== (basic ? "basic" : "token"))
       throw invalid([{ path: "credential.kind", rule: basic ? "basic" : "token" }]);
+    if (definition.credentialPlacement.kind === "webhook-url" && input.kind === "token")
+      webhookPath(definition.apiHosts[0], input.value);
     if (definition.credentialPlacement.kind === "header-pair" && input.kind === "basic") {
       for (const key of ["username", "password"] as const) {
         try {

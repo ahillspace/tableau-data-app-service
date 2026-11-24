@@ -1,0 +1,51 @@
+{
+  "id": "airbyte-cloud",
+  "name": "Airbyte Cloud application",
+  "description": "Acquire short-lived Airbyte Cloud access tokens through sealed application client credentials.",
+  "definition": {
+    "displayName": "Airbyte Cloud",
+    "ownership": "shared",
+    "apiHosts": ["https://api.airbyte.com/v1"],
+    "authentication": {
+      "method": "client_credentials",
+      "tokenEndpoint": "https://api.airbyte.com/v1/applications/token",
+      "clientAuthentication": {
+        "method": "client_secret_post",
+        "clientId": "YOUR_CLIENT_ID"
+      },
+      "scopeParameter": {
+        "name": "scope",
+        "separator": " "
+      },
+      "response": {
+        "format": "json",
+        "rules": {
+          "successStatuses": [200],
+          "rejectedGrant": [
+            {
+              "path": ["error"],
+              "equals": "invalid_client"
+            }
+          ],
+          "success": [
+            {
+              "path": ["expires_in"],
+              "exists": true
+            }
+          ]
+        },
+        "mapping": {
+          "accessToken": ["access_token"],
+          "expiresIn": ["expires_in"]
+        }
+      }
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

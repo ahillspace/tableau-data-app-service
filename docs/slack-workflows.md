@@ -41,8 +41,32 @@ This example does not install a durable Job handler.
 | Events API | Configure the Slack app's Request URL and signing secret as described in the example. The catalog verifies signed JSON and handles URL verification; SSE subscribers receive normalized events. Events are lossy and are not a durable work queue. |
 | Slash commands and Block Kit actions | The `slack-commands` and `slack-actions` templates acknowledge signed forms and publish selected fields through Events. |
 | Shortcuts, option suggestions and modal submissions | Supply an application backend for these callback types and their synchronous responses. |
-| `response_url` and incoming webhooks | These URLs carry authority. Do not paste them into this example's generic path or widen a definition to arbitrary returned hosts. The example supplies no callback-URL posting helper or callback secret storage. |
+| Incoming webhooks | Use the `slack-incoming-webhook` template and its fixed-channel message operation below. |
+| Interaction `response_url` | Keep these short-lived callback URLs in the receiving backend. The signed forms projected to viewers exclude them. |
 | Socket Mode | Requires a persistent WebSocket connection and app-level token. Native HTTP routing and SSE are not Socket Mode; no Socket Mode client is provided. |
+
+## Send an alert to a fixed channel
+
+Enable incoming webhooks in the Slack app, install a webhook for the selected channel, and create a service definition from `slack-incoming-webhook`.
+Set the trusted Tableau site audience and enter the full Slack webhook URL in the definition's write-only credential field.
+The definition advertises only the public base `https://hooks.slack.com/services`.
+The service seals the private path and applies it to a root POST immediately before dispatch.
+Each definition has one destination.
+
+Attach `slack.webhooks.post` with contract major `1` and empty options.
+Pass message text for notifications and assistive technology, and optional Block Kit blocks or a known thread timestamp.
+
+```ts
+await service.capability("finance-alerts", "slack.webhooks.post", {
+  text: "Revenue reconciliation is complete.",
+  blocks: [{ type: "section", text: { type: "plain_text", text: "Revenue reconciliation is complete." } }],
+});
+```
+
+Slack's successful plain-text acknowledgment becomes `{ accepted: true }`.
+Incoming webhooks inherit the Slack app identity and installed channel.
+Slack does not return a message timestamp from this endpoint.
+Use the connected Web API for message management or destinations chosen at call time. [Slack incoming webhook guide](https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks/)
 
 ## Receive a slash command or a Block Kit action
 

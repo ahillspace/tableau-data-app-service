@@ -1,0 +1,20 @@
+{
+  "id": "segment-eu",
+  "name": "Segment Public API EU",
+  "description": "Use a sealed workspace-specific Public API token with read permissions; not a Config API token or analytics write key.",
+  "definition": {
+    "displayName": "Segment Public API EU",
+    "ownership": "personal",
+    "apiHosts": ["https://eu1.api.segmentapis.com"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

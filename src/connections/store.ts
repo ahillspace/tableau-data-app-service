@@ -80,7 +80,13 @@ export function leaseFor(
     definition,
     connectionId,
     apply(request) {
-      if (credential) placeCredential(request, definition.credentialPlacement, credential);
+      if (credential)
+        placeCredential(
+          request,
+          definition.credentialPlacement,
+          credential,
+          definition.apiHosts[0],
+        );
     },
   };
 }

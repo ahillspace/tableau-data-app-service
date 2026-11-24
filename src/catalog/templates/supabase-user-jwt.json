@@ -1,0 +1,22 @@
+{
+  "id": "supabase-user-jwt",
+  "name": "Supabase publishable key and user JWT",
+  "description": "Static basic-shaped credential input: username is the publishable API key; password is the complete Bearer <user JWT> header value. No automatic JWT refresh. Replace tenant.invalid with one exact trusted API base before entering credentials.",
+  "definition": {
+    "displayName": "Supabase publishable key and user JWT",
+    "ownership": "personal",
+    "apiHosts": ["https://tenant.invalid/rest/v1"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "header-pair",
+      "usernameHeader": "apikey",
+      "passwordHeader": "Authorization"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

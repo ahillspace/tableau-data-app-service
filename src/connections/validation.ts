@@ -311,6 +311,7 @@ const credentialHeader = header.refine(
   "credential-header",
 );
 const placement = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("webhook-url") }),
   z.strictObject({ kind: z.literal("bearer") }),
   z.strictObject({ kind: z.literal("basic") }),
   z
@@ -453,6 +454,14 @@ export function validateDefinition(
     const d = parsed.data;
     if (d.authentication.method === "client_credentials" && d.ownership !== "shared")
       errors.push({ path: "ownership", rule: "client-credentials-shared-only" });
+    if (d.credentialPlacement.kind === "webhook-url") {
+      if (d.authentication.method !== "static")
+        errors.push({ path: "credentialPlacement", rule: "static-webhook-only" });
+      if (d.apiHosts.length !== 1 || d.apiHosts[0]!.includes("*"))
+        errors.push({ path: "apiHosts", rule: "one-exact-webhook-base" });
+      if (d.accountLookup || d.revocation)
+        errors.push({ path: "credentialPlacement", rule: "webhook-has-no-credential-callbacks" });
+    }
     if (d.credentialPlacement.kind === "basic" && d.authentication.method !== "static")
       errors.push({ path: "credentialPlacement", rule: "static-basic-only" });
     if (d.credentialPlacement.kind === "header-pair" && d.authentication.method !== "static")

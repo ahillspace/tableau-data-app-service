@@ -1,0 +1,21 @@
+{
+  "id": "assemblyai-us",
+  "name": "AssemblyAI prerecorded US",
+  "description": "A sealed AssemblyAI API key for US asynchronous transcription. Upload and create/status requests must use the same region and project.",
+  "definition": {
+    "displayName": "AssemblyAI US",
+    "ownership": "shared",
+    "apiHosts": ["https://api.assemblyai.com"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "header",
+      "name": "Authorization"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

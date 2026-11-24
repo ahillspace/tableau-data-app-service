@@ -380,6 +380,55 @@
       "description": "Inspect connections, destinations, schema selections and sync history."
     },
     {
+      "id": "airbyte",
+      "title": "Airbyte Cloud",
+      "path": "docs/airbyte.md",
+      "kind": "Guide",
+      "description": "Inspect connections, jobs, sources, destinations and stream properties."
+    },
+    {
+      "id": "assemblyai",
+      "title": "AssemblyAI",
+      "path": "docs/assemblyai.md",
+      "kind": "Guide",
+      "description": "Upload audio and inspect asynchronous regional transcription results."
+    },
+    {
+      "id": "deepl",
+      "title": "DeepL",
+      "path": "docs/deepl.md",
+      "kind": "Guide",
+      "description": "Discover translation languages, inspect usage and translate ordered text batches."
+    },
+    {
+      "id": "segment",
+      "title": "Segment",
+      "path": "docs/segment.md",
+      "kind": "Guide",
+      "description": "Inspect workspace sources, destinations, warehouses and tracking-plan schemas."
+    },
+    {
+      "id": "postgrest",
+      "title": "PostgREST and Supabase",
+      "path": "docs/postgrest.md",
+      "kind": "Guide",
+      "description": "Read scoped table projections and count matched rows in PostgreSQL HTTP APIs."
+    },
+    {
+      "id": "twilio",
+      "title": "Twilio Messaging",
+      "path": "docs/twilio.md",
+      "kind": "Guide",
+      "description": "Read regional message and media delivery metadata."
+    },
+    {
+      "id": "sendgrid",
+      "title": "Twilio SendGrid",
+      "path": "docs/sendgrid.md",
+      "kind": "Guide",
+      "description": "Read aggregate email statistics, category performance and subuser inventory."
+    },
+    {
       "id": "routing",
       "title": "Routing",
       "path": "docs/routing.md",

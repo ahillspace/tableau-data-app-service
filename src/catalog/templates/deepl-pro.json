@@ -1,0 +1,22 @@
+{
+  "id": "deepl-pro",
+  "name": "DeepL API Pro",
+  "description": "Separate DeepL API subscription key for this exact pro endpoint. Not a browser translation subscription.",
+  "definition": {
+    "displayName": "DeepL API Pro",
+    "ownership": "shared",
+    "apiHosts": ["https://api.deepl.com"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "header",
+      "name": "Authorization",
+      "prefix": "DeepL-Auth-Key "
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

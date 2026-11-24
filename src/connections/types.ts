@@ -16,7 +16,7 @@ export type StoredCredential = {
   expiresAt?: string;
   derivedKey?: string;
 };
-export type OutgoingRequest = { target: string; headers: [string, string][] };
+export type OutgoingRequest = { method?: string; target: string; headers: [string, string][] };
 export type CredentialLease = {
   definition: ConnectionDefinition;
   connectionId: string | null;

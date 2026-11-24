@@ -30,6 +30,7 @@ Use the subscription name when configuring a Slack app and inspect the delivered
 For example, Slack uses `message.channels` for the subscription and sends a `message` payload for channel messages.
 The signed HTTP receiver can deliver Events API callbacks to connected Data Apps.
 RTM-only entries require a different receiver.
+The `slack-incoming-webhook` template stores a channel-specific webhook URL for `slack.webhooks.post`.
 The supplemental endpoint inventory records the base URL, HTTP method, path, authorization prerequisites and available named operation for separate Slack APIs.
 
 The `references` collections link platform schemas and setup guidance separately from executable methods.

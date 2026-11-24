@@ -1964,3 +1964,81 @@ test("Looker OAuth sends the canonical redirect URI on JSON refresh and uses a p
     "rotated-fixture-token",
   ]);
 });
+
+test("fixed webhook URLs are sealed, confined to one configured base and applied only to a root POST over TLS", async (t) => {
+  const { h, provider } = await fixture(t);
+  const base = provider.origin + "/services",
+    secretPath = "/TEAM/APP/synthetic-fixed-secret";
+  const id = "fixed-webhook",
+    definition = h.definition(id, {
+      authentication: { method: "static" },
+      credentialPlacement: { kind: "webhook-url" },
+      apiHosts: [base],
+      credential: { kind: "token", value: base + secretPath },
+    });
+  for (const value of [
+    base + "/../outside",
+    base + "/TEAM/%2e%2e/token",
+    base + "/TEAM/token?authority=unexpected",
+    "https://other.invalid/services" + secretPath,
+    base + "-elsewhere" + secretPath,
+    base + "/TEAM/token#secret",
+    base + "/TEAM//token",
+  ]) {
+    const bad = await h.request("/v1/admin/definitions", {
+      method: "POST",
+      json: { ...definition, credential: { kind: "token", value } },
+    });
+    assert.equal(bad.status, 400);
+    assert.ok(!(await bad.text()).includes(value));
+  }
+  for (const override of [
+    { apiHosts: [base, provider.origin + "/other"] },
+    { apiHosts: ["https://*.example.invalid/services"] },
+    { authentication: { method: "none" } },
+    {
+      revocation: {
+        url: provider.origin + "/revoke",
+        method: "POST",
+        credential: "accessToken",
+        encoding: "form",
+        response: { successStatuses: [200] },
+      },
+    },
+  ]) {
+    const invalidDefinition = await h.request("/v1/admin/definitions", {
+      method: "POST",
+      json: { ...definition, ...override },
+    });
+    assert.equal(invalidDefinition.status, 400);
+  }
+  const d = await h.create(definition);
+  assert.deepEqual(d.apiHosts, [base]);
+  assert.ok(!JSON.stringify(d).includes(secretPath));
+  const invoke = (method: string, path: string) =>
+    h.request("/v1/native/" + id + path, {
+      method,
+      headers: { "Tableau-Service-Authorization": "Bearer " + h.app.bearer },
+      ...(method === "POST" ? { json: { text: "local example" } } : {}),
+    });
+  for (const [method, path] of [
+    ["GET", "/"],
+    ["POST", "/unexpected"],
+    ["POST", "/?override=1"],
+  ] as const)
+    assert.equal((await invoke(method, path)).status, 400);
+  provider.expect(
+    "/services" + secretPath,
+    (r) => {
+      assert.equal(r.method, "POST");
+      assert.deepEqual(JSON.parse(r.body.toString()), { text: "local example" });
+      assert.equal(r.headers.authorization, undefined);
+    },
+    { body: "ok", headers: { "content-type": "text/plain" } },
+  );
+  const sent = await invoke("POST", "/");
+  assert.equal(sent.status, 200);
+  assert.equal(await sent.text(), "ok");
+  provider.assertComplete();
+  await h.assertSafe(["synthetic-fixed-secret", secretPath]);
+});

@@ -6,6 +6,7 @@ import {
   operationName,
   type ProviderOperation,
   type ProviderPackage,
+  placementKinds,
 } from "../extensions/provider.ts";
 import type { FieldError } from "../platform/errors.ts";
 import { fieldErrors } from "../platform/validation.ts";
@@ -70,6 +71,7 @@ const packageId = /^[a-z][a-z0-9-]{0,62}$/;
 const packageVersion =
   /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 const requirementsSchema = z.strictObject({
+  credentialPlacements: z.array(z.enum(placementKinds)).min(1).optional(),
   authentication: z.array(z.enum(authenticationMethods)).min(1).optional(),
   ownership: z
     .array(z.enum(["personal", "shared"]))
@@ -111,6 +113,8 @@ function supportsDefinition(operation: ProviderOperation, definition: Definition
     (!requirements?.connection || definition.authentication.method !== "none") &&
     (!requirements?.authentication ||
       requirements.authentication.includes(definition.authentication.method)) &&
+    (!requirements?.credentialPlacements ||
+      requirements.credentialPlacements.includes(definition.credentialPlacement.kind)) &&
     (!requirements?.ownership || requirements.ownership.includes(definition.ownership)) &&
     (!requirements?.apiHosts ||
       requirements.apiHosts.every((host) =>
