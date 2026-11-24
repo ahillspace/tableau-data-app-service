@@ -1,0 +1,22 @@
+{
+  "id": "dbt-cloud-discovery",
+  "name": "dbt Discovery API",
+  "description": "Metadata Only service token for the exact account Discovery access URL. Separate from Admin API and Semantic Layer authority.",
+  "definition": {
+    "displayName": "dbt Discovery API",
+    "ownership": "shared",
+    "apiHosts": ["https://discovery.invalid"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "header",
+      "name": "Authorization",
+      "prefix": "Token "
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

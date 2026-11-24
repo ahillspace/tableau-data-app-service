@@ -11,11 +11,16 @@ import apiKey from "./templates/api-key.json" with { type: "json" };
 import asanaOauth from "./templates/asana-oauth.json" with { type: "json" };
 import asanaPat from "./templates/asana-pat.json" with { type: "json" };
 import box from "./templates/box.json" with { type: "json" };
+import censusData from "./templates/census-data.json" with { type: "json" };
+import censusMetadata from "./templates/census-metadata.json" with { type: "json" };
 import confluenceCloud from "./templates/confluence-cloud.json" with { type: "json" };
 import confluenceCloudOauth from "./templates/confluence-cloud-oauth.json" with { type: "json" };
 import databricksOauth from "./templates/databricks-oauth.json" with { type: "json" };
 import databricksPat from "./templates/databricks-pat.json" with { type: "json" };
 import datadogApiKeys from "./templates/datadog-api-keys.json" with { type: "json" };
+import dbtCloud from "./templates/dbt-cloud.json" with { type: "json" };
+import dbtCloudDiscovery from "./templates/dbt-cloud-discovery.json" with { type: "json" };
+import dropbox from "./templates/dropbox.json" with { type: "json" };
 import fred from "./templates/fred.json" with { type: "json" };
 import gemini from "./templates/gemini.json" with { type: "json" };
 import github from "./templates/github.json" with { type: "json" };
@@ -51,6 +56,7 @@ import pagerdutyApiToken from "./templates/pagerduty-api-token.json" with { type
 import pagerdutyOauthToken from "./templates/pagerduty-oauth-token.json" with { type: "json" };
 import powerbi from "./templates/powerbi.json" with { type: "json" };
 import salesforce from "./templates/salesforce.json" with { type: "json" };
+import sentryAuthToken from "./templates/sentry-auth-token.json" with { type: "json" };
 import servicenowBasic from "./templates/servicenow-basic.json" with { type: "json" };
 import servicenowOauthToken from "./templates/servicenow-oauth-token.json" with { type: "json" };
 import shopify from "./templates/shopify.json" with { type: "json" };
@@ -174,6 +180,12 @@ export const templates = loadCatalog([
   looker,
   lookerOauth,
   monday,
+  censusMetadata,
+  censusData,
+  sentryAuthToken,
+  dbtCloud,
+  dbtCloudDiscovery,
+  dropbox,
   googleServiceAccount,
   apiKey,
   oauth2,

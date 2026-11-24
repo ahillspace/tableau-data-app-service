@@ -1,0 +1,74 @@
+{
+  "id": "dropbox",
+  "name": "Dropbox metadata OAuth",
+  "description": "Read file metadata using scoped Dropbox user OAuth with offline refresh.",
+  "definition": {
+    "displayName": "Dropbox",
+    "ownership": "personal",
+    "apiHosts": ["https://api.dropboxapi.com/2"],
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "authentication": {
+      "method": "authorization_code",
+      "authorizationEndpoint": "https://www.dropbox.com/oauth2/authorize",
+      "tokenEndpoint": "https://api.dropboxapi.com/oauth2/token",
+      "clientAuthentication": {
+        "method": "client_secret_post",
+        "clientId": "YOUR_CLIENT_ID"
+      },
+      "pkce": "none",
+      "scopeParameter": {
+        "name": "scope",
+        "separator": " "
+      },
+      "response": {
+        "format": "json",
+        "rules": {
+          "successStatuses": [200],
+          "success": [
+            {
+              "path": ["refresh_token"],
+              "exists": true
+            }
+          ],
+          "rejectedGrant": [
+            {
+              "path": ["error"],
+              "equals": "invalid_grant"
+            }
+          ]
+        },
+        "mapping": {
+          "accessToken": ["access_token"],
+          "refreshToken": ["refresh_token"],
+          "expiresIn": ["expires_in"]
+        }
+      },
+      "authorizeParameters": {
+        "token_access_type": "offline"
+      },
+      "refreshResponse": {
+        "format": "json",
+        "rules": {
+          "successStatuses": [200],
+          "rejectedGrant": [
+            {
+              "path": ["error"],
+              "equals": "invalid_grant"
+            }
+          ]
+        },
+        "mapping": {
+          "accessToken": ["access_token"],
+          "refreshToken": ["refresh_token"],
+          "expiresIn": ["expires_in"]
+        }
+      }
+    },
+    "scopes": ["files.metadata.read"],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "id": "sentry-auth-token",
+  "name": "Sentry reporting token (US)",
+  "description": "Static Bearer user/internal-integration token with least required read scopes. US regional v0 base; explicitly redefine for DE/global. DSN ingestion keys are not reporting credentials.",
+  "definition": {
+    "displayName": "Sentry reporting token (US)",
+    "ownership": "personal",
+    "apiHosts": ["https://us.sentry.io/api/0"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

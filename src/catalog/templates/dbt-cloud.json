@@ -1,0 +1,22 @@
+{
+  "id": "dbt-cloud",
+  "name": "dbt Cloud Administrative API",
+  "description": "A separately issued personal or service token for the exact account API access URL. Reporting only.",
+  "definition": {
+    "displayName": "dbt Cloud Administrative API",
+    "ownership": "personal",
+    "apiHosts": ["https://admin.invalid"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "header",
+      "name": "Authorization",
+      "prefix": "Token "
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

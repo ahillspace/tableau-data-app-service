@@ -317,6 +317,34 @@
       "description": "Read board structure, typed column values, workspaces and paged items."
     },
     {
+      "id": "census",
+      "title": "US Census",
+      "path": "docs/census.md",
+      "kind": "Guide",
+      "description": "Discover dataset metadata and read geographic tables with preserved codes and annotations."
+    },
+    {
+      "id": "sentry",
+      "title": "Sentry",
+      "path": "docs/sentry.md",
+      "kind": "Guide",
+      "description": "Read project, issue, release and event-outcome data from the selected Sentry region."
+    },
+    {
+      "id": "dbt-cloud",
+      "title": "dbt Cloud",
+      "path": "docs/dbt-cloud.md",
+      "kind": "Guide",
+      "description": "Inspect environments, jobs, runs, manifest nodes and model lineage."
+    },
+    {
+      "id": "dropbox",
+      "title": "Dropbox",
+      "path": "docs/dropbox.md",
+      "kind": "Guide",
+      "description": "Read file metadata, revisions, search results and folder change cursors."
+    },
+    {
       "id": "routing",
       "title": "Routing",
       "path": "docs/routing.md",

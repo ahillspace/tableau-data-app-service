@@ -56,6 +56,8 @@ The same commands work before the operator creates a connection definition.
 | Snowflake | [SQL execution and result partitions](snowflake.md) |
 | HubSpot | [CRM reporting, associations and record changes](hubspot.md) |
 | FRED and ALFRED | [Economic series and historical vintages](fred.md) |
+| US Census | [Data dictionaries, geographic hierarchies and observations](census.md) |
+| Sentry | [Issue activity, releases and event counts](sentry.md) |
 | USGS Earthquake Hazards | [Seismic feeds, event counts and geographic queries](usgs.md) |
 | Smartsheet | [Sheet rows, columns, workspaces and reports](smartsheet.md) |
 | World Bank | [Country and indicator datasets](worldbank.md) |
@@ -68,6 +70,8 @@ The same commands work before the operator creates a connection definition.
 | Gemini Developer API | [Content generation, tokens, models and embeddings](gemini.md) |
 | Amplitude | [Event segmentation, retention and cohort inventory](amplitude.md) |
 | Mixpanel | [Saved reports, retention, events and properties](mixpanel.md) |
+| Dropbox | [File revisions, folder sync and search](dropbox.md) |
+| dbt Cloud | [Runs, artifacts, models and lineage](dbt-cloud.md) |
 | Box | [Files, folders, comments and metadata templates](box.md) |
 | Looker | [LookML fields, dashboards and inline queries](looker.md) |
 | monday.com | [Boards, items, columns and workspaces](monday.md) |

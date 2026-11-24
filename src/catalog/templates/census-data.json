@@ -1,0 +1,21 @@
+{
+  "id": "census-data",
+  "name": "US Census Data API",
+  "description": "Read aggregate statistical tables using the connected owner\u2019s Census API key.",
+  "definition": {
+    "displayName": "US Census Data API",
+    "ownership": "personal",
+    "apiHosts": ["https://api.census.gov"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "query",
+      "name": "key"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

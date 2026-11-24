@@ -1,0 +1,20 @@
+{
+  "id": "census-metadata",
+  "name": "US Census dataset metadata",
+  "description": "Discover public dataset vintages, variables, table groups and geography hierarchies.",
+  "definition": {
+    "displayName": "US Census dataset metadata",
+    "ownership": "shared",
+    "apiHosts": ["https://api.census.gov"],
+    "authentication": {
+      "method": "none"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

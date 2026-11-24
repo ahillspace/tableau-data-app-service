@@ -4,9 +4,12 @@ import { amplitudeProvider } from "./amplitude/operations.ts";
 import { anthropicProvider } from "./anthropic/operations.ts";
 import { asanaProvider } from "./asana/operations.ts";
 import { boxProvider } from "./box/operations.ts";
+import { censusProvider } from "./census/operations.ts";
 import { confluenceProvider } from "./confluence/operations.ts";
 import { databricksProvider } from "./databricks/operations.ts";
 import { datadogProvider } from "./datadog/operations.ts";
+import { dbtcloudProvider } from "./dbt-cloud/operations.ts";
+import { dropboxProvider } from "./dropbox/operations.ts";
 import { fredProvider } from "./fred/operations.ts";
 import { geminiProvider } from "./gemini/operations.ts";
 import { githubProvider } from "./github/operations.ts";
@@ -25,6 +28,7 @@ import { openaiProvider } from "./openai/operations.ts";
 import { pagerdutyProvider } from "./pagerduty/operations.ts";
 import { powerbiProvider } from "./powerbi/operations.ts";
 import { salesforceProvider } from "./salesforce/operations.ts";
+import { sentryProvider } from "./sentry/operations.ts";
 import { servicenowProvider } from "./servicenow/operations.ts";
 import { shopifyProvider } from "./shopify/operations.ts";
 import { slackProvider } from "./slack/operations.ts";
@@ -39,6 +43,10 @@ import { zendeskProvider } from "./zendesk/operations.ts";
 export function installedExtensions(): Extensions {
   return new Extensions({
     providerPackages: [
+      dropboxProvider,
+      dbtcloudProvider,
+      sentryProvider,
+      censusProvider,
       mondayProvider,
       lookerProvider,
       pagerdutyProvider,
