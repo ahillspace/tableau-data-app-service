@@ -1,0 +1,20 @@
+{
+  "id": "bamboohr",
+  "name": "BambooHR directory and dataset reporting",
+  "description": "Dedicated BambooHR API key with the key as sealed Basic username and x as password; explicit operator field projections.",
+  "definition": {
+    "displayName": "BambooHR directory and dataset reporting",
+    "ownership": "shared",
+    "apiHosts": ["https://YOUR_COMPANY.bamboohr.com/api"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "basic"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

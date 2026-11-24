@@ -1,5 +1,5 @@
 import type { Readable } from "node:stream";
-import { HttpRequest } from "@smithy/core/protocols";
+import { buildQueryString, escapeUri, HttpRequest } from "@smithy/core/protocols";
 import { Hash } from "@smithy/core/serde";
 import { SignatureV4 } from "@smithy/signature-v4";
 import type { AwsJsonService, CredentialInput, Placement } from "../contracts/operator.ts";
@@ -87,23 +87,10 @@ export async function signAwsRequest(
   } catch {
     throw invalid([{ path: "body", rule: "aws-json-object" }]);
   }
-  const date = now();
-  if (credentials.expiresAt && Date.parse(credentials.expiresAt) <= date.getTime())
-    throw new ServiceError(409, "needs-authorization", "The AWS session credentials have expired", {
-      upstream: "not-sent",
-    });
-  signal.throwIfAborted();
-  const signer = new SignatureV4({
-    region,
+  request.headers = await signedHeaders(
     service,
-    sha256: Hash.bind(null, "sha256"),
-    credentials: {
-      accessKeyId: credentials.accessKeyId,
-      secretAccessKey: credentials.secretAccessKey,
-      ...(credentials.sessionToken ? { sessionToken: credentials.sessionToken } : {}),
-    },
-  });
-  const signed = await signer.sign(
+    region,
+    credentials,
     new HttpRequest({
       protocol: "https:",
       hostname: url.hostname,
@@ -112,8 +99,132 @@ export async function signAwsRequest(
       headers: { host: url.host, "content-type": type, "x-amz-target": target },
       body,
     }),
-    { signingDate: date },
+    signal,
+    now(),
   );
-  request.headers = Object.entries(signed.headers);
   return body;
+}
+
+async function signedHeaders(
+  service: AwsJsonService | "s3",
+  region: string,
+  credentials: AwsCredential,
+  request: HttpRequest,
+  signal: AbortSignal,
+  date: Date,
+): Promise<[string, string][]> {
+  if (credentials.expiresAt && Date.parse(credentials.expiresAt) <= date.getTime())
+    throw new ServiceError(409, "needs-authorization", "The AWS session credentials have expired", {
+      upstream: "not-sent",
+    });
+  signal.throwIfAborted();
+  const signer = new SignatureV4({
+    region,
+    service,
+    uriEscapePath: service !== "s3",
+    sha256: Hash.bind(null, "sha256"),
+    credentials,
+  });
+  const signed = await signer.sign(request, { signingDate: date });
+  return Object.entries(signed.headers);
+}
+
+const listParameters = new Set([
+  "list-type",
+  "prefix",
+  "max-keys",
+  "delimiter",
+  "encoding-type",
+  "continuation-token",
+  "start-after",
+  "fetch-owner",
+]);
+const objectParameters = new Set(["versionId", "partNumber"]);
+const readHeaders = new Set([
+  "accept",
+  "accept-encoding",
+  "if-match",
+  "if-none-match",
+  "if-modified-since",
+  "if-unmodified-since",
+  "range",
+  "x-amz-checksum-mode",
+  "x-amz-expected-bucket-owner",
+]);
+
+/** S3 signs the exact URI-encoded object key, including repeated slashes, without double encoding. */
+export async function signS3Read(
+  placement: Extract<Placement, { kind: "aws-s3-read" }>,
+  credentials: AwsCredential,
+  url: URL,
+  request: OutgoingRequest,
+  body: Readable | Buffer | string | null | undefined,
+  signal: AbortSignal,
+  now: () => Date,
+) {
+  signal.throwIfAborted();
+  const origin = `https://${placement.bucket}.s3.${placement.region}.amazonaws.com`;
+  if (
+    url.origin !== origin ||
+    (request.method !== "GET" && request.method !== "HEAD") ||
+    body != null
+  )
+    throw invalid([{ path: "request", rule: "s3-bodyless-read-on-bound-bucket" }]);
+  const at = request.target.indexOf("?");
+  const rawPath = at < 0 ? request.target : request.target.slice(0, at);
+  const rawQuery = at < 0 ? "" : request.target.slice(at + 1);
+  let path: string;
+  try {
+    if (!rawPath.startsWith("/") || rawPath.includes("#") || rawQuery.includes("#")) throw Error();
+    path = rawPath
+      .split("/")
+      .map((segment) => {
+        const literal = decodeURIComponent(segment);
+        if (literal === "." || literal === ".." || /[\/\\\x00-\x1f\x7f]/u.test(literal))
+          throw Error();
+        return escapeUri(literal);
+      })
+      .join("/");
+    decodeURIComponent(rawQuery); // Reject malformed escapes before URLSearchParams can replace them.
+  } catch {
+    throw invalid([{ path: "path", rule: "s3-literal-key-and-query" }]);
+  }
+  const allowed = path === "/" ? listParameters : objectParameters;
+  const query: Record<string, string> = Object.create(null);
+  for (const [key, value] of new URLSearchParams(rawQuery)) {
+    if (!allowed.has(key) || Object.hasOwn(query, key))
+      throw invalid([{ path: "query", rule: "s3-read-parameters" }]);
+    query[key] = value;
+  }
+  if (
+    path === "/" &&
+    (request.method === "GET" ? query["list-type"] !== "2" : Object.keys(query).length > 0)
+  )
+    throw invalid([{ path: "query", rule: "s3-list-v2-or-head-bucket" }]);
+  const headers: Record<string, string> = { host: url.host };
+  for (const [name, value] of request.headers) {
+    const key = name.toLowerCase();
+    if (!readHeaders.has(key)) continue;
+    if (Object.hasOwn(headers, key))
+      throw invalid([{ path: "headers", rule: "one-s3-read-header" }]);
+    headers[key] = value;
+  }
+  const encoded = buildQueryString(query);
+  request.target = path + (encoded ? "?" + encoded : "");
+  request.headers = await signedHeaders(
+    "s3",
+    placement.region,
+    credentials,
+    new HttpRequest({
+      protocol: "https:",
+      hostname: url.hostname,
+      path,
+      query,
+      method: request.method,
+      headers,
+    }),
+    signal,
+    now(),
+  );
+  return null;
 }

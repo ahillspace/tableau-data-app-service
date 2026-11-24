@@ -146,6 +146,12 @@ These documents specify the current service contract.
 | [Kubernetes](kubernetes.md) | Read namespace-scoped workload inventory, replica status and resource quantities. |
 | [SEC EDGAR](sec-edgar.md) | Read public filings and XBRL facts with unit, fiscal-period and accession context. |
 | [USAspending](usaspending.md) | Find federal awards, spending over time and agency financial data. |
+| [Amazon S3](amazon-s3.md) | List and verify fixed-bucket CSV, JSON and NDJSON reports with signed reads and explicit projections. |
+| [Bitbucket Cloud](bitbucket.md) | Read workspace repositories, pull requests, commits and pipelines with scoped connections. |
+| [BambooHR](bamboohr.md) | Read employee directory aggregates and operator-selected dataset reports. |
+| [BigCommerce](bigcommerce.md) | Read store operations, order refund indicators and product inventory. |
+| [WooCommerce](woocommerce.md) | Read order, product and variation reporting for an authorized store. |
+| [Figma](figma.md) | Read design-system and file metadata, version histories and bounded node projections. |
 | [Operator console](console.md) | Optional two-tab UI, shared operator transport and failure states. |
 | [Metrics](metrics.md) | Minute counts, merged histograms, freshness, boundedness and loss semantics. |
 | [Routing](routing.md) | Native request forwarding, streaming and destination checks. |

@@ -1,0 +1,56 @@
+{
+  "id": "figma-oauth",
+  "name": "Figma OAuth reporting",
+  "description": "Confidential Figma user OAuth for file metadata, versions and published library metadata.",
+  "definition": {
+    "ownership": "personal",
+    "scopes": [
+      "file_metadata:read",
+      "file_versions:read",
+      "library_content:read",
+      "team_library_content:read"
+    ],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false,
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "displayName": "Figma OAuth reporting",
+    "authentication": {
+      "method": "authorization_code",
+      "authorizationEndpoint": "https://www.figma.com/oauth",
+      "tokenEndpoint": "https://api.figma.com/v1/oauth/token",
+      "clientAuthentication": {
+        "method": "client_secret_basic",
+        "clientId": "YOUR_CLIENT_ID"
+      },
+      "pkce": "none",
+      "scopeParameter": {
+        "name": "scope",
+        "separator": " "
+      },
+      "response": {
+        "format": "json",
+        "rules": {
+          "successStatuses": [200],
+          "rejectedGrant": [
+            {
+              "path": ["error"],
+              "equals": "invalid_grant"
+            }
+          ]
+        },
+        "mapping": {
+          "accessToken": ["access_token"],
+          "refreshToken": ["refresh_token"],
+          "expiresIn": ["expires_in"],
+          "scope": ["scope"],
+          "scopeSeparator": " "
+        }
+      },
+      "refreshEndpoint": "https://api.figma.com/v1/oauth/refresh"
+    },
+    "apiHosts": ["https://api.figma.com"]
+  }
+}

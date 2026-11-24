@@ -1,0 +1,20 @@
+{
+  "id": "bitbucket-api-token",
+  "name": "Bitbucket Cloud scoped API token",
+  "description": "Atlassian account email plus scoped API token using HTTP Basic, not retired app passwords.",
+  "definition": {
+    "displayName": "Bitbucket Cloud scoped API token",
+    "ownership": "personal",
+    "apiHosts": ["https://api.bitbucket.org/2.0"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "basic"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

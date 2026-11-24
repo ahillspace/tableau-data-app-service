@@ -197,3 +197,53 @@ A failed or interrupted response can still represent usage; retry only after the
 A synthetic transport test exercises the actual browser SDK's native SSE response, manual redirect setting and untouched provider 429.
 These tests establish local contract behavior, not live model availability, Anthropic billing, authorization acceptance, inference quality or end-to-end deployed streaming.
 No real API key or chargeable inference request was used.
+
+## Analyze report images and PDFs
+
+Install `anthropic.messages.analyze-report` and `anthropic.messages.count-report-tokens` on the direct Claude API definition.
+Bind an explicit operator-approved model list, for example `{"workspaceId":"wrkspc_reports","allowedModels":["OPERATOR_SELECTED_CLAUDE_MODEL_ID"]}`.
+A caller-selected model outside that list, or a missing allowlist, fails before any upstream request.
+Existing text and batch operations keep their previous input contracts; these report rules do not broaden their inputs.
+Cloud-hosted variants are unchanged because their media limits and transport contracts need separate validation.
+
+Use native Messages blocks with caller-supplied canonical base64:
+
+```json
+{
+  "model": "OPERATOR_SELECTED_CLAUDE_MODEL_ID",
+  "max_tokens": 2048,
+  "messages": [{
+    "role":"user",
+    "content":[
+      {"type":"image","source":{"type":"base64","media_type":"image/png","data":"BASE64_PNG_BYTES"}},
+      {"type":"document","source":{"type":"base64","media_type":"application/pdf","data":"BASE64_PDF_BYTES"},"title":"Quarterly report","citations":{"enabled":true}},
+      {"type":"text","text":"Compare the chart and report; cite document evidence and flag uncertainty."}
+    ]
+  }]
+}
+```
+
+Replace the placeholders with actual bytes; the service never reads a local path or fetches a report URL.
+PNG/JPEG and PDF are supported by this bounded adapter, while GIF/WebP, external URLs, Files API references, hosted tools, computer use and code execution are outside its contract.
+Only user-message media blocks are accepted, with optional system instructions.
+Native document citations are optional and remain ordered within the returned content, including page locations, document index/title and cited text when provided by Claude.
+Citation indices refer to native document ordering, not image positions.
+Citations cannot be enabled alongside `output_config.format` structured output; this incompatibility is rejected locally for both analysis and counting.
+With citations disabled, existing strict JSON-schema output configuration remains available.
+
+Local bounds are 1-8 media blocks across 1-8 messages, 16 content blocks per message, 2 MiB decoded per file, 4 MiB total decoded media, 64 KiB combined text/system instructions and 6 MiB serialized input JSON.
+`max_tokens` defaults to 2048 and is limited to 8192.
+Installation request limits may be lower and apply before these schemas; base64 encoding increases the HTTP body size.
+Canonical base64, MIME signatures and aggregate sizes are checked without image decompression or PDF parsing.
+The provider remains responsible for actual file integrity, unsupported/encrypted PDFs, dimensions, page/context limits and model capability.
+Byte limits do not imply a page limit, and the package does not claim to count PDF pages or sanitize documents.
+
+Current direct Claude documentation supports PNG/JPEG/GIF/WebP vision and unencrypted standard PDFs, with model/context-dependent image/page limits that exceed these local byte/count limits.
+Image/PDF content consumes input tokens; PDF text plus visual pages and citations can increase total usage.
+For a preflight count, send the same model/messages/system/output configuration to `anthropic.messages.count-report-tokens` without generation-only `max_tokens` or `stop_sequences`.
+Token counting supports images, PDFs and citations, but remains an estimate rather than a reservation of capacity or a final cost guarantee.
+Returned usage, cache counters, ordered content, citations and stop/refusal reasons remain available to the Data App.
+An interrupted or truncated response must not be displayed as a completed extraction.
+No inference or token-counting requests were made during implementation; fixtures cover the wire format and results.
+
+Sources: [Claude vision formats and limits](https://platform.claude.com/docs/en/build-with-claude/vision), [PDF input and requirements](https://platform.claude.com/docs/en/build-with-claude/pdf-support), [token counting](https://platform.claude.com/docs/en/build-with-claude/token-counting), and [citations and structured-output incompatibility](https://platform.claude.com/docs/en/build-with-claude/citations).

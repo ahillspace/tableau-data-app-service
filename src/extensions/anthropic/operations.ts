@@ -3,9 +3,12 @@ import { ServiceError } from "../../platform/errors.ts";
 import { readProviderJson, readProviderJsonLines } from "../http-json.ts";
 import { defineOperation, type ProviderContext, type ProviderPackage } from "../provider.ts";
 
+import { approveReportModel, reportBounds, reportExample, reportMessages } from "./reports.ts";
+
 const host = "https://api.anthropic.com";
 export const anthropicVersion = "2026-10-21";
 const options = z.strictObject({
+  allowedModels: z.array(z.string().min(1).max(256)).min(1).max(50).optional(),
   workspaceId: z
     .string()
     .regex(/^wrkspc_[A-Za-z0-9]{1,128}$/)
@@ -77,6 +80,7 @@ const message = z
   })
   .catchall(z.json());
 const errors = [
+  "anthropic-model-not-allowed",
   "provider-http-error",
   "provider-rate-limited",
   "provider-invalid-response",
@@ -122,6 +126,7 @@ function operation<I extends z.ZodType, O extends z.ZodType>(config: {
     context: ProviderContext,
     input: z.output<I>,
     workspaceId: string | undefined,
+    allowedModels?: string[],
   ): Promise<unknown>;
 }) {
   return defineOperation({
@@ -135,7 +140,12 @@ function operation<I extends z.ZodType, O extends z.ZodType>(config: {
     example: config.example,
     errors,
     async run(context) {
-      const value = await config.run(context, context.input, context.options.workspaceId);
+      const value = await config.run(
+        context,
+        context.input,
+        context.options.workspaceId,
+        context.options.allowedModels,
+      );
       const parsed = config.output.safeParse(value);
       if (!parsed.success)
         throw new ServiceError(
@@ -154,6 +164,34 @@ export const anthropicProvider: ProviderPackage = {
   version: "1.0.0",
   apiMajor: 1,
   operations: [
+    operation({
+      name: "anthropic.messages.analyze-report",
+      description:
+        "Analyze bounded inline PNG/JPEG/PDF reports using an operator-approved Claude model; no external sources or tools",
+      input: generateInput
+        .extend({ messages: reportMessages, max_tokens: z.int().min(1).max(8192).default(2048) })
+        .superRefine(reportBounds),
+      output: message,
+      example: reportExample,
+      run(context, input, workspaceId, allowedModels) {
+        approveReportModel(input.model, allowedModels);
+        return request(context, workspaceId, "/v1/messages", { ...input, stream: false });
+      },
+    }),
+    operation({
+      name: "anthropic.messages.count-report-tokens",
+      description:
+        "Count tokens for the same bounded native report inputs without generating a message",
+      input: z
+        .strictObject({ ...conversation, messages: reportMessages })
+        .superRefine(reportBounds),
+      output: z.object({ input_tokens: z.int().nonnegative() }).catchall(z.json()),
+      example: reportExample,
+      run(context, input, workspaceId, allowedModels) {
+        approveReportModel(input.model, allowedModels);
+        return request(context, workspaceId, "/v1/messages/count_tokens", input);
+      },
+    }),
     operation({
       name: "anthropic.models.list",
       description: "List one page of Claude API model metadata available to the credential",

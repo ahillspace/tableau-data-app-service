@@ -2,7 +2,7 @@ import { createPrivateKey, type KeyObject, randomUUID, sign } from "node:crypto"
 import { validateHeaderValue } from "node:http";
 import type { Readable } from "node:stream";
 import { z } from "zod";
-import { requiresCredentialPair } from "../contracts/operator.ts";
+import { requiresCredentialPair, usesAwsCredentials } from "../contracts/operator.ts";
 import { invalid, ServiceError } from "../platform/errors.ts";
 import type { Outbound } from "../platform/outbound.ts";
 import { fieldErrors } from "../platform/validation.ts";
@@ -92,8 +92,11 @@ export function normalizeCredential(
     if (input.kind === "aws" && input.expiresAt && Date.parse(input.expiresAt) <= now.getTime())
       throw invalid([{ path: "credential.expiresAt", rule: "future-aws-expiry" }]);
     const basic = requiresCredentialPair(definition.credentialPlacement);
-    const kind =
-      definition.credentialPlacement.kind === "aws-sigv4" ? "aws" : basic ? "basic" : "token";
+    const kind = usesAwsCredentials(definition.credentialPlacement)
+      ? "aws"
+      : basic
+        ? "basic"
+        : "token";
     if (input.kind !== kind) throw invalid([{ path: "credential.kind", rule: kind }]);
     if (
       definition.credentialPlacement.kind === "basic-api-key" &&

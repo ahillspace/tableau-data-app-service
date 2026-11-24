@@ -1,6 +1,7 @@
 import { createHmac } from "node:crypto";
 import { sql } from "kysely";
 import type { ConnectResult } from "../contracts/operator.ts";
+import { usesAwsCredentials } from "../contracts/operator.ts";
 import { isOperator } from "../identity/directory.ts";
 import { actorOf, identityKey, type Principal, type SignInSession } from "../identity/types.ts";
 import { writeAudit } from "../persistence/audit.ts";
@@ -207,7 +208,7 @@ export class ConnectionService {
           .set({
             status: "needs-authorization",
             disconnect_reason:
-              d.credentialPlacement.kind === "aws-sigv4" &&
+              usesAwsCredentials(d.credentialPlacement) &&
               row.credential_expires_at &&
               row.credential_expires_at <= now
                 ? "credential-expired"

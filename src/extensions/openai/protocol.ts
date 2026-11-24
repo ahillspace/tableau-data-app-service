@@ -5,6 +5,7 @@ import { defineOperation, type ProviderContext } from "../provider.ts";
 
 const host = "https://api.openai.com/v1";
 const options = z.strictObject({
+  allowedModels: z.array(z.string().min(1).max(255)).min(1).max(50).optional(),
   organization: z
     .string()
     .regex(/^[A-Za-z0-9_-]+$/)

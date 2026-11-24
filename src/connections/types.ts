@@ -29,7 +29,7 @@ export type CredentialLease = {
     request: OutgoingRequest,
     body: Readable | Buffer | string | null | undefined,
     signal: AbortSignal,
-  ): Promise<Buffer>;
+  ): Promise<Buffer | null>;
 };
 export type ProtocolFetch = typeof fetch;
 export type { FieldError };

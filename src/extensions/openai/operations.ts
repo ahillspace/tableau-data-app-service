@@ -11,6 +11,7 @@ import {
   responseId,
 } from "./inputs.ts";
 import { operation, request } from "./protocol.ts";
+import { reportOperations } from "./reports.ts";
 import { embeddings, response, validateEmbeddings } from "./results.ts";
 
 const modelOutput = z
@@ -27,6 +28,7 @@ export const openaiProvider: ProviderPackage = {
   apiMajor: API_MAJOR,
   operations: [
     ...batchOperations,
+    ...reportOperations,
     operation({
       name: "models.list",
       description:

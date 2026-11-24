@@ -1,0 +1,20 @@
+{
+  "id": "amazon-s3",
+  "name": "Amazon S3 fixed-bucket report reads",
+  "description": "Set the API host, bucket and region to your own regional general-purpose bucket. Import AWS access key ID, secret access key and optional STS token through the sealed static credential interface.",
+  "definition": {
+    "displayName": "Amazon S3 reports",
+    "ownership": "personal",
+    "apiHosts": ["https://replace-bucket.s3.us-east-1.amazonaws.com"],
+    "authentication": { "method": "static" },
+    "credentialPlacement": {
+      "kind": "aws-s3-read",
+      "bucket": "replace-bucket",
+      "region": "us-east-1"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

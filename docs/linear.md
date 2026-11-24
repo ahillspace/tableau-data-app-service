@@ -247,3 +247,33 @@ No customer or member-profile data, write, archive, issue linking or project upd
 `test/linear-portfolio.test.ts` adds eighteen synthetic checks over both real API-key/OAuth templates, all eight documents, variables/cursors/body opt-in, directional relations and permission/partial outcomes.
 The expanded Jira/Linear suites pass 88 synthetic local tests, with typecheck and owned-file formatting checks passing.
 No live Linear workspace, OAuth grant, project update, initiative entitlement or production action was accessed.
+
+## Typed SLA, state-span and customer-request analytics
+
+Four additional reads fill gaps without duplicating the existing issue history, cycle histories, milestone and project-update reports.
+`linear.issues.sla` returns current issue estimate, workflow state, started/completed/canceled timestamps, triage timestamps and nullable SLA start/risk/breach target timestamps/type.
+These are provider facts, not a computed breach verdict, SLA policy definition or promise that every team has SLA features enabled.
+`linear.issues.state-history` returns one cursor page of state spans with state ID, nullable state object, start time and nullable ongoing end time.
+It complements `linear.issues.history`, which already reports recorded estimate/state changes and other before/after deltas.
+Neither endpoint is described as an immutable audit ledger or a complete revision store.
+
+`linear.projects.health` returns typed native health, health-updated time, progress, scope, lifecycle dates, target date and current project status.
+Use existing `projects.milestones`, `milestones.get` and `projects.updates` for their separate paginated detail; this report does not invent a milestone health rollup.
+Existing `cycles.get` already exposes native cycle progress and issue-count/scope history arrays, so no second cycle metric operation was added.
+Those arrays still have no inferred calendar alignment, universal estimate unit or recomputed velocity.
+
+`linear.issues.customer-requests` uses the schema's `customerNeeds` connection filtered by the supplied issue ID.
+It projects request ID, priority, timestamps and compact issue/project/customer IDs, omitting bodies, content, names, contact profiles, URLs and attachments.
+Feature availability and underlying issue/customer permissions remain authoritative; a successful grant does not imply that customer requests or SLAs are available in every workspace.
+These reads use the existing Linear API-key or OAuth connection and add no token acquisition, write scope or customer impersonation.
+
+All new responses have endpoint-specific schemas and local 100-node connection bounds; the requested `first` is also enforced.
+Each cursor/pageInfo belongs to one connection and callers explicitly request subsequent pages.
+Null issue/project roots return `unavailable`, errors without usable roots return `error`, and usable data accompanied by errors stays `partial` with safe existing error codes.
+Missing required fields, wrong entity/filter identities and oversized pages fail explicitly rather than returning loosely typed success.
+HTTP 400 GraphQL errors and HTTP 429 remain distinguishable without replay.
+
+Sources: [Linear GraphQL access and schema](https://linear.app/developers/graphql), [official SDK schema](https://github.com/linear/linear/blob/2ca00918e3ae699a0aa1a6b07330b433397cd201/packages/sdk/src/schema.graphql), and [SDK access model](https://linear.app/developers/sdk).
+The current publicly published schema was downloaded again and all four executable documents passed GraphQL validation against that schema; no authenticated tenant introspection was performed.
+`test/linear-analytics.test.ts` covers typed roots, cursors, privacy projections, nulls, partial errors, HTTP 400 limits and malformed/oversized responses.
+Existing generic document tests retain their prior 29 operations; the four typed operations use dedicated valid-root fixtures rather than an unrelated synthetic `fixture` GraphQL field.

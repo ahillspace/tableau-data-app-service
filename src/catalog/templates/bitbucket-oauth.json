@@ -1,0 +1,50 @@
+{
+  "id": "bitbucket-oauth",
+  "name": "Bitbucket Cloud OAuth",
+  "description": "Personal confidential OAuth consumer authorization with Bearer API access and rotating refresh.",
+  "definition": {
+    "ownership": "personal",
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false,
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "displayName": "Bitbucket Cloud OAuth",
+    "authentication": {
+      "method": "authorization_code",
+      "authorizationEndpoint": "https://bitbucket.org/site/oauth2/authorize",
+      "tokenEndpoint": "https://bitbucket.org/site/oauth2/access_token",
+      "clientAuthentication": {
+        "method": "client_secret_basic",
+        "clientId": "YOUR_CLIENT_ID"
+      },
+      "pkce": "none",
+      "scopeParameter": {
+        "name": "scope",
+        "separator": " "
+      },
+      "response": {
+        "format": "json",
+        "rules": {
+          "successStatuses": [200],
+          "rejectedGrant": [
+            {
+              "path": ["error"],
+              "equals": "invalid_grant"
+            }
+          ]
+        },
+        "mapping": {
+          "accessToken": ["access_token"],
+          "refreshToken": ["refresh_token"],
+          "expiresIn": ["expires_in"],
+          "scope": ["scope"],
+          "scopeSeparator": " "
+        }
+      }
+    },
+    "apiHosts": ["https://api.bitbucket.org/2.0"]
+  }
+}

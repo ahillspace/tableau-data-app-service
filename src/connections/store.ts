@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { sql } from "kysely";
+import { usesAwsCredentials } from "../contracts/operator.ts";
 import type { Queryable, Tx } from "../persistence/database.ts";
 import type { SealedJson } from "../persistence/schema.ts";
 import { ServiceError } from "../platform/errors.ts";
 import { definitionSecretRecordId } from "../sealing/reseal.ts";
 import type { Sealer } from "../sealing/sealer.ts";
-import { signAwsRequest } from "./aws-signing.ts";
+import { signAwsRequest, signS3Read } from "./aws-signing.ts";
 import type { Account } from "./extensions.ts";
 import { placeCredential } from "./placement.ts";
 import type {
@@ -46,7 +47,7 @@ export function connectionNeedsAuthorization(
   return (
     connection.status === "needs-authorization" ||
     (connection.status === "connected" &&
-      definition.credentialPlacement.kind === "aws-sigv4" &&
+      usesAwsCredentials(definition.credentialPlacement) &&
       connection.credential_expires_at != null &&
       connection.credential_expires_at.getTime() <= now.getTime()) ||
     (connection.status === "connected" &&
@@ -95,10 +96,12 @@ export function leaseFor(
   return {
     definition,
     connectionId,
-    ...(placement.kind === "aws-sigv4" && input?.kind === "aws"
+    ...(usesAwsCredentials(placement) && input?.kind === "aws"
       ? {
           sign: (url, request, body, signal) =>
-            signAwsRequest(placement, input, url, request, body, signal, now),
+            placement.kind === "aws-s3-read"
+              ? signS3Read(placement, input, url, request, body, signal, now)
+              : signAwsRequest(placement, input, url, request, body, signal, now),
         }
       : {}),
     apply(request) {

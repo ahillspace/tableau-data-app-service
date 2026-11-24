@@ -1,0 +1,21 @@
+{
+  "id": "bigcommerce",
+  "name": "Bigcommerce reporting",
+  "description": "Replace the reserved .invalid origin with the exact operator-owned store API base before saving. Seal read-only credentials separately.",
+  "definition": {
+    "displayName": "Bigcommerce",
+    "ownership": "shared",
+    "apiHosts": ["https://store.invalid/stores/replace-store"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "header",
+      "name": "X-Auth-Token"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

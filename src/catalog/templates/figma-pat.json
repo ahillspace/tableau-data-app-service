@@ -1,0 +1,21 @@
+{
+  "id": "figma-pat",
+  "name": "Figma personal access token",
+  "description": "Scoped personal Figma token placed in X-Figma-Token for fixed resource reporting.",
+  "definition": {
+    "ownership": "personal",
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false,
+    "apiHosts": ["https://api.figma.com"],
+    "displayName": "Figma personal access token",
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "header",
+      "name": "X-Figma-Token"
+    }
+  }
+}

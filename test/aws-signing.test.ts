@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import { createHash, createHmac } from "node:crypto";
 import { Readable } from "node:stream";
 import { test } from "node:test";
-import { signAwsRequest } from "../src/connections/aws-signing.ts";
+import { signAwsRequest, signS3Read } from "../src/connections/aws-signing.ts";
 import type { OutgoingRequest } from "../src/connections/types.ts";
 import type { AwsJsonService, CredentialInput } from "../src/contracts/operator.ts";
+import { amazonS3Provider } from "../src/extensions/amazon-s3/operations.ts";
 import { costExplorerProvider } from "../src/extensions/aws-cost-explorer/operations.ts";
 import type { OutboundRequest } from "../src/platform/outbound.ts";
 import { intakeFixture } from "./support/intake.ts";
@@ -25,13 +26,14 @@ const body = '{\n  "Key": "café"\n}';
 const sha256 = (data: Buffer | string) => createHash("sha256").update(data).digest("hex");
 const mac = (key: Buffer | string, data: string) => createHmac("sha256", key).update(data).digest();
 function verifySignature(
-  service: AwsJsonService,
+  service: AwsJsonService | "s3",
   raw: Buffer,
   headers: [string, string][],
   credential: Extract<CredentialInput, { kind: "aws" }>,
+  route = { method: "POST", host: service + ".us-east-1.amazonaws.com", path: "/", query: "" },
 ) {
   const h = Object.fromEntries(headers);
-  assert.equal(h.host, service + ".us-east-1.amazonaws.com");
+  assert.equal(h.host, route.host);
   assert.equal(h["x-amz-content-sha256"], sha256(raw));
   assert.equal(h["x-amz-security-token"], credential.sessionToken);
   const match =
@@ -49,9 +51,9 @@ function verifySignature(
     .join(";");
   assert.equal(match[2], signed);
   const canonical = [
-    "POST",
-    "/",
-    "",
+    route.method,
+    route.path,
+    route.query,
     signed
       .split(";")
       .map((k) => k + ":" + h[k] + "\n")
@@ -296,4 +298,234 @@ test("AWS sealed keys rotate across replicas, native and named sends sign once, 
     replacement.secretAccessKey,
   ])
     assert.equal(publicAndStored.includes(secret), false);
+});
+
+const s3Placement = { kind: "aws-s3-read", bucket: "report-fixture", region: "us-east-1" } as const;
+const s3Origin = new URL("https://report-fixture.s3.us-east-1.amazonaws.com");
+test("S3 SigV4 uses the actual canonical read path and query and only supported request headers", async () => {
+  const routes = [
+    {
+      method: "GET",
+      target: "/reports//Q1%20M%C3%A9ta+!'().csv?versionId=abc%2B%2F%3D",
+      path: "/reports//Q1%20M%C3%A9ta%2B%21%27%28%29.csv",
+      query: "versionId=abc%2B%2F%3D",
+    },
+    {
+      method: "GET",
+      target:
+        "/?list-type=2&prefix=reports%2Fwith+space%2F&max-keys=100&encoding-type=url&continuation-token=a%2Bb%3D",
+      path: "/",
+      query:
+        "continuation-token=a%2Bb%3D&encoding-type=url&list-type=2&max-keys=100&prefix=reports%2Fwith%20space%2F",
+    },
+    { method: "HEAD", target: "/", path: "/", query: "" },
+  ];
+  for (const route of routes) {
+    const outgoing: OutgoingRequest = {
+      method: route.method,
+      target: route.target,
+      headers: [
+        ["if-match", '"revision"'],
+        ["x-amz-checksum-mode", "ENABLED"],
+        ["authorization", "external"],
+        ["x-amz-security-token", "external"],
+        ["cookie", "external"],
+      ],
+    };
+    assert.equal(
+      await signS3Read(
+        s3Placement,
+        keys,
+        s3Origin,
+        outgoing,
+        null,
+        AbortSignal.timeout(1000),
+        () => awsDate,
+      ),
+      null,
+    );
+    assert.equal(outgoing.target, route.path + (route.query ? "?" + route.query : ""));
+    assert.deepEqual(Object.keys(Object.fromEntries(outgoing.headers)).sort(), [
+      "authorization",
+      "host",
+      "if-match",
+      "x-amz-checksum-mode",
+      "x-amz-content-sha256",
+      "x-amz-date",
+    ]);
+    verifySignature("s3", Buffer.alloc(0), outgoing.headers, keys, {
+      ...route,
+      host: s3Origin.host,
+    });
+  }
+});
+test("S3 signing rejects replays, unbound destinations, ambiguous reads and expired session credentials before dispatch", async () => {
+  const sign = (
+    request: Partial<OutgoingRequest> = {},
+    body: string | null = null,
+    origin = s3Origin,
+    credential: Extract<CredentialInput, { kind: "aws" }> = keys,
+  ) =>
+    signS3Read(
+      s3Placement,
+      credential,
+      origin,
+      { method: "GET", target: "/a", headers: [], ...request },
+      body,
+      AbortSignal.timeout(1000),
+      () => awsDate,
+    );
+  for (const target of [
+    "/",
+    "/?uploads",
+    "/?list-type=1",
+    "/a?versionId=b&versionId=c",
+    "/a?X-Amz-Signature=x",
+    "/a?acl",
+    "/x/%2E%2E/key",
+    "/x/%2fkey",
+    "/x#part",
+    "/%FF",
+    "/a?versionId=%GG",
+  ])
+    await assert.rejects(sign({ target }), { status: 400 });
+  await assert.rejects(sign({ method: "PUT" }), { status: 400 });
+  await assert.rejects(sign({}, "data"), { status: 400 });
+  await assert.rejects(
+    sign({
+      headers: [
+        ["If-Match", "v1"],
+        ["if-match", "v2"],
+      ],
+    }),
+    { status: 400 },
+  );
+  await assert.rejects(sign({}, null, new URL("https://elsewhere.example")), { status: 400 });
+  await assert.rejects(
+    sign({}, null, s3Origin, {
+      ...keys,
+      sessionToken: "expired",
+      expiresAt: awsDate.toISOString(),
+    }),
+    { code: "needs-authorization", upstream: "not-sent" },
+  );
+});
+
+test("named S3 report reads and native HEAD sign with the active sealed bucket keys across replicas", {
+  timeout: 25000,
+}, async (t) => {
+  const f = await intakeFixture(false, [amazonS3Provider]);
+  t.after(() => f.close());
+  const other = await f.replica();
+  const name = "amazon-s3.reports.read";
+  const shared = {
+    id: "s3-reports",
+    displayName: "S3 reports",
+    ownership: "shared",
+    audience: [f.siteId],
+    authentication: { method: "static" },
+    apiHosts: [s3Origin.origin],
+    credentialPlacement: s3Placement,
+    operations: {
+      [name]: {
+        enabled: true,
+        contractMajor: 1,
+        options: {
+          bucket: s3Placement.bucket,
+          region: s3Placement.region,
+          prefix: "reports/",
+          columns: ["total"],
+          requestChecksums: true,
+        },
+      },
+    },
+  };
+  for (const wrong of [
+    { apiHosts: ["https://*.s3.us-east-1.amazonaws.com"] },
+    { credentialPlacement: { ...s3Placement, bucket: "unsafe--x-s3" } },
+    { credentialPlacement: { ...s3Placement, region: "cn-north-1" } },
+  ])
+    assert.equal(
+      (await f.call("/v1/admin/definitions", { body: { ...shared, ...wrong } })).status,
+      400,
+    );
+  const created = await f.call("/v1/admin/definitions", { body: { ...shared, credential: keys } });
+  assert.equal(created.status, 201, await created.clone().text());
+  const definition = (await created.json()).definition;
+  const data = Buffer.from("private,total\nprivate-data,42\n");
+  let expected: Extract<CredentialInput, { kind: "aws" }> = keys;
+  let sends = 0;
+  t.mock.method(other.h.outbound, "request", async (url: URL, init: OutboundRequest) => {
+    assert.equal(url.origin, s3Origin.origin);
+    assert.equal(init.body, null);
+    const path = "/reports/space%20%2B.csv",
+      query = "versionId=v%2B1";
+    assert.equal(init.rawTarget, path + "?" + query);
+    verifySignature("s3", Buffer.alloc(0), init.headers, expected, {
+      method: init.method,
+      host: s3Origin.host,
+      path,
+      query,
+    });
+    const h = Object.fromEntries(init.headers);
+    if (init.method === "GET") {
+      assert.equal(h["if-match"], '"revision"');
+      assert.equal(h["x-amz-checksum-mode"], "ENABLED");
+    }
+    sends++;
+    const headers = [
+      ["etag", '"revision"'],
+      ["x-amz-version-id", "v+1"],
+      ["content-type", "text/csv"],
+      ["content-length", String(data.length)],
+      ["last-modified", "Thu, 01 Jan 2026 00:00:00 GMT"],
+      ["x-amz-checksum-type", "FULL_OBJECT"],
+      ["x-amz-checksum-sha256", createHash("sha256").update(data).digest("base64")],
+    ];
+    return { status: 200, headers, body: Readable.from(init.method === "GET" ? [data] : []) };
+  });
+  const named = (objectName = "reports/space +.csv") =>
+    f.call("/v1/capabilities/s3-reports/" + name, {
+      origin: other.origin,
+      bearer: f.app.bearer,
+      body: { input: { objectName, format: "csv", etag: '"revision"', versionId: "v+1" } },
+    });
+  const read = await named();
+  const payload = await read.json();
+  assert.equal(read.status, 200, JSON.stringify(payload));
+  assert.deepEqual(payload.result.table, { columns: ["total"], rowCount: 1, rows: [["42"]] });
+  assert.deepEqual(payload.result.verifiedAlgorithms, ["SHA256"]);
+  assert.equal(JSON.stringify(payload).includes("private-data"), false);
+  assert.equal((await named("another/file.csv")).status, 400);
+  assert.equal(sends, 1);
+  const rotated = {
+    ...keys,
+    accessKeyId: "TESTCREDENTIAL000002",
+    sessionToken: "TemporaryS3",
+    expiresAt: new Date(other.h.clock.now().getTime() + 60000).toISOString(),
+  };
+  const update = await f.call("/v1/admin/definitions/s3-reports/secrets", {
+    method: "PUT",
+    body: { expectedVersion: definition.version, credential: rotated },
+  });
+  assert.equal(update.status, 200, await update.clone().text());
+  expected = rotated;
+  const native = (method: string) =>
+    fetch(other.origin + "/v1/native/s3-reports/reports/space%20%2B.csv?versionId=v%2B1", {
+      method,
+      headers: { "Tableau-Service-Authorization": "Bearer " + f.app.bearer },
+    });
+  assert.equal((await native("HEAD")).status, 200);
+  assert.equal((await native("DELETE")).status, 400);
+  other.h.clock.offsetMs += 61000;
+  assert.equal((await (await named()).json()).error.code, "needs-authorization");
+  assert.equal(sends, 2);
+  const safe = JSON.stringify([await update.json(), definition, f.lines, payload]);
+  for (const secret of [
+    keys.accessKeyId,
+    keys.secretAccessKey,
+    rotated.accessKeyId,
+    rotated.sessionToken,
+  ])
+    assert.ok(!safe.includes(secret));
 });

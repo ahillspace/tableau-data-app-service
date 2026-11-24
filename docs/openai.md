@@ -179,3 +179,52 @@ The results operation returns a complete file of up to 1,000 rows and 8 MiB per 
 Larger files can be streamed through the native Files content route with the project's normal access.
 Batch input and result files have their own provider retention even when an individual Responses request uses `store: false`.
 [Files upload](https://developers.openai.com/api/reference/resources/files/methods/create) and [batch creation](https://developers.openai.com/api/reference/resources/batches/methods/create).
+
+## Analyze report images and PDFs
+
+Two opt-in direct-API operations accept bounded caller-supplied report media: `openai.responses.analyze-report` and `openai.responses.count-report-tokens`.
+Bind each with an exact operator-approved model allowlist, for example `{"project":"proj_reports","allowedModels":["OPERATOR_SELECTED_VISION_MODEL_ID"]}`.
+The caller must select one of those exact model IDs; missing approval fails before an upstream request.
+The allowlist governs these report operations and does not change existing text, embeddings or batch bindings.
+Model discovery is not proof of image/PDF capability or account entitlement.
+Select a Responses-compatible vision model; a Codex-branded model must explicitly support the intended media input before approving it.
+
+Report input uses native Responses user-message blocks:
+
+```json
+{
+  "model": "OPERATOR_SELECTED_VISION_MODEL_ID",
+  "input": [{
+    "role": "user",
+    "content": [
+      {"type":"input_text","text":"Summarize the report and distinguish observations from uncertainty."},
+      {"type":"input_image","image_url":"data:image/png;base64,BASE64_PNG_BYTES","detail":"high"},
+      {"type":"input_file","filename":"report.pdf","file_data":"data:application/pdf;base64,BASE64_PDF_BYTES"}
+    ]
+  }],
+  "max_output_tokens": 2048,
+  "store": false
+}
+```
+
+The base64 placeholders above must be replaced with actual canonical base64 bytes from the caller's report.
+PNG and JPEG images and PDF documents are supported; URLs, hosted file IDs, path names, other MIME formats and tools are rejected.
+Only user messages carry report media; instructions and existing strict JSON-schema text format options remain available.
+The operation forces `store:false`, `stream:false`, `background:false`, `tools:[]` and `tool_choice:"none"`.
+It does not reuse a previous response, upload a file, fetch embedded/external URLs, browse, execute code, call computer-use tools or run a coding agent.
+
+Local limits are deliberately below provider maxima: 1-8 media blocks across 1-8 messages, at most 16 content blocks per message, 2 MiB decoded per file, 4 MiB total decoded media, 64 KiB combined input text/instructions and 6 MiB serialized input JSON.
+Output tokens default to 2048 and are capped at 8192.
+An installation's HTTP/operation byte limits may be lower and apply first; base64 adds about one third to byte size.
+Canonical encoding and MIME signatures are checked without decoding image pixels or parsing PDF structure.
+The provider still validates actual image/PDF integrity, dimensions, encryption, page count and model context capacity.
+Do not treat the signature check as document sanitization or a guarantee that a provider will accept the file.
+
+For counting, send the same model, native `input`, instructions, text format and reasoning options to `openai.responses.count-report-tokens`, omitting generation-only fields such as `max_output_tokens` and `store`.
+This calls `/v1/responses/input_tokens` with tools disabled and returns native input token counts; it is not an output-token, cache-hit or final-bill prediction.
+PDF input can include both extracted text and page images, increasing usage.
+Existing ordered output items, usage details, annotations/citations, refusals and incomplete state are preserved instead of being flattened into a successful text answer.
+Review stop/incomplete state before using extracted values in a dashboard.
+No inference, token-counting call or charge was incurred during implementation; tests use synthetic provider replies.
+
+Sources: [Responses image inputs](https://developers.openai.com/api/docs/guides/images-vision), [PDF/file inputs](https://developers.openai.com/api/docs/guides/file-inputs), and [input token counting](https://developers.openai.com/api/reference/resources/responses/subresources/input_tokens).

@@ -75,6 +75,11 @@ Expired temporary credentials require replacement, and installation file-storage
 The upstream IAM policy governs access on that origin, including any permitted native requests.
 [AWS Signature Version 4](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_sigv-create-signed-request.html)
 
+The `aws-s3-read` placement accepts the same sealed AWS credential and binds it to a single general-purpose bucket at its regional HTTPS origin.
+It signs bodyless object GET/HEAD, ListObjectsV2 and HeadBucket with the S3 canonical URI rules.
+Configure an IAM policy for the intended bucket and prefixes before granting native access.
+[Amazon S3 setup and report examples](amazon-s3.md)
+
 Within a transaction, rotation increments the authoritative secret/credential generation and installation revision, invalidates derived tokens and prevents an older exchange from committing.
 Every checkout rechecks authoritative generations before reusing a derived token, even if the definition cache has not refreshed yet.
 Keep protocol-derived tokens sealed in the owner connection; a connection row lock coordinates exchange/refresh across replicas.

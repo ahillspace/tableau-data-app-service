@@ -982,6 +982,48 @@
       "description": "Find federal awards, spending over time and agency financial data."
     },
     {
+      "id": "amazon-s3",
+      "title": "Amazon S3",
+      "path": "docs/amazon-s3.md",
+      "kind": "Guide",
+      "description": "List and verify fixed-bucket CSV, JSON and NDJSON reports with signed reads and explicit projections."
+    },
+    {
+      "id": "bitbucket",
+      "title": "Bitbucket Cloud",
+      "path": "docs/bitbucket.md",
+      "kind": "Guide",
+      "description": "Read workspace repositories, pull requests, commits and pipelines with scoped connections."
+    },
+    {
+      "id": "bamboohr",
+      "title": "BambooHR",
+      "path": "docs/bamboohr.md",
+      "kind": "Guide",
+      "description": "Read employee directory aggregates and operator-selected dataset reports."
+    },
+    {
+      "id": "bigcommerce",
+      "title": "BigCommerce",
+      "path": "docs/bigcommerce.md",
+      "kind": "Guide",
+      "description": "Read store operations, order refund indicators and product inventory."
+    },
+    {
+      "id": "woocommerce",
+      "title": "WooCommerce",
+      "path": "docs/woocommerce.md",
+      "kind": "Guide",
+      "description": "Read order, product and variation reporting for an authorized store."
+    },
+    {
+      "id": "figma",
+      "title": "Figma",
+      "path": "docs/figma.md",
+      "kind": "Guide",
+      "description": "Read design-system and file metadata, version histories and bounded node projections."
+    },
+    {
       "id": "routing",
       "title": "Routing",
       "path": "docs/routing.md",

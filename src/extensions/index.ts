@@ -2,6 +2,7 @@ import { Extensions } from "../connections/extensions.ts";
 import { adobeAnalyticsProvider } from "./adobe-analytics/operations.ts";
 import { airbyteProvider } from "./airbyte/operations.ts";
 import { airtableProvider } from "./airtable/operations.ts";
+import { amazonS3Provider } from "./amazon-s3/operations.ts";
 import { amplitudeProvider } from "./amplitude/operations.ts";
 import { anthropicProvider } from "./anthropic/operations.ts";
 import { argocdProvider } from "./argocd/operations.ts";
@@ -14,7 +15,10 @@ import { dynamodbProvider } from "./aws-dynamodb/operations.ts";
 import { azureBlobStorageProvider } from "./azure-blob-storage/operations.ts";
 import { azuredevopsProvider } from "./azure-devops/operations.ts";
 import { azureOpenaiProvider } from "./azure-openai/operations.ts";
+import { bamboohrProvider } from "./bamboohr/operations.ts";
 import { bedrockProvider } from "./bedrock/operations.ts";
+import { bigcommerceProvider } from "./bigcommerce/operations.ts";
+import { bitbucketProvider } from "./bitbucket/operations.ts";
 import { blsProvider } from "./bls/operations.ts";
 import { boxProvider } from "./box/operations.ts";
 import { brevoProvider } from "./brevo/operations.ts";
@@ -42,6 +46,7 @@ import { eiaProvider } from "./eia/operations.ts";
 import { elasticsearchProvider } from "./elasticsearch/operations.ts";
 import { eurostatProvider } from "./eurostat/operations.ts";
 import { fastlyProvider } from "./fastly/operations.ts";
+import { figmaProvider } from "./figma/operations.ts";
 import { fivetranProvider } from "./fivetran/operations.ts";
 import { fredProvider } from "./fred/operations.ts";
 import { freshdeskProvider } from "./freshdesk/operations.ts";
@@ -122,6 +127,7 @@ import { twilioProvider } from "./twilio/operations.ts";
 import { usaspendingProvider } from "./usaspending/operations.ts";
 import { usgsProvider } from "./usgs/operations.ts";
 import { webexProvider } from "./webex/operations.ts";
+import { woocommerceProvider } from "./woocommerce/operations.ts";
 import { worldbankProvider } from "./worldbank/operations.ts";
 import { xeroProvider } from "./xero/operations.ts";
 import { youtubeProvider } from "./youtube/operations.ts";
@@ -132,6 +138,12 @@ import { zoomProvider } from "./zoom/operations.ts";
 export function installedExtensions(): Extensions {
   return new Extensions({
     providerPackages: [
+      figmaProvider,
+      woocommerceProvider,
+      bigcommerceProvider,
+      bamboohrProvider,
+      bitbucketProvider,
+      amazonS3Provider,
       usaspendingProvider,
       secedgarProvider,
       kubernetesProvider,

@@ -4,6 +4,7 @@ import type { CatalogTemplate } from "../contracts/operator.ts";
 import adobeAnalytics from "./templates/adobe-analytics.json" with { type: "json" };
 import airbyteCloud from "./templates/airbyte-cloud.json" with { type: "json" };
 import airtable from "./templates/airtable.json" with { type: "json" };
+import amazonS3 from "./templates/amazon-s3.json" with { type: "json" };
 import amplitudeDeveloperToken from "./templates/amplitude-developer-token.json" with {
   type: "json",
 };
@@ -25,7 +26,11 @@ import azureDevopsOauth from "./templates/azure-devops-oauth.json" with { type: 
 import azureDevopsPat from "./templates/azure-devops-pat.json" with { type: "json" };
 import azureOpenaiEntra from "./templates/azure-openai-entra.json" with { type: "json" };
 import azureOpenaiKey from "./templates/azure-openai-key.json" with { type: "json" };
+import bamboohr from "./templates/bamboohr.json" with { type: "json" };
 import bedrockApiKey from "./templates/bedrock-api-key.json" with { type: "json" };
+import bigcommerce from "./templates/bigcommerce.json" with { type: "json" };
+import bitbucketApiToken from "./templates/bitbucket-api-token.json" with { type: "json" };
+import bitbucketOauth from "./templates/bitbucket-oauth.json" with { type: "json" };
 import bls from "./templates/bls.json" with { type: "json" };
 import box from "./templates/box.json" with { type: "json" };
 import brevoApiKey from "./templates/brevo-api-key.json" with { type: "json" };
@@ -65,6 +70,8 @@ import elasticsearchApiKey from "./templates/elasticsearch-api-key.json" with { 
 import elasticsearchBasic from "./templates/elasticsearch-basic.json" with { type: "json" };
 import eurostat from "./templates/eurostat.json" with { type: "json" };
 import fastly from "./templates/fastly.json" with { type: "json" };
+import figmaOauth from "./templates/figma-oauth.json" with { type: "json" };
+import figmaPat from "./templates/figma-pat.json" with { type: "json" };
 import fivetran from "./templates/fivetran.json" with { type: "json" };
 import fred from "./templates/fred.json" with { type: "json" };
 import freshdesk from "./templates/freshdesk.json" with { type: "json" };
@@ -233,6 +240,7 @@ import twilioMessagingBasic from "./templates/twilio-messaging-basic.json" with 
 import usaspending from "./templates/usaspending.json" with { type: "json" };
 import usgs from "./templates/usgs.json" with { type: "json" };
 import webexOauth from "./templates/webex-oauth.json" with { type: "json" };
+import woocommerce from "./templates/woocommerce.json" with { type: "json" };
 import worldbank from "./templates/worldbank.json" with { type: "json" };
 import xero from "./templates/xero.json" with { type: "json" };
 import youtubeOauth from "./templates/youtube-oauth.json" with { type: "json" };
@@ -486,6 +494,14 @@ export const templates = loadCatalog([
   kubernetes,
   secEdgar,
   usaspending,
+  amazonS3,
+  bitbucketApiToken,
+  bitbucketOauth,
+  bamboohr,
+  bigcommerce,
+  woocommerce,
+  figmaPat,
+  figmaOauth,
   googleServiceAccount,
   apiKey,
   oauth2,

@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { AWS_JSON_SERVICES } from "../contracts/operator.ts";
+import { s3Bucket, s3Region } from "../contracts/s3.ts";
 import { blockKitResponsesSchema } from "../events/block-kit.ts";
 import { operationName } from "../extensions/provider.ts";
 import type { FieldError } from "../platform/errors.ts";
@@ -407,16 +408,22 @@ const credentialHeader = header.refine(
     ].includes(s.toLowerCase()) && !/^(tableau-service-|proxy-)/i.test(s),
   "credential-header",
 );
+const awsRegion = z
+  .string()
+  .max(32)
+  .regex(/^[a-z]{2}(?:-[a-z][a-z0-9]*)+-[1-9][0-9]*$/);
 const placement = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.literal("aws-s3-read"),
+    region: s3Region,
+    bucket: s3Bucket,
+  }),
   z.strictObject({ kind: z.literal("webhook-url") }),
   z.strictObject({ kind: z.literal("meta-app-secret-proof") }),
   z.strictObject({
     kind: z.literal("aws-sigv4"),
     service: z.enum(AWS_JSON_SERVICES),
-    region: z
-      .string()
-      .max(32)
-      .regex(/^[a-z]{2}(?:-[a-z][a-z0-9]*)+-[1-9][0-9]*$/),
+    region: awsRegion,
   }),
   z.strictObject({ kind: z.literal("bearer") }),
   z.strictObject({
@@ -637,13 +644,19 @@ export function validateDefinition(
       if (d.revocation || d.accountLookup)
         errors.push({ path: "authentication", rule: "tableau-managed-session" });
     }
-    if (d.credentialPlacement.kind === "aws-sigv4") {
-      const { service, region } = d.credentialPlacement;
+    if (
+      d.credentialPlacement.kind === "aws-sigv4" ||
+      d.credentialPlacement.kind === "aws-s3-read"
+    ) {
+      const placement = d.credentialPlacement;
+      const { region } = placement;
+      const service = placement.kind === "aws-s3-read" ? "s3" : placement.service;
+      const host = placement.kind === "aws-s3-read" ? `${placement.bucket}.s3` : service;
       if (d.authentication.method !== "static")
         errors.push({ path: "authentication.method", rule: "static-aws-signing-only" });
       if (service === "ce" && region !== "us-east-1")
         errors.push({ path: "credentialPlacement.region", rule: "cost-explorer-region" });
-      if (d.apiHosts.length !== 1 || d.apiHosts[0] !== `https://${service}.${region}.amazonaws.com`)
+      if (d.apiHosts.length !== 1 || d.apiHosts[0] !== `https://${host}.${region}.amazonaws.com`)
         errors.push({ path: "apiHosts", rule: "exact-aws-signing-origin" });
       if (d.accountLookup || d.revocation)
         errors.push({

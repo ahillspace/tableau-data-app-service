@@ -159,6 +159,12 @@ The same commands work before the operator creates a connection definition.
 | PagerDuty | [Incident reporting, analytics and service inventory](pagerduty.md) |
 | Datadog | [Metrics, events and log reporting](datadog.md) |
 | Tableau | [Site-scoped inventory and personal access tokens](tableau.md) |
+| BambooHR | [Directory and datasets](bamboohr.md) |
+| BigCommerce | [Orders, catalog and refund reporting](bigcommerce.md) |
+| WooCommerce | [Orders, product inventory and variations](woocommerce.md) |
+| Figma | [Folders, files, versions and components](figma.md) |
+| Amazon S3 | [Signed bucket listings, metadata and conditional report reads](amazon-s3.md) |
+| Bitbucket Cloud | [Pull requests, deployments and pipelines](bitbucket.md) |
 | Docker Hub | [Public repository and image tags](docker-hub.md) |
 | Kubernetes | [Namespace workload inventory and resource quantities](kubernetes.md) |
 | SEC EDGAR | [Filings and XBRL facts](sec-edgar.md) |

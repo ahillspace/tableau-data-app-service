@@ -38,7 +38,16 @@ const response = (value: unknown, status = 200) => ({
   body: Readable.from([JSON.stringify(value)]),
 });
 
-for (const op of linearProvider.operations) {
+// Typed analytics responses have dedicated valid-root fixtures in linear-analytics.test.ts.
+for (const op of linearProvider.operations.filter(
+  (op) =>
+    ![
+      "linear.issues.sla",
+      "linear.issues.state-history",
+      "linear.projects.health",
+      "linear.issues.customer-requests",
+    ].includes(op.name),
+)) {
   test(`${op.name} is registered and sends one variable-based GraphQL request`, async () => {
     const installed = operation(op.name);
     let count = 0;

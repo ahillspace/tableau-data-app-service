@@ -119,6 +119,13 @@ The request body limit is 1 MiB.
 Signed calls use the calling connection's keys and the configured region.
 [Credential setup and expiry](connections.md#secret-entry-and-ownership)
 
+Static `aws-s3-read` placement signs GET or HEAD on exactly one virtual-hosted regional bucket.
+The object path preserves repeated slashes and literal UTF-8 keys, and the credential signs only supported read query parameters and request headers, including If-Match, Range and checksum mode.
+The bucket root accepts ListObjectsV2 and HeadBucket.
+IAM controls both the native and named surfaces.
+Named report bindings additionally constrain the object prefix, columns and byte/row limits.
+[Amazon S3 signing and report reads](amazon-s3.md)
+
 A static definition can select `credentialPlacement: { kind: "webhook-url" }` and one exact HTTPS base.
 The operator or personal owner supplies a token-shaped credential containing the full webhook URL.
 The origin and public path prefix must match, and the remaining literal path segments may contain letters, numbers, dots, underscores, hyphens and tildes.

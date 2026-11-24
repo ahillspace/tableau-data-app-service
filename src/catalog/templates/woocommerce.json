@@ -1,0 +1,20 @@
+{
+  "id": "woocommerce",
+  "name": "Woocommerce reporting",
+  "description": "Replace the reserved .invalid origin with the exact operator-owned store API base before saving. Seal read-only credentials separately.",
+  "definition": {
+    "displayName": "Woocommerce",
+    "ownership": "shared",
+    "apiHosts": ["https://store.invalid/wp-json/wc/v3"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "basic"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

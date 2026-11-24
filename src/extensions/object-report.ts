@@ -175,7 +175,7 @@ function boundedJson(value: unknown) {
 }
 export function parseObjectReport(
   bytes: Buffer,
-  format: "csv" | "json",
+  format: "csv" | "json" | "ndjson",
   options: { columns: string[]; maxRows: number },
   provider: string,
 ) {
@@ -189,7 +189,13 @@ export function parseObjectReport(
       if (positions.some((p) => p < 0)) throw Error();
       rows = parsed.rows.map((r) => positions.map((p) => r[p]!));
     } else {
-      const raw: unknown = JSON.parse(text);
+      let raw: unknown;
+      if (format === "ndjson") {
+        const lines = text.split(/\r?\n/);
+        if (lines.at(-1) === "") lines.pop();
+        if (lines.length > options.maxRows || lines.some((line) => !line.trim())) throw Error();
+        raw = lines.map((line) => JSON.parse(line));
+      } else raw = JSON.parse(text);
       if (!Array.isArray(raw) || raw.length > options.maxRows) throw Error();
       rows = raw.map((item) => {
         if (
