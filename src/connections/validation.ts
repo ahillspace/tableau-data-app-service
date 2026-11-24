@@ -24,6 +24,7 @@ const selector = z
   .max(8);
 const selectors = z.array(selector).min(1).max(4);
 const predicate = z.union([
+  z.strictObject({ path: selector, oneOf: z.array(z.string().min(1).max(2000)).min(1).max(32) }),
   z.strictObject({
     path: selector,
     equals: z.union([z.string().max(2000), z.number().finite(), z.boolean(), z.null()]),

@@ -13,6 +13,7 @@ export function requiresCredentialPair(placement: Placement): boolean {
 }
 export type Selector = string[];
 export type Predicate =
+  | { path: Selector; oneOf: string[] }
   | { path: Selector; equals: string | number | boolean | null }
   | { path: Selector; exists: boolean };
 export type ResponseRules = {

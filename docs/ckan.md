@@ -1,0 +1,48 @@
+# CKAN public catalog and DataStore reporting
+
+The `ckanProvider` package provides read-only Action API v3 operations for one operator-selected HTTPS catalog origin.
+The `ckan` template uses the public `https://demo.ckan.org` catalog and no credentials.
+Replace the definition host and each binding's `catalogOrigin` together for another catalog.
+The native router's exact-host allowlist is authoritative; a binding cannot grant access to a different host.
+Catalogs deployed under a URL prefix are outside this package's origin-only contract.
+Private catalogs can use a separate static definition with the documented `Authorization` header and a sealed CKAN API token; the public template grants no private access.
+Shared ownership is appropriate for public data; personal/static authority depends on the catalog and token.
+
+| Operation | GET action | Purpose |
+| --- | --- | --- |
+| `ckan.datasets.search` | `package_search` | Search and page compact dataset/resource metadata |
+| `ckan.datasets.get` | `package_show` | Dataset metadata and resource IDs |
+| `ckan.resources.get` | `resource_show` | Format and DataStore availability |
+| `ckan.datastore.search` | `datastore_search` | Explicit selected fields, equality filters and bounded rows |
+
+The [CKAN Action API](https://docs.ckan.org/en/2.12/api/) returns an envelope whose `success` must be true even on HTTP 200.
+The [DataStore API](https://docs.ckan.org/en/2.12/maintaining/datastore.html#the-data-api) is distinct from linked resource files and must be enabled/populated by the catalog operator.
+Resource URLs, download URLs, author emails and arbitrary metadata extensions are excluded from named metadata output and never followed.
+Dataset notes remain catalog-authored text and should be rendered as untrusted content.
+No SQL endpoint, file download, create/update or upload operation is included.
+
+```ts
+const datasets = await service.capability<{count:number;results:{id:string;resources:{id:string;datastore_active?:boolean}[]}[]}>(
+  "ckan", "ckan.datasets.search", {query:"water",rows:20,start:0},
+);
+const resource = datasets.results.flatMap(d => d.resources).find(r => r.datastore_active);
+if (resource) {
+  const page = await service.capability("ckan", "ckan.datastore.search", {
+    resourceId: resource.id, fields:["_id"], limit:100, offset:0, filters:{},
+  });
+  render(page);
+}
+```
+
+Dataset search is ordered by `id asc`; keep query and rows unchanged and advance start by rows while below count.
+DataStore requests are ordered by `_id asc`, use explicit fields and JSON-encoded equality filters, and cap limit at 1,000 and offset at 100,000.
+Choose field API names from the catalog data dictionary or a native `datastore_search` schema request with `limit=0` before selecting the needed data fields.
+Advance offset by the returned row count, stopping on a short/empty page or a confirmed exact total.
+`total_was_estimated` is retained when supplied; an estimated total is not a completeness guarantee.
+These are mutable offset scans, not snapshot cursors; concurrent catalog changes may move rows.
+No page is automatically fetched and no request is retried.
+Named JSON decoding is bounded at 8 MiB, including responses that exceed the row contract.
+
+On 2026-11-24 a no-key public GET to `https://demo.ckan.org/api/3/action/package_search?rows=1` independently returned HTTP 200 and `success:true` with one dataset.
+Fixture tests cover all four GET wire paths, filtering/encoding, projection, HTTP-200 action failures, malformed responses and rate limits.
+This does not verify every deployment, extension, permission or DataStore resource.

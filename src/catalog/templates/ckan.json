@@ -1,0 +1,20 @@
+{
+  "id": "ckan",
+  "name": "CKAN public data",
+  "description": "Read-only public dataset reporting on one operator-bound catalog.",
+  "definition": {
+    "displayName": "ckan public catalog",
+    "ownership": "shared",
+    "apiHosts": ["https://demo.ckan.org"],
+    "authentication": {
+      "method": "none"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

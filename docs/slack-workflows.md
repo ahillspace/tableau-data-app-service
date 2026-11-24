@@ -79,7 +79,8 @@ Set the command's Request URL or the app's Interactivity Request URL to the serv
 Configure the command in the Slack app, request the `commands` scope and install it in the target workspace.
 A Slack app has one Interactivity Request URL.
 Use this action receiver for apps whose interactive callbacks require only an empty acknowledgment.
-An app that also needs modal validation, external-select options or shortcuts at the same URL needs a backend that handles those requests. [Slash commands](https://docs.slack.dev/interactivity/implementing-slash-commands/) [Interaction handling](https://docs.slack.dev/interactivity/handling-user-interaction/)
+Use `slack-interactivity` when the same Slack request URL should receive buttons, shortcuts and modal lifecycle events.
+Modal validation and external-select suggestions require a callback backend that returns an immediate, data-dependent Slack response. [Slash commands](https://docs.slack.dev/interactivity/implementing-slash-commands/) [Interaction handling](https://docs.slack.dev/interactivity/handling-user-interaction/)
 
 The service verifies the timestamp and HMAC over the original form bytes, reads the configured fields, and returns an empty HTTP 200 before publishing.
 Slack expects that acknowledgment within three seconds.
@@ -125,3 +126,20 @@ Neither the router nor this helper retries business requests.
 The tests mock the native transport and establish helper behavior, not a live Slack installation's scopes, memberships or upload acceptance.
 Existing `test/slack.test.ts` covers catalog token mapping, file-host routing and signed Events verification.
 No live Slack calls, deployment or credentials are needed for these tests.
+
+
+## Receive shortcuts and modal lifecycle events
+
+Create a definition from `slack-interactivity`, set its signing secret and audience, then configure Slack's Interactivity Request URL to use that definition's ingest path.
+This single endpoint acknowledges signed `block_actions`, `shortcut`, `message_action`, `view_submission` and `view_closed` callbacks with an empty HTTP 200.
+An empty acknowledgement closes a submitted modal.
+Enable close notifications when opening a view if the app needs a `view_closed` event.
+Use the emitted event to refresh a Data App, record a submission identifier, or correlate the selected channel, message, view or action with an existing report.
+
+The default projection includes the first action ID and block ID, shortcut or view callback ID, user and workspace IDs, and message/view identifiers when available.
+A view-closed event can also carry `cleared: false` or `true`.
+The projection excludes the source message, modal state, action values, private metadata, trigger IDs and response URLs.
+An operator can explicitly map a known modal field from `view.state.values` into a named event field when its value is appropriate for every viewer of that definition.
+Use `slack-actions` when a dedicated Block Kit receiver should include the selected actions.
+Applications that need to open another modal using a trigger, validate form fields immediately or return suggestions need a callback backend that handles those responses directly.
+[Slack shortcuts payloads](https://docs.slack.dev/reference/interaction-payloads/shortcuts-interaction-payload/) and [view submissions and close notifications](https://docs.slack.dev/reference/interaction-payloads/view-interactions-payload/).

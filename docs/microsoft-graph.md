@@ -184,3 +184,70 @@ Provider permission, licensing, workbook processing, Conditional Access and cons
 Synthetic tests exercise the real OAuth token-request/mapping functions for tenant-specific form code exchange, code verifier, expiry and replacement refresh tokens.
 They do not establish live Entra consent, Microsoft licensing, workbook availability, personal-account support, Graph paging acceptance or a deployed tenant's access policies.
 No real secret, private Microsoft account or live Graph request was used.
+
+## Microsoft Entra identity governance reporting
+
+Six additional operations use Graph v1.0 and accept either delegated authorization-code or app-only client-credentials connections:
+
+| Operation | Result | Read permission |
+| --- | --- | --- |
+| `microsoft-graph.entra.users.list` | Projected directory user page | `User.Read.All` for selected governance fields |
+| `microsoft-graph.entra.users.count` | Provider directory user count | `User.ReadBasic.All` delegated or `User.Read.All` application |
+| `microsoft-graph.entra.groups.list` | Projected directory group page | `GroupMember.Read.All` delegated/application |
+| `microsoft-graph.entra.groups.count` | Provider directory group count | `GroupMember.Read.All` delegated/application |
+| `microsoft-graph.entra.sign-ins.list` | Bounded sign-in event page with normalized outcome | `AuditLog.Read.All` delegated/application |
+| `microsoft-graph.entra.directory-audits.list` | Bounded directory audit event page | `AuditLog.Read.All` delegated/application |
+
+These reporting operations do not broaden Excel's delegated-only contract.
+Permissions must be explicitly configured and consented before installation; none are added automatically.
+For delegated logs, use an eligible work/school account with a supported Entra role, such as Reports Reader or Security Reader.
+Personal Microsoft accounts are unsupported for directory reporting.
+Use [Microsoft's sign-in permission/role requirements](https://learn.microsoft.com/en-us/graph/api/signin-list?view=graph-rest-1.0) and [directory audit requirements](https://learn.microsoft.com/en-us/graph/api/directoryaudit-list?view=graph-rest-1.0) to check access.
+Sign-in log download requires Entra ID P1 or P2, and only events inside the tenant's retention period are available.
+The v1.0 sign-in listing contract describes interactive sign-ins and successful federated sign-ins; this package does not claim complete service-principal, managed-identity or non-interactive coverage.
+No additional policy-read permission is requested to expose Conditional Access policy detail.
+
+### Single-tenant app-only setup
+
+The dedicated `microsoft-entra-reporting` catalog template uses shared ownership, bearer placement and `client_credentials`.
+Replace `YOUR_TENANT_ID` with the intended directory's literal tenant UUID in `https://login.microsoftonline.com/YOUR_TENANT_ID/oauth2/v2.0/token`.
+Set the application client ID and seal its `clientSecret` through the normal write-only operator credential setup.
+Follow [Microsoft's app-only access procedure](https://learn.microsoft.com/en-us/graph/auth-v2-service): configure only the necessary Microsoft Graph **application** read permissions, obtain explicit administrator consent, and request `https://graph.microsoft.com/.default`.
+`.default` selects preconsented application permissions; it does not independently grant directory or log access.
+The client secret is sent only to the configured token endpoint, never returned to viewers or accepted as operation input.
+Access-token expiry uses `expires_in`; client credentials reacquires tokens instead of using a refresh grant.
+
+For delegated setup, retain authorization code with PKCE and use the same literal tenant UUID in both authorize and token endpoints, with the appropriate delegated scopes instead of application permission names.
+Do not use `/common`, `/organizations`, an arbitrary tenant supplied by a viewer, or a tenant inferred from the first directory row.
+Graph's global resource origin does not accept an Xero-style tenant-routing header.
+The tenant boundary is the operator's explicitly configured tenant-specific OAuth grant and connection binding; the operation does not independently inspect or validate an access token's issuer.
+No caller tenant selector exists.
+This implementation targets `https://graph.microsoft.com/v1.0` only, not national-cloud authorities or beta APIs.
+
+### Bounded fields, metrics and continuation
+
+[User listing](https://learn.microsoft.com/en-us/graph/api/user-list?view=graph-rest-1.0) and [group listing](https://learn.microsoft.com/en-us/graph/api/group-list?view=graph-rest-1.0) use fixed `$select` projections and pages of 1 to 999 objects.
+Users retain IDs, display names, enabled status, user type, creation time, department and title when available.
+Groups retain IDs, names, creation time, group types, security/mail enablement and visibility when available.
+Email/login/contact details, password profiles, recovery/factor data, custom attributes, membership expansion and credential fields are omitted.
+The counts request JSON collection envelopes with `$count=true`, `$select=id`, `$top=1` and `ConsistencyLevel: eventual`, and return the provider's `@odata.count` rather than a page length.
+Directory replication/index delays apply, and these counts are not transactional snapshots or daily historical aggregates.
+Azure AD B2C does not support these `$count` queries.
+Dynamic distribution groups are outside Graph's group listing.
+
+Both log operations require an ordered explicit `since`/`until` range, send documented timestamp filters, and cap requested pages at 999 events.
+Sign-ins preserve numeric status error codes and normalize zero to `success` and nonzero to `failure`.
+A nonzero code can describe interruption or additional authentication requirements; `failure` does not assert a policy block or terminal account failure.
+No IP, device details, authentication methods/factors, free-form reasons, applied policies, addresses or session identifiers appear in named sign-in output.
+Audit output preserves event IDs, time, category/activity/service/type/result and actor/target IDs.
+It omits modified property values, additional details, free-form result reasons and actor/target addresses.
+Compute dashboard metrics over all requested pages and label event counts separately from distinct users or sessions.
+
+Continue using the returned opaque `cursor` with unchanged operation inputs and the same connection.
+A cursor can only retain the exact origin, v1.0 path, projection, page size and filters, plus a nonempty `$skiptoken`.
+Foreign links, altered filters, unknown query keys, duplicate parameters and repeated identical continuation links fail explicitly.
+No response URL is used as an unrestricted outbound destination, and there is no automatic pagination or retry.
+The shared 8 MiB JSON limit and rate/error handling above apply to reporting as well.
+
+`node --test test/microsoft-graph-identity.test.ts test/microsoft-graph.test.ts` verifies app-only template discovery, delegated isolation, six reporting requests, provider counts, privacy projection, sign-in outcomes, bounded audit windows, continuation, permission/throttle failures and a synthetic tenant-specific client-credentials token exchange.
+No live tenant consent, role assignment, licence entitlement, retention coverage or account data was tested.

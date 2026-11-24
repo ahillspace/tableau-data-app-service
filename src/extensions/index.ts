@@ -9,6 +9,7 @@ import { azuredevopsProvider } from "./azure-devops/operations.ts";
 import { boxProvider } from "./box/operations.ts";
 import { brevoProvider } from "./brevo/operations.ts";
 import { censusProvider } from "./census/operations.ts";
+import { ckanProvider } from "./ckan/operations.ts";
 import { clickhouseProvider } from "./clickhouse/operations.ts";
 import { cloudflareProvider } from "./cloudflare/operations.ts";
 import { confluenceProvider } from "./confluence/operations.ts";
@@ -35,6 +36,7 @@ import { intercomProvider } from "./intercom/operations.ts";
 import { jiraProvider } from "./jira/operations.ts";
 import { klaviyoProvider } from "./klaviyo/operations.ts";
 import { linearProvider } from "./linear/operations.ts";
+import { linkedinMarketingProvider } from "./linkedin-marketing/operations.ts";
 import { lookerProvider } from "./looker/operations.ts";
 import { mailchimpProvider } from "./mailchimp/operations.ts";
 import { metabaseProvider } from "./metabase/operations.ts";
@@ -64,18 +66,24 @@ import { shopifyProvider } from "./shopify/operations.ts";
 import { slackProvider } from "./slack/operations.ts";
 import { smartsheetProvider } from "./smartsheet/operations.ts";
 import { snowflakeProvider } from "./snowflake/operations.ts";
+import { socrataProvider } from "./socrata/operations.ts";
 import { stripeProvider } from "./stripe/operations.ts";
 import { trelloProvider } from "./trello/operations.ts";
 import { twilioProvider } from "./twilio/operations.ts";
 import { usgsProvider } from "./usgs/operations.ts";
 import { worldbankProvider } from "./worldbank/operations.ts";
 import { xeroProvider } from "./xero/operations.ts";
+import { youtubeProvider } from "./youtube/operations.ts";
 import { zendeskProvider } from "./zendesk/operations.ts";
 
 /** Import trusted provider packages and Job handlers here to enable them for this deployment. */
 export function installedExtensions(): Extensions {
   return new Extensions({
     providerPackages: [
+      linkedinMarketingProvider,
+      youtubeProvider,
+      socrataProvider,
+      ckanProvider,
       oktaProvider,
       pandadocProvider,
       docusignProvider,

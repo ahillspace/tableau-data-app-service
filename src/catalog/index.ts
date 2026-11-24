@@ -19,6 +19,7 @@ import box from "./templates/box.json" with { type: "json" };
 import brevoApiKey from "./templates/brevo-api-key.json" with { type: "json" };
 import censusData from "./templates/census-data.json" with { type: "json" };
 import censusMetadata from "./templates/census-metadata.json" with { type: "json" };
+import ckan from "./templates/ckan.json" with { type: "json" };
 import clickhouse from "./templates/clickhouse.json" with { type: "json" };
 import cloudflare from "./templates/cloudflare.json" with { type: "json" };
 import confluenceCloud from "./templates/confluence-cloud.json" with { type: "json" };
@@ -69,10 +70,16 @@ import klaviyo from "./templates/klaviyo.json" with { type: "json" };
 import linearApiKey from "./templates/linear-api-key.json" with { type: "json" };
 import linearEvents from "./templates/linear-events.json" with { type: "json" };
 import linearOauth from "./templates/linear-oauth.json" with { type: "json" };
+import linkedinMarketingOauth from "./templates/linkedin-marketing-oauth.json" with {
+  type: "json",
+};
 import looker from "./templates/looker.json" with { type: "json" };
 import lookerOauth from "./templates/looker-oauth.json" with { type: "json" };
 import mailchimp from "./templates/mailchimp.json" with { type: "json" };
 import metabaseApiKey from "./templates/metabase-api-key.json" with { type: "json" };
+import microsoftEntraReporting from "./templates/microsoft-entra-reporting.json" with {
+  type: "json",
+};
 import microsoftGraph from "./templates/microsoft-graph.json" with { type: "json" };
 import mixpanelServiceAccount from "./templates/mixpanel-service-account.json" with {
   type: "json",
@@ -116,6 +123,7 @@ import slackAudit from "./templates/slack-audit.json" with { type: "json" };
 import slackBot from "./templates/slack-bot.json" with { type: "json" };
 import slackCommands from "./templates/slack-commands.json" with { type: "json" };
 import slackIncomingWebhook from "./templates/slack-incoming-webhook.json" with { type: "json" };
+import slackInteractivity from "./templates/slack-interactivity.json" with { type: "json" };
 import slackScim from "./templates/slack-scim.json" with { type: "json" };
 import slackStatus from "./templates/slack-status.json" with { type: "json" };
 import slackUser from "./templates/slack-user.json" with { type: "json" };
@@ -125,6 +133,7 @@ import smartsheetEu from "./templates/smartsheet-eu.json" with { type: "json" };
 import smartsheetOauth from "./templates/smartsheet-oauth.json" with { type: "json" };
 import snowflakeOauthToken from "./templates/snowflake-oauth-token.json" with { type: "json" };
 import snowflakePat from "./templates/snowflake-pat.json" with { type: "json" };
+import socrata from "./templates/socrata.json" with { type: "json" };
 import stripe from "./templates/stripe.json" with { type: "json" };
 import supabasePublishableKey from "./templates/supabase-publishable-key.json" with {
   type: "json",
@@ -136,6 +145,7 @@ import twilioMessagingBasic from "./templates/twilio-messaging-basic.json" with 
 import usgs from "./templates/usgs.json" with { type: "json" };
 import worldbank from "./templates/worldbank.json" with { type: "json" };
 import xero from "./templates/xero.json" with { type: "json" };
+import youtubeOauth from "./templates/youtube-oauth.json" with { type: "json" };
 import zendeskOauth from "./templates/zendesk-oauth.json" with { type: "json" };
 import zendeskToken from "./templates/zendesk-token.json" with { type: "json" };
 
@@ -300,6 +310,12 @@ export const templates = loadCatalog([
   docusignProduction,
   pandadoc,
   okta,
+  slackInteractivity,
+  ckan,
+  socrata,
+  youtubeOauth,
+  microsoftEntraReporting,
+  linkedinMarketingOauth,
   googleServiceAccount,
   apiKey,
   oauth2,

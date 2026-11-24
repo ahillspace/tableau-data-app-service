@@ -2,6 +2,7 @@ import { z } from "zod";
 import { ServiceError } from "../../platform/errors.ts";
 import { readProviderJson } from "../http-json.ts";
 import { defineOperation, type ProviderContext, type ProviderPackage } from "../provider.ts";
+import { identityReportingOperations } from "./identity-reporting.ts";
 
 const host = "https://graph.microsoft.com/v1.0";
 const origin = "https://graph.microsoft.com";
@@ -184,6 +185,7 @@ export const microsoftgraphProvider: ProviderPackage = {
   version: "1.0.0",
   apiMajor: 1,
   operations: [
+    ...identityReportingOperations,
     single({
       name: "microsoft-graph.drive.get-self",
       description:

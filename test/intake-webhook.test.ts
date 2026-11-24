@@ -585,3 +585,101 @@ test("GitHub and Linear receivers publish selected change metadata, and Linear e
     await h.assertSafe([SECRET, sensitive], [JSON.stringify(s.events)]);
   }
 });
+
+test("one Slack interactivity URL acknowledges five signed callback types and projects only joined identifiers across replicas", {
+  timeout: 25000,
+}, async (t) => {
+  const { h, other } = await fixture(t);
+  const id = "slack-interactivity";
+  const template = templates.find((row) => row.id === id);
+  assert.ok(template?.definition.webhook);
+  await h.create(
+    h.definition(id, {
+      ...template.definition,
+      audience: [h.siteId],
+      secrets: { signingSecret: SECRET },
+    }),
+  );
+  const received = await stream(t, h, other.origin, id);
+  const hidden = "private-synthetic-response-and-view-state";
+  const post = (type: string, extra: Record<string, unknown>, valid = true) => {
+    const body = Buffer.from(
+      new URLSearchParams({
+        payload: JSON.stringify({
+          type,
+          team: { id: "T2" },
+          user: { id: "U2" },
+          api_app_id: "A2",
+          trigger_id: hidden,
+          response_url: hidden,
+          ...extra,
+        }),
+      }).toString(),
+    );
+    return h.request("/v1/events/ingest/" + id, {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        ...signed("slack", valid ? body : Buffer.from("modified")),
+      },
+      body: new Uint8Array(body),
+    });
+  };
+  assert.equal((await post("block_suggestion", {})).status, 400);
+  assert.equal((await post("shortcut", { callback_id: "refresh" }, false)).status, 401);
+  const samples: [string, Record<string, unknown>, Record<string, unknown>][] = [
+    [
+      "block_actions",
+      {
+        actions: [{ action_id: "refresh", block_id: "summary", value: hidden }],
+        container: { message_ts: "25.03" },
+      },
+      { actionId: "refresh", blockId: "summary", containerMessageTs: "25.03" },
+    ],
+    ["shortcut", { callback_id: "new_report" }, { shortcutId: "new_report" }],
+    [
+      "message_action",
+      {
+        callback_id: "tag_report",
+        channel: { id: "C9" },
+        message_ts: "24.01",
+        message: { text: hidden },
+      },
+      { shortcutId: "tag_report", channelId: "C9", messageTs: "24.01" },
+    ],
+    [
+      "view_submission",
+      {
+        view: {
+          id: "V2",
+          callback_id: "filter",
+          state: { values: { secret: hidden } },
+          private_metadata: hidden,
+        },
+      },
+      { viewId: "V2", viewCallbackId: "filter" },
+    ],
+    [
+      "view_closed",
+      { view: { id: "V3", callback_id: "dismiss", private_metadata: hidden }, is_cleared: false },
+      { viewId: "V3", viewCallbackId: "dismiss", cleared: false },
+    ],
+  ];
+  for (const [index, [type, extra, expected]] of samples.entries()) {
+    const result = await post(type, extra);
+    assert.equal(result.status, 200, await result.clone().text());
+    assert.equal(await result.text(), "");
+    await until(() => received.events.length === index + 1, type);
+    const event = received.events[index]!;
+    assert.equal(event.type, type);
+    assert.equal(event.account, "T2");
+    assert.deepEqual(event.payload, {
+      interactionType: type,
+      userId: "U2",
+      workspaceId: "T2",
+      appId: "A2",
+      ...expected,
+    });
+  }
+  await h.assertSafe([SECRET, hidden], [JSON.stringify(received.events)]);
+});

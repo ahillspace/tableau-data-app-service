@@ -104,6 +104,10 @@ The same commands work before the operator creates a connection definition.
 | DocuSign | [Account and envelope reporting](docusign.md) |
 | PandaDoc | [Documents, status and audit timelines](pandadoc.md) |
 | Okta | [Directory, group membership and sign-in analytics](okta.md) |
+| CKAN | [Open data discovery and DataStore queries](ckan.md) |
+| Socrata | [Dataset metadata, filters and aggregates](socrata.md) |
+| YouTube | [Channel discovery and daily analytics](youtube.md) |
+| LinkedIn Marketing | [Account, campaign and creative reporting](linkedin-marketing.md) |
 | Fivetran | [Connection metadata, schemas and sync history](fivetran.md) |
 | dbt Cloud | [Runs, artifacts, models and lineage](dbt-cloud.md) |
 | Box | [Files, folders, comments and metadata templates](box.md) |

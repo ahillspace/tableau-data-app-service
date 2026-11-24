@@ -9,7 +9,8 @@ The schema validates data at definition creation and redefinition; it never eval
 ```ts
 type Selector = string[]; // own JSON object properties only, no expressions
 type Scalar = string | number | boolean | null;
-type Predicate = { path: Selector; equals: Scalar } | { path: Selector; exists: boolean };
+type Predicate = { path: Selector; equals: Scalar } | { path: Selector; exists: boolean }
+  | { path: Selector; oneOf: string[] };
 type ResponseRules = {
   successStatuses: number[];
   success?: Predicate[]; // all must pass

@@ -1,0 +1,89 @@
+{
+  "id": "slack-interactivity",
+  "name": "Slack interactive callbacks",
+  "description": "Receive selected callback and action identifiers for signed buttons, shortcuts, and modal submissions or closures at one Slack Request URL.",
+  "definition": {
+    "displayName": "Slack interactive callbacks",
+    "ownership": "shared",
+    "apiHosts": ["https://slack.com/api"],
+    "authentication": {
+      "method": "none"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false,
+    "webhook": {
+      "verification": {
+        "kind": "hmac",
+        "algorithm": "sha256",
+        "header": "x-slack-signature",
+        "prefix": "v0=",
+        "encoding": "hex",
+        "timestamp": {
+          "header": "x-slack-request-timestamp",
+          "toleranceSeconds": 300
+        },
+        "parts": [
+          {
+            "literal": "v0:"
+          },
+          {
+            "timestamp": true
+          },
+          {
+            "literal": ":"
+          },
+          {
+            "rawBody": true
+          }
+        ],
+        "form": {
+          "jsonParameter": "payload",
+          "when": {
+            "path": ["type"],
+            "oneOf": [
+              "block_actions",
+              "shortcut",
+              "message_action",
+              "view_submission",
+              "view_closed"
+            ]
+          },
+          "fields": {
+            "interactionType": ["type"],
+            "userId": ["user", "id"],
+            "workspaceId": ["team", "id"],
+            "enterpriseId": ["enterprise", "id"],
+            "appId": ["api_app_id"],
+            "channelId": ["channel", "id"],
+            "actionId": ["actions", "0", "action_id"],
+            "blockId": ["actions", "0", "block_id"],
+            "shortcutId": ["callback_id"],
+            "viewId": ["view", "id"],
+            "viewCallbackId": ["view", "callback_id"],
+            "messageTs": ["message_ts"],
+            "containerMessageTs": ["container", "message_ts"],
+            "cleared": ["is_cleared"]
+          }
+        }
+      },
+      "event": {
+        "type": {
+          "json": ["interactionType"]
+        },
+        "account": [
+          {
+            "json": ["workspaceId"]
+          },
+          {
+            "json": ["enterpriseId"]
+          }
+        ]
+      }
+    }
+  }
+}

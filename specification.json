@@ -576,6 +576,34 @@
       "description": "Identity directory, group membership, system logs and sign-in reporting."
     },
     {
+      "id": "ckan",
+      "title": "CKAN",
+      "path": "docs/ckan.md",
+      "kind": "Guide",
+      "description": "Open data discovery, resource metadata and read-only DataStore queries."
+    },
+    {
+      "id": "socrata",
+      "title": "Socrata",
+      "path": "docs/socrata.md",
+      "kind": "Guide",
+      "description": "Fixed-dataset metadata, typed filters and aggregate queries."
+    },
+    {
+      "id": "youtube",
+      "title": "YouTube",
+      "path": "docs/youtube.md",
+      "kind": "Guide",
+      "description": "Channel discovery and daily channel or content-owner analytics."
+    },
+    {
+      "id": "linkedin-marketing",
+      "title": "LinkedIn Marketing",
+      "path": "docs/linkedin-marketing.md",
+      "kind": "Guide",
+      "description": "Bounded account, campaign and creative performance reports."
+    },
+    {
       "id": "routing",
       "title": "Routing",
       "path": "docs/routing.md",

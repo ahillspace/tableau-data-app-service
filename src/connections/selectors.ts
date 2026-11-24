@@ -9,6 +9,7 @@ export function select(value: unknown, path: Selector): unknown {
 }
 export function matches(value: unknown, predicate: Predicate): boolean {
   const found = select(value, predicate.path);
+  if ("oneOf" in predicate) return typeof found === "string" && predicate.oneOf.includes(found);
   return "equals" in predicate
     ? found === predicate.equals
     : (found !== undefined) === predicate.exists;

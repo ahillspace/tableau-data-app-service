@@ -1,0 +1,21 @@
+{
+  "id": "socrata",
+  "name": "SOCRATA public data",
+  "description": "Read-only public dataset reporting on one operator-bound catalog.",
+  "definition": {
+    "displayName": "socrata public catalog",
+    "ownership": "shared",
+    "apiHosts": ["https://soda.demo.socrata.com"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "header",
+      "name": "X-App-Token"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}
