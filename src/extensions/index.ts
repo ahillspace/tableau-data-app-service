@@ -33,6 +33,7 @@ import { intercomProvider } from "./intercom/operations.ts";
 import { jiraProvider } from "./jira/operations.ts";
 import { linearProvider } from "./linear/operations.ts";
 import { lookerProvider } from "./looker/operations.ts";
+import { mailchimpProvider } from "./mailchimp/operations.ts";
 import { metabaseProvider } from "./metabase/operations.ts";
 import { microsoftgraphProvider } from "./microsoft-graph/operations.ts";
 import { mixpanelProvider } from "./mixpanel/operations.ts";
@@ -46,6 +47,8 @@ import { pineconeProvider } from "./pinecone/operations.ts";
 import { postgrestProvider } from "./postgrest/operations.ts";
 import { powerbiProvider } from "./powerbi/operations.ts";
 import { qdrantProvider } from "./qdrant/operations.ts";
+import { quickBooksOnlineProvider } from "./quickbooks-online/operations.ts";
+import { redashProvider } from "./redash/operations.ts";
 import { salesforceProvider } from "./salesforce/operations.ts";
 import { segmentProvider } from "./segment/operations.ts";
 import { sendgridProvider } from "./sendgrid/operations.ts";
@@ -67,6 +70,9 @@ import { zendeskProvider } from "./zendesk/operations.ts";
 export function installedExtensions(): Extensions {
   return new Extensions({
     providerPackages: [
+      quickBooksOnlineProvider,
+      mailchimpProvider,
+      redashProvider,
       metabaseProvider,
       fastlyProvider,
       cloudflareProvider,

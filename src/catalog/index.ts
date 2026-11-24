@@ -62,6 +62,7 @@ import linearEvents from "./templates/linear-events.json" with { type: "json" };
 import linearOauth from "./templates/linear-oauth.json" with { type: "json" };
 import looker from "./templates/looker.json" with { type: "json" };
 import lookerOauth from "./templates/looker-oauth.json" with { type: "json" };
+import mailchimp from "./templates/mailchimp.json" with { type: "json" };
 import metabaseApiKey from "./templates/metabase-api-key.json" with { type: "json" };
 import microsoftGraph from "./templates/microsoft-graph.json" with { type: "json" };
 import mixpanelServiceAccount from "./templates/mixpanel-service-account.json" with {
@@ -85,6 +86,12 @@ import pineconeIndex from "./templates/pinecone-index.json" with { type: "json" 
 import postgrestJwt from "./templates/postgrest-jwt.json" with { type: "json" };
 import powerbi from "./templates/powerbi.json" with { type: "json" };
 import qdrant from "./templates/qdrant.json" with { type: "json" };
+import quickbooksOnline from "./templates/quickbooks-online.json" with { type: "json" };
+import quickbooksOnlineSandbox from "./templates/quickbooks-online-sandbox.json" with {
+  type: "json",
+};
+import redashQueryKey from "./templates/redash-query-key.json" with { type: "json" };
+import redashUserKey from "./templates/redash-user-key.json" with { type: "json" };
 import salesforce from "./templates/salesforce.json" with { type: "json" };
 import segment from "./templates/segment.json" with { type: "json" };
 import segmentEu from "./templates/segment-eu.json" with { type: "json" };
@@ -268,6 +275,11 @@ export const templates = loadCatalog([
   cloudflare,
   fastly,
   metabaseApiKey,
+  redashQueryKey,
+  redashUserKey,
+  mailchimp,
+  quickbooksOnline,
+  quickbooksOnlineSandbox,
   googleServiceAccount,
   apiKey,
   oauth2,

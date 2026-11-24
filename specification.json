@@ -513,6 +513,27 @@
       "description": "Collections, dashboards, saved questions and authorized query results."
     },
     {
+      "id": "redash",
+      "title": "Redash",
+      "path": "docs/redash.md",
+      "kind": "Guide",
+      "description": "Saved query metadata, cached results and dashboards."
+    },
+    {
+      "id": "mailchimp",
+      "title": "Mailchimp",
+      "path": "docs/mailchimp.md",
+      "kind": "Guide",
+      "description": "Audience, campaign and aggregate delivery reporting."
+    },
+    {
+      "id": "quickbooks-online",
+      "title": "QuickBooks Online",
+      "path": "docs/quickbooks-online.md",
+      "kind": "Guide",
+      "description": "Realm-bound accounting reports and financial document metadata."
+    },
+    {
       "id": "routing",
       "title": "Routing",
       "path": "docs/routing.md",

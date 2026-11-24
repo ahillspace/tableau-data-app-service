@@ -1,0 +1,16 @@
+{
+  "id": "mailchimp",
+  "name": "Mailchimp Marketing API-key reporting",
+  "description": "An own-account Mailchimp Marketing API key sealed as a Basic password. Replace mailchimp.invalid with the exact verified data-center API host before saving.",
+  "definition": {
+    "displayName": "Mailchimp Marketing",
+    "ownership": "personal",
+    "apiHosts": ["https://mailchimp.invalid/3.0"],
+    "authentication": { "method": "static" },
+    "credentialPlacement": { "kind": "basic" },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

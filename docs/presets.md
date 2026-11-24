@@ -94,6 +94,9 @@ The same commands work before the operator creates a connection definition.
 | Cloudflare | [Zone discovery and HTTP traffic analytics](cloudflare.md) |
 | Fastly | [Services, historical traffic and real-time statistics](fastly.md) |
 | Metabase | [Collections, dashboards and saved-question results](metabase.md) |
+| Redash | [Saved query metadata, cached results and dashboards](redash.md) |
+| Mailchimp | [Audience, campaign and delivery reports](mailchimp.md) |
+| QuickBooks Online | [Accounting reports and financial documents](quickbooks-online.md) |
 | Fivetran | [Connection metadata, schemas and sync history](fivetran.md) |
 | dbt Cloud | [Runs, artifacts, models and lineage](dbt-cloud.md) |
 | Box | [Files, folders, comments and metadata templates](box.md) |

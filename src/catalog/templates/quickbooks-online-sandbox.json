@@ -1,0 +1,58 @@
+{
+  "id": "quickbooks-online-sandbox",
+  "name": "QuickBooks Online sandbox OAuth",
+  "description": "Accounting OAuth for one authorized company; bind the exact realm ID and environment in operation options. The accounting scope is broad even though named operations are read-only.",
+  "definition": {
+    "displayName": "QuickBooks Online sandbox OAuth",
+    "ownership": "personal",
+    "apiHosts": ["https://sandbox-quickbooks.api.intuit.com"],
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "authentication": {
+      "method": "authorization_code",
+      "authorizationEndpoint": "https://appcenter.intuit.com/connect/oauth2",
+      "tokenEndpoint": "https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer",
+      "clientAuthentication": {
+        "method": "client_secret_basic",
+        "clientId": "YOUR_CLIENT_ID"
+      },
+      "pkce": "none",
+      "scopeParameter": {
+        "name": "scope",
+        "separator": " "
+      },
+      "response": {
+        "format": "json",
+        "rules": {
+          "successStatuses": [200],
+          "success": [
+            {
+              "path": ["refresh_token"],
+              "exists": true
+            },
+            {
+              "path": ["expires_in"],
+              "exists": true
+            }
+          ],
+          "rejectedGrant": [
+            {
+              "path": ["error"],
+              "equals": "invalid_grant"
+            }
+          ]
+        },
+        "mapping": {
+          "accessToken": ["access_token"],
+          "refreshToken": ["refresh_token"],
+          "expiresIn": ["expires_in"]
+        }
+      }
+    },
+    "scopes": ["com.intuit.quickbooks.accounting"],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

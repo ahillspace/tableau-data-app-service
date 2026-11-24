@@ -1,0 +1,22 @@
+{
+  "id": "redash-query-key",
+  "name": "Redash query API key",
+  "description": "Query-scoped API key for one saved query and cached results; preferred least authority. Replace tenant.invalid with one exact trusted /api base; sends Authorization: Key <token>, never a credential query parameter.",
+  "definition": {
+    "displayName": "Redash query API key",
+    "ownership": "personal",
+    "apiHosts": ["https://tenant.invalid/api"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "header",
+      "name": "Authorization",
+      "prefix": "Key "
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

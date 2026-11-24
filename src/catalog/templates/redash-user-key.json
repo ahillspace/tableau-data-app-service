@@ -1,0 +1,22 @@
+{
+  "id": "redash-user-key",
+  "name": "Redash user API key",
+  "description": "Explicit user API key for permitted query/dashboard inventory and known result reads; inherits the user permissions. Replace tenant.invalid with one exact trusted /api base; sends Authorization: Key <token>, never a credential query parameter.",
+  "definition": {
+    "displayName": "Redash user API key",
+    "ownership": "personal",
+    "apiHosts": ["https://tenant.invalid/api"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "header",
+      "name": "Authorization",
+      "prefix": "Key "
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

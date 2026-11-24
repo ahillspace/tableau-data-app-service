@@ -79,6 +79,9 @@ These documents specify the current service contract.
 | [Cloudflare](cloudflare.md) | Zone discovery and fixed-zone hourly HTTP analytics. |
 | [Fastly](fastly.md) | Service inventory, historical traffic and real-time statistics. |
 | [Metabase](metabase.md) | Collections, dashboards, saved questions and authorized query results. |
+| [Redash](redash.md) | Saved query metadata, cached results and dashboards. |
+| [Mailchimp](mailchimp.md) | Audience, campaign and aggregate delivery reporting. |
+| [QuickBooks Online](quickbooks-online.md) | Realm-bound accounting reports and financial document metadata. |
 | [Operator console](console.md) | Optional two-tab UI, shared operator transport and failure states. |
 | [Metrics](metrics.md) | Minute counts, merged histograms, freshness, boundedness and loss semantics. |
 | [Routing](routing.md) | Native request forwarding, streaming and destination checks. |
