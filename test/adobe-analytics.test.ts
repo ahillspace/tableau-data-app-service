@@ -154,9 +154,8 @@ test("Adobe preset validates separate OAuth client identifier placement", () => 
   placeCredential(
     request,
     t.definition.credentialPlacement,
-    { accessToken: "synthetic-token" } as any,
-    undefined,
-    "synthetic-client",
+    { accessToken: "synthetic-token" },
+    { clientId: "synthetic-client" },
   );
   assert.deepEqual(request.headers, [
     ["authorization", "Bearer synthetic-token"],

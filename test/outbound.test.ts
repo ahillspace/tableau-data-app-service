@@ -47,6 +47,22 @@ describe("outbound HTTPS", () => {
   });
   after(() => server.close());
 
+  test("an adapter can discard a successful TLS response body after rejecting its report metadata", async () => {
+    const outbound = new Outbound({ ...timeouts, extraCa: [testCa()], resolver: loopback });
+    try {
+      const response = await outbound.request(new URL(server.origin + "/discard"), {
+        method: "GET",
+        headers: [],
+        privateHosts: true,
+      });
+      const closed = new Promise<void>((resolve) => response.body.once("close", resolve));
+      response.body.destroy();
+      await closed;
+    } finally {
+      await outbound.close();
+    }
+  });
+
   test("classifies addresses", () => {
     assert.equal(classifyAddress("8.8.8.8"), "allowed");
     assert.equal(classifyAddress("127.0.0.1"), "private");

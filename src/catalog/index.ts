@@ -54,6 +54,7 @@ import dbtCloud from "./templates/dbt-cloud.json" with { type: "json" };
 import dbtCloudDiscovery from "./templates/dbt-cloud-discovery.json" with { type: "json" };
 import deeplFree from "./templates/deepl-free.json" with { type: "json" };
 import deeplPro from "./templates/deepl-pro.json" with { type: "json" };
+import dockerHub from "./templates/docker-hub.json" with { type: "json" };
 import docusignDemo from "./templates/docusign-demo.json" with { type: "json" };
 import docusignProduction from "./templates/docusign-production.json" with { type: "json" };
 import dremioAccessToken from "./templates/dremio-access-token.json" with { type: "json" };
@@ -105,6 +106,7 @@ import jiraCloud from "./templates/jira-cloud.json" with { type: "json" };
 import jiraCloudOauth from "./templates/jira-cloud-oauth.json" with { type: "json" };
 import jiraSoftwareOauth from "./templates/jira-software-oauth.json" with { type: "json" };
 import klaviyo from "./templates/klaviyo.json" with { type: "json" };
+import kubernetes from "./templates/kubernetes.json" with { type: "json" };
 import linearApiKey from "./templates/linear-api-key.json" with { type: "json" };
 import linearEvents from "./templates/linear-events.json" with { type: "json" };
 import linearOauth from "./templates/linear-oauth.json" with { type: "json" };
@@ -118,6 +120,7 @@ import lookerOauth from "./templates/looker-oauth.json" with { type: "json" };
 import mailchimp from "./templates/mailchimp.json" with { type: "json" };
 import marketo from "./templates/marketo.json" with { type: "json" };
 import metaMarketing from "./templates/meta-marketing.json" with { type: "json" };
+import metaMarketingProof from "./templates/meta-marketing-proof.json" with { type: "json" };
 import metabaseApiKey from "./templates/metabase-api-key.json" with { type: "json" };
 import microsoftEntraReporting from "./templates/microsoft-entra-reporting.json" with {
   type: "json",
@@ -181,6 +184,7 @@ import sanityPublishedReadToken from "./templates/sanity-published-read-token.js
   type: "json",
 };
 import sapS4Hana from "./templates/sap-s4hana.json" with { type: "json" };
+import secEdgar from "./templates/sec-edgar.json" with { type: "json" };
 import segment from "./templates/segment.json" with { type: "json" };
 import segmentEu from "./templates/segment-eu.json" with { type: "json" };
 import sendgridApiKey from "./templates/sendgrid-api-key.json" with { type: "json" };
@@ -226,6 +230,7 @@ import trello from "./templates/trello.json" with { type: "json" };
 import trinoBasic from "./templates/trino-basic.json" with { type: "json" };
 import trinoBearer from "./templates/trino-bearer.json" with { type: "json" };
 import twilioMessagingBasic from "./templates/twilio-messaging-basic.json" with { type: "json" };
+import usaspending from "./templates/usaspending.json" with { type: "json" };
 import usgs from "./templates/usgs.json" with { type: "json" };
 import webexOauth from "./templates/webex-oauth.json" with { type: "json" };
 import worldbank from "./templates/worldbank.json" with { type: "json" };
@@ -476,6 +481,11 @@ export const templates = loadCatalog([
   pinterestAdsToken,
   adobeAnalytics,
   marketo,
+  metaMarketingProof,
+  dockerHub,
+  kubernetes,
+  secEdgar,
+  usaspending,
   googleServiceAccount,
   apiKey,
   oauth2,

@@ -47,6 +47,7 @@ type Method = "authorization_code" | "client_credentials" | "jwt_bearer"
   | "signed_jwt_exchange" | "signed_jwt_direct" | "tableau_pat" | "static" | "none";
 type Placement = { kind: "bearer" }
   | { kind: "bearer-client-id"; name: string }
+  | { kind: "meta-app-secret-proof" }
   | { kind: "webhook-url" }
   | { kind: "aws-sigv4"; service: "athena" | "ce" | "dynamodb" | "logs"; region: string }
   | { kind: "basic-api-key" }

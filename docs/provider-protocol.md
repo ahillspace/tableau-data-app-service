@@ -92,6 +92,10 @@ A provider 401 discards only the session used on that request, preserving the or
 Sign-in rejection with Tableau code 401001 requires the connection owner to replace or correct their setup.
 Explicit disconnect drops local access and attempts to sign out the last cached session.
 See [Tableau reporting](tableau.md) for sites, permissions and upstream expiry.
+For a static Meta connection with `meta-app-secret-proof` placement, the definition holds the application secret and the connection holds the owner's access token.
+Checkout derives the Graph proof from the two current values under the connection lock.
+The service replaces bearer authorization and any conflicting proof, proof timestamp or access token query parameter on the versioned Graph destination.
+See [Meta Marketing](meta-marketing.md) for setup and token rotation.
 With `bearer-client-id` placement, the service replaces the Authorization header with the issued bearer and sets one named header from the same OAuth application’s configured client ID.
 This placement requires a single concrete API base and a client identifier suitable for a header.
 The definition owns the client ID and the application secret remains confined to token acquisition.

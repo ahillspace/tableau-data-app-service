@@ -33,6 +33,7 @@ import { databricksProvider } from "./databricks/operations.ts";
 import { datadogProvider } from "./datadog/operations.ts";
 import { dbtcloudProvider } from "./dbt-cloud/operations.ts";
 import { deeplProvider } from "./deepl/operations.ts";
+import { dockerHubProvider } from "./docker-hub/operations.ts";
 import { docusignProvider } from "./docusign/operations.ts";
 import { dremioProvider } from "./dremio/operations.ts";
 import { dropboxProvider } from "./dropbox/operations.ts";
@@ -58,6 +59,7 @@ import { huggingfacehubProvider } from "./huggingface-hub/operations.ts";
 import { intercomProvider } from "./intercom/operations.ts";
 import { jiraProvider } from "./jira/operations.ts";
 import { klaviyoProvider } from "./klaviyo/operations.ts";
+import { kubernetesProvider } from "./kubernetes/operations.ts";
 import { linearProvider } from "./linear/operations.ts";
 import { linkedinMarketingProvider } from "./linkedin-marketing/operations.ts";
 import { lokiProvider } from "./loki/operations.ts";
@@ -99,6 +101,7 @@ import { salesforceProvider } from "./salesforce/operations.ts";
 import { sanityProvider } from "./sanity/operations.ts";
 import { saps4hanaProvider } from "./sap-s4hana/operations.ts";
 import { searchConsoleProvider } from "./search-console/operations.ts";
+import { secedgarProvider } from "./sec-edgar/operations.ts";
 import { segmentProvider } from "./segment/operations.ts";
 import { sendgridProvider } from "./sendgrid/operations.ts";
 import { sentryProvider } from "./sentry/operations.ts";
@@ -116,6 +119,7 @@ import { treasuryProvider } from "./treasury/operations.ts";
 import { trelloProvider } from "./trello/operations.ts";
 import { trinoProvider } from "./trino/operations.ts";
 import { twilioProvider } from "./twilio/operations.ts";
+import { usaspendingProvider } from "./usaspending/operations.ts";
 import { usgsProvider } from "./usgs/operations.ts";
 import { webexProvider } from "./webex/operations.ts";
 import { worldbankProvider } from "./worldbank/operations.ts";
@@ -128,6 +132,10 @@ import { zoomProvider } from "./zoom/operations.ts";
 export function installedExtensions(): Extensions {
   return new Extensions({
     providerPackages: [
+      usaspendingProvider,
+      secedgarProvider,
+      kubernetesProvider,
+      dockerHubProvider,
       marketoProvider,
       adobeAnalyticsProvider,
       pinterestadsProvider,

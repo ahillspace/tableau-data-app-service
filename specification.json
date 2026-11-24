@@ -954,6 +954,34 @@
       "description": "Page through activity feeds and read program metadata at a configured instance."
     },
     {
+      "id": "docker-hub",
+      "title": "Docker Hub",
+      "path": "docs/docker-hub.md",
+      "kind": "Guide",
+      "description": "Read public repository and image tag metadata, including platform digests."
+    },
+    {
+      "id": "kubernetes",
+      "title": "Kubernetes",
+      "path": "docs/kubernetes.md",
+      "kind": "Guide",
+      "description": "Read namespace-scoped workload inventory, replica status and resource quantities."
+    },
+    {
+      "id": "sec-edgar",
+      "title": "SEC EDGAR",
+      "path": "docs/sec-edgar.md",
+      "kind": "Guide",
+      "description": "Read public filings and XBRL facts with unit, fiscal-period and accession context."
+    },
+    {
+      "id": "usaspending",
+      "title": "USAspending",
+      "path": "docs/usaspending.md",
+      "kind": "Guide",
+      "description": "Find federal awards, spending over time and agency financial data."
+    },
+    {
       "id": "routing",
       "title": "Routing",
       "path": "docs/routing.md",

@@ -285,6 +285,9 @@ export class Outbound {
         if (value === undefined) continue;
         for (const v of Array.isArray(value) ? value : [value]) pairs.push([name, v]);
       }
+      // Undici emits an abort error when a consumer intentionally discards an unread response.
+      // Async iterators and pipelines still receive stream errors while consuming the body.
+      result.body.once("error", () => {});
       return { status: result.statusCode, headers: pairs, body: result.body };
     } catch (error) {
       if (stall) clearInterval(stall);

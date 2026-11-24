@@ -2,6 +2,7 @@ import { z } from "zod";
 import { ServiceError } from "../../platform/errors.ts";
 import { readProviderJson } from "../http-json.ts";
 import { defineOperation, type ProviderContext, type ProviderPackage } from "../provider.ts";
+import { jiraServiceManagementOperations } from "./jsm.ts";
 import { jiraResourceOperations } from "./resources.ts";
 
 const host = "https://api.atlassian.com";
@@ -107,6 +108,7 @@ export const jiraProvider: ProviderPackage = {
   apiMajor: 1,
   operations: [
     ...jiraResourceOperations,
+    ...jiraServiceManagementOperations,
     defineOperation({
       name: "jira.sites.list",
       contractMajor: 1,

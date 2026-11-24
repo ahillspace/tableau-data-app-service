@@ -1,0 +1,20 @@
+{
+  "id": "meta-marketing-proof",
+  "name": "Meta Marketing with app secret proof",
+  "description": "Read ads reports with an access token and an HMAC derived from a separately sealed Meta app secret.",
+  "definition": {
+    "displayName": "Meta Marketing with app secret proof",
+    "ownership": "shared",
+    "apiHosts": ["https://graph.facebook.com/v27.0"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "meta-app-secret-proof"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

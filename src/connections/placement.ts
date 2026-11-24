@@ -42,8 +42,15 @@ export function placeCredential(
   request: OutgoingRequest,
   placement: Placement,
   credential: StoredCredential,
-  apiBase?: string,
-  clientId?: string,
+  {
+    apiBase,
+    clientId,
+    appSecretProof,
+  }: {
+    apiBase?: string | undefined;
+    clientId?: string | undefined;
+    appSecretProof?: string | undefined;
+  } = {},
 ): void {
   const token =
     credential.accessToken ?? (credential.input?.kind === "token" ? credential.input.value : "");
@@ -98,18 +105,28 @@ export function placeCredential(
     case "header":
       setHeader(request, placement.name, `${placement.prefix ?? ""}${token}`);
       return;
-    case "query": {
-      const at = request.target.indexOf("?");
-      const path = at === -1 ? request.target : request.target.slice(0, at);
-      const query = at === -1 ? "" : request.target.slice(at + 1);
-      const kept = query
-        .split("&")
-        .filter((pair) => pair !== "" && decodeName(pair.split("=")[0] ?? "") !== placement.name);
-      kept.push(`${encodeURIComponent(placement.name)}=${encodeURIComponent(token)}`);
-      request.target = `${path}?${kept.join("&")}`;
+    case "meta-app-secret-proof":
+      if (!appSecretProof || credential.input?.kind !== "token")
+        throw invalid([{ path: "credential", rule: "meta-proof-required" }]);
+      setHeader(request, "authorization", `Bearer ${token}`);
+      placeQuery(request, "appsecret_proof", appSecretProof, ["access_token", "appsecret_time"]);
       return;
-    }
+    case "query":
+      placeQuery(request, placement.name, token);
+      return;
   }
+}
+
+function placeQuery(request: OutgoingRequest, name: string, value: string, remove: string[] = []) {
+  const at = request.target.indexOf("?");
+  const path = at === -1 ? request.target : request.target.slice(0, at);
+  const query = at === -1 ? "" : request.target.slice(at + 1);
+  const names = new Set([name, ...remove]);
+  const kept = query
+    .split("&")
+    .filter((pair) => pair !== "" && !names.has(decodeName(pair.split("=")[0] ?? "")));
+  kept.push(`${encodeURIComponent(name)}=${encodeURIComponent(value)}`);
+  request.target = `${path}?${kept.join("&")}`;
 }
 
 function setHeader(request: OutgoingRequest, name: string, value: string): void {

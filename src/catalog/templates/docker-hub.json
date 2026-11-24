@@ -1,0 +1,20 @@
+{
+  "id": "docker-hub",
+  "name": "Docker Hub public metadata",
+  "description": "Anonymous Docker Hub repository and tag/image-platform reporting; no registry credentials, image pulls or private access.",
+  "definition": {
+    "displayName": "Docker Hub public metadata",
+    "ownership": "shared",
+    "apiHosts": ["https://hub.docker.com"],
+    "authentication": {
+      "method": "none"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

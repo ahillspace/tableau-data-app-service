@@ -47,6 +47,7 @@ export const placementKinds = [
   "header-pair",
   "aws-sigv4",
   "webhook-url",
+  "meta-app-secret-proof",
 ] as const satisfies readonly Placement["kind"][];
 
 export type OperationRequirements = {

@@ -9,7 +9,6 @@ import { signAwsRequest } from "./aws-signing.ts";
 import type { Account } from "./extensions.ts";
 import { placeCredential } from "./placement.ts";
 import type {
-  Authentication,
   ConnectionDefinition,
   CredentialLease,
   Definition,
@@ -17,7 +16,11 @@ import type {
   StoredCredential,
 } from "./types.ts";
 
-export function requiredApplicationSecret(authentication: Authentication): SecretField | undefined {
+export function requiredApplicationSecret(
+  definition: Pick<Definition, "credentialPlacement" | "authentication">,
+): SecretField | undefined {
+  if (definition.credentialPlacement.kind === "meta-app-secret-proof") return "clientSecret";
+  const { authentication } = definition;
   if (!("clientAuthentication" in authentication)) return undefined;
   switch (authentication.clientAuthentication.method) {
     case "client_secret_basic":
@@ -85,6 +88,7 @@ export function leaseFor(
   connectionId: string | null,
   credential: StoredCredential | null,
   now: () => Date = () => new Date(),
+  appSecretProof?: string,
 ): CredentialLease {
   const placement = definition.credentialPlacement;
   const input = credential?.input;
@@ -99,15 +103,14 @@ export function leaseFor(
       : {}),
     apply(request) {
       if (credential)
-        placeCredential(
-          request,
-          definition.credentialPlacement,
-          credential,
-          definition.apiHosts[0],
-          "clientAuthentication" in definition.authentication
-            ? definition.authentication.clientAuthentication.clientId
-            : undefined,
-        );
+        placeCredential(request, definition.credentialPlacement, credential, {
+          apiBase: definition.apiHosts[0],
+          clientId:
+            "clientAuthentication" in definition.authentication
+              ? definition.authentication.clientAuthentication.clientId
+              : undefined,
+          appSecretProof,
+        });
     },
   };
 }

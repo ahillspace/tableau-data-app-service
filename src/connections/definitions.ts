@@ -214,7 +214,7 @@ export class DefinitionStore {
     const missing: string[] = [],
       actions: DefinitionView["setup"]["actions"] = [];
     const a = d.authentication;
-    const required = requiredApplicationSecret(a);
+    const required = requiredApplicationSecret(d);
     if (required && !secrets[required].set) missing.push(`secrets.${required}`);
     if (
       d.ownership === "shared" &&
@@ -280,13 +280,7 @@ export class DefinitionStore {
       const value = parsed.data[field];
       if (value === undefined) continue;
       if (value !== null) {
-        if (
-          field === "clientSecret" &&
-          (!("clientAuthentication" in auth) ||
-            !["client_secret_basic", "client_secret_post"].includes(
-              auth.clientAuthentication.method,
-            ))
-        )
+        if (field === "clientSecret" && requiredApplicationSecret(d) !== "clientSecret")
           throw invalid([{ path: `secrets.${field}`, rule: "not-used-by-method" }]);
         if (field === "signingPrivateKey") {
           if (
@@ -391,7 +385,7 @@ export class DefinitionStore {
   }
   async #initializeMachine(tx: Tx, d: ConnectionDefinition): Promise<string | undefined> {
     if (d.authentication.method !== "client_credentials") return;
-    const required = requiredApplicationSecret(d.authentication);
+    const required = requiredApplicationSecret(d);
     if (required && !(await readDefinitionSecret(tx, this.#sealer, d.id, required))) return;
     return replaceConnection(tx, this.#sealer, {
       definition: d,
@@ -436,9 +430,7 @@ export class DefinitionStore {
         throw new ServiceError(403, "operator-required", "Operator access is required");
       const connectionId = await this.#initializeMachine(tx, d);
       if (!connectionId)
-        throw invalid([
-          { path: `secrets.${requiredApplicationSecret(d.authentication)}`, rule: "required" },
-        ]);
+        throw invalid([{ path: `secrets.${requiredApplicationSecret(d)}`, rule: "required" }]);
       await writeAudit(tx, { actor: actorOf(principal), action: "connection.connect", target: id });
       return { kind: "connected", definitionId: id, connectionId };
     });

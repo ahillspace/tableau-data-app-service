@@ -2,7 +2,7 @@
 
 The `jira-cloud` template connects an Atlassian account with a scoped API token.
 Use `jira-cloud-oauth` to let each viewer authorize an Atlassian integration in their browser.
-The `jira` provider package adds 24 named operations for project discovery, JQL search, issue changes, comments, worklogs and Jira Software reporting.
+The `jira` provider package adds 30 named operations for project discovery, JQL search, issue changes, comments, worklogs, Jira Software and Service Management reporting.
 Each invocation makes one upstream request and returns one response page or object.
 Native routing remains available for other Jira endpoints and payload shapes.
 
@@ -312,3 +312,42 @@ See the [documented retry policy](https://developer.atlassian.com/cloud/jira/pla
 
 `test/jira-admin-events.test.ts` verifies the official vector, exact bytes, site binding, digest identity, safe payload projection and missing/wrong/duplicate signature failure using synthetic data.
 No Jira admin webhook or production subscription was registered or invoked.
+
+## Jira Service Management Cloud reporting
+
+Six `jira.jsm.*` reads extend the same `jiraProvider` export with a distinct `/rest/servicedeskapi` product API under the existing exact Cloud gateway.
+Use `cloudId` from accessible-resource discovery and a granted Jira Service Management site, not a Jira Software board ID or an unrelated site identifier.
+The route is `https://api.atlassian.com/ex/jira/{cloudId}/rest/servicedeskapi/...`.
+Existing platform and Software operation routes and requirements are unchanged.
+Configure a compatible existing OAuth definition with classic `read:servicedesk-request` for service desks, request types and customer requests, plus `read:jira-work` for queues, queue issues and SLAs, and `offline_access` if refresh is desired.
+These are separately documented product permissions; ordinary Software/platform consent does not imply customer request access or an agent license.
+The default Jira OAuth preset does not silently gain additional JSM scopes; configure explicit consent before attaching these reads.
+Existing static scoped-token Basic definitions can also route the gateway where the token's JSM scopes and account permissions allow it.
+No anonymous, customer impersonation or organization-wide admin grant is inferred.
+
+- `jira.jsm.desks.list`: discover service desks visible to the authenticated account; bind `cloudId`.
+- `jira.jsm.request-types.list`: list request type IDs, names and restriction metadata in operator-bound `serviceDeskId`; optionally search by name/description without expanding form fields.
+- `jira.jsm.requests.list`: list customer request identities, created date and current status in operator-bound `serviceDeskId`; default ownership is the caller's owned requests, with explicit participated/all-organizations choices and an open/closed status filter.
+- `jira.jsm.requests.slas`: list SLA metrics/cycles for one operator-bound `issueIdOrKey`; callers cannot replace that request identity.
+- `jira.jsm.queues.list`: list agent queues in operator-bound `serviceDeskId`; counts require explicit `includeCount: true`.
+- `jira.jsm.queues.issues`: list one caller-selected queue ID in the bound service desk, projecting issue identity and a small status/priority/date/summary field set.
+
+SLA and queue reads require the service desk's agent permission.
+SLA reads additionally require Browse Projects and visibility under issue security or custom permission schemes.
+Customer request lists are limited to requests visible to the caller and depend on customer/agent permissions; ownership filters do not bypass those rules.
+The deprecated customer-request ownership value `ALL_REQUESTS` is deliberately not exposed; the same string remains a documented status filter and has a different meaning there.
+Queue issue fields depend on the queue configuration, so absent summary, status or date fields remain absent rather than being fetched from a broader endpoint.
+Customer reporters, participants, request form values, comments, attachments, queue JQL and provider links are omitted.
+Native definition routing and audiences remain separate authority controls.
+
+Each read accepts `start` and `limit` (1-100), returns one native values page and a computed `nextStart` when `isLastPage` is false.
+Provider links are neither returned nor followed, and inconsistent offsets, sizes, desk identities, empty nonfinal pages and oversized pages fail explicitly.
+The provider can impose a smaller page limit.
+SLA completed cycles are not independently paginated; the helper preserves up to 1,000 cycles per metric and fails above that local bound.
+Negative remaining milliseconds, breached state, paused state and calendar-hours state are retained without deriving an invented wall-clock SLA or response-time average.
+Shared HTTP/429 failures retain bounded safe retry hints without automatic replay.
+
+Sources: [JSM Cloud gateway and authentication](https://developer.atlassian.com/cloud/jira/service-desk/rest/intro/), [service desks, request types and queues](https://developer.atlassian.com/cloud/jira/service-desk/rest/api-group-servicedesk/), [requests and SLA cycles](https://developer.atlassian.com/cloud/jira/service-desk/rest/api-group-request/), and the [official current OpenAPI schemas and operation scopes](https://dac-static.atlassian.com/cloud/jira/service-desk/swagger.v3.json).
+The OpenAPI marks the listed classic scopes current and granular JSM alternatives beta; use the selected scope family deliberately rather than assuming equivalence across products.
+Synthetic route/projection, SLA-state and failure checks are in `test/jira-jsm.test.ts`, alongside the existing Jira suites.
+No real service desk, customer request or agent account was accessed.

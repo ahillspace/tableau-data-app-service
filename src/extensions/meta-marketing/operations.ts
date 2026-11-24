@@ -72,7 +72,7 @@ function list<I extends z.ZodType, O extends z.ZodObject>(c: {
       "Read one fixed-version Meta account/report page; preserve decimal/currency/action metadata and return opaque cursor only, never token-bearing paging URLs.",
     requirements: {
       authentication: ["static", "authorization_code"],
-      credentialPlacements: ["bearer"],
+      credentialPlacements: ["bearer", "meta-app-secret-proof"],
       connection: true,
       apiHosts: [host],
     },

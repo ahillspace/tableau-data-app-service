@@ -1,0 +1,20 @@
+{
+  "id": "sec-edgar",
+  "name": "SEC EDGAR public reporting",
+  "description": "Bounded official public financial reporting.",
+  "definition": {
+    "displayName": "SEC EDGAR",
+    "ownership": "shared",
+    "apiHosts": ["https://data.sec.gov"],
+    "authentication": {
+      "method": "none"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

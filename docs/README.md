@@ -142,6 +142,10 @@ These documents specify the current service contract.
 | [Slack interactive reports](slack-block-kit.md) | Respond to external-menu suggestions and validate signed report modals. |
 | [Adobe Analytics](adobe-analytics.md) | Discover report components and run company- and report-suite-scoped analytics reports. |
 | [Adobe Marketo Engage](marketo.md) | Page through activity feeds and read program metadata at a configured instance. |
+| [Docker Hub](docker-hub.md) | Read public repository and image tag metadata, including platform digests. |
+| [Kubernetes](kubernetes.md) | Read namespace-scoped workload inventory, replica status and resource quantities. |
+| [SEC EDGAR](sec-edgar.md) | Read public filings and XBRL facts with unit, fiscal-period and accession context. |
+| [USAspending](usaspending.md) | Find federal awards, spending over time and agency financial data. |
 | [Operator console](console.md) | Optional two-tab UI, shared operator transport and failure states. |
 | [Metrics](metrics.md) | Minute counts, merged histograms, freshness, boundedness and loss semantics. |
 | [Routing](routing.md) | Native request forwarding, streaming and destination checks. |

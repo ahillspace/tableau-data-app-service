@@ -1,0 +1,20 @@
+{
+  "id": "kubernetes",
+  "name": "Kubernetes namespace reporting",
+  "description": "Operator-bound cluster and namespace inventory using a dedicated least-privilege Kubernetes service-account Bearer token.",
+  "definition": {
+    "displayName": "Kubernetes namespace reporting",
+    "ownership": "shared",
+    "apiHosts": ["https://kubernetes.example.invalid"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

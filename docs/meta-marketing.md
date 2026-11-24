@@ -13,10 +13,13 @@ The package pins v27.0, as shown in the [official Business SDK configuration](ht
 The general [version table](https://developers.facebook.com/docs/graph-api/changelog/versions/) currently lags some linked references/SDK versions; the package does not infer release/expiry dates from that disagreement or silently upgrade versions.
 Confirm the pinned version against the app's supported production version before deployment.
 
-Some Meta apps enforce appsecret_proof, an HMAC derived from the app secret and access token as described in [secure Graph requests](https://developers.facebook.com/docs/graph-api/guides/secure-requests).
-This preset cannot compute that proof from sealed custody through a public binding or Data App input.
-If the app requires it, this preset is not a working substitute: use a separately reviewed server-side integration that handles proof custody correctly.
-Do not expose tokens/app secrets to the Data App or weaken an app security setting to make this package work.
+For a Meta integration that requires `appsecret_proof`, use the `meta-marketing-proof` template.
+Set the Meta app secret in the definition's write-only `clientSecret` field and the issued access token in the shared or personal connection credential.
+For each checkout the service computes HMAC-SHA256 over the owner's access token using the current app secret and sends its hex digest as `appsecret_proof` alongside bearer authorization.
+The destination is one versioned Graph API base.
+Both inputs can rotate independently, and a request already holding a lease may finish using the earlier pair.
+The named reports project pagination into an opaque cursor, so their results omit provider paging URLs and proofs.
+Graph's native response format is available through native routing. [Meta Business SDK proof implementation](https://github.com/facebook/facebook-python-business-sdk/blob/main/facebook_business/session.py)
 
 | Operation | GET path | Binding options |
 | --- | --- | --- |

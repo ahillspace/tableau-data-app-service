@@ -159,6 +159,10 @@ The same commands work before the operator creates a connection definition.
 | PagerDuty | [Incident reporting, analytics and service inventory](pagerduty.md) |
 | Datadog | [Metrics, events and log reporting](datadog.md) |
 | Tableau | [Site-scoped inventory and personal access tokens](tableau.md) |
+| Docker Hub | [Public repository and image tags](docker-hub.md) |
+| Kubernetes | [Namespace workload inventory and resource quantities](kubernetes.md) |
+| SEC EDGAR | [Filings and XBRL facts](sec-edgar.md) |
+| USAspending | [Federal awards, agencies and spending](usaspending.md) |
 | Adobe Analytics | [Report suite components and metrics](adobe-analytics.md) |
 | Adobe Marketo Engage | [Lead activity feeds and programs](marketo.md) |
 | Pinterest Ads | [Campaign and account analytics](pinterest-ads.md) |

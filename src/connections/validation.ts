@@ -409,6 +409,7 @@ const credentialHeader = header.refine(
 );
 const placement = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("webhook-url") }),
+  z.strictObject({ kind: z.literal("meta-app-secret-proof") }),
   z.strictObject({
     kind: z.literal("aws-sigv4"),
     service: z.enum(AWS_JSON_SERVICES),
@@ -589,6 +590,20 @@ export function validateDefinition(
     const d = parsed.data;
     if (d.authentication.method === "client_credentials" && d.ownership !== "shared")
       errors.push({ path: "ownership", rule: "client-credentials-shared-only" });
+    if (d.credentialPlacement.kind === "meta-app-secret-proof") {
+      if (d.authentication.method !== "static")
+        errors.push({ path: "authentication.method", rule: "static-meta-access-token" });
+      if (
+        d.apiHosts.length !== 1 ||
+        !/^https:\/\/graph\.facebook\.com\/v[1-9][0-9]{0,2}\.[0-9]{1,2}$/.test(d.apiHosts[0]!)
+      )
+        errors.push({ path: "apiHosts", rule: "versioned-meta-graph-base" });
+      if (d.accountLookup || d.revocation)
+        errors.push({
+          path: "credentialPlacement",
+          rule: "meta-proof-has-no-credential-callbacks",
+        });
+    }
     if (d.credentialPlacement.kind === "bearer-client-id") {
       const a = d.authentication;
       if (

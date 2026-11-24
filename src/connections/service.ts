@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { sql } from "kysely";
 import type { ConnectResult } from "../contracts/operator.ts";
 import { isOperator } from "../identity/directory.ts";
@@ -220,8 +221,21 @@ export class ConnectionService {
       let credential = openCredential(this.#sealer, row.id, row.sealed);
       let scopes = auth.method === "authorization_code" ? row.scopes : d.scopes;
       let account: Account | null = null;
-      if (auth.method === "static")
-        return { lease: leaseFor(d, row.id, credential, () => this.#clock.now()) };
+      if (auth.method === "static") {
+        let proof: string | undefined;
+        if (d.credentialPlacement.kind === "meta-app-secret-proof") {
+          const secret = await readDefinitionSecret(tx, this.#sealer, d.id, "clientSecret");
+          if (!secret || credential.input?.kind !== "token")
+            throw new ServiceError(
+              409,
+              "credential-incomplete",
+              "The Meta application secret and connection access token are required",
+              { upstream: "not-sent" },
+            );
+          proof = createHmac("sha256", secret).update(credential.input.value, "utf8").digest("hex");
+        }
+        return { lease: leaseFor(d, row.id, credential, () => this.#clock.now(), proof) };
+      }
       const generated = auth.method !== "authorization_code";
       const selectedOrigin =
         auth.method === "signed_jwt_direct" && typeof auth.jwt.audience !== "string"
