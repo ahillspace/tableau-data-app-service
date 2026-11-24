@@ -303,6 +303,20 @@
       "description": "Read incident activity, analytics, services and teams in the selected region."
     },
     {
+      "id": "looker",
+      "title": "Looker",
+      "path": "docs/looker.md",
+      "kind": "Guide",
+      "description": "Discover LookML fields, inspect dashboards and run bounded inline queries."
+    },
+    {
+      "id": "monday",
+      "title": "monday.com",
+      "path": "docs/monday.md",
+      "kind": "Guide",
+      "description": "Read board structure, typed column values, workspaces and paged items."
+    },
+    {
       "id": "routing",
       "title": "Routing",
       "path": "docs/routing.md",

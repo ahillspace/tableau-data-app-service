@@ -33,10 +33,13 @@ import jiraCloud from "./templates/jira-cloud.json" with { type: "json" };
 import jiraCloudOauth from "./templates/jira-cloud-oauth.json" with { type: "json" };
 import linearApiKey from "./templates/linear-api-key.json" with { type: "json" };
 import linearOauth from "./templates/linear-oauth.json" with { type: "json" };
+import looker from "./templates/looker.json" with { type: "json" };
+import lookerOauth from "./templates/looker-oauth.json" with { type: "json" };
 import microsoftGraph from "./templates/microsoft-graph.json" with { type: "json" };
 import mixpanelServiceAccount from "./templates/mixpanel-service-account.json" with {
   type: "json",
 };
+import monday from "./templates/monday.json" with { type: "json" };
 import mulesoftClientBasic from "./templates/mulesoft-client-basic.json" with { type: "json" };
 import mulesoftClientHeaders from "./templates/mulesoft-client-headers.json" with { type: "json" };
 import mulesoftExchange from "./templates/mulesoft-exchange.json" with { type: "json" };
@@ -168,6 +171,9 @@ export const templates = loadCatalog([
   smartsheetOauth,
   pagerdutyApiToken,
   pagerdutyOauthToken,
+  looker,
+  lookerOauth,
+  monday,
   googleServiceAccount,
   apiKey,
   oauth2,

@@ -37,7 +37,7 @@ type ClientAuthentication = { method: "none"; clientId?: string }
   | { method: "private_key_jwt"; clientId: string; jwt: JwtClaims };
 type Authentication =
   | { method: "authorization_code"; authorizationEndpoint: string; tokenEndpoint: string;
-      refreshEndpoint?: string; tokenRequestFormat?: "form" | "json"; clientAuthentication: ClientAuthentication;
+      refreshEndpoint?: string; refreshRedirectUri?: boolean; tokenRequestFormat?: "form" | "json"; clientAuthentication: ClientAuthentication;
       pkce: "S256" | "none"; scopeParameter: ScopeParameter;
       authorizeParameters?: Record<string,string>; tokenParameters?: Record<string,string>;
       refreshParameters?: Record<string,string>;
@@ -61,6 +61,7 @@ Predicates are flat, at most 8 per list, with no regex, recursion, function eval
 Extra parameter maps have at most 32 literal entries and cannot override engine-owned grant_type, state, code, redirect_uri, PKCE, assertion or client authentication fields.
 The engine creates fixed protocol substitutions for code, redirect URI, verifier, refresh token and assertions; templates cannot execute code.
 Authorization-code grants send form-encoded parameters by default.
+When the grant requires the original callback during renewal, `refreshRedirectUri: true` adds the service’s canonical redirect URI to the refresh body.
 An explicit `tokenRequestFormat: "json"` sends the same grant and client-authentication parameters as a JSON object for both code exchange and refresh.
 The token response format remains independently configured.
 Refresh response mappings default to the initial mapping but may differ explicitly, as Slack user rotation requires.

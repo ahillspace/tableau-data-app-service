@@ -282,6 +282,9 @@ export class ConnectionService {
             parameters = {
               grant_type: "refresh_token",
               refresh_token: credential.refreshToken as string,
+              ...(auth.method === "authorization_code" && auth.refreshRedirectUri
+                ? { redirect_uri: this.callbackUri }
+                : {}),
             };
           else if (auth.method === "client_credentials")
             parameters = {

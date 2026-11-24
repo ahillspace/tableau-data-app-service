@@ -69,6 +69,8 @@ The same commands work before the operator creates a connection definition.
 | Amplitude | [Event segmentation, retention and cohort inventory](amplitude.md) |
 | Mixpanel | [Saved reports, retention, events and properties](mixpanel.md) |
 | Box | [Files, folders, comments and metadata templates](box.md) |
+| Looker | [LookML fields, dashboards and inline queries](looker.md) |
+| monday.com | [Boards, items, columns and workspaces](monday.md) |
 | Power BI | [Workspace inventory, semantic model queries and refreshes](powerbi.md) |
 | PagerDuty | [Incident reporting, analytics and service inventory](pagerduty.md) |
 | Datadog | [Metrics, events and log reporting](datadog.md) |

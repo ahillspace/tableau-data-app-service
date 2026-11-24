@@ -49,6 +49,8 @@ These documents specify the current service contract.
 | [USGS earthquake data](usgs.md) | Map earthquake feeds and query historical catalogs, counts and revisions. |
 | [Smartsheet](smartsheet.md) | Read sheet rows, columns, reports and version-aware workspace inventory. |
 | [PagerDuty](pagerduty.md) | Read incident activity, analytics, services and teams in the selected region. |
+| [Looker](looker.md) | Discover LookML fields, inspect dashboards and run bounded inline queries. |
+| [monday.com](monday.md) | Read board structure, typed column values, workspaces and paged items. |
 | [Operator console](console.md) | Optional two-tab UI, shared operator transport and failure states. |
 | [Metrics](metrics.md) | Minute counts, merged histograms, freshness, boundedness and loss semantics. |
 | [Routing](routing.md) | Native request forwarding, streaming and destination checks. |

@@ -1,0 +1,16 @@
+{
+  "id": "looker",
+  "name": "Looker API access token",
+  "description": "Pre-issued short-lived Looker API access token. Replace tenant.invalid and preserve the administrator's exact API port before saving. Renew manually when the token expires.",
+  "definition": {
+    "displayName": "Looker",
+    "ownership": "personal",
+    "apiHosts": ["https://tenant.invalid/api/4.0"],
+    "authentication": { "method": "static" },
+    "credentialPlacement": { "kind": "header", "name": "Authorization", "prefix": "token " },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

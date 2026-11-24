@@ -1,0 +1,52 @@
+{
+  "id": "looker-oauth",
+  "name": "Looker delegated OAuth",
+  "description": "User-level Looker OAuth with S256 and JSON token exchange. Replace UI and API origins separately and register the exact TDAS callback before saving.",
+  "definition": {
+    "displayName": "Looker OAuth",
+    "ownership": "personal",
+    "apiHosts": ["https://tenant.invalid/api/4.0"],
+    "authentication": {
+      "method": "authorization_code",
+      "authorizationEndpoint": "https://ui.invalid/auth",
+      "tokenEndpoint": "https://tenant.invalid/api/token",
+      "tokenRequestFormat": "json",
+      "clientAuthentication": {
+        "method": "none",
+        "clientId": "YOUR_REGISTERED_LOOKER_CLIENT_GUID"
+      },
+      "pkce": "S256",
+      "scopeParameter": {
+        "name": "scope",
+        "separator": " "
+      },
+      "response": {
+        "format": "json",
+        "rules": {
+          "successStatuses": [200],
+          "rejectedGrant": [
+            {
+              "path": ["error"],
+              "equals": "invalid_grant"
+            }
+          ]
+        },
+        "mapping": {
+          "accessToken": ["access_token"],
+          "refreshToken": ["refresh_token"],
+          "expiresIn": ["expires_in"],
+          "scope": ["scope"],
+          "scopeSeparator": " "
+        }
+      },
+      "refreshRedirectUri": true
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": ["cors_api"],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

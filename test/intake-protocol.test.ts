@@ -1884,3 +1884,83 @@ test("GitHub OAuth sends PKCE and client authentication in the form exchange and
   assert.deepEqual(row.scopes, ["public_repo", "read:user"]);
   provider.assertComplete();
 });
+
+test("Looker OAuth sends the canonical redirect URI on JSON refresh and uses a public client and PKCE", async (t) => {
+  const { h, provider } = await fixture(t);
+  const template = templates.find((x) => x.id === "looker-oauth");
+  const auth = template?.definition.authentication;
+  assert.ok(auth?.method === "authorization_code");
+  assert.equal(auth.tokenEndpoint, "https://tenant.invalid/api/token");
+  assert.equal(auth.clientAuthentication.method, "none");
+  const uri = "https://service.test/v1/oauth/callback";
+  const id = "looker";
+  await h.create(
+    h.definition(id, {
+      scopes: ["cors_api"],
+      authentication: {
+        ...auth,
+        clientAuthentication: { method: "none", clientId: CLIENT },
+        authorizationEndpoint: provider.origin + "/auth",
+        tokenEndpoint: provider.origin + "/api/token",
+      },
+    }),
+  );
+  const flow = await beginOAuth(h, id);
+  assert.equal(flow.url.pathname, "/auth");
+  assert.equal(flow.url.searchParams.get("code_challenge_method"), "S256");
+  assert.equal(flow.url.searchParams.get("scope"), "cors_api");
+  provider.expect(
+    "/api/token",
+    (r) => {
+      const body = JSON.parse(r.body.toString());
+      assert.equal(r.headers.authorization, undefined);
+      assert.equal(r.headers["content-type"], "application/json");
+      assert.deepEqual(Object.keys(body).sort(), [
+        "client_id",
+        "code",
+        "code_verifier",
+        "grant_type",
+        "redirect_uri",
+      ]);
+      assert.equal(
+        createHash("sha256").update(body.code_verifier).digest("base64url"),
+        flow.url.searchParams.get("code_challenge"),
+      );
+      assert.equal(body.redirect_uri, uri);
+      assert.equal(body.client_id, CLIENT);
+    },
+    { json: { access_token: TOKEN, refresh_token: "initial-fixture-token", expires_in: 120 } },
+  );
+  assert.equal((await flow.finish()).status, 200);
+  h.identity.clock.offsetMs = 70_000;
+  provider.expect(
+    "/api/token",
+    (r) => {
+      assert.equal(r.headers["content-type"], "application/json");
+      assert.deepEqual(JSON.parse(r.body.toString()), {
+        grant_type: "refresh_token",
+        refresh_token: "initial-fixture-token",
+        client_id: CLIENT,
+        redirect_uri: uri,
+      });
+    },
+    {
+      json: {
+        access_token: "renewed-fixture-token",
+        refresh_token: "rotated-fixture-token",
+        expires_in: 3600,
+      },
+    },
+  );
+  provider.expect("/native", (r) =>
+    assert.equal(r.headers.authorization, "Bearer renewed-fixture-token"),
+  );
+  assert.equal((await h.native(id)).status, 200);
+  provider.assertComplete();
+  await h.assertSafe([
+    TOKEN,
+    "initial-fixture-token",
+    "renewed-fixture-token",
+    "rotated-fixture-token",
+  ]);
+});
