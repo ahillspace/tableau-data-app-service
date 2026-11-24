@@ -1,0 +1,58 @@
+{
+  "id": "asana-oauth",
+  "name": "Asana OAuth",
+  "description": "Personal authorization-code OAuth with S256 PKCE and form client_secret_post; explicit granular reporting scopes.",
+  "definition": {
+    "ownership": "personal",
+    "scopes": [
+      "users:read",
+      "workspaces:read",
+      "projects:read",
+      "tasks:read",
+      "portfolios:read",
+      "custom_fields:read",
+      "stories:read"
+    ],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false,
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "displayName": "Asana OAuth",
+    "authentication": {
+      "method": "authorization_code",
+      "authorizationEndpoint": "https://app.asana.com/-/oauth_authorize",
+      "tokenEndpoint": "https://app.asana.com/-/oauth_token",
+      "clientAuthentication": {
+        "method": "client_secret_post",
+        "clientId": "YOUR_CLIENT_ID"
+      },
+      "pkce": "S256",
+      "scopeParameter": {
+        "name": "scope",
+        "separator": " "
+      },
+      "response": {
+        "format": "json",
+        "rules": {
+          "successStatuses": [200],
+          "rejectedGrant": [
+            {
+              "path": ["error"],
+              "equals": "invalid_grant"
+            }
+          ]
+        },
+        "mapping": {
+          "accessToken": ["access_token"],
+          "refreshToken": ["refresh_token"],
+          "expiresIn": ["expires_in"],
+          "scope": ["scope"],
+          "scopeSeparator": " "
+        }
+      }
+    },
+    "apiHosts": ["https://app.asana.com/api/1.0"]
+  }
+}

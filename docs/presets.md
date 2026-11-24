@@ -60,6 +60,10 @@ The same commands work before the operator creates a connection definition.
 | Stripe | [Billing, payment and payout reporting](stripe.md) |
 | ServiceNow | [Business table records and changes](servicenow.md) |
 | Zendesk | [Ticket operations and incremental exports](zendesk.md) |
+| GitLab | [Project, merge request and pipeline data](gitlab.md) |
+| Asana | [Portfolio, project and task data](asana.md) |
+| Shopify | [Catalog, inventory and order reporting](shopify.md) |
+| Confluence Cloud | [Spaces, pages and CQL search](confluence.md) |
 
 The [Slack capability index](slack-capabilities.md) lists native API facts and the operation bindings available to a Data App.
 

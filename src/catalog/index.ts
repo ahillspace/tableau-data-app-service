@@ -4,10 +4,15 @@ import type { CatalogTemplate } from "../contracts/operator.ts";
 import airtable from "./templates/airtable.json" with { type: "json" };
 import anthropic from "./templates/anthropic.json" with { type: "json" };
 import apiKey from "./templates/api-key.json" with { type: "json" };
+import asanaOauth from "./templates/asana-oauth.json" with { type: "json" };
+import asanaPat from "./templates/asana-pat.json" with { type: "json" };
+import confluenceCloud from "./templates/confluence-cloud.json" with { type: "json" };
+import confluenceCloudOauth from "./templates/confluence-cloud-oauth.json" with { type: "json" };
 import databricksOauth from "./templates/databricks-oauth.json" with { type: "json" };
 import databricksPat from "./templates/databricks-pat.json" with { type: "json" };
 import fred from "./templates/fred.json" with { type: "json" };
 import github from "./templates/github.json" with { type: "json" };
+import gitlab from "./templates/gitlab.json" with { type: "json" };
 import googleBigquery from "./templates/google-bigquery.json" with { type: "json" };
 import googleServiceAccount from "./templates/google-service-account.json" with { type: "json" };
 import googleSheets from "./templates/google-sheets.json" with { type: "json" };
@@ -28,6 +33,7 @@ import openai from "./templates/openai.json" with { type: "json" };
 import salesforce from "./templates/salesforce.json" with { type: "json" };
 import servicenowBasic from "./templates/servicenow-basic.json" with { type: "json" };
 import servicenowOauthToken from "./templates/servicenow-oauth-token.json" with { type: "json" };
+import shopify from "./templates/shopify.json" with { type: "json" };
 import slackActions from "./templates/slack-actions.json" with { type: "json" };
 import slackAudit from "./templates/slack-audit.json" with { type: "json" };
 import slackBot from "./templates/slack-bot.json" with { type: "json" };
@@ -116,6 +122,12 @@ export const templates = loadCatalog([
   zendeskOauth,
   mulesoftClientHeaders,
   mulesoftClientBasic,
+  gitlab,
+  asanaPat,
+  asanaOauth,
+  shopify,
+  confluenceCloud,
+  confluenceCloudOauth,
   googleServiceAccount,
   apiKey,
   oauth2,

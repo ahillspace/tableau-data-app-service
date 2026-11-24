@@ -212,6 +212,34 @@
       "description": "Explore tickets, queues, comments, incremental exports and conditional updates."
     },
     {
+      "id": "gitlab",
+      "title": "GitLab engineering data",
+      "path": "docs/gitlab.md",
+      "kind": "Guide",
+      "description": "Read project, issue, merge request and pipeline data and manage issue notes."
+    },
+    {
+      "id": "asana",
+      "title": "Asana projects and tasks",
+      "path": "docs/asana.md",
+      "kind": "Guide",
+      "description": "Browse workspaces, portfolios and projects and manage task records and stories."
+    },
+    {
+      "id": "shopify",
+      "title": "Shopify commerce reporting",
+      "path": "docs/shopify.md",
+      "kind": "Guide",
+      "description": "Read products, variants, inventory, locations and order summaries."
+    },
+    {
+      "id": "confluence",
+      "title": "Confluence Cloud",
+      "path": "docs/confluence.md",
+      "kind": "Guide",
+      "description": "Search spaces and pages, inspect labels and update a selected page version."
+    },
+    {
       "id": "routing",
       "title": "Routing",
       "path": "docs/routing.md",

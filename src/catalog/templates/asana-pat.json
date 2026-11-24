@@ -1,0 +1,20 @@
+{
+  "id": "asana-pat",
+  "name": "Asana personal access token",
+  "description": "Personal PAT in native Bearer authorization; access follows the token creator.",
+  "definition": {
+    "ownership": "personal",
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false,
+    "apiHosts": ["https://app.asana.com/api/1.0"],
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "displayName": "Asana personal access token",
+    "authentication": {
+      "method": "static"
+    }
+  }
+}

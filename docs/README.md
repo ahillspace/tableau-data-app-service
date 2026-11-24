@@ -36,6 +36,10 @@ These documents specify the current service contract.
 | [Stripe reporting](stripe.md) | Read customers, invoices, subscriptions, payments, payouts, catalog prices and balance activity. |
 | [ServiceNow Table API](servicenow.md) | Read selected business tables and apply field-limited record updates. |
 | [Zendesk Support](zendesk.md) | Explore tickets, queues, comments, incremental exports and conditional updates. |
+| [GitLab engineering data](gitlab.md) | Read project, issue, merge request and pipeline data and manage issue notes. |
+| [Asana projects and tasks](asana.md) | Browse workspaces, portfolios and projects and manage task records and stories. |
+| [Shopify commerce reporting](shopify.md) | Read products, variants, inventory, locations and order summaries. |
+| [Confluence Cloud](confluence.md) | Search spaces and pages, inspect labels and update a selected page version. |
 | [Operator console](console.md) | Optional two-tab UI, shared operator transport and failure states. |
 | [Metrics](metrics.md) | Minute counts, merged histograms, freshness, boundedness and loss semantics. |
 | [Routing](routing.md) | Native request forwarding, streaming and destination checks. |

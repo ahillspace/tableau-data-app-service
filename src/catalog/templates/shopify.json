@@ -1,0 +1,16 @@
+{
+  "id": "shopify",
+  "name": "Shopify Admin GraphQL",
+  "description": "A separately obtained Admin API token for one exact shop. Replace shopify.invalid with the installed shop's myshopify.com origin before saving.",
+  "definition": {
+    "displayName": "Shopify Admin",
+    "ownership": "shared",
+    "apiHosts": ["https://shopify.invalid"],
+    "authentication": { "method": "static" },
+    "credentialPlacement": { "kind": "header", "name": "X-Shopify-Access-Token" },
+    "scopes": ["read_products"],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

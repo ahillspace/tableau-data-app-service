@@ -1,0 +1,16 @@
+{
+  "id": "gitlab",
+  "name": "GitLab.com access token",
+  "description": "Use a sealed personal, project or group access token restricted to the GitLab.com resources and API scopes the app needs.",
+  "definition": {
+    "displayName": "GitLab.com",
+    "ownership": "personal",
+    "apiHosts": ["https://gitlab.com/api/v4"],
+    "authentication": { "method": "static" },
+    "credentialPlacement": { "kind": "bearer" },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

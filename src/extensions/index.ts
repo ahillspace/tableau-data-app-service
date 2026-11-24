@@ -1,9 +1,12 @@
 import { Extensions } from "../connections/extensions.ts";
 import { airtableProvider } from "./airtable/operations.ts";
 import { anthropicProvider } from "./anthropic/operations.ts";
+import { asanaProvider } from "./asana/operations.ts";
+import { confluenceProvider } from "./confluence/operations.ts";
 import { databricksProvider } from "./databricks/operations.ts";
 import { fredProvider } from "./fred/operations.ts";
 import { githubProvider } from "./github/operations.ts";
+import { gitlabProvider } from "./gitlab/operations.ts";
 import { googleProvider } from "./google/operations.ts";
 import { hubspotProvider } from "./hubspot/operations.ts";
 import { jiraProvider } from "./jira/operations.ts";
@@ -14,6 +17,7 @@ import { notionProvider } from "./notion/operations.ts";
 import { openaiProvider } from "./openai/operations.ts";
 import { salesforceProvider } from "./salesforce/operations.ts";
 import { servicenowProvider } from "./servicenow/operations.ts";
+import { shopifyProvider } from "./shopify/operations.ts";
 import { slackProvider } from "./slack/operations.ts";
 import { snowflakeProvider } from "./snowflake/operations.ts";
 import { stripeProvider } from "./stripe/operations.ts";
@@ -24,6 +28,10 @@ import { zendeskProvider } from "./zendesk/operations.ts";
 export function installedExtensions(): Extensions {
   return new Extensions({
     providerPackages: [
+      confluenceProvider,
+      shopifyProvider,
+      asanaProvider,
+      gitlabProvider,
       zendeskProvider,
       servicenowProvider,
       stripeProvider,
