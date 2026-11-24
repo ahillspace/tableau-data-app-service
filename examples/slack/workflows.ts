@@ -1,3 +1,4 @@
+import { slackUploadTarget } from "../../src/extensions/slack/upload-url.ts";
 import type { Service } from "../../src/sdk/index.ts";
 
 export type UploadPhase = "prepare" | "transfer" | "complete";
@@ -47,20 +48,10 @@ export async function uploadSlackFile(
     if (result.ok !== true || typeof result.file_id !== "string" || !result.file_id)
       throw new Error();
     fileId = result.file_id;
-    if (typeof result.upload_url !== "string") throw new Error();
-    const url = new URL(result.upload_url);
-    // Only Slack's documented upload host/path. Never forward a credential to a supplied host.
-    if (
-      url.origin !== "https://files.slack.com" ||
-      url.username ||
-      url.password ||
-      url.hash ||
-      !url.pathname.startsWith("/upload/v1/") ||
-      /[\\\s]/u.test(result.upload_url)
-    )
-      throw new Error();
+    const target = slackUploadTarget(result.upload_url);
+    if (!target) throw new Error();
     phase = "transfer";
-    const transferred = await service.fetch(definitionId, `${url.pathname}${url.search}`, {
+    const transferred = await service.fetch(definitionId, target, {
       method: "POST",
       headers: {
         "Tableau-Service-Host": "https://files.slack.com",

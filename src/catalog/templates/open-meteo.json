@@ -1,0 +1,24 @@
+{
+  "id": "open-meteo",
+  "name": "open-meteo environmental data",
+  "description": "Bounded weather reporting. Check vendor licensing and attribution before deployment.",
+  "definition": {
+    "displayName": "open-meteo",
+    "ownership": "shared",
+    "apiHosts": [
+      "https://api.open-meteo.com",
+      "https://archive-api.open-meteo.com",
+      "https://geocoding-api.open-meteo.com"
+    ],
+    "authentication": {
+      "method": "none"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

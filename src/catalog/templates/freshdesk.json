@@ -1,0 +1,20 @@
+{
+  "id": "freshdesk",
+  "name": "Freshdesk helpdesk API key",
+  "description": "Agent-bound API key using Basic authentication. Seal the API key as username and X as password.",
+  "definition": {
+    "displayName": "Freshdesk",
+    "ownership": "personal",
+    "apiHosts": ["https://YOUR_SUBDOMAIN.freshdesk.com/api/v2"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "basic"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

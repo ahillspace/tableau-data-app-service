@@ -1,4 +1,5 @@
 export type FieldError = { path: string; rule: string };
+export type ConfirmedResource = { kind: string; id: string };
 export type UpstreamState = "not-sent" | "may-have-been-sent";
 
 export type ServiceErrorBody = {
@@ -9,6 +10,7 @@ export type ServiceErrorBody = {
     upstream?: UpstreamState;
     upstreamStatus?: number;
     retryAfterSeconds?: number;
+    confirmedResource?: ConfirmedResource;
   };
 };
 
@@ -20,6 +22,7 @@ export class ServiceError extends Error {
   readonly upstream: UpstreamState | undefined;
   readonly upstreamStatus: number | undefined;
   readonly retryAfterSeconds: number | undefined;
+  readonly confirmedResource: ConfirmedResource | undefined;
 
   constructor(
     status: number,
@@ -30,6 +33,7 @@ export class ServiceError extends Error {
       upstream?: UpstreamState;
       upstreamStatus?: number;
       retryAfterSeconds?: number;
+      confirmedResource?: ConfirmedResource;
       cause?: unknown;
     } = {},
   ) {
@@ -41,6 +45,7 @@ export class ServiceError extends Error {
     this.upstream = extra.upstream;
     this.upstreamStatus = extra.upstreamStatus;
     this.retryAfterSeconds = extra.retryAfterSeconds;
+    this.confirmedResource = extra.confirmedResource;
   }
 
   toBody(): ServiceErrorBody {
@@ -48,6 +53,7 @@ export class ServiceError extends Error {
       error: {
         code: this.code,
         message: this.message,
+        ...(this.confirmedResource ? { confirmedResource: this.confirmedResource } : {}),
         ...(this.fields ? { fields: this.fields } : {}),
         ...(this.upstream ? { upstream: this.upstream } : {}),
         ...(this.upstreamStatus !== undefined ? { upstreamStatus: this.upstreamStatus } : {}),

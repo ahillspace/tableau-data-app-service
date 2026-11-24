@@ -604,6 +604,48 @@
       "description": "Bounded account, campaign and creative performance reports."
     },
     {
+      "id": "nws",
+      "title": "National Weather Service",
+      "path": "docs/nws.md",
+      "kind": "Guide",
+      "description": "Point locations, grid forecasts, reporting stations and active alerts."
+    },
+    {
+      "id": "open-meteo",
+      "title": "Open-Meteo",
+      "path": "docs/open-meteo.md",
+      "kind": "Guide",
+      "description": "Hourly forecasts, historical weather and geocoding for public and customer access."
+    },
+    {
+      "id": "newrelic",
+      "title": "New Relic",
+      "path": "docs/newrelic.md",
+      "kind": "Guide",
+      "description": "Fixed-account NerdGraph discovery and bounded NRQL aggregates."
+    },
+    {
+      "id": "pipedrive",
+      "title": "Pipedrive",
+      "path": "docs/pipedrive.md",
+      "kind": "Guide",
+      "description": "Deals, pipelines and stage reporting on an authorized company domain."
+    },
+    {
+      "id": "freshdesk",
+      "title": "Freshdesk",
+      "path": "docs/freshdesk.md",
+      "kind": "Guide",
+      "description": "Ticket, company, group and field reporting for a support tenant."
+    },
+    {
+      "id": "honeycomb",
+      "title": "Honeycomb",
+      "path": "docs/honeycomb.md",
+      "kind": "Guide",
+      "description": "Bounded aggregate query creation, execution and result status."
+    },
+    {
       "id": "routing",
       "title": "Routing",
       "path": "docs/routing.md",

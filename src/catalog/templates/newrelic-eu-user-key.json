@@ -1,0 +1,21 @@
+{
+  "id": "newrelic-eu-user-key",
+  "name": "New Relic EU NerdGraph",
+  "description": "Regional NerdGraph user API key; named workflows are bounded account reporting reads.",
+  "definition": {
+    "displayName": "New Relic EU NerdGraph",
+    "ownership": "personal",
+    "apiHosts": ["https://api.eu.newrelic.com"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "header",
+      "name": "API-Key"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

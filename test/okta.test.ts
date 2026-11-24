@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { generateKeyPairSync, verify } from "node:crypto";
 import { Readable } from "node:stream";
 import { test } from "node:test";
 import { loadCatalog } from "../src/catalog/index.ts";
@@ -135,4 +136,57 @@ test("rate limits surface safe waits without replay, malformed data and caller o
     op.input.safeParse({ since: "2026-11-02T00:00:00Z", until: "2026-11-01T00:00:00Z" }).success,
     false,
   );
+});
+
+test("Okta service token request signs a short-lived org assertion with no secret or refresh grant", async () => {
+  const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const definition = {
+    ...template.definition,
+    id: "okta",
+  } as unknown as import("../src/connections/types.ts").ConnectionDefinition;
+  const { tokenRequest, readTokens } = await import("../src/connections/protocol.ts");
+  const now = new Date("2026-11-24T00:00:00Z");
+  const outbound = {
+    async request(url: URL, request: any) {
+      assert.equal(String(url), "https://example.okta.com/oauth2/v1/token");
+      const form = new URLSearchParams(String(request.body));
+      assert.equal(form.get("grant_type"), "client_credentials");
+      assert.equal(form.get("client_secret"), null);
+      assert.equal(
+        form.get("client_assertion_type"),
+        "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+      );
+      const parts = form.get("client_assertion")!.split(".");
+      const claims = JSON.parse(Buffer.from(parts[1]!, "base64url").toString());
+      assert.equal(claims.iss, "YOUR_CLIENT_ID");
+      assert.equal(claims.sub, "YOUR_CLIENT_ID");
+      assert.equal(claims.aud, String(url));
+      assert.equal(claims.exp - claims.iat, 300);
+      assert.ok(
+        verify(
+          "RSA-SHA256",
+          Buffer.from(parts[0] + "." + parts[1]),
+          publicKey,
+          Buffer.from(parts[2]!, "base64url"),
+        ),
+      );
+      return {
+        status: 200,
+        headers: [],
+        body: Readable.from([JSON.stringify({ access_token: "synthetic", expires_in: 3600 })]),
+      };
+    },
+  } as unknown as import("../src/platform/outbound.ts").Outbound;
+  const result = await tokenRequest(
+    outbound,
+    definition,
+    { signingPrivateKey: privateKey.export({ type: "pkcs8", format: "pem" }).toString() },
+    { grant_type: "client_credentials", scope: definition.scopes.join(" ") },
+    false,
+    now,
+    AbortSignal.timeout(1000),
+  );
+  assert.ok(definition.authentication.method === "client_credentials");
+  const reading = readTokens(definition.authentication.response, result, now);
+  assert.equal(reading.kind, "ok");
 });

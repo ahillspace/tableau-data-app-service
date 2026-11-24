@@ -11,6 +11,8 @@ export type ProviderRequest = {
   /** A concrete HTTPS base URL allowed by the definition. */
   host?: string;
   headers?: [string, string][];
+  /** Skip saved credentials for an already-authorized transfer URL. Host and connection checks still apply. */
+  credentials?: "omit";
   body?: Readable | Buffer | string | null;
 };
 export type ProviderResponse = {

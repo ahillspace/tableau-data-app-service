@@ -1,0 +1,25 @@
+{
+  "id": "open-meteo-customer",
+  "name": "open-meteo-customer environmental data",
+  "description": "Bounded weather reporting. Check vendor licensing and attribution before deployment.",
+  "definition": {
+    "displayName": "open-meteo-customer",
+    "ownership": "shared",
+    "apiHosts": [
+      "https://customer-api.open-meteo.com",
+      "https://customer-archive-api.open-meteo.com",
+      "https://customer-geocoding-api.open-meteo.com"
+    ],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "query",
+      "name": "apikey"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

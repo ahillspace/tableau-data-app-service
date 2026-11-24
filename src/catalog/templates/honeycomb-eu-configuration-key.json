@@ -1,0 +1,21 @@
+{
+  "id": "honeycomb-eu-configuration-key",
+  "name": "Honeycomb EU query reporting",
+  "description": "Configuration key for bounded dataset query specifications and asynchronous aggregate results.",
+  "definition": {
+    "displayName": "Honeycomb EU query reporting",
+    "ownership": "personal",
+    "apiHosts": ["https://api.eu1.honeycomb.io/1"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "header",
+      "name": "X-Honeycomb-Team"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

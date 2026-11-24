@@ -1,3 +1,7 @@
+import type { ConfirmedResource } from "../platform/errors.ts";
+
+export type { ConfirmedResource } from "../platform/errors.ts";
+
 import type { CredentialInput } from "../contracts/operator.js";
 
 export type { CredentialInput };
@@ -24,6 +28,7 @@ export class ServiceError extends Error {
   readonly upstream: Upstream | undefined;
   readonly upstreamStatus: number | undefined;
   readonly retryAfterSeconds: number | undefined;
+  readonly confirmedResource: ConfirmedResource | undefined;
 
   constructor(
     code: string,
@@ -34,6 +39,7 @@ export class ServiceError extends Error {
       upstream?: Upstream;
       upstreamStatus?: number;
       retryAfterSeconds?: number;
+      confirmedResource?: ConfirmedResource;
     } = {},
   ) {
     super(message);
@@ -44,6 +50,7 @@ export class ServiceError extends Error {
     this.upstream = extra.upstream;
     this.upstreamStatus = extra.upstreamStatus;
     this.retryAfterSeconds = extra.retryAfterSeconds;
+    this.confirmedResource = extra.confirmedResource;
   }
 }
 
@@ -186,6 +193,7 @@ async function errorFrom(response: Response): Promise<ServiceError> {
           upstream?: Upstream;
           upstreamStatus?: number;
           retryAfterSeconds?: number;
+          confirmedResource?: ConfirmedResource;
         };
       }
     | undefined;
@@ -200,6 +208,15 @@ async function errorFrom(response: Response): Promise<ServiceError> {
     error?.message ?? `The service answered ${response.status}`,
     response.status,
     {
+      ...(typeof error?.confirmedResource?.kind === "string" &&
+      typeof error.confirmedResource.id === "string"
+        ? {
+            confirmedResource: {
+              kind: error.confirmedResource.kind,
+              id: error.confirmedResource.id,
+            },
+          }
+        : {}),
       ...(error?.fields ? { fields: error.fields } : {}),
       ...(error?.upstream ? { upstream: error.upstream } : {}),
       ...(typeof error?.upstreamStatus === "number" &&

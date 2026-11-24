@@ -6,6 +6,30 @@ No Slack credential is required in browser code.
 
 ## Upload a file
 
+For CSV, text, PNG or PDF reports up to 2 MiB, bind `slack.files.upload-report` on a Slack bearer definition that allows both `https://slack.com/api` and `https://files.slack.com`.
+Authorize the app with `files:write` and give it access to the destination channel.
+
+```ts
+const uploaded = await service.capability<{ file_id: string; title?: string }>(
+  "workspace-chat", "slack.files.upload-report", {
+    filename: "daily.csv",
+    content: { encoding: "utf8", data: "Region,Orders\nWest,14\n" },
+    channel_id: channelId,
+    title: "Daily orders",
+  },
+);
+```
+
+Use `encoding: "base64"` with a base64 string to send a chart or other binary report.
+Omit the channel to keep a private file, or pass a channel and `thread_ts` for a thread attachment.
+The operation reserves a Slack file, transfers the bytes without the workspace bearer, and finalizes once.
+If the transfer or completion cannot be confirmed, the SDK error contains `confirmedResource: { kind: "slack-file", id }`.
+Inspect that ID before starting another upload.
+The upload ticket stays with the service.
+[Slack file sharing](https://docs.slack.dev/messaging/working-with-files/)
+
+### Stream a native upload
+
 Slack's [external upload protocol](https://docs.slack.dev/reference/methods/files.getUploadURLExternal) requires preparing an upload, posting raw bytes to the returned upload URL, and completing the upload.
 Use `uploadSlackFile` from [workflows.ts](../examples/slack/workflows.ts) with the existing SDK instance:
 

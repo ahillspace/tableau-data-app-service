@@ -108,6 +108,12 @@ The same commands work before the operator creates a connection definition.
 | Socrata | [Dataset metadata, filters and aggregates](socrata.md) |
 | YouTube | [Channel discovery and daily analytics](youtube.md) |
 | LinkedIn Marketing | [Account, campaign and creative reporting](linkedin-marketing.md) |
+| National Weather Service | [Forecasts, observations and active alerts](nws.md) |
+| Open-Meteo | [Forecasts, archived weather and geocoding](open-meteo.md) |
+| New Relic | [Account metadata and bounded NRQL analytics](newrelic.md) |
+| Pipedrive | [Deals, sales pipelines and stages](pipedrive.md) |
+| Freshdesk | [Tickets, groups, customers and fields](freshdesk.md) |
+| Honeycomb | [Aggregate queries and asynchronous results](honeycomb.md) |
 | Fivetran | [Connection metadata, schemas and sync history](fivetran.md) |
 | dbt Cloud | [Runs, artifacts, models and lineage](dbt-cloud.md) |
 | Box | [Files, folders, comments and metadata templates](box.md) |

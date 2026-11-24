@@ -230,3 +230,139 @@ test("a Slack incoming webhook bound to a sealed URL returns only the confirmed 
   ]);
   assert.equal(wireCalls, 2);
 });
+
+test("Slack report uploads route preparation and completion with a sealed token, transfer bytes without it, and preserve the file ID in SDK errors", {
+  timeout: 25000,
+}, async (t) => {
+  const f = await intakeFixture(false, [slackProvider]);
+  t.after(() => f.close());
+  const name = "slack.files.upload-report",
+    token = "synthetic-file-token",
+    secret = "synthetic-upload-ticket";
+  const create = await f.call("/v1/admin/definitions", {
+    body: {
+      id: "reporting",
+      displayName: "Reporting",
+      ownership: "shared",
+      authentication: { method: "static" },
+      apiHosts: ["https://slack.com/api", "https://files.slack.com"],
+      credentialPlacement: { kind: "bearer" },
+      credential: { kind: "token", value: token },
+      scopes: [],
+      audience: [f.siteId],
+      enabled: true,
+      operations: { [name]: { enabled: true, contractMajor: 1, options: {} } },
+    },
+  });
+  assert.equal(create.status, 201, await create.clone().text());
+  const calls: string[] = [];
+  let mode: "success" | "bad-url" | "transfer-limit" | "completion-mismatch" = "success";
+  const text = "Stage,Count\nÅpen,3\n";
+  const original = f.h.outbound.request.bind(f.h.outbound);
+  t.mock.method(f.h.outbound, "request", async (url: URL, init: OutboundRequest) => {
+    if (!["files.slack.com", "slack.com"].includes(url.hostname)) return original(url, init);
+    calls.push(url.hostname + url.pathname);
+    assert.equal(init.method, "POST");
+    const headers = Object.fromEntries(init.headers);
+    if (url.hostname === "files.slack.com") {
+      assert.equal(headers.authorization, undefined);
+      assert.equal(headers.cookie, undefined);
+      assert.equal(headers["content-type"], "application/octet-stream");
+      assert.deepEqual(init.body, Buffer.from(text));
+      assert.equal(init.rawTarget, "/upload/v1/report?ticket=" + secret);
+      return {
+        status: mode === "transfer-limit" ? 429 : 200,
+        headers: mode === "transfer-limit" ? ([["retry-after", "4"]] as [string, string][]) : [],
+        body: Readable.from(["OK"]),
+      };
+    }
+    assert.equal(headers.authorization, "Bearer " + token);
+    let result: unknown;
+    if (url.pathname === "/api/files.getUploadURLExternal") {
+      const q = new URLSearchParams(String(init.body));
+      assert.equal(q.get("length"), String(Buffer.byteLength(text)));
+      assert.equal(q.get("filename"), "pipeline.csv");
+      result = {
+        ok: true,
+        file_id: "F123",
+        upload_url:
+          mode === "bad-url"
+            ? "https://files.slack.com/upload/v1/%2e%2e/other?ticket=" + secret
+            : "https://files.slack.com/upload/v1/report?ticket=" + secret,
+      };
+    } else {
+      assert.equal(url.pathname, "/api/files.completeUploadExternal");
+      assert.deepEqual(JSON.parse(String(init.body)), {
+        files: [{ id: "F123", title: "Pipeline" }],
+        channel_id: "C10",
+        thread_ts: "100.123",
+        initial_comment: "Today",
+      });
+      result = {
+        ok: true,
+        files: [{ id: mode === "completion-mismatch" ? "F999" : "F123", title: "Pipeline" }],
+      };
+    }
+    return { status: 200, headers: [], body: Readable.from([JSON.stringify(result)]) };
+  });
+  const service = createService({
+    origin: f.origin,
+    appId: "app-one",
+    attribution: {},
+    fetch: (async (url, init) => {
+      const headers = new Headers(init?.headers);
+      headers.set("cookie", "__Host-tdas-restore=" + f.app.restoreToken);
+      return fetch(url, { ...init, headers });
+    }) as typeof fetch,
+  });
+  assert.equal(await service.restore(), true);
+  const common = {
+    filename: "pipeline.csv",
+    title: "Pipeline",
+    channel_id: "C10",
+    thread_ts: "100.123",
+    initial_comment: "Today",
+  };
+  const input = { ...common, content: { encoding: "utf8", data: text } };
+  assert.deepEqual(await service.capability("reporting", name, input), {
+    file_id: "F123",
+    title: "Pipeline",
+  });
+  assert.deepEqual(
+    await service.capability("reporting", name, {
+      ...common,
+      content: { encoding: "base64", data: Buffer.from(text).toString("base64") },
+    }),
+    { file_id: "F123", title: "Pipeline" },
+  );
+  for (const [failure, count, code] of [
+    ["bad-url", 1, "slack-upload-destination-invalid"],
+    ["transfer-limit", 2, "slack-upload-transfer-unconfirmed"],
+    ["completion-mismatch", 3, "slack-upload-completion-unconfirmed"],
+  ] as const) {
+    mode = failure;
+    calls.length = 0;
+    await assert.rejects(service.capability("reporting", name, input), {
+      code,
+      upstream: "may-have-been-sent",
+      confirmedResource: { kind: "slack-file", id: "F123" },
+      ...(mode === "transfer-limit"
+        ? { status: 429, retryAfterSeconds: 4, upstreamStatus: 429 }
+        : {}),
+    });
+    assert.equal(calls.length, count);
+  }
+  calls.length = 0;
+  for (const edit of [
+    { content: { encoding: "base64", data: "$bad" } },
+    { filename: "../report.csv" },
+    { channel_id: undefined },
+    { upload_url: "https://other.invalid" },
+  ])
+    await assert.rejects(service.capability("reporting", name, { ...input, ...edit }), {
+      status: 400,
+    });
+  assert.equal(calls.length, 0);
+  const seen = f.h.lines.join("\n");
+  assert.ok(!seen.includes(secret) && !seen.includes(token));
+});

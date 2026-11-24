@@ -40,6 +40,7 @@ import eurostat from "./templates/eurostat.json" with { type: "json" };
 import fastly from "./templates/fastly.json" with { type: "json" };
 import fivetran from "./templates/fivetran.json" with { type: "json" };
 import fred from "./templates/fred.json" with { type: "json" };
+import freshdesk from "./templates/freshdesk.json" with { type: "json" };
 import gemini from "./templates/gemini.json" with { type: "json" };
 import github from "./templates/github.json" with { type: "json" };
 import githubApp from "./templates/github-app.json" with { type: "json" };
@@ -59,6 +60,12 @@ import googleServiceAccount from "./templates/google-service-account.json" with 
 import googleSheets from "./templates/google-sheets.json" with { type: "json" };
 import grafana from "./templates/grafana.json" with { type: "json" };
 import harvest from "./templates/harvest.json" with { type: "json" };
+import honeycombEuConfigurationKey from "./templates/honeycomb-eu-configuration-key.json" with {
+  type: "json",
+};
+import honeycombUsConfigurationKey from "./templates/honeycomb-us-configuration-key.json" with {
+  type: "json",
+};
 import hubspotOauth from "./templates/hubspot-oauth.json" with { type: "json" };
 import hubspotPrivate from "./templates/hubspot-private.json" with { type: "json" };
 import intercom from "./templates/intercom.json" with { type: "json" };
@@ -90,9 +97,15 @@ import mulesoftClientHeaders from "./templates/mulesoft-client-headers.json" wit
 import mulesoftExchange from "./templates/mulesoft-exchange.json" with { type: "json" };
 import mulesoftMonitoring from "./templates/mulesoft-monitoring.json" with { type: "json" };
 import mulesoftPlatform from "./templates/mulesoft-platform.json" with { type: "json" };
+import newrelicEuUserKey from "./templates/newrelic-eu-user-key.json" with { type: "json" };
+import newrelicJpUserKey from "./templates/newrelic-jp-user-key.json" with { type: "json" };
+import newrelicUsUserKey from "./templates/newrelic-us-user-key.json" with { type: "json" };
 import notionIntegration from "./templates/notion-integration.json" with { type: "json" };
+import nws from "./templates/nws.json" with { type: "json" };
 import oauth2 from "./templates/oauth2.json" with { type: "json" };
 import okta from "./templates/okta.json" with { type: "json" };
+import openMeteo from "./templates/open-meteo.json" with { type: "json" };
+import openMeteoCustomer from "./templates/open-meteo-customer.json" with { type: "json" };
 import openai from "./templates/openai.json" with { type: "json" };
 import opensearchBasic from "./templates/opensearch-basic.json" with { type: "json" };
 import opensearchJwt from "./templates/opensearch-jwt.json" with { type: "json" };
@@ -101,6 +114,8 @@ import pagerdutyOauthToken from "./templates/pagerduty-oauth-token.json" with { 
 import pandadoc from "./templates/pandadoc.json" with { type: "json" };
 import pineconeControl from "./templates/pinecone-control.json" with { type: "json" };
 import pineconeIndex from "./templates/pinecone-index.json" with { type: "json" };
+import pipedrive from "./templates/pipedrive.json" with { type: "json" };
+import pipedriveOauth from "./templates/pipedrive-oauth.json" with { type: "json" };
 import postgrestJwt from "./templates/postgrest-jwt.json" with { type: "json" };
 import powerbi from "./templates/powerbi.json" with { type: "json" };
 import qdrant from "./templates/qdrant.json" with { type: "json" };
@@ -316,6 +331,17 @@ export const templates = loadCatalog([
   youtubeOauth,
   microsoftEntraReporting,
   linkedinMarketingOauth,
+  nws,
+  openMeteo,
+  openMeteoCustomer,
+  newrelicUsUserKey,
+  newrelicEuUserKey,
+  newrelicJpUserKey,
+  pipedrive,
+  pipedriveOauth,
+  freshdesk,
+  honeycombUsConfigurationKey,
+  honeycombEuConfigurationKey,
   googleServiceAccount,
   apiKey,
   oauth2,

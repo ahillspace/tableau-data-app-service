@@ -1,0 +1,20 @@
+{
+  "id": "nws",
+  "name": "nws environmental data",
+  "description": "Bounded weather reporting. Check vendor licensing and attribution before deployment.",
+  "definition": {
+    "displayName": "nws",
+    "ownership": "shared",
+    "apiHosts": ["https://api.weather.gov"],
+    "authentication": {
+      "method": "none"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

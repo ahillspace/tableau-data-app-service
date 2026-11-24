@@ -1,0 +1,58 @@
+{
+  "id": "pipedrive-oauth",
+  "name": "Pipedrive read-only CRM OAuth",
+  "description": "Confidential app OAuth using app-configured deals:read permission and a fixed company API domain.",
+  "definition": {
+    "displayName": "Pipedrive",
+    "ownership": "personal",
+    "apiHosts": ["https://YOUR_COMPANY.pipedrive.com/api/v2"],
+    "authentication": {
+      "method": "authorization_code",
+      "authorizationEndpoint": "https://oauth.pipedrive.com/oauth/authorize",
+      "tokenEndpoint": "https://oauth.pipedrive.com/oauth/token",
+      "clientAuthentication": {
+        "method": "client_secret_basic",
+        "clientId": "YOUR_CLIENT_ID"
+      },
+      "pkce": "none",
+      "scopeParameter": {
+        "name": "scope",
+        "separator": " "
+      },
+      "response": {
+        "format": "json",
+        "rules": {
+          "successStatuses": [200],
+          "success": [
+            {
+              "path": ["expires_in"],
+              "exists": true
+            },
+            {
+              "path": ["refresh_token"],
+              "exists": true
+            }
+          ],
+          "rejectedGrant": [
+            {
+              "path": ["error"],
+              "equals": "invalid_grant"
+            }
+          ]
+        },
+        "mapping": {
+          "accessToken": ["access_token"],
+          "refreshToken": ["refresh_token"],
+          "expiresIn": ["expires_in"]
+        }
+      }
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

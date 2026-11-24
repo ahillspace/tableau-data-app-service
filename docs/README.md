@@ -92,6 +92,12 @@ These documents specify the current service contract.
 | [Socrata](socrata.md) | Fixed-dataset metadata, typed filters and aggregate queries. |
 | [YouTube](youtube.md) | Channel discovery and daily channel or content-owner analytics. |
 | [LinkedIn Marketing](linkedin-marketing.md) | Bounded account, campaign and creative performance reports. |
+| [National Weather Service](nws.md) | Point locations, grid forecasts, reporting stations and active alerts. |
+| [Open-Meteo](open-meteo.md) | Hourly forecasts, historical weather and geocoding for public and customer access. |
+| [New Relic](newrelic.md) | Fixed-account NerdGraph discovery and bounded NRQL aggregates. |
+| [Pipedrive](pipedrive.md) | Deals, pipelines and stage reporting on an authorized company domain. |
+| [Freshdesk](freshdesk.md) | Ticket, company, group and field reporting for a support tenant. |
+| [Honeycomb](honeycomb.md) | Bounded aggregate query creation, execution and result status. |
 | [Operator console](console.md) | Optional two-tab UI, shared operator transport and failure states. |
 | [Metrics](metrics.md) | Minute counts, merged histograms, freshness, boundedness and loss semantics. |
 | [Routing](routing.md) | Native request forwarding, streaming and destination checks. |

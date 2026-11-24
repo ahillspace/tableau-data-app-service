@@ -259,7 +259,10 @@ export class NativeRouter {
       target: chosen.target,
       headers: forwardableRequestHeaders(request.headers ?? []),
     };
-    lease.apply(outgoing);
+    if (request.credentials === "omit") {
+      if (lease.definition.credentialPlacement.kind === "webhook-url")
+        throw invalid([{ path: "credentials", rule: "fixed-webhook-credential-required" }]);
+    } else lease.apply(outgoing);
     outgoing.headers.push(["host", chosen.url.host]);
     const started = performance.now();
     observe?.start();
@@ -359,6 +362,7 @@ export class NativeRouter {
       if (error instanceof ServiceError && error.code !== "sign-in-required")
         throw new ServiceError(error.status, error.code, error.message, {
           ...(error.fields ? { fields: error.fields } : {}),
+          ...(error.confirmedResource ? { confirmedResource: error.confirmedResource } : {}),
           ...(error.upstreamStatus !== undefined ? { upstreamStatus: error.upstreamStatus } : {}),
           ...(error.retryAfterSeconds !== undefined
             ? { retryAfterSeconds: error.retryAfterSeconds }

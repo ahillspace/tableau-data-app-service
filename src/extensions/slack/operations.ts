@@ -5,6 +5,7 @@ import { API_MAJOR, defineOperation, type ProviderPackage } from "../provider.ts
 import { slackAnalyticsExport } from "./analytics.ts";
 import { slackEnterpriseOperations } from "./enterprise.ts";
 import reference from "./index-data.json" with { type: "json" };
+import { slackReportUpload } from "./upload.ts";
 import { slackIncomingWebhook } from "./webhook.ts";
 
 type Method = (typeof reference.methods)[number];
@@ -281,5 +282,6 @@ export const slackProvider: ProviderPackage = {
       ),
     ...slackEnterpriseOperations,
     slackIncomingWebhook,
+    slackReportUpload,
   ],
 };

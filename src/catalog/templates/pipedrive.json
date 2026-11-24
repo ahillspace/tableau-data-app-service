@@ -1,0 +1,21 @@
+{
+  "id": "pipedrive",
+  "name": "Pipedrive company API token",
+  "description": "User/company-bound API token in x-api-token; named reporting only.",
+  "definition": {
+    "displayName": "Pipedrive",
+    "ownership": "personal",
+    "apiHosts": ["https://YOUR_COMPANY.pipedrive.com/api/v2"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "header",
+      "name": "x-api-token"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

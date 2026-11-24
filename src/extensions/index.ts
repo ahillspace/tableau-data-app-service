@@ -24,6 +24,7 @@ import { eurostatProvider } from "./eurostat/operations.ts";
 import { fastlyProvider } from "./fastly/operations.ts";
 import { fivetranProvider } from "./fivetran/operations.ts";
 import { fredProvider } from "./fred/operations.ts";
+import { freshdeskProvider } from "./freshdesk/operations.ts";
 import { geminiProvider } from "./gemini/operations.ts";
 import { githubProvider } from "./github/operations.ts";
 import { gitlabProvider } from "./gitlab/operations.ts";
@@ -31,6 +32,7 @@ import { googleProvider } from "./google/operations.ts";
 import { googleAdsProvider } from "./google-ads/operations.ts";
 import { grafanaProvider } from "./grafana/operations.ts";
 import { harvestProvider } from "./harvest/operations.ts";
+import { honeycombProvider } from "./honeycomb/operations.ts";
 import { hubspotProvider } from "./hubspot/operations.ts";
 import { intercomProvider } from "./intercom/operations.ts";
 import { jiraProvider } from "./jira/operations.ts";
@@ -44,13 +46,17 @@ import { microsoftgraphProvider } from "./microsoft-graph/operations.ts";
 import { mixpanelProvider } from "./mixpanel/operations.ts";
 import { mondayProvider } from "./monday/operations.ts";
 import { mulesoftProvider } from "./mulesoft/operations.ts";
+import { newrelicProvider } from "./newrelic/operations.ts";
 import { notionProvider } from "./notion/operations.ts";
+import { nwsProvider } from "./nws/operations.ts";
 import { oktaProvider } from "./okta/operations.ts";
+import { openmeteoProvider } from "./open-meteo/operations.ts";
 import { openaiProvider } from "./openai/operations.ts";
 import { opensearchProvider } from "./opensearch/operations.ts";
 import { pagerdutyProvider } from "./pagerduty/operations.ts";
 import { pandadocProvider } from "./pandadoc/operations.ts";
 import { pineconeProvider } from "./pinecone/operations.ts";
+import { pipedriveProvider } from "./pipedrive/operations.ts";
 import { postgrestProvider } from "./postgrest/operations.ts";
 import { powerbiProvider } from "./powerbi/operations.ts";
 import { qdrantProvider } from "./qdrant/operations.ts";
@@ -80,6 +86,12 @@ import { zendeskProvider } from "./zendesk/operations.ts";
 export function installedExtensions(): Extensions {
   return new Extensions({
     providerPackages: [
+      honeycombProvider,
+      freshdeskProvider,
+      pipedriveProvider,
+      newrelicProvider,
+      openmeteoProvider,
+      nwsProvider,
       linkedinMarketingProvider,
       youtubeProvider,
       socrataProvider,

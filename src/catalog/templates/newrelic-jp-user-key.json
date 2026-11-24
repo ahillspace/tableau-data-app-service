@@ -1,0 +1,21 @@
+{
+  "id": "newrelic-jp-user-key",
+  "name": "New Relic JP NerdGraph",
+  "description": "Regional NerdGraph user API key; named workflows are bounded account reporting reads.",
+  "definition": {
+    "displayName": "New Relic JP NerdGraph",
+    "ownership": "personal",
+    "apiHosts": ["https://api.jp.newrelic.com"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "header",
+      "name": "API-Key"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

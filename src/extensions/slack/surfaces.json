@@ -383,5 +383,13 @@
       "acknowledgment": "empty-200",
       "source": "https://docs.slack.dev/reference/interaction-payloads/view-interactions-payload/"
     }
+  ],
+  "workflows": [
+    {
+      "operation": "slack.files.upload-report",
+      "methods": ["files.getUploadURLExternal", "files.completeUploadExternal"],
+      "transfer": "POST approved bytes to the Slack-issued files.slack.com upload URL without the connection bearer.",
+      "source": "https://docs.slack.dev/messaging/working-with-files/"
+    }
   ]
 }

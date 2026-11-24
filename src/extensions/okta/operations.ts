@@ -92,7 +92,12 @@ function nextAfter(
   const matches = [...links.matchAll(/<([^>]+)>\s*;\s*rel="next"/g)];
   if (!matches.length) return undefined;
   if (matches.length !== 1) throw invalid();
-  const url = new URL(matches[0]![1]!);
+  let url: URL;
+  try {
+    url = new URL(matches[0]![1]!);
+  } catch {
+    throw invalid();
+  }
   if (
     url.origin !== origin ||
     url.pathname !== `/api/v1${path}` ||
@@ -174,20 +179,21 @@ function list<I extends z.ZodType, R extends z.ZodType>(
         });
       }
       const body = await readProviderJson(response, "Okta");
-      const normalized =
-        name === "sign-ins.list" && Array.isArray(body)
-          ? body.map((e) => ({
-              ...e,
-              normalizedOutcome:
-                e.outcome?.result === "SUCCESS"
-                  ? "success"
-                  : e.outcome?.result === "FAILURE"
-                    ? "failure"
-                    : e.outcome?.result === "DENY"
-                      ? "blocked"
-                      : "other",
-            }))
-          : body;
+      const rawEvents = name === "sign-ins.list" ? z.array(event).safeParse(body) : undefined;
+      if (rawEvents && !rawEvents.success) throw invalid();
+      const normalized = rawEvents?.success
+        ? rawEvents.data.map((e) => ({
+            ...e,
+            normalizedOutcome:
+              e.outcome?.result === "SUCCESS"
+                ? "success"
+                : e.outcome?.result === "FAILURE"
+                  ? "failure"
+                  : e.outcome?.result === "DENY"
+                    ? "blocked"
+                    : "other",
+          }))
+        : body;
       const parsed = z.array(row).safeParse(normalized);
       if (!parsed.success) throw invalid();
       return {
