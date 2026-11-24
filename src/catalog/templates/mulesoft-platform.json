@@ -1,0 +1,49 @@
+{
+  "id": "mulesoft-platform",
+  "name": "MuleSoft Platform inventory (US)",
+  "description": "US Anypoint connected app for explicitly assigned organization, environment, API Manager and CloudHub read permissions.",
+  "definition": {
+    "displayName": "MuleSoft Platform inventory (US)",
+    "ownership": "shared",
+    "apiHosts": [
+      "https://anypoint.mulesoft.com/accounts/api",
+      "https://anypoint.mulesoft.com/apimanager/api/v1",
+      "https://anypoint.mulesoft.com/cloudhub/api"
+    ],
+    "authentication": {
+      "method": "client_credentials",
+      "tokenEndpoint": "https://anypoint.mulesoft.com/accounts/api/v2/oauth2/token",
+      "clientAuthentication": {
+        "method": "client_secret_post",
+        "clientId": "YOUR_CLIENT_ID"
+      },
+      "scopeParameter": {
+        "name": "scope",
+        "separator": " "
+      },
+      "response": {
+        "format": "json",
+        "rules": {
+          "successStatuses": [200],
+          "rejectedGrant": [
+            {
+              "path": ["error"],
+              "equals": "invalid_client"
+            }
+          ]
+        },
+        "mapping": {
+          "accessToken": ["access_token"],
+          "expiresIn": ["expires_in"]
+        }
+      }
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

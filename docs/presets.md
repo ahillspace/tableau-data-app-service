@@ -29,6 +29,9 @@ The runtime connection definition is the source of authority after creation.
 | GitHub | [Repository, pull request, issue and CI reporting](github.md) |
 | Jira Cloud | [JQL searches, issue creation and project metadata](jira.md) |
 | Linear | [GraphQL projects, teams, cycles and issues](linear.md) |
+| Claude API | [Messages, model discovery and input token counts](anthropic.md) |
+| OpenAI API | [Responses, Codex models and usage](openai.md) |
+| MuleSoft | [Exchange assets and Anypoint Platform inventory](mulesoft.md) |
 
 The [Slack capability index](slack-capabilities.md) lists native API facts and the operation bindings available to a Data App.
 

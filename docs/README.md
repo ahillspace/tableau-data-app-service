@@ -20,6 +20,9 @@ These documents specify the current service contract.
 | [GitHub](github.md) | Repository, issue, pull request, release and CI reporting operations. |
 | [Jira Cloud](jira.md) | Project and field discovery, issue creation, JQL search and comments. |
 | [Linear](linear.md) | GraphQL issue tracking, project and team workflows using personal credentials. |
+| [Claude API](anthropic.md) | Discover models, generate a Claude message and count input tokens. |
+| [OpenAI Responses API](openai.md) | Discover API models, run Codex-capable inference and inspect usage. |
+| [MuleSoft Anypoint Platform](mulesoft.md) | Find Exchange assets and inspect organization, environment and CloudHub inventory. |
 | [Operator console](console.md) | Optional two-tab UI, shared operator transport and failure states. |
 | [Metrics](metrics.md) | Minute counts, merged histograms, freshness, boundedness and loss semantics. |
 | [Routing](routing.md) | Native request forwarding, streaming and destination checks. |

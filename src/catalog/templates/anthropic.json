@@ -1,0 +1,16 @@
+{
+  "id": "anthropic",
+  "name": "Claude API (Anthropic)",
+  "description": "Claude Platform API-key access for model discovery, Messages and token counting. Requires separate API credentials and billing.",
+  "definition": {
+    "displayName": "Claude API",
+    "ownership": "shared",
+    "apiHosts": ["https://api.anthropic.com"],
+    "authentication": { "method": "static" },
+    "credentialPlacement": { "kind": "bearer" },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

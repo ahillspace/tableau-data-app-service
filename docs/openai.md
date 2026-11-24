@@ -1,0 +1,129 @@
+# OpenAI API inference for Data Apps
+
+The OpenAI provider package exposes five named operations for API model discovery, text or code generation, response usage inspection and input token counting.
+It uses the [Responses API](https://developers.openai.com/api/reference/resources/responses/methods/create), not a local Codex agent.
+The package performs no shell, tool or command execution, and does not run an autonomous coding loop.
+
+## Connect an API project
+
+Create an independent definition from the `openai` catalog template, choose its audience, and connect an OpenAI API project key through the operator's write-only credential flow.
+The template defaults to shared ownership; operators can choose personal ownership when viewers should connect their own API keys.
+TDAS seals the key and applies it as a bearer credential at checkout.
+Data Apps never receive the stored key.
+Use an OpenAI API credential authorized for the intended organization and project.
+ChatGPT subscriptions, Codex sign-in sessions and subscription OAuth credentials are not reused by this package.
+
+The fixed host is `https://api.openai.com/v1` and the authentication method is `static`.
+Each attached operation accepts optional public configuration `{ organization, project }` for the `OpenAI-Organization` and `OpenAI-Project` headers documented in the [API authentication guidance](https://developers.openai.com/api/reference/overview).
+These are account identifiers, not keys.
+The credential's actual permissions remain authoritative, and setting a project header grants no additional access.
+No default model is selected.
+
+## Operations
+
+| Operation | Input | Result |
+| --- | --- | --- |
+| `openai.models.list` | `{}` | Native model list visible to the connected API credential. |
+| `openai.models.get` | `{ model }` | One model's metadata. |
+| `openai.responses.create` | Required `model` and `input`; optional generation settings. | Full native response, including ordered `output`, `status`, `usage`, refusals, errors and incomplete details. |
+| `openai.responses.get` | `{ response_id }` | A response retained by OpenAI for this project; a nonstored response cannot be retrieved later. |
+| `openai.responses.input-tokens` | Required `model` and `input`; optional matching input settings. | Native `response.input_tokens` count without generating output. |
+
+Model discovery follows the [Models API](https://developers.openai.com/api/reference/resources/models/methods/list).
+A listed model is not proof that it supports Responses, structured output, sampling controls or a particular reasoning effort.
+Model-specific availability and parameter support are enforced by OpenAI.
+The [GPT-5.3-Codex API guide](https://developers.openai.com/api/docs/guides/latest-model?model=gpt-5.3-codex) explicitly documents the `gpt-5.3-codex` coding model for the Responses API.
+That is an example callers can select, not a package default or a guarantee of access for every project.
+Calling a coding model here produces inference output; generated code is not executed.
+
+## Generate text, code or structured data
+
+```ts
+const result = await service.capability("openai", "openai.responses.create", {
+  model: "gpt-5.3-codex",
+  input: [
+    { role: "developer", content: "Explain code clearly and concisely." },
+    { role: "user", content: "Explain how an array reduce operation works." },
+  ],
+  reasoning: { effort: "medium" },
+  max_output_tokens: 1000,
+  store: false,
+});
+```
+
+`input` accepts a plain string or ordered role messages using `user`, `assistant`, `system` or `developer`.
+Messages accept string content or typed `input_text` parts.
+Assistant message `phase` values are preserved, including `commentary` and `final_answer`.
+This matters for [Codex model follow-up messages](https://developers.openai.com/api/docs/models/gpt-5.3-codex).
+Named inputs deliberately exclude tool definitions, tool outputs, images, files and arbitrary request headers.
+
+Optional settings include `instructions`, `reasoning`, `text`, `temperature`, `top_p`, `max_output_tokens`, `metadata`, `truncation` and a provider-stored `previous_response_id`.
+The `text.format` setting supports text, JSON-object mode or a named JSON Schema with an explicit schema and optional strict mode.
+Use only settings supported by the selected model; the package does not guess or silently remove incompatible parameters.
+The request explicitly disables streaming, background execution and tool choice.
+`store` defaults to `false` and is sent explicitly, overriding the provider's storage default for named generation calls.
+
+The result keeps every native output item in provider order.
+Do not assume `output[0]` is an assistant text message: reasoning items, multiple message phases and refusals are possible.
+Inspect the response `status`, item status, content types and `incomplete_details` before treating the response as complete.
+Response and item-level errors or refusal content remain part of the native result.
+The package does not flatten text or replace an incomplete response with a successful string.
+Usage contains the provider's input, output, total and detailed token accounting when supplied; it is not an invoice or an account-wide usage ledger.
+
+Use [input token counting](https://developers.openai.com/api/reference/resources/responses/subresources/input_tokens/methods/count) to inspect the selected model's input accounting before requesting generation.
+The input count does not predict reasoning tokens, output length or final cost.
+No live inference or key-dependent token-count request was performed to implement or verify this package.
+
+## Storage and retrieval
+
+Explicitly choose `store: true` only when the app needs provider-side response retention and that retention fits the connected project's settings.
+Keep the returned response ID and use `openai.responses.get` to retrieve that stored response.
+OpenAI enforces storage availability and project access; TDAS does not invent local retention state or cache model responses.
+An ID from a `store: false` request is not a durable retrieval handle.
+Retrieval behavior follows the [stored response endpoint](https://developers.openai.com/api/reference/resources/responses/methods/retrieve).
+For full stateless item continuation beyond role messages, use the native API and preserve the documented output item structure.
+
+## Native SSE streaming
+
+Named operations return one bounded JSON result.
+For streaming, use the same connected definition through native routing and set `stream: true` on the Responses request, following the [OpenAI streaming guide](https://developers.openai.com/api/docs/guides/streaming-responses).
+The SDK holds the TDAS bearer and TDAS injects the sealed OpenAI key.
+
+```ts
+const controller = new AbortController();
+const response = await service.fetch("openai", "/responses", {
+  method: "POST",
+  headers: { "content-type": "application/json", accept: "text/event-stream" },
+  body: JSON.stringify({
+    model: "gpt-5.3-codex",
+    input: "Explain this function without executing it.",
+    store: false,
+    stream: true,
+    tools: [],
+    tool_choice: "none",
+  }),
+  signal: controller.signal,
+});
+if (!response.ok || !response.body) throw new Error(`OpenAI HTTP ${response.status}`);
+// Feed these decoded chunks to the app's SSE parser, retaining data between chunks.
+for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {
+  sseParser.feed(chunk);
+}
+```
+
+`sseParser` is the Data App's SSE parser, not a TDAS API.
+Network chunks are not complete SSE events: buffer framing, join multiline `data` fields, then decode the event JSON.
+Retain event type, sequence numbers, output indexes and content indexes when assembling the final output.
+Handle refusal, incomplete, failed and error events as well as text deltas and completed responses.
+Cancel through the request's `AbortController`; interruption is not proof that provider work was never admitted or billed.
+Native provider errors retain their HTTP status and body instead of being converted to named-operation errors.
+
+## Limits and verification
+
+Named JSON results are capped at 8 MiB and are never automatically retried.
+HTTP failures produce `openai-http-error`; rate responses produce `openai-rate-limited` with a validated integer `retryAfterSeconds` when supplied.
+An OpenAI 429 can also indicate exhausted quota, so a retry hint does not establish that retrying will succeed.
+Malformed, unexpected or oversized responses produce `openai-invalid-response` or `openai-response-too-large` without reflecting provider error text or credentials.
+The shared `upstream` field indicates whether the request may have been sent; do not replay a possible paid generation automatically.
+Automated tests cover template validity, explicit model selection, fixed paths and project headers, text and role inputs, storage defaults, full ordered output and usage, token counting, credential rejection, limits and failure behavior with synthetic responses.
+No authenticated OpenAI call, paid inference or live mutation was used for verification.

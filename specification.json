@@ -100,6 +100,27 @@
       "description": "GraphQL issue tracking, project and team workflows using personal credentials."
     },
     {
+      "id": "anthropic",
+      "title": "Claude API",
+      "path": "docs/anthropic.md",
+      "kind": "Guide",
+      "description": "Discover models, generate a Claude message and count input tokens."
+    },
+    {
+      "id": "openai",
+      "title": "OpenAI Responses API",
+      "path": "docs/openai.md",
+      "kind": "Guide",
+      "description": "Discover API models, run Codex-capable inference and inspect usage."
+    },
+    {
+      "id": "mulesoft",
+      "title": "MuleSoft Anypoint Platform",
+      "path": "docs/mulesoft.md",
+      "kind": "Guide",
+      "description": "Find Exchange assets and inspect organization, environment and CloudHub inventory."
+    },
+    {
       "id": "routing",
       "title": "Routing",
       "path": "docs/routing.md",

@@ -1,0 +1,16 @@
+{
+  "id": "openai",
+  "name": "OpenAI API",
+  "description": "Use a sealed OpenAI API project key for text and code inference through the Responses API.",
+  "definition": {
+    "displayName": "OpenAI API",
+    "ownership": "shared",
+    "apiHosts": ["https://api.openai.com/v1"],
+    "authentication": { "method": "static" },
+    "credentialPlacement": { "kind": "bearer" },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

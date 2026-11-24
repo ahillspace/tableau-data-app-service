@@ -1,0 +1,48 @@
+{
+  "id": "mulesoft-exchange",
+  "name": "MuleSoft Exchange (US)",
+  "description": "US Exchange connected app client credentials; assign Exchange Viewer and the intended business-group scope in Anypoint.",
+  "definition": {
+    "displayName": "MuleSoft Exchange (US)",
+    "ownership": "shared",
+    "apiHosts": [
+      "https://anypoint.mulesoft.com/graph/api/v2",
+      "https://anypoint.mulesoft.com/exchange/api/v2"
+    ],
+    "authentication": {
+      "method": "client_credentials",
+      "tokenEndpoint": "https://anypoint.mulesoft.com/accounts/api/v2/oauth2/token",
+      "clientAuthentication": {
+        "method": "client_secret_post",
+        "clientId": "YOUR_CLIENT_ID"
+      },
+      "scopeParameter": {
+        "name": "scope",
+        "separator": " "
+      },
+      "response": {
+        "format": "json",
+        "rules": {
+          "successStatuses": [200],
+          "rejectedGrant": [
+            {
+              "path": ["error"],
+              "equals": "invalid_client"
+            }
+          ]
+        },
+        "mapping": {
+          "accessToken": ["access_token"],
+          "expiresIn": ["expires_in"]
+        }
+      }
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}
