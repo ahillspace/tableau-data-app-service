@@ -87,6 +87,7 @@ export type Authentication =
     }
   | {
       method: "client_credentials";
+      tokenRequestFormat?: "form" | "marketo-identity";
       tokenEndpoint: string;
       clientAuthentication: ClientAuthentication;
       scopeParameter: ScopeParameter;

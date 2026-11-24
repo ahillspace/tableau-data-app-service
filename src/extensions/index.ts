@@ -57,6 +57,7 @@ import { googleProvider } from "./google/operations.ts";
 import { googleAdsProvider } from "./google-ads/operations.ts";
 import { googleCloudStorageProvider } from "./google-cloud-storage/operations.ts";
 import { grafanaProvider } from "./grafana/operations.ts";
+import { greenhouseProvider } from "./greenhouse/operations.ts";
 import { harvestProvider } from "./harvest/operations.ts";
 import { honeycombProvider } from "./honeycomb/operations.ts";
 import { hubspotProvider } from "./hubspot/operations.ts";
@@ -73,6 +74,7 @@ import { mailchimpProvider } from "./mailchimp/operations.ts";
 import { marketoProvider } from "./marketo/operations.ts";
 import { metamarketingProvider } from "./meta-marketing/operations.ts";
 import { metabaseProvider } from "./metabase/operations.ts";
+import { microsoftFabricProvider } from "./microsoft-fabric/operations.ts";
 import { microsoftgraphProvider } from "./microsoft-graph/operations.ts";
 import { mistralProvider } from "./mistral/operations.ts";
 import { mixpanelProvider } from "./mixpanel/operations.ts";
@@ -138,6 +140,8 @@ import { zoomProvider } from "./zoom/operations.ts";
 export function installedExtensions(): Extensions {
   return new Extensions({
     providerPackages: [
+      microsoftFabricProvider,
+      greenhouseProvider,
       figmaProvider,
       woocommerceProvider,
       bigcommerceProvider,

@@ -94,6 +94,7 @@ import googleSearchConsole from "./templates/google-search-console.json" with { 
 import googleServiceAccount from "./templates/google-service-account.json" with { type: "json" };
 import googleSheets from "./templates/google-sheets.json" with { type: "json" };
 import grafana from "./templates/grafana.json" with { type: "json" };
+import greenhouse from "./templates/greenhouse.json" with { type: "json" };
 import harvest from "./templates/harvest.json" with { type: "json" };
 import hcpTerraformToken from "./templates/hcp-terraform-token.json" with { type: "json" };
 import honeycombEuConfigurationKey from "./templates/honeycomb-eu-configuration-key.json" with {
@@ -126,12 +127,14 @@ import looker from "./templates/looker.json" with { type: "json" };
 import lookerOauth from "./templates/looker-oauth.json" with { type: "json" };
 import mailchimp from "./templates/mailchimp.json" with { type: "json" };
 import marketo from "./templates/marketo.json" with { type: "json" };
+import marketoCustomService from "./templates/marketo-custom-service.json" with { type: "json" };
 import metaMarketing from "./templates/meta-marketing.json" with { type: "json" };
 import metaMarketingProof from "./templates/meta-marketing-proof.json" with { type: "json" };
 import metabaseApiKey from "./templates/metabase-api-key.json" with { type: "json" };
 import microsoftEntraReporting from "./templates/microsoft-entra-reporting.json" with {
   type: "json",
 };
+import microsoftFabric from "./templates/microsoft-fabric.json" with { type: "json" };
 import microsoftGraph from "./templates/microsoft-graph.json" with { type: "json" };
 import mistral from "./templates/mistral.json" with { type: "json" };
 import mixpanelServiceAccount from "./templates/mixpanel-service-account.json" with {
@@ -502,6 +505,9 @@ export const templates = loadCatalog([
   woocommerce,
   figmaPat,
   figmaOauth,
+  marketoCustomService,
+  greenhouse,
+  microsoftFabric,
   googleServiceAccount,
   apiKey,
   oauth2,

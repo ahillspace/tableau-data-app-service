@@ -1024,6 +1024,20 @@
       "description": "Read design-system and file metadata, version histories and bounded node projections."
     },
     {
+      "id": "greenhouse",
+      "title": "Greenhouse Harvest",
+      "path": "docs/greenhouse.md",
+      "kind": "Guide",
+      "description": "Read job, opening, pipeline and organizational reporting with a Harvest v3 grant."
+    },
+    {
+      "id": "microsoft-fabric",
+      "title": "Microsoft Fabric",
+      "path": "docs/microsoft-fabric.md",
+      "kind": "Guide",
+      "description": "Inspect workspace, item and lakehouse metadata with workspace-bound permissions."
+    },
+    {
       "id": "routing",
       "title": "Routing",
       "path": "docs/routing.md",

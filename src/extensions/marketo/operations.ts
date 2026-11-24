@@ -1,25 +1,13 @@
 import { z } from "zod";
+import { marketoInstanceOrigin } from "../../contracts/marketo.ts";
 import { ServiceError } from "../../platform/errors.ts";
 import { readProviderJson } from "../http-json.ts";
 import { API_MAJOR, defineOperation, type ProviderPackage } from "../provider.ts";
 
 const id = z.number().int().positive().max(2147483647);
 const token = z.string().min(1).max(6000);
-const instanceOrigin = z.string().refine((v) => {
-  try {
-    const u = new URL(v);
-    return (
-      u.origin === v &&
-      u.protocol === "https:" &&
-      !u.port &&
-      /^[a-z0-9][a-z0-9-]*\.mktorest\.com$/.test(u.hostname)
-    );
-  } catch {
-    return false;
-  }
-}, "Use the exact Marketo REST instance origin from Admin Web Services");
 const options = z.strictObject({
-  instanceOrigin,
+  instanceOrigin: marketoInstanceOrigin,
   activityTypeIds: z.array(id).max(10).default([]),
   leadIds: z.array(id).min(1).max(30).optional(),
 });
@@ -103,7 +91,7 @@ function operation(
     description:
       "Read one exact-instance Marketo activity or program metadata page; preserve API envelope failures without raw values or profiles.",
     requirements: {
-      authentication: ["static"],
+      authentication: ["static", "client_credentials"],
       credentialPlacements: ["bearer"],
       connection: true,
     },

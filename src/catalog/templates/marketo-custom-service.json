@@ -1,0 +1,48 @@
+{
+  "id": "marketo-custom-service",
+  "name": "Marketo Engage custom service",
+  "description": "Acquire an expiring bearer from the selected Marketo instance using sealed LaunchPoint custom-service credentials. Replace the instance, client ID and API host before connecting.",
+  "definition": {
+    "displayName": "Marketo Engage custom service",
+    "ownership": "shared",
+    "apiHosts": [
+      "https://replace-tenant.mktorest.com/rest"
+    ],
+    "authentication": {
+      "method": "client_credentials",
+      "tokenEndpoint": "https://replace-tenant.mktorest.com/identity/oauth/token",
+      "clientAuthentication": {
+        "method": "client_secret_post",
+        "clientId": "YOUR_CLIENT_ID"
+      },
+      "scopeParameter": {
+        "name": "scope",
+        "separator": " "
+      },
+      "response": {
+        "format": "json",
+        "rules": {
+          "successStatuses": [
+            200
+          ]
+        },
+        "mapping": {
+          "accessToken": [
+            "access_token"
+          ],
+          "expiresIn": [
+            "expires_in"
+          ]
+        }
+      },
+      "tokenRequestFormat": "marketo-identity"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

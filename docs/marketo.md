@@ -6,14 +6,20 @@ Copy the REST endpoint from Admin > Integration > Web Services, then replace the
 Configure the matching exact `instanceOrigin` on operation bindings; named operations accept only standard HTTPS `*.mktorest.com` origins, without ports or arbitrary hosts.
 A mismatched definition host prevents requests rather than redirecting credentials.
 
-Create a LaunchPoint custom service owned by a dedicated API-only user, obtain a preissued access token through your approved token process, and store only that token through TDAS's sealed shared token form.
-Use least-authority Read-Only Activity for activity routes and the documented Read-Only Assets permission for program metadata.
-The shipped static template does not acquire or refresh this short-lived token; replace it before expiry through the approved credential workflow.
-Marketo documents a shared client-credentials machine grant, but its current official Identity OpenAPI declares POST credentials as query parameters, while the existing TDAS machine engine sends form body credentials.
-Automatic machine acquisition is deferred until an evidenced wire format and safe shared protocol support align; this package does not assume form-body support or place a secret in public configuration.
-The API uses only `Authorization: Bearer` placement.
-Adobe removed query-string access-token authentication on August 31, 2026; no such fallback is implemented.
-The custom service's API-only user controls authority, not OAuth scopes.
+For renewable credentials, select `marketo-custom-service`, enter the LaunchPoint custom service's public client ID and save its client secret in the definition's sealed application-secret field.
+Set the Identity endpoint to `https://<instance>.mktorest.com/identity/oauth/token` and the API base to the same origin's `/rest`.
+Use a dedicated API-only user with Read-Only Activity for the activity routes and the documented Read-Only Assets permission for the program routes.
+The stored shared connection coordinates acquisition across replicas, caches the returned bearer for its remaining lifetime, and reacquires on expiry or client-secret rotation.
+The Identity POST uses the query encoding documented by Adobe.
+Keep request targets out of any upstream proxy logs you operate.
+The service omits Identity query values from its logs and discards the API owner's email returned in the Identity response.
+Business reads use the Authorization header.
+The custom service's API-only user controls authority.
+If Marketo invalidates an otherwise unexpired grant, use the reported upstream error to reconcile the shared connection before requesting another read.
+[Adobe authentication](https://experienceleague.adobe.com/en/docs/marketo-developer/marketo/rest/authentication) and [Identity API definition](https://raw.githubusercontent.com/AdobeDocs/marketo-apis/main/static/swagger-identity.json)
+
+Operators with an existing access token can use the `marketo` preset and replace its sealed token before expiry.
+Both presets support the same five reporting operations.
 
 Bind `activityTypeIds` (1-10 IDs) for `marketo.activities.list` and optionally bind `leadIds` (1-30 IDs) to narrow activity visibility.
 The list operation requires an explicit opaque `nextPageToken`, a `batchSize` of 1-300 and returns exactly one page with native `moreResult` and `nextPageToken`.

@@ -162,6 +162,8 @@ The same commands work before the operator creates a connection definition.
 | BambooHR | [Directory and datasets](bamboohr.md) |
 | BigCommerce | [Orders, catalog and refund reporting](bigcommerce.md) |
 | WooCommerce | [Orders, product inventory and variations](woocommerce.md) |
+| Greenhouse Harvest | [Jobs, openings and recruiting reports](greenhouse.md) |
+| Microsoft Fabric | [Workspace and lakehouse inventory](microsoft-fabric.md) |
 | Figma | [Folders, files, versions and components](figma.md) |
 | Amazon S3 | [Signed bucket listings, metadata and conditional report reads](amazon-s3.md) |
 | Bitbucket Cloud | [Pull requests, deployments and pipelines](bitbucket.md) |
@@ -170,7 +172,7 @@ The same commands work before the operator creates a connection definition.
 | SEC EDGAR | [Filings and XBRL facts](sec-edgar.md) |
 | USAspending | [Federal awards, agencies and spending](usaspending.md) |
 | Adobe Analytics | [Report suite components and metrics](adobe-analytics.md) |
-| Adobe Marketo Engage | [Lead activity feeds and programs](marketo.md) |
+| Adobe Marketo Engage | [LaunchPoint machine grants, lead activity feeds and programs](marketo.md) |
 | Pinterest Ads | [Campaign and account analytics](pinterest-ads.md) |
 | Slack interactive reports | [Menu suggestions and modal validation](slack-block-kit.md) |
 | Meta Marketing | [Ad accounts, campaigns and insights](meta-marketing.md) |

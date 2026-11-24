@@ -110,6 +110,12 @@ The console masks both values and labels them with the configured header names.
 Refresh/exchange uses the existing honest `upstream: not-sent | may-have-been-sent` classification, with `refresh-uncertain` or `exchange-uncertain` after an ambiguous send.
 Do not automatically replay the business request or claim that an uncertain credential exchange was refused.
 
+A shared client-credentials definition can set `tokenRequestFormat: "marketo-identity"` for a LaunchPoint custom service.
+TDAS accepts that format only for the exact Identity endpoint on the same Marketo instance as its `/rest` API base.
+It sends the grant type, client ID and sealed client secret in an HTTPS POST query and requires an expiring bearer response.
+The API-only owner's email is discarded and business reads send the bearer in the Authorization header.
+[Marketo setup](marketo.md)
+
 Static `aws-sigv4` placement selects a fixed service and region.
 Supported commercial endpoints are regional Athena, DynamoDB, CloudWatch Logs and Cost Explorer in `us-east-1`.
 Every signed request uses POST at the exact HTTPS origin root with a JSON object, the service's JSON protocol version and its matching `X-Amz-Target` action.

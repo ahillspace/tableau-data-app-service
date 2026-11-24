@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
+import { marketoInstanceOrigin, marketoTokenMapping } from "../contracts/marketo.ts";
 import { AWS_JSON_SERVICES } from "../contracts/operator.ts";
 import { s3Bucket, s3Region } from "../contracts/s3.ts";
 import { blockKitResponsesSchema } from "../events/block-kit.ts";
@@ -145,6 +146,7 @@ const authentication = z
     }),
     z.strictObject({
       method: z.literal("client_credentials"),
+      tokenRequestFormat: z.enum(["form", "marketo-identity"]).optional(),
       tokenEndpoint: https,
       clientAuthentication,
       scopeParameter,
@@ -597,6 +599,42 @@ export function validateDefinition(
     const d = parsed.data;
     if (d.authentication.method === "client_credentials" && d.ownership !== "shared")
       errors.push({ path: "ownership", rule: "client-credentials-shared-only" });
+    if (
+      d.authentication.method === "client_credentials" &&
+      d.authentication.tokenRequestFormat === "marketo-identity"
+    ) {
+      const a = d.authentication;
+      const origin = new URL(a.tokenEndpoint).origin;
+      if (
+        !marketoInstanceOrigin.safeParse(origin).success ||
+        a.tokenEndpoint !== origin + "/identity/oauth/token" ||
+        d.apiHosts.length !== 1 ||
+        d.apiHosts[0] !== origin + "/rest" ||
+        d.privateHosts
+      )
+        errors.push({
+          path: "authentication.tokenEndpoint",
+          rule: "exact-marketo-identity-and-rest-instance",
+        });
+      if (
+        a.clientAuthentication.method !== "client_secret_post" ||
+        d.credentialPlacement.kind !== "bearer" ||
+        d.scopes.length ||
+        Object.keys(a.tokenParameters ?? {}).length ||
+        d.accountLookup ||
+        d.revocation
+      )
+        errors.push({ path: "authentication", rule: "marketo-custom-service-credentials" });
+      if (
+        a.response.format !== "json" ||
+        !isDeepStrictEqual(a.response.mapping, marketoTokenMapping) ||
+        !isDeepStrictEqual(a.response.rules.successStatuses, [200])
+      )
+        errors.push({
+          path: "authentication.response",
+          rule: "marketo-bearer-and-remaining-lifetime",
+        });
+    }
     if (d.credentialPlacement.kind === "meta-app-secret-proof") {
       if (d.authentication.method !== "static")
         errors.push({ path: "authentication.method", rule: "static-meta-access-token" });

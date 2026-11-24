@@ -152,6 +152,8 @@ These documents specify the current service contract.
 | [BigCommerce](bigcommerce.md) | Read store operations, order refund indicators and product inventory. |
 | [WooCommerce](woocommerce.md) | Read order, product and variation reporting for an authorized store. |
 | [Figma](figma.md) | Read design-system and file metadata, version histories and bounded node projections. |
+| [Greenhouse Harvest](greenhouse.md) | Read job, opening, pipeline and organizational reporting with a Harvest v3 grant. |
+| [Microsoft Fabric](microsoft-fabric.md) | Inspect workspace, item and lakehouse metadata with workspace-bound permissions. |
 | [Operator console](console.md) | Optional two-tab UI, shared operator transport and failure states. |
 | [Metrics](metrics.md) | Minute counts, merged histograms, freshness, boundedness and loss semantics. |
 | [Routing](routing.md) | Native request forwarding, streaming and destination checks. |

@@ -1,0 +1,55 @@
+{
+  "id": "greenhouse",
+  "name": "Greenhouse Harvest v3 recruiting reports",
+  "description": "Customer-owned Harvest v3 OAuth client credentials for projected recruiting reports; legacy Harvest API keys are not used.",
+  "definition": {
+    "displayName": "Greenhouse Harvest v3 recruiting reports",
+    "ownership": "shared",
+    "apiHosts": ["https://harvest.greenhouse.io/v3"],
+    "authentication": {
+      "method": "client_credentials",
+      "tokenEndpoint": "https://auth.greenhouse.io/token",
+      "clientAuthentication": {
+        "method": "client_secret_basic",
+        "clientId": "YOUR_CLIENT_ID"
+      },
+      "scopeParameter": {
+        "name": "scope",
+        "separator": " "
+      },
+      "response": {
+        "format": "json",
+        "rules": {
+          "successStatuses": [200],
+          "rejectedGrant": [
+            {
+              "path": ["error"],
+              "equals": "invalid_client"
+            }
+          ],
+          "success": [
+            {
+              "path": ["token_type"],
+              "equals": "Bearer"
+            },
+            {
+              "path": ["expires_in"],
+              "exists": true
+            }
+          ]
+        },
+        "mapping": {
+          "accessToken": ["access_token"],
+          "expiresIn": ["expires_in"]
+        }
+      }
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

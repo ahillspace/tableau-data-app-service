@@ -384,10 +384,14 @@ export async function tokenRequest(
       );
     }
   }
-  const response = await outbound.request(new URL(endpoint), {
+  const marketo =
+    auth.method === "client_credentials" && auth.tokenRequestFormat === "marketo-identity";
+  const url = new URL(endpoint);
+  if (marketo) url.search = body.toString();
+  const response = await outbound.request(url, {
     method: "POST",
-    headers,
-    body: jsonRequest ? JSON.stringify(Object.fromEntries(body)) : body.toString(),
+    headers: marketo ? [["accept", "application/json"]] : headers,
+    body: marketo ? null : jsonRequest ? JSON.stringify(Object.fromEntries(body)) : body.toString(),
     signal,
     privateHosts: definition.privateHosts,
   });
@@ -395,7 +399,19 @@ export async function tokenRequest(
     refresh && auth.method === "authorization_code"
       ? (auth.refreshResponse ?? auth.response)
       : auth.response;
-  return { status: response.status, body: await readProtocolBody(response.body, config.format) };
+  const result = await readProtocolBody(response.body, config.format);
+  if (marketo && response.status === 200) {
+    const token = z
+      .object({
+        access_token: z.string().min(1),
+        token_type: z.literal("bearer"),
+        expires_in: z.int().positive(),
+      })
+      .safeParse(result);
+    // The Identity response also carries the API-only owner's email in scope.
+    return { status: response.status, body: token.success ? token.data : null };
+  }
+  return { status: response.status, body: result };
 }
 
 export async function configuredRequest(
