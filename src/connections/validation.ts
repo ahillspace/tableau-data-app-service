@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
-import { marketoInstanceOrigin, marketoTokenMapping } from "../contracts/marketo.ts";
+import { marketoInstanceOrigin } from "../contracts/marketo.ts";
 import { AWS_JSON_SERVICES } from "../contracts/operator.ts";
 import { s3Bucket, s3Region } from "../contracts/s3.ts";
 import { blockKitResponsesSchema } from "../events/block-kit.ts";
@@ -146,7 +146,7 @@ const authentication = z
     }),
     z.strictObject({
       method: z.literal("client_credentials"),
-      tokenRequestFormat: z.enum(["form", "marketo-identity"]).optional(),
+      tokenRequestFormat: z.enum(["form", "marketo-identity", "domo-identity"]).optional(),
       tokenEndpoint: https,
       clientAuthentication,
       scopeParameter,
@@ -601,39 +601,49 @@ export function validateDefinition(
       errors.push({ path: "ownership", rule: "client-credentials-shared-only" });
     if (
       d.authentication.method === "client_credentials" &&
-      d.authentication.tokenRequestFormat === "marketo-identity"
+      (d.authentication.tokenRequestFormat === "marketo-identity" ||
+        d.authentication.tokenRequestFormat === "domo-identity")
     ) {
       const a = d.authentication;
+      const marketo = a.tokenRequestFormat === "marketo-identity";
       const origin = new URL(a.tokenEndpoint).origin;
-      if (
-        !marketoInstanceOrigin.safeParse(origin).success ||
-        a.tokenEndpoint !== origin + "/identity/oauth/token" ||
-        d.apiHosts.length !== 1 ||
-        d.apiHosts[0] !== origin + "/rest" ||
-        d.privateHosts
-      )
+      const exactIdentity = marketo
+        ? marketoInstanceOrigin.safeParse(origin).success &&
+          a.tokenEndpoint === origin + "/identity/oauth/token"
+        : a.tokenEndpoint === "https://api.domo.com/oauth/token";
+      const base = marketo ? origin + "/rest" : "https://api.domo.com/v1/datasets";
+      if (!exactIdentity || d.apiHosts.length !== 1 || d.apiHosts[0] !== base || d.privateHosts)
         errors.push({
           path: "authentication.tokenEndpoint",
-          rule: "exact-marketo-identity-and-rest-instance",
+          rule: marketo
+            ? "exact-marketo-identity-and-rest-instance"
+            : "exact-domo-identity-and-datasets",
         });
+      const clientMethod = marketo ? "client_secret_post" : "client_secret_basic";
+      const scopes = marketo
+        ? d.scopes.length === 0
+        : isDeepStrictEqual(d.scopes, ["data"]) && a.scopeParameter.name === "scope";
       if (
-        a.clientAuthentication.method !== "client_secret_post" ||
+        a.clientAuthentication.method !== clientMethod ||
         d.credentialPlacement.kind !== "bearer" ||
-        d.scopes.length ||
+        !scopes ||
         Object.keys(a.tokenParameters ?? {}).length ||
         d.accountLookup ||
         d.revocation
       )
-        errors.push({ path: "authentication", rule: "marketo-custom-service-credentials" });
+        errors.push({
+          path: "authentication",
+          rule: marketo ? "marketo-custom-service-credentials" : "domo-dataset-client-credentials",
+        });
       if (
         a.response.format !== "json" ||
-        !isDeepStrictEqual(a.response.mapping, marketoTokenMapping) ||
+        !isDeepStrictEqual(a.response.mapping, {
+          accessToken: ["access_token"],
+          expiresIn: ["expires_in"],
+        }) ||
         !isDeepStrictEqual(a.response.rules.successStatuses, [200])
       )
-        errors.push({
-          path: "authentication.response",
-          rule: "marketo-bearer-and-remaining-lifetime",
-        });
+        errors.push({ path: "authentication.response", rule: "expiring-service-bearer" });
     }
     if (d.credentialPlacement.kind === "meta-app-secret-proof") {
       if (d.authentication.method !== "static")

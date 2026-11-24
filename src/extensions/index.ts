@@ -5,6 +5,7 @@ import { airtableProvider } from "./airtable/operations.ts";
 import { amazonS3Provider } from "./amazon-s3/operations.ts";
 import { amplitudeProvider } from "./amplitude/operations.ts";
 import { anthropicProvider } from "./anthropic/operations.ts";
+import { arcgisfeaturesProvider } from "./arcgis-features/operations.ts";
 import { argocdProvider } from "./argocd/operations.ts";
 import { asanaProvider } from "./asana/operations.ts";
 import { assemblyaiProvider } from "./assemblyai/operations.ts";
@@ -14,6 +15,7 @@ import { costExplorerProvider } from "./aws-cost-explorer/operations.ts";
 import { dynamodbProvider } from "./aws-dynamodb/operations.ts";
 import { azureBlobStorageProvider } from "./azure-blob-storage/operations.ts";
 import { azuredevopsProvider } from "./azure-devops/operations.ts";
+import { azureMonitorLogsProvider } from "./azure-monitor-logs/operations.ts";
 import { azureOpenaiProvider } from "./azure-openai/operations.ts";
 import { bamboohrProvider } from "./bamboohr/operations.ts";
 import { bedrockProvider } from "./bedrock/operations.ts";
@@ -39,6 +41,7 @@ import { dbtcloudProvider } from "./dbt-cloud/operations.ts";
 import { deeplProvider } from "./deepl/operations.ts";
 import { dockerHubProvider } from "./docker-hub/operations.ts";
 import { docusignProvider } from "./docusign/operations.ts";
+import { domoProvider } from "./domo/operations.ts";
 import { dremioProvider } from "./dremio/operations.ts";
 import { dropboxProvider } from "./dropbox/operations.ts";
 import { ecbProvider } from "./ecb/operations.ts";
@@ -85,9 +88,11 @@ import { noaacdoProvider } from "./noaa-cdo/operations.ts";
 import { notionProvider } from "./notion/operations.ts";
 import { nwsProvider } from "./nws/operations.ts";
 import { oecdProvider } from "./oecd/operations.ts";
+import { ogcfeaturesProvider } from "./ogc-features/operations.ts";
 import { oktaProvider } from "./okta/operations.ts";
 import { openmeteoProvider } from "./open-meteo/operations.ts";
 import { openaiProvider } from "./openai/operations.ts";
+import { openaiUsageProvider } from "./openai-usage/operations.ts";
 import { openalexProvider } from "./openalex/operations.ts";
 import { openfemaProvider } from "./openfema/operations.ts";
 import { opensearchProvider } from "./opensearch/operations.ts";
@@ -101,6 +106,7 @@ import { postgrestProvider } from "./postgrest/operations.ts";
 import { powerbiProvider } from "./powerbi/operations.ts";
 import { prometheusProvider } from "./prometheus/operations.ts";
 import { qdrantProvider } from "./qdrant/operations.ts";
+import { qlikCloudProvider } from "./qlik-cloud/operations.ts";
 import { quickBooksOnlineProvider } from "./quickbooks-online/operations.ts";
 import { recurlyProvider } from "./recurly/operations.ts";
 import { redashProvider } from "./redash/operations.ts";
@@ -140,6 +146,12 @@ import { zoomProvider } from "./zoom/operations.ts";
 export function installedExtensions(): Extensions {
   return new Extensions({
     providerPackages: [
+      openaiUsageProvider,
+      qlikCloudProvider,
+      azureMonitorLogsProvider,
+      ogcfeaturesProvider,
+      arcgisfeaturesProvider,
+      domoProvider,
       microsoftFabricProvider,
       greenhouseProvider,
       figmaProvider,

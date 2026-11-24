@@ -1,0 +1,20 @@
+{
+  "id": "ogc-features",
+  "name": "ogc-features public reporting",
+  "description": "Public demonstration data. Replace with an approved exact public service base and configure matching fixed fields. Demo uptime/content is not guaranteed.",
+  "definition": {
+    "displayName": "ogc-features",
+    "ownership": "shared",
+    "apiHosts": ["https://demo.pygeoapi.io/stable"],
+    "authentication": {
+      "method": "none"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "id": "arcgis-features",
+  "name": "arcgis-features public reporting",
+  "description": "Public demonstration data. Replace with an approved exact public service base and configure matching fixed fields. Demo uptime/content is not guaranteed.",
+  "definition": {
+    "displayName": "arcgis-features",
+    "ownership": "shared",
+    "apiHosts": [
+      "https://sampleserver6.arcgisonline.com/arcgis/rest/services/Earthquakes_Since1970/FeatureServer/0"
+    ],
+    "authentication": {
+      "method": "none"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

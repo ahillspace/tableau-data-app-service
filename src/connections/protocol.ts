@@ -384,14 +384,18 @@ export async function tokenRequest(
       );
     }
   }
-  const marketo =
-    auth.method === "client_credentials" && auth.tokenRequestFormat === "marketo-identity";
+  const format = auth.method === "client_credentials" ? auth.tokenRequestFormat : undefined;
+  const queryGrant = format === "domo-identity" || format === "marketo-identity";
   const url = new URL(endpoint);
-  if (marketo) url.search = body.toString();
+  if (queryGrant) url.search = body.toString();
   const response = await outbound.request(url, {
-    method: "POST",
-    headers: marketo ? [["accept", "application/json"]] : headers,
-    body: marketo ? null : jsonRequest ? JSON.stringify(Object.fromEntries(body)) : body.toString(),
+    method: format === "domo-identity" ? "GET" : "POST",
+    headers: queryGrant ? headers.filter(([key]) => key !== "content-type") : headers,
+    body: queryGrant
+      ? null
+      : jsonRequest
+        ? JSON.stringify(Object.fromEntries(body))
+        : body.toString(),
     signal,
     privateHosts: definition.privateHosts,
   });
@@ -400,7 +404,7 @@ export async function tokenRequest(
       ? (auth.refreshResponse ?? auth.response)
       : auth.response;
   const result = await readProtocolBody(response.body, config.format);
-  if (marketo && response.status === 200) {
+  if (queryGrant && response.status === 200) {
     const token = z
       .object({
         access_token: z.string().min(1),
@@ -408,7 +412,7 @@ export async function tokenRequest(
         expires_in: z.int().positive(),
       })
       .safeParse(result);
-    // The Identity response also carries the API-only owner's email in scope.
+    // Both providers return additional account identity fields that the connection does not need.
     return { status: response.status, body: token.success ? token.data : null };
   }
   return { status: response.status, body: result };

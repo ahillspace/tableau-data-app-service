@@ -154,6 +154,12 @@ These documents specify the current service contract.
 | [Figma](figma.md) | Read design-system and file metadata, version histories and bounded node projections. |
 | [Greenhouse Harvest](greenhouse.md) | Read job, opening, pipeline and organizational reporting with a Harvest v3 grant. |
 | [Microsoft Fabric](microsoft-fabric.md) | Inspect workspace, item and lakehouse metadata with workspace-bound permissions. |
+| [Domo](domo.md) | Browse datasets and project bounded CSV exports with expiring Domo credentials. |
+| [ArcGIS Feature Services](arcgis-features.md) | Read layer schemas, bounded feature attributes and server-calculated statistics. |
+| [OGC API Features](ogc-features.md) | Read collection metadata and bounded feature pages with native continuation. |
+| [Azure Monitor Logs](azure-monitor-logs.md) | Read fixed activity, heartbeat and usage aggregates in a selected workspace. |
+| [Qlik Cloud](qlik-cloud.md) | Read tenant-bound app, collection and space metadata through the Qlik Cloud REST API. |
+| [OpenAI organization usage](openai-usage.md) | Read API completion usage and costs with a separately scoped organization reporting definition. |
 | [Operator console](console.md) | Optional two-tab UI, shared operator transport and failure states. |
 | [Metrics](metrics.md) | Minute counts, merged histograms, freshness, boundedness and loss semantics. |
 | [Routing](routing.md) | Native request forwarding, streaming and destination checks. |

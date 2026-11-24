@@ -1,0 +1,52 @@
+{
+  "id": "domo",
+  "name": "Domo dataset reporting client",
+  "description": "Domo client credentials with the data scope for fixed dataset metadata and bounded CSV report exports.",
+  "definition": {
+    "displayName": "Domo dataset reporting client",
+    "ownership": "shared",
+    "apiHosts": ["https://api.domo.com/v1/datasets"],
+    "authentication": {
+      "method": "client_credentials",
+      "tokenEndpoint": "https://api.domo.com/oauth/token",
+      "clientAuthentication": {
+        "method": "client_secret_basic",
+        "clientId": "YOUR_CLIENT_ID"
+      },
+      "scopeParameter": {
+        "name": "scope",
+        "separator": " "
+      },
+      "response": {
+        "format": "json",
+        "rules": {
+          "successStatuses": [200],
+          "rejectedGrant": [
+            {
+              "path": ["error"],
+              "equals": "invalid_client"
+            }
+          ],
+          "success": [
+            {
+              "path": ["expires_in"],
+              "exists": true
+            }
+          ]
+        },
+        "mapping": {
+          "accessToken": ["access_token"],
+          "expiresIn": ["expires_in"]
+        }
+      },
+      "tokenRequestFormat": "domo-identity"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": ["data"],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

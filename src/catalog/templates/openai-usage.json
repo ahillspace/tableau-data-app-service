@@ -1,0 +1,23 @@
+{
+  "id": "openai-usage",
+  "name": "OpenAI organization API usage and costs",
+  "description": "Separate sealed organization Admin API key for usage/cost read subtrees; no inference or general admin preset.",
+  "definition": {
+    "ownership": "shared",
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false,
+    "apiHosts": [
+      "https://api.openai.com/v1/organization/usage",
+      "https://api.openai.com/v1/organization/costs"
+    ],
+    "displayName": "OpenAI organization API usage and costs",
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    }
+  }
+}

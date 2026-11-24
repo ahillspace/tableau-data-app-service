@@ -164,6 +164,12 @@ The same commands work before the operator creates a connection definition.
 | WooCommerce | [Orders, product inventory and variations](woocommerce.md) |
 | Greenhouse Harvest | [Jobs, openings and recruiting reports](greenhouse.md) |
 | Microsoft Fabric | [Workspace and lakehouse inventory](microsoft-fabric.md) |
+| Qlik Cloud | [Apps, collections and spaces](qlik-cloud.md) |
+| OpenAI organization usage | [Daily API usage and costs](openai-usage.md) |
+| Domo | [Dataset schemas and CSV reports](domo.md) |
+| ArcGIS Feature Services | [Layers, attributes and statistics](arcgis-features.md) |
+| OGC API Features | [Collection and feature reporting](ogc-features.md) |
+| Azure Monitor Logs | [Workspace log aggregates](azure-monitor-logs.md) |
 | Figma | [Folders, files, versions and components](figma.md) |
 | Amazon S3 | [Signed bucket listings, metadata and conditional report reads](amazon-s3.md) |
 | Bitbucket Cloud | [Pull requests, deployments and pipelines](bitbucket.md) |

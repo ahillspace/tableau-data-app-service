@@ -116,6 +116,11 @@ It sends the grant type, client ID and sealed client secret in an HTTPS POST que
 The API-only owner's email is discarded and business reads send the bearer in the Authorization header.
 [Marketo setup](marketo.md)
 
+Domo's `domo-identity` format sends GET to the fixed Domo token endpoint with grant type and `data` scope in its query.
+The application secret travels only in HTTP Basic authentication.
+The sealed bearer is scoped to the Domo datasets API base and its reported lifetime.
+[Domo authentication reference](https://raw.githubusercontent.com/DomoApps/domo-documentation-hub/master/openapi/platform/authentication.yaml)
+
 Static `aws-sigv4` placement selects a fixed service and region.
 Supported commercial endpoints are regional Athena, DynamoDB, CloudWatch Logs and Cost Explorer in `us-east-1`.
 Every signed request uses POST at the exact HTTPS origin root with a JSON object, the service's JSON protocol version and its matching `X-Amz-Target` action.

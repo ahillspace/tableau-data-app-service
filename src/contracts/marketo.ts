@@ -13,5 +13,3 @@ export const marketoInstanceOrigin = z.string().refine((v) => {
     return false;
   }
 }, "Use the exact Marketo REST instance origin from Admin Web Services");
-
-export const marketoTokenMapping = { accessToken: ["access_token"], expiresIn: ["expires_in"] };

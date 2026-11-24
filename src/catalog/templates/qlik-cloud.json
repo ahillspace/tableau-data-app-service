@@ -1,0 +1,20 @@
+{
+  "id": "qlik-cloud",
+  "name": "Qlik Cloud REST reporting",
+  "description": "Dedicated least-privilege Qlik Cloud user API key, sealed as Bearer, for tenant-bound REST metadata.",
+  "definition": {
+    "displayName": "Qlik Cloud REST reporting",
+    "ownership": "personal",
+    "apiHosts": ["https://YOUR_TENANT.us.qlikcloud.com/api/v1"],
+    "authentication": {
+      "method": "static"
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": [],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

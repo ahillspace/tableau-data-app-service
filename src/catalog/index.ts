@@ -11,6 +11,7 @@ import amplitudeDeveloperToken from "./templates/amplitude-developer-token.json"
 import amplitudeProject from "./templates/amplitude-project.json" with { type: "json" };
 import anthropic from "./templates/anthropic.json" with { type: "json" };
 import apiKey from "./templates/api-key.json" with { type: "json" };
+import arcgisFeatures from "./templates/arcgis-features.json" with { type: "json" };
 import argocdApiToken from "./templates/argocd-api-token.json" with { type: "json" };
 import asanaOauth from "./templates/asana-oauth.json" with { type: "json" };
 import asanaPat from "./templates/asana-pat.json" with { type: "json" };
@@ -24,6 +25,7 @@ import azureBlobStorage from "./templates/azure-blob-storage.json" with { type: 
 import azureDevopsEvents from "./templates/azure-devops-events.json" with { type: "json" };
 import azureDevopsOauth from "./templates/azure-devops-oauth.json" with { type: "json" };
 import azureDevopsPat from "./templates/azure-devops-pat.json" with { type: "json" };
+import azureMonitorLogs from "./templates/azure-monitor-logs.json" with { type: "json" };
 import azureOpenaiEntra from "./templates/azure-openai-entra.json" with { type: "json" };
 import azureOpenaiKey from "./templates/azure-openai-key.json" with { type: "json" };
 import bamboohr from "./templates/bamboohr.json" with { type: "json" };
@@ -62,6 +64,7 @@ import deeplPro from "./templates/deepl-pro.json" with { type: "json" };
 import dockerHub from "./templates/docker-hub.json" with { type: "json" };
 import docusignDemo from "./templates/docusign-demo.json" with { type: "json" };
 import docusignProduction from "./templates/docusign-production.json" with { type: "json" };
+import domo from "./templates/domo.json" with { type: "json" };
 import dremioAccessToken from "./templates/dremio-access-token.json" with { type: "json" };
 import dropbox from "./templates/dropbox.json" with { type: "json" };
 import ecb from "./templates/ecb.json" with { type: "json" };
@@ -158,10 +161,12 @@ import notionIntegration from "./templates/notion-integration.json" with { type:
 import nws from "./templates/nws.json" with { type: "json" };
 import oauth2 from "./templates/oauth2.json" with { type: "json" };
 import oecd from "./templates/oecd.json" with { type: "json" };
+import ogcFeatures from "./templates/ogc-features.json" with { type: "json" };
 import okta from "./templates/okta.json" with { type: "json" };
 import openMeteo from "./templates/open-meteo.json" with { type: "json" };
 import openMeteoCustomer from "./templates/open-meteo-customer.json" with { type: "json" };
 import openai from "./templates/openai.json" with { type: "json" };
+import openaiUsage from "./templates/openai-usage.json" with { type: "json" };
 import openalex from "./templates/openalex.json" with { type: "json" };
 import openfema from "./templates/openfema.json" with { type: "json" };
 import opensearchBasic from "./templates/opensearch-basic.json" with { type: "json" };
@@ -181,6 +186,7 @@ import powerbi from "./templates/powerbi.json" with { type: "json" };
 import prometheusBasic from "./templates/prometheus-basic.json" with { type: "json" };
 import prometheusBearer from "./templates/prometheus-bearer.json" with { type: "json" };
 import qdrant from "./templates/qdrant.json" with { type: "json" };
+import qlikCloud from "./templates/qlik-cloud.json" with { type: "json" };
 import quickbooksOnline from "./templates/quickbooks-online.json" with { type: "json" };
 import quickbooksOnlineSandbox from "./templates/quickbooks-online-sandbox.json" with {
   type: "json",
@@ -508,6 +514,12 @@ export const templates = loadCatalog([
   marketoCustomService,
   greenhouse,
   microsoftFabric,
+  domo,
+  arcgisFeatures,
+  ogcFeatures,
+  azureMonitorLogs,
+  qlikCloud,
+  openaiUsage,
   googleServiceAccount,
   apiKey,
   oauth2,

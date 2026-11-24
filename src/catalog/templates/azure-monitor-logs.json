@@ -1,0 +1,47 @@
+{
+  "id": "azure-monitor-logs",
+  "name": "Azure Monitor Log Analytics service principal",
+  "description": "Shared single-tenant Entra machine grant for one approved Log Analytics workspace and fixed aggregate reports.",
+  "definition": {
+    "displayName": "Azure Monitor Log Analytics service principal",
+    "ownership": "shared",
+    "apiHosts": ["https://api.loganalytics.azure.com/v1"],
+    "authentication": {
+      "method": "client_credentials",
+      "tokenEndpoint": "https://login.microsoftonline.com/YOUR_TENANT_ID/oauth2/v2.0/token",
+      "clientAuthentication": {
+        "method": "client_secret_post",
+        "clientId": "YOUR_APPLICATION_CLIENT_ID"
+      },
+      "scopeParameter": {
+        "name": "scope",
+        "separator": " "
+      },
+      "response": {
+        "format": "json",
+        "rules": {
+          "successStatuses": [200],
+          "rejectedGrant": [
+            {
+              "path": ["error"],
+              "equals": "invalid_grant"
+            }
+          ]
+        },
+        "mapping": {
+          "accessToken": ["access_token"],
+          "expiresIn": ["expires_in"],
+          "scope": ["scope"],
+          "scopeSeparator": " "
+        }
+      }
+    },
+    "credentialPlacement": {
+      "kind": "bearer"
+    },
+    "scopes": ["https://api.loganalytics.io/.default"],
+    "audience": [],
+    "enabled": true,
+    "privateHosts": false
+  }
+}

@@ -5,9 +5,7 @@
   "definition": {
     "displayName": "Marketo Engage custom service",
     "ownership": "shared",
-    "apiHosts": [
-      "https://replace-tenant.mktorest.com/rest"
-    ],
+    "apiHosts": ["https://replace-tenant.mktorest.com/rest"],
     "authentication": {
       "method": "client_credentials",
       "tokenEndpoint": "https://replace-tenant.mktorest.com/identity/oauth/token",
@@ -22,17 +20,11 @@
       "response": {
         "format": "json",
         "rules": {
-          "successStatuses": [
-            200
-          ]
+          "successStatuses": [200]
         },
         "mapping": {
-          "accessToken": [
-            "access_token"
-          ],
-          "expiresIn": [
-            "expires_in"
-          ]
+          "accessToken": ["access_token"],
+          "expiresIn": ["expires_in"]
         }
       },
       "tokenRequestFormat": "marketo-identity"

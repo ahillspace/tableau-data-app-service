@@ -1038,6 +1038,48 @@
       "description": "Inspect workspace, item and lakehouse metadata with workspace-bound permissions."
     },
     {
+      "id": "domo",
+      "title": "Domo",
+      "path": "docs/domo.md",
+      "kind": "Guide",
+      "description": "Browse datasets and project bounded CSV exports with expiring Domo credentials."
+    },
+    {
+      "id": "arcgis-features",
+      "title": "ArcGIS Feature Services",
+      "path": "docs/arcgis-features.md",
+      "kind": "Guide",
+      "description": "Read layer schemas, bounded feature attributes and server-calculated statistics."
+    },
+    {
+      "id": "ogc-features",
+      "title": "OGC API Features",
+      "path": "docs/ogc-features.md",
+      "kind": "Guide",
+      "description": "Read collection metadata and bounded feature pages with native continuation."
+    },
+    {
+      "id": "azure-monitor-logs",
+      "title": "Azure Monitor Logs",
+      "path": "docs/azure-monitor-logs.md",
+      "kind": "Guide",
+      "description": "Read fixed activity, heartbeat and usage aggregates in a selected workspace."
+    },
+    {
+      "id": "qlik-cloud",
+      "title": "Qlik Cloud",
+      "path": "docs/qlik-cloud.md",
+      "kind": "Guide",
+      "description": "Read tenant-bound app, collection and space metadata through the Qlik Cloud REST API."
+    },
+    {
+      "id": "openai-usage",
+      "title": "OpenAI organization usage",
+      "path": "docs/openai-usage.md",
+      "kind": "Guide",
+      "description": "Read API completion usage and costs with a separately scoped organization reporting definition."
+    },
+    {
       "id": "routing",
       "title": "Routing",
       "path": "docs/routing.md",
