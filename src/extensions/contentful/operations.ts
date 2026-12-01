@@ -108,7 +108,6 @@ function operation(metadata: boolean, single = false) {
       httpStatus: z.number().int(),
       result: z.union([collection, types]),
       nextSkip: z.number().int().nullable(),
-      limitReached: z.boolean(),
     }),
     example: metadata
       ? {}
@@ -207,7 +206,6 @@ function operation(metadata: boolean, single = false) {
         httpStatus: response.status,
         result,
         nextSkip: continuation.cursor,
-        limitReached: continuation.limitReached,
       };
     },
   });

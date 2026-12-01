@@ -197,7 +197,7 @@ function operation(
         kind === "state-versions.list"
           ? records.map((record) => state.parse(record))
           : parsed.data.data;
-      return { httpStatus: response.status, data, meta: parsed.data.meta };
+      return { httpStatus: response.status, ...parsed.data, data };
     },
   });
 }

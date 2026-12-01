@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { Readable } from "node:stream";
 import test from "node:test";
+import { z } from "zod";
 import { Extensions } from "../src/connections/extensions.ts";
 import type { ConnectionDefinition } from "../src/connections/types.ts";
 import { validateDefinition } from "../src/connections/validation.ts";
@@ -94,11 +95,10 @@ for (const templateId of ["hcp-terraform-token", "terraform-enterprise-token"])
           },
         },
       });
-      op.output.parse(result);
+      z.json().parse(op.output.parse(result));
       if (descriptor.name.endsWith("state-versions.list"))
         assert.deepEqual(result, {
           httpStatus: 200,
-          meta: undefined,
           data: [
             { id: state.id, type: state.type, attributes: { serial: 1, status: "finalized" } },
           ],

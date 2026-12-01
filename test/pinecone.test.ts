@@ -180,6 +180,20 @@ test("Pinecone dimension and opt-in guards prevent upstream writes and keep coun
     upsertedCount: 1,
   });
 });
+test("Pinecone discovery describes fetch records within the output schema", () => {
+  const registry = new Extensions({ providerPackages: [pineconeProvider] });
+  const contract = registry.operationContract("pinecone", "pinecone.vectors.fetch");
+  assert.ok(contract);
+  const properties = contract.output.properties as {
+    vectors: { type: string; additionalProperties: Record<string, unknown> };
+  };
+  assert.equal(properties.vectors.type, "object");
+  const row = properties.vectors.additionalProperties;
+  assert.equal(Object.hasOwn(row, "$schema"), false);
+  assert.deepEqual(row.required, ["id"]);
+  assert.equal(row.additionalProperties, false);
+});
+
 test("Pinecone fetch reconciles missing IDs without trusting unrelated records", async () => {
   const name = "pinecone.vectors.fetch";
   const id = "__proto__";

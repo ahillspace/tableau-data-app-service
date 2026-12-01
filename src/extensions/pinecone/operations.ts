@@ -45,7 +45,7 @@ const vectorMap = z
   .pipe(
     (z.unknown() as z.ZodType<VectorMap, VectorMap>).meta({
       type: "object",
-      additionalProperties: z.toJSONSchema(record),
+      additionalProperties: z.toJSONSchema(z.record(z.string(), record)).additionalProperties,
     }),
   );
 const index = z.object({

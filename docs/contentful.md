@@ -32,7 +32,8 @@ An optional exact locale selects provider localization; the default is Contentfu
 Drafts and unpublished changes belong to Preview API and are outside the configured origins.
 
 Lists accept skip 0-10,000 and limit 1-100 and return the native total, skip and limit.
-If the next offset exceeds 10,000, the result includes the current page, sets `nextSkip` to null and sets `limitReached` to true.
+When the next offset exceeds 10,000, the list returns the current page with `nextSkip` set to null.
+If `skip + items.length` is less than `total` on that page, more items exist beyond the supported offset range.
 Entry pages use stable sys.id ordering.
 Offset pages are for bounded random access and do not provide snapshot consistency while content changes.
 Contentful now documents cursor pagination for large traversals, but this package intentionally exposes bounded offset pages and never follows response URLs or claims a whole-space export.
