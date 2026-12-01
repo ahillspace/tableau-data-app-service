@@ -124,8 +124,7 @@ function metadata(headers: [string, string][]): z.input<z.ZodObject<typeof count
     countKind: total === null ? null : (kind ?? "unconfirmed"),
   };
 }
-/** Quote scalar text for PostgREST's filter grammar before URL encoding the complete parameter. */
-function literal(v: z.output<typeof scalar>) {
+function listElement(v: z.output<typeof scalar>) {
   return typeof v === "string" ? `"${v.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"` : String(v);
 }
 function prepare(
@@ -157,7 +156,7 @@ function prepare(
   for (const f of input.filters)
     query.append(
       f.column,
-      `${f.operator}.${f.operator === "in" ? `(${f.value.map(literal).join(",")})` : f.operator === "is" ? f.value : literal(f.value)}`,
+      `${f.operator}.${f.operator === "in" ? `(${f.value.map(listElement).join(",")})` : f.value}`,
     );
   if ("order" in input) {
     query.set(

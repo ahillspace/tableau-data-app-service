@@ -238,7 +238,8 @@ API keys may have their own team/permission restrictions; an initiative or proje
 If an operator deliberately configures app-actor authorization, Linear documents initiative:read as an app-only permission for initiatives; actor selection alone is not a permission and this package does not silently add that scope or switch actors.
 No app-actor/client-credentials template was introduced in this phase.
 Named operation options are empty, so they do not independently restrict the connection to selected teams or project IDs; enforce narrower audiences/credentials and application policy where needed.
-Native GraphQL retains the same upstream identity and may expose broader granted actions, so limit native mutation exposure separately.
+The same definition audience can submit native queries and mutations at the Linear GraphQL endpoint with the connected identity’s permissions.
+Limit API key permissions and team access or OAuth scopes, and choose sites trusted with the resulting access.
 
 GraphQL no-data errors, partial data plus errors and HTTP400 rate-limit envelopes preserve their explicit existing outcomes and safe error codes.
 Feature/permission failures never become empty successful portfolios, and returned data is not evidence of complete audit or cross-team coverage.

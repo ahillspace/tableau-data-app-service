@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { ServiceError } from "../../platform/errors.ts";
 import { readProviderJson } from "../http-json.ts";
+import { numericContinuation } from "../numeric-continuation.ts";
 import { API_MAJOR, defineOperation, type ProviderPackage } from "../provider.ts";
 export const contentfulRegions = {
   us: "https://cdn.contentful.com",
@@ -71,8 +72,9 @@ const types = z.object({
     )
     .max(100),
 });
+const skipRange = z.number().int().min(0).max(10000);
 const page = {
-  skip: z.number().int().min(0).max(10000).default(0),
+  skip: skipRange.default(0),
   limit: z.number().int().min(1).max(100).default(50),
 };
 function operation(metadata: boolean, single = false) {
@@ -106,6 +108,7 @@ function operation(metadata: boolean, single = false) {
       httpStatus: z.number().int(),
       result: z.union([collection, types]),
       nextSkip: z.number().int().nullable(),
+      limitReached: z.boolean(),
     }),
     example: metadata
       ? {}
@@ -178,8 +181,9 @@ function operation(metadata: boolean, single = false) {
           "Contentful returned an unexpected bounded content response",
           { upstream: "may-have-been-sent" },
         );
+      let result = parsed.data;
       if (!metadata) {
-        const data = collection.parse(parsed.data);
+        const data = collection.parse(result);
         for (const e of data.items) {
           if (e.sys.contentType.sys.id !== v.contentType || (v.entryId && e.sys.id !== v.entryId))
             throw new ServiceError(
@@ -192,23 +196,18 @@ function operation(metadata: boolean, single = false) {
             Object.entries(e.fields).filter(([key]) => type!.fields.includes(key)),
           );
         }
-        return {
-          httpStatus: response.status,
-          result: data,
-          nextSkip:
-            !single && data.skip + data.items.length < data.total && data.items.length
-              ? data.skip + data.items.length
-              : null,
-        };
+        result = data;
       }
+      const next = result.skip + result.items.length;
+      const continuation = numericContinuation(
+        !single && result.items.length > 0 && next < result.total ? next : null,
+        skipRange,
+      );
       return {
         httpStatus: response.status,
-        result: parsed.data,
-        nextSkip:
-          parsed.data.skip + parsed.data.items.length < parsed.data.total &&
-          parsed.data.items.length
-            ? parsed.data.skip + parsed.data.items.length
-            : null,
+        result,
+        nextSkip: continuation.cursor,
+        limitReached: continuation.limitReached,
       };
     },
   });

@@ -10,7 +10,7 @@ See [Delivery API introduction and authentication](https://www.contentful.com/de
 Bind region, spaceId and environmentId in operation settings.
 If using an environment alias, understand that its target can change without a Data App configuration change; use an immutable environment ID when that distinction matters.
 Inputs cannot select another space, environment, preview host or credential.
-These settings constrain the named workflows, while the token's actual authority and service native-routing policy remain separate.
+These settings constrain the named workflows.
 No management permission, OAuth flow or mutable content API is added.
 
 Configure contentTypes as `{id, fields}` entries containing only the scalar business fields needed for reporting.
@@ -31,7 +31,8 @@ No link or asset URL is fetched, and unused rich text is not requested.
 An optional exact locale selects provider localization; the default is Contentful's default locale and fallback behavior.
 Drafts and unpublished changes belong to Preview API and are outside the configured origins.
 
-Lists accept skip 0-10,000 and limit 1-100, returning one page with the native total/skip/limit and a candidate nextSkip.
+Lists accept skip 0-10,000 and limit 1-100 and return the native total, skip and limit.
+If the next offset exceeds 10,000, the result includes the current page, sets `nextSkip` to null and sets `limitReached` to true.
 Entry pages use stable sys.id ordering.
 Offset pages are for bounded random access and do not provide snapshot consistency while content changes.
 Contentful now documents cursor pagination for large traversals, but this package intentionally exposes bounded offset pages and never follows response URLs or claims a whole-space export.
@@ -41,7 +42,8 @@ The shared reader bounds JSON to 8 MiB and never retries.
 A 429 preserves Contentful's numeric X-Contentful-RateLimit-Reset hint without forwarding a raw error body.
 Permission, malformed-data, oversized-page and mismatched-entry responses fail explicitly.
 The CDN can serve cached published content; this package does not claim immediate consistency after publishing.
-Native access remains within the exact delivery origin and service policy, so restrict native routes separately if the app should see only these selected fields.
+The definition audience can use native reads at the configured regional delivery origin to retrieve published entries and fields beyond the named projection.
+Limit the delivery token to the intended space and environments, and choose sites trusted to read that content.
 
-`test/contentful.test.ts` has eight synthetic registered-template tests across both regions, projected entry/model reads, lookup and paging behavior, rich-object rejection, wrong types and failure statuses.
+`test/contentful.test.ts` covers both regions with synthetic registered-template tests for projected entry/model reads, lookup and paging behavior, rich-object rejection, wrong types and failure statuses.
 No actual space, environment, token or published entry was accessed.

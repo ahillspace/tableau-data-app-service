@@ -26,6 +26,7 @@ const run = {
 };
 const state = {
   id: "sv-example",
+  relationships: run.relationships,
   type: "state-versions",
   attributes: {
     serial: 1,
@@ -94,6 +95,14 @@ for (const templateId of ["hcp-terraform-token", "terraform-enterprise-token"])
         },
       });
       op.output.parse(result);
+      if (descriptor.name.endsWith("state-versions.list"))
+        assert.deepEqual(result, {
+          httpStatus: 200,
+          meta: undefined,
+          data: [
+            { id: state.id, type: state.type, attributes: { serial: 1, status: "finalized" } },
+          ],
+        });
       assert.ok(!JSON.stringify(result).includes("secret"));
       assert.ok(!JSON.stringify(result).includes("evil"));
     });
@@ -147,4 +156,67 @@ test("unbound workspace fails before request and no secret-bearing routes are ex
     terraformProvider.operations.some((o) => /download|outputs|variables|apply/.test(o.name)),
     false,
   );
+});
+
+test("state-version pages require the requested workspace relationship on every row", async () => {
+  const list = terraformProvider.operations.find(
+    (entry) => entry.name === "terraform.state-versions.list",
+  )!;
+  for (const [relationships, code] of [
+    [
+      { workspace: { data: { id: "ws-other", type: "workspaces" } } },
+      "terraform-resource-mismatch",
+    ],
+    [undefined, "terraform-invalid-response"],
+    [{ workspace: { data: { id: "ws-example", type: "runs" } } }, "terraform-invalid-response"],
+  ] as const) {
+    await assert.rejects(
+      () =>
+        list.run({
+          input: list.input.parse({ workspaceId: "ws-example" }),
+          options: list.options.parse({
+            ...opts,
+            workspaces: [...options.workspaces, { id: "ws-other", name: "other" }],
+          }),
+          signal: AbortSignal.timeout(1000),
+          upstream: {
+            async request() {
+              return response({ data: [state, { ...state, id: "sv-second", relationships }] });
+            },
+          },
+        }),
+      { code },
+    );
+  }
+});
+
+test("state-version pagination requires a workspace-verified row", async () => {
+  const list = terraformProvider.operations.find(
+    (entry) => entry.name === "terraform.state-versions.list",
+  )!;
+  const meta = { pagination: { "current-page": 2, "next-page": null, "total-count": 19 } };
+  for (const data of [[], [state]]) {
+    const result = await list.run({
+      input: list.input.parse({ workspaceId: "ws-example", page: 2 }),
+      options: list.options.parse(opts),
+      signal: AbortSignal.timeout(1000),
+      upstream: {
+        async request() {
+          return response({ data, meta });
+        },
+      },
+    });
+    assert.deepEqual(
+      result,
+      data.length
+        ? {
+            httpStatus: 200,
+            data: [
+              { id: state.id, type: state.type, attributes: { serial: 1, status: "finalized" } },
+            ],
+            meta,
+          }
+        : { httpStatus: 200, data: [] },
+    );
+  }
 });

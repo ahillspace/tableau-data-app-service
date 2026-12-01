@@ -41,7 +41,8 @@ An empty successful vector/matrix remains empty, without inventing missing serie
 A full series bound sets seriesLimitReached; this is not a continuation token.
 
 No series discovery, scrape targets, configuration, federation, rules, ingestion, deletion or administrative API is exposed as a named operation.
-Native requests remain limited to the exact configured API base and service policy; restrict native exposure separately if viewers must only run approved reports.
+The definition audience can submit native PromQL at the configured API base beyond the approved expressions and output labels.
+Use a server or gateway that limits the credential to the intended data and API paths, and select sites trusted with that access.
 No automatic retries, polling, paging or remote data exports occur.
 
 `test/prometheus.test.ts` contains seven synthetic real-template tests covering Basic/bearer presets, instant/range requests, fixed queries, server binding, label projection, special float strings, warnings/errors and bounds.

@@ -38,7 +38,7 @@ const payment = z.object({
 });
 const refund = z.object({
   id: z.string(),
-  payment_id: z.string(),
+  payment_id: z.string().optional(),
   location_id: z.string(),
   status: z.string().optional(),
   created_at: z.string().optional(),

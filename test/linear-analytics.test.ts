@@ -75,7 +75,7 @@ const fixtures: Record<string, unknown> = {
 async function run(
   name: string,
   body: unknown,
-  input: unknown = { id: "entity-id" },
+  input: { id: string; first?: number } = { id: "entity-id" },
   status = 200,
 ) {
   const op = linearAnalyticsOperations.find((o) => o.name === `linear.${name}`)!;
@@ -88,8 +88,12 @@ async function run(
         assert.equal(r.host, "https://api.linear.app");
         assert.equal(r.path, "/graphql");
         assert.equal(r.method, "POST");
-        assert.equal(JSON.parse(r.body as string).variables.id, "entity-id");
-        return { status, headers: [], body: Readable.from([JSON.stringify(body)]) };
+        assert.equal(JSON.parse(r.body as string).variables.id, input.id);
+        return {
+          status,
+          headers: [],
+          body: Readable.from([JSON.stringify(body)]),
+        };
       },
     },
   }) as Promise<any>;
@@ -101,6 +105,26 @@ test("Linear four analytics documents return bounded typed projections", async (
     assert.doesNotMatch(JSON.stringify(r), /private/);
   }
   assert.equal((await run("issues.sla", { data: fixtures["issues.sla"] })).data.issue.estimate, 3);
+});
+test("Linear issue roots bind by canonical ID or issue identifier", async () => {
+  const uuid = "2c75cdcb-910c-4753-849b-605f6e055ec8";
+  for (const name of ["issues.sla", "issues.state-history"]) {
+    const fixture = fixtures[name] as { issue: typeof issue };
+    const data = { issue: { ...fixture.issue, id: uuid } };
+    for (const id of [uuid, issue.identifier])
+      assert.equal((await run(name, { data }, { id })).data.issue.id, uuid);
+    await assert.rejects(run(name, { data }, { id: "ENG-2" }), {
+      code: "linear-analytics-binding-mismatch",
+    });
+  }
+  await assert.rejects(
+    run(
+      "issues.customer-requests",
+      { data: fixtures["issues.customer-requests"] },
+      { id: issue.identifier },
+    ),
+    { code: "linear-analytics-binding-mismatch" },
+  );
 });
 test("Linear analytics preserves null/unavailable, partial and safe errors", async () => {
   assert.equal((await run("issues.sla", { data: { issue: null } })).outcome, "unavailable");

@@ -17,6 +17,7 @@ The default list is empty and permits organization-scoped workspace discovery on
 Workspace reads check the configured ID/name, and run reads verify the returned workspace relationship belongs to that allowlist.
 Inputs cannot choose a different organization, API host or state download endpoint.
 State-version listing uses both the fixed organization name and the configured workspace name, because that endpoint filters by names rather than workspace ID.
+Each returned state version must identify the requested workspace ID in its workspace relationship, or the entire page fails.
 Keep these bindings current if an operator renames a workspace.
 
 | Operation | Projected metadata |
@@ -28,7 +29,8 @@ Keep these bindings current if an operator renames a workspace.
 | terraform.state-versions.list | Version ID/serial/status/dates/size/intermediate flag |
 
 Lists accept page and pageSize, bounded locally to 100 rows per invocation.
-Provider JSON:API pagination metadata is retained when supplied, but response links are discarded and never followed.
+Lists retain supplied JSON:API pagination metadata except on an empty state-version page, where no row identifies the workspace that owns the totals.
+The provider discards response links.
 Use next-page with the same context for a later explicit request; no automatic pagination or retry occurs.
 Workspace searchName maps to the provider's fuzzy name search and is discovery, not exact selector resolution.
 See [workspaces](https://developer.hashicorp.com/terraform/cloud-docs/api-docs/workspaces).
@@ -40,7 +42,8 @@ The workspace-runs endpoint has a documented tighter rate limit than many other 
 See [run listing and semantics](https://developer.hashicorp.com/terraform/cloud-docs/api-docs/run).
 
 State-version metadata requires upstream permission to read state versions.
-That upstream permission may authorize more than this named projection, so restrict native exposure if viewers must only see metadata.
+The definition audience can also use the native API at the configured Terraform base with the same token, including access to raw state when its workspace permissions allow it.
+Limit the token’s workspace permissions and include only sites trusted with that access in the definition audience.
 The provider response can contain signed hosted download URLs, resource details and other state metadata; the operation discards them before returning its result.
 It never downloads raw, JSON or sanitized state, follows hosted upload/download URLs, retrieves outputs, or reads variable values.
 No state file contents, resources, module/provider inventories, commit URLs or user-authored messages are returned.
@@ -50,7 +53,7 @@ HTTP errors, permission denials, malformed envelopes and mismatched resources fa
 HTTP 429 retains safe Retry-After metadata when supplied and never causes replay.
 Bodies are capped at 8 MiB.
 An empty authorized list remains empty without implying that hidden or inaccessible workspaces do not exist.
-No plan, apply, discard, lock, unlock, cancellation, state upload or configuration mutation is exposed.
+No plan, apply, discard, lock, unlock, cancellation, state upload or configuration mutation is exposed by the named operations.
 
-`test/terraform.test.ts` has twelve synthetic real-template tests over both HCP/Enterprise definitions, all routes, tenant/name filters, safe projections, workspace relationships and failure boundaries.
+`test/terraform.test.ts` has synthetic real-template tests over both HCP/Enterprise definitions, all routes, tenant/name filters, safe projections, workspace relationships and failure boundaries.
 No real token, organization, run, state version or Enterprise instance was accessed.

@@ -27,7 +27,8 @@ Opaque next-page tokens expire after 15 minutes and are returned for explicit su
 Page size is locally bounded to 300 and responses exceeding the requested size fail.
 Durations can initially be zero while Zoom processes attendance; no success is fabricated or retried automatically.
 Names, emails, IP addresses, recording passwords, tokens, playback/download URLs and transcripts are omitted from named output.
-These projections do not prevent broader native API access by a definition that independently permits it; restrict native routing and audiences accordingly.
+The same definition audience can call Zoom’s native v2 API with the connected user’s granted scopes and account role.
+Choose the personal or admin preset and definition audience according to who may use the full grant.
 HTTP errors and 429 retry hints use the bounded shared HTTP reader, with no raw upstream error body in diagnostics.
 
 Sources: [Meetings API routes, schemas, scopes and prerequisites](https://developers.zoom.us/docs/api/meetings/), [OAuth authorization and refresh](https://developers.zoom.us/docs/integrations/oauth/), [PKCE's separate public client identity](https://developers.zoom.us/docs/integrations/PKCE/), and [UUID encoding](https://developers.zoom.us/docs/api/using-zoom-apis/).

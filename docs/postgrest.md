@@ -85,7 +85,8 @@ The database/API can enforce a smaller row cap.
 Ordering is required; use a stable unique final key to reduce offset-page duplicates or skips during concurrent changes.
 Supported filters are eq, neq, gt, gte, lt, lte, like, ilike, is and in, joined as ordinary repeated PostgREST predicates.
 Use `is` with null/true/false/unknown instead of equality against SQL null.
-Text literals are quoted and escaped for the PostgREST grammar before URL encoding, preserving commas, parentheses, quotes and backslashes as values.
+Scalar filters send the supplied text as the operator value.
+Within an `in` filter, string elements are quoted and escaped before the complete parameter is URL encoded.
 No raw `or` expression, SQL string, arbitrary operator or function endpoint is accepted.
 The [tables/views reference](https://docs.postgrest.org/en/stable/references/api/tables_views.html) defines filter, selection and ordering behavior.
 

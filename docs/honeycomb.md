@@ -49,8 +49,8 @@ Contradictory states, missing data, unsupported response queries, wrong IDs, mal
 HTTP errors and 429 preserve safe status/Retry-After metadata without automatic retries; the shared JSON reader caps bodies at 8 MiB.
 The service should treat only outcome complete as successful report data when applying its own cache policy.
 
-Native requests at the exact configured API base remain subject to actual key permissions and service policy.
-The Configuration Key may authorize broader management APIs, so restrict native exposure separately.
+The definition audience can use the Configuration Key at the configured regional API base for queries and other management actions enabled by the key.
+Limit the key’s environment and permissions and choose sites trusted with all actions it grants.
 No ingestion, triggers, recipients, key administration or external export is implemented here.
 
 `test/honeycomb.test.ts` provides nine synthetic tests over both real regional templates, all three lifecycle paths, preflight query restrictions, HTTP200 failure, pending/empty-complete distinctions, identity checks, row bounds and safe errors.

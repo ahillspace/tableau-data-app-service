@@ -78,10 +78,10 @@ const report = z.object({
   scheduled_hours: z.number().nullish(),
 });
 const pagination = z.object({
-  page: z.int().positive(),
-  per_page: z.int().positive(),
-  total_pages: z.int().nonnegative(),
-  total_entries: z.int().nonnegative(),
+  page: z.int().positive().nullish(),
+  per_page: z.int().positive().nullish(),
+  total_pages: z.int().nonnegative().nullish(),
+  total_entries: z.int().nonnegative().nullish(),
 });
 const cursorShape = z.object({ links: z.object({ next: z.string().nullable() }) });
 function invalid() {
@@ -197,7 +197,7 @@ function operation<I extends z.ZodType, O extends z.ZodType, W extends z.ZodType
         if (!Array.isArray(items) || items.length > (context.input as { perPage: number }).perPage)
           throw invalid();
         const next = p.data.links.next;
-        if (next)
+        if (next !== null)
           try {
             checkedPath(next, path, query);
           } catch {
@@ -207,10 +207,10 @@ function operation<I extends z.ZodType, O extends z.ZodType, W extends z.ZodType
           items,
           nextCursor: next,
           pagination: {
-            page: p.data.page,
-            perPage: p.data.per_page,
-            totalPages: p.data.total_pages,
-            totalEntries: p.data.total_entries,
+            page: p.data.page ?? null,
+            perPage: p.data.per_page ?? null,
+            totalPages: p.data.total_pages ?? null,
+            totalEntries: p.data.total_entries ?? null,
           },
         };
       }
@@ -231,10 +231,10 @@ function pageOutput<T extends z.ZodType>(item: T) {
     items: z.array(item),
     nextCursor: z.string().nullable(),
     pagination: z.object({
-      page: z.int(),
-      perPage: z.int(),
-      totalPages: z.int(),
-      totalEntries: z.int(),
+      page: z.int().nullable(),
+      perPage: z.int().nullable(),
+      totalPages: z.int().nullable(),
+      totalEntries: z.int().nullable(),
     }),
   });
 }

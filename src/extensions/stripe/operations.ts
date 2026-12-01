@@ -15,8 +15,12 @@ const productId = z
       !/[\u0000-\u001f\u007f]/.test(value) &&
       !/^[a-z][a-z0-9+.-]*:\/\//i.test(value),
   );
-const id = (prefix: string) =>
-  prefix === "prod" ? productId : z.string().regex(new RegExp(`^${prefix}_[A-Za-z0-9]+$`));
+const chargeId = z.string().regex(/^(?:ch|py)_[A-Za-z0-9]+$/);
+function id(prefix: string) {
+  if (prefix === "prod") return productId;
+  if (prefix === "ch") return chargeId;
+  return z.string().regex(new RegExp(`^${prefix}_[A-Za-z0-9]+$`));
+}
 const opaqueId = z.string().regex(/^[A-Za-z]+_[A-Za-z0-9]+$/);
 const reference = z.union([productId, z.object({ id: productId })]);
 const amount = z.number().int().min(Number.MIN_SAFE_INTEGER).max(Number.MAX_SAFE_INTEGER);

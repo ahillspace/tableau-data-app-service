@@ -132,3 +132,34 @@ test("wrong content, rich objects and bad statuses fail", async () => {
   await assert.rejects(() => run({}, 429));
   assert.equal(op.options.safeParse({ ...options, region: "preview" }).success, false);
 });
+
+test("Contentful lists return the last reachable page and identify a blocked continuation", async () => {
+  for (const operation of contentfulProvider.operations.filter((operation) =>
+    operation.name.endsWith(".list"),
+  )) {
+    const item = operation.name.includes("content-types")
+      ? { sys: { id: "article", type: "ContentType" }, name: "Article", fields: [] }
+      : entry;
+    for (const [skip, total, nextSkip, limitReached] of [
+      [9999, 10002, 10000, false],
+      [10000, 10002, null, true],
+      [10000, 10001, null, false],
+    ] as const) {
+      const result = operation.output.parse(
+        await operation.run({
+          input: operation.input.parse({ ...(operation.example as object), skip, limit: 1 }),
+          options: operation.options.parse(options),
+          signal: AbortSignal.timeout(1000),
+          upstream: {
+            async request() {
+              return response({ total, skip, limit: 1, items: [item] });
+            },
+          },
+        }),
+      ) as { nextSkip: number | null; limitReached: boolean; result: { items: unknown[] } };
+      assert.equal(result.result.items.length, 1);
+      assert.equal(result.nextSkip, nextSkip);
+      assert.equal(result.limitReached, limitReached);
+    }
+  }
+});

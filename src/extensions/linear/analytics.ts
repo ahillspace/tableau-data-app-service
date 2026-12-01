@@ -39,7 +39,11 @@ function report<I extends z.ZodType>(
         httpStatus: number;
         outcome: "success" | "partial" | "error";
         data: unknown;
-        errors: { message: string; code?: string; path?: (string | number)[] }[];
+        errors: {
+          message: string;
+          code?: string;
+          path?: (string | number)[];
+        }[];
       };
       const parsed = output.safeParse(raw);
       if (!parsed.success)
@@ -51,7 +55,7 @@ function report<I extends z.ZodType>(
         );
       const v = context.input as { id: string; first?: number };
       const data = parsed.data.data as Record<string, unknown> | null;
-      for (const root of Object.values(data ?? {})) {
+      for (const [rootName, root] of Object.entries(data ?? {})) {
         if (root && typeof root === "object") {
           const r = root as Record<string, unknown>;
           if (Array.isArray(r.nodes) && v.first !== undefined && r.nodes.length > v.first)
@@ -74,7 +78,11 @@ function report<I extends z.ZodType>(
               "Linear returned another issue's customer request",
               { upstream: "may-have-been-sent" },
             );
-          if (r.id !== undefined && r.id !== v.id)
+          if (
+            r.id !== undefined &&
+            r.id !== v.id &&
+            !(rootName === "issue" && r.identifier === v.id)
+          )
             throw new ServiceError(
               502,
               "linear-analytics-binding-mismatch",

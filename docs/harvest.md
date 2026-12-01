@@ -71,6 +71,7 @@ The package is a compact reporting contract, not a full Harvest account export.
 
 Local `perPage` is 1-200, default 100, below Harvest's documented maximum of 2,000.
 Paginated outputs contain `items`, `nextCursor` and compact `pagination` counts.
+Unavailable page numbers, page sizes and totals are returned as null.
 `nextCursor` is the validated upstream `links.next` URL or null, not a synthesized numerical next page.
 Harvest's [pagination guide](https://help.getharvest.com/api-v2/introduction/overview/pagination/) explicitly directs clients to use those links because the service can switch between page and cursor mechanisms.
 
