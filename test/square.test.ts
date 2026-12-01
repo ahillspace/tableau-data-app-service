@@ -92,7 +92,10 @@ test("Square separate environment templates and five current read-only wire cont
     assert.ok(!JSON.stringify(output).includes("omit"));
     if (n === 4) {
       const { results } = output as { results: { id: string; payment_id?: string }[] };
-      assert.deepEqual(results.map((refund) => refund.id), ["REF", "UNLINKED"]);
+      assert.deepEqual(
+        results.map((refund) => refund.id),
+        ["REF", "UNLINKED"],
+      );
       assert.equal(results[0]!.payment_id, "PAY");
       assert.equal(Object.hasOwn(results[1]!, "payment_id"), false);
     }
