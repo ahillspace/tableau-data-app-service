@@ -12,7 +12,8 @@ Bind `server` to the matching HTTPS origin without a trailing slash, plus fixed 
 The current profile supports root-mounted deployments; deployments under a URL subpath require a separate verified profile rather than guessing or broadening origins.
 Any regional or self-hosted hostname is operator-selected and must match the saved credential destination; app input cannot choose a host or channel.
 Private network deployments require the service's explicit private-host policy and network controls, not weakening this preset's `privateHosts:false` setting silently.
-Native routing remains separate authority; restrict native paths/audiences and provider permissions because API v4 has many mutation/admin endpoints outside these named operations.
+The same definition audience can call the server’s native v4 API for channels and actions available to the bot, including writes if granted.
+Limit the bot’s memberships and role permissions and select sites trusted with its access.
 
 Every named call first reads the selected channel and verifies its team ID, nondeleted state and open/private team-channel type.
 Direct/group messages and channels from another team fail the binding check.

@@ -102,12 +102,19 @@ test("short server-capped pages advance by actual Content-Range, estimates never
 test("HEAD count does not parse a body and preserves very large totals", async () => {
   const o = op("count");
   const result = await o.run({
-    input: o.input.parse(o.example),
+    input: o.input.parse({
+      ...(o.example as object),
+      filters: [{ column: "category", operator: "eq", value: 'A+B & "C",D' }],
+    }),
     options: o.options.parse(config),
     signal: AbortSignal.timeout(1000),
     upstream: {
       async request(req) {
         assert.equal(req.method, "HEAD");
+        assert.equal(
+          new URL(req.path, "https://tenant.invalid").searchParams.get("category"),
+          'eq.A+B & "C",D',
+        );
         assert.equal(new URL(req.path, "https://tenant.invalid").searchParams.get("limit"), "0");
         return { ...reply(null, "*/9007199254740993"), body: Readable.from([]) };
       },

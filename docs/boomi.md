@@ -12,9 +12,10 @@ No privileges are granted by attaching a named operation.
 Select `region: "us"` for `https://api.boomi.com/api/rest/v1` or `region: "gb"` for `https://api.platform.gb.boomi.com/api/rest/v1`.
 The shipped preset is US; change its exact API base to GB when selecting the GB binding.
 These are the two current regions in the official Platform OpenAPI, not an inferred arbitrary control-plane host list.
-Every request fixes the account ID in the operator binding and uses `/{accountId}/{object}/query` or `queryMore`.
+Every named request fixes the account ID in the operator binding and uses `/{accountId}/{object}/query` or `queryMore`.
 Region/definition mismatches fail the existing allowed-host check, and app input cannot supply another URL/account/process/folder.
-Native routing remains separate authority: restrict native paths and audiences because broad Platform API access can include mutations even though these named POSTs are read queries.
+The definition audience can also call the regional Platform API with the connection’s full account and object privileges, including writes if granted.
+Limit the integration identity to the required accounts, environments and read privileges and select sites trusted with that access.
 
 `boomi.processes.query` queries ComponentMetadata with fixed `type=process`, bound `folderId`, `currentVersion=true` and `deleted=false`.
 This avoids the provider's default inclusion of previous/deleted revisions and avoids the payload-bearing Component definition endpoint.

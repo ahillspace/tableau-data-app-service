@@ -77,6 +77,11 @@ test("Square separate environment templates and five current read-only wire cont
           amount_money: { amount: 100, currency: "USD" },
           reason: "omit",
         },
+        {
+          id: "UNLINKED",
+          location_id: "LOC1",
+          amount_money: { amount: 150, currency: "USD" },
+        },
       ],
     },
   ];
@@ -85,6 +90,15 @@ test("Square separate environment templates and five current read-only wire cont
     assert.equal(request?.host, "https://connect.squareupsandbox.com");
     assert.ok(request?.headers?.some(([k, v]) => k === "Square-Version" && v === squareVersion));
     assert.ok(!JSON.stringify(output).includes("omit"));
+    if (n === 4) {
+      const { results } = output as { results: { id: string; payment_id?: string }[] };
+      assert.deepEqual(
+        results.map((refund) => refund.id),
+        ["REF", "UNLINKED"],
+      );
+      assert.equal(results[0]!.payment_id, "PAY");
+      assert.equal(Object.hasOwn(results[1]!, "payment_id"), false);
+    }
     if (n === 2) {
       assert.equal(request?.method, "POST");
       const b = JSON.parse(request!.body as string);

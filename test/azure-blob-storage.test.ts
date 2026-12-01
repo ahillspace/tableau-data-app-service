@@ -53,7 +53,7 @@ async function run(
 const list = (blobs = "", marker = "", prefix = options.prefix) =>
   `<?xml version="1.0" encoding="utf-8"?><EnumerationResults ServiceEndpoint="https://reportaccount.blob.core.windows.net/" ContainerName="reports"><Prefix>${prefix}</Prefix><Blobs>${blobs}</Blobs><NextMarker>${marker}</NextMarker></EnumerationResults>`;
 const entry = (objectName = name) =>
-  `<Blob><Name>${objectName}</Name><VersionId>${versionId}</VersionId><IsCurrentVersion>true</IsCurrentVersion><Properties><Content-Length>12</Content-Length><Etag>&quot;0x123ABC&quot;</Etag><Content-Type>text/csv</Content-Type><Content-Encoding/><BlobType>BlockBlob</BlobType><CopySource>https://private.test/object?sig=secret</CopySource></Properties><Metadata><secret>private</secret></Metadata></Blob>`;
+  `<Blob><Name>${objectName}</Name><VersionId>${versionId}</VersionId><IsCurrentVersion>true</IsCurrentVersion><Properties><Content-Length>12</Content-Length><Etag>0x123ABC</Etag><Content-Type>text/csv</Content-Type><Content-Encoding/><BlobType>BlockBlob</BlobType><CopySource>https://private.test/object?sig=secret</CopySource></Properties><Metadata><secret>private</secret></Metadata></Blob>`;
 const props = (bytes: Buffer, extra: [string, string][] = []): [string, string][] => [
   ["content-length", String(bytes.length)],
   ["etag", etag],
@@ -136,6 +136,7 @@ test("empty XML pages retain markers and predefined entities decode safely", asy
     '<!DOCTYPE EnumerationResults [<!ENTITY private SYSTEM "file:///etc/passwd">]>' +
       list(entry("&private;")),
     list(entry("&unknown;")),
+    list(entry(name)).replace("0x123ABC", "invalid tag"),
     list(entry("reports/other/private.csv")),
     list().replace('ContainerName="reports"', 'ContainerName="other"'),
   ])

@@ -33,6 +33,9 @@ const workspace = z.object({
     "resource-count": z.number().int().nonnegative().optional(),
   }),
 });
+const workspaceRelationships = z.object({
+  workspace: z.object({ data: z.object({ id: workspaceId, type: z.literal("workspaces") }) }),
+});
 const run = z.object({
   id: runId,
   type: z.literal("runs"),
@@ -45,9 +48,7 @@ const run = z.object({
     "terraform-version": z.string().optional(),
     "refresh-only": z.boolean().optional(),
   }),
-  relationships: z.object({
-    workspace: z.object({ data: z.object({ id: workspaceId, type: z.literal("workspaces") }) }),
-  }),
+  relationships: workspaceRelationships,
 });
 const state = z.object({
   id: z.string().regex(/^sv-[A-Za-z0-9]+$/),
@@ -61,6 +62,7 @@ const state = z.object({
     "terraform-version": z.string().optional(),
   }),
 });
+const stateResponse = state.extend({ relationships: workspaceRelationships });
 const metadata = z
   .object({
     pagination: z.object({
@@ -77,7 +79,11 @@ function operation(
   kind: "workspaces.list" | "workspaces.get" | "runs.list" | "runs.get" | "state-versions.list",
 ) {
   const single = kind.endsWith("get");
-  const schema = kind.startsWith("workspaces") ? workspace : kind.startsWith("runs") ? run : state;
+  const schema = kind.startsWith("workspaces")
+    ? workspace
+    : kind.startsWith("runs")
+      ? run
+      : stateResponse;
   return defineOperation({
     name: `terraform.${kind}`,
     contractMajor: 1,
@@ -175,8 +181,8 @@ function operation(
             (record.id !== v.workspaceId ||
               (record.type === "workspaces" && record.attributes.name !== bound!.name))) ||
           (kind === "runs.get" && record.id !== v.runId) ||
-          (kind === "runs.list" &&
-            record.type === "runs" &&
+          ((kind === "runs.list" || kind === "state-versions.list") &&
+            record.type !== "workspaces" &&
             record.relationships.workspace.data.id !== v.workspaceId)
         )
           throw new ServiceError(
@@ -185,7 +191,13 @@ function operation(
             "Terraform returned a different resource",
           );
       }
-      return { httpStatus: response.status, data: parsed.data.data, meta: parsed.data.meta };
+      if (kind === "state-versions.list" && records.length === 0)
+        return { httpStatus: response.status, data: [] };
+      const data =
+        kind === "state-versions.list"
+          ? records.map((record) => state.parse(record))
+          : parsed.data.data;
+      return { httpStatus: response.status, ...parsed.data, data };
     },
   });
 }

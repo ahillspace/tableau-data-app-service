@@ -113,8 +113,9 @@ Native `service.fetch` remains available for separately reviewed Pinecone format
 
 ## Verification
 
-Five synthetic tests capture all seven operations, key/version headers, control/data-plane routing, namespace tokens, repeated fetch IDs, dimension checks, default write blocking and count-mismatch evidence.
-They also cover missing/unrelated fetch IDs, malformed responses and one-call HTTP429 behavior.
+Synthetic tests cover all seven operations, key/version headers, control/data-plane routing, namespace tokens, repeated fetch IDs, dimension checks, default write blocking and count-mismatch evidence.
+The fetch tests check the published record schema, preserve requested IDs that match JavaScript property names, and reject unrelated records.
+Other cases cover missing IDs, malformed responses and a single request on HTTP 429.
 Biome and TypeScript pass locally.
 No key, live index, inference call, vector write or billable lookup was used.
 This establishes local contracts, not upstream permissions, embedding quality, consistency timing or deployed index readiness.

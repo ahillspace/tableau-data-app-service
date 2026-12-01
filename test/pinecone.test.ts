@@ -180,13 +180,42 @@ test("Pinecone dimension and opt-in guards prevent upstream writes and keep coun
     upsertedCount: 1,
   });
 });
+test("Pinecone discovery describes fetch records within the output schema", () => {
+  const registry = new Extensions({ providerPackages: [pineconeProvider] });
+  const contract = registry.operationContract("pinecone", "pinecone.vectors.fetch");
+  assert.ok(contract);
+  const properties = contract.output.properties as {
+    vectors: { type: string; additionalProperties: Record<string, unknown> };
+  };
+  assert.equal(properties.vectors.type, "object");
+  const row = properties.vectors.additionalProperties;
+  assert.equal(Object.hasOwn(row, "$schema"), false);
+  assert.deepEqual(row.required, ["id"]);
+  assert.equal(row.additionalProperties, false);
+});
+
 test("Pinecone fetch reconciles missing IDs without trusting unrelated records", async () => {
+  const name = "pinecone.vectors.fetch";
+  const id = "__proto__";
+  const vectors = { [id]: { id, extra: true } };
+  const result = await invoke(name, { ids: [id] }, { vectors });
+  const parsed = op(name).output.safeParse(result);
+  assert.ok(parsed.success);
+  assert.deepEqual(parsed.data, { vectors: { [id]: { id } }, requestedIds: [id], missingIds: [] });
+  await assert.rejects(invoke(name, { ids: ["one"] }, { vectors }), {
+    code: "provider-invalid-response",
+  });
   const fetched = await invoke(
     "pinecone.vectors.fetch",
-    { ids: ["one", "two"] },
+    { ids: ["one", "two", "constructor", "toString", id] },
     { vectors: { one: { id: "one", values: [1, 2] } } },
   );
-  assert.deepEqual((fetched as { missingIds: string[] }).missingIds, ["two"]);
+  assert.deepEqual((fetched as { missingIds: string[] }).missingIds, [
+    "two",
+    "constructor",
+    "toString",
+    id,
+  ]);
   await assert.rejects(
     invoke("pinecone.vectors.fetch", { ids: ["one"] }, { vectors: { other: { id: "other" } } }),
     { code: "provider-invalid-response" },

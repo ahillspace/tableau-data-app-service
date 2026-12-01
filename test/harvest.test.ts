@@ -167,8 +167,14 @@ test("Harvest follows only provider page/cursor links with unchanged resource an
   const result = (await invoke(
     "harvest.projects.list",
     {},
-    page("projects", [{ id: 42, name: "Report" }], next),
-  )) as { nextCursor: string };
+    { projects: [{ id: 42, name: "Report" }], page: null, per_page: 100, links: { next } },
+  )) as { nextCursor: string; pagination: unknown };
+  assert.deepEqual(result.pagination, {
+    page: null,
+    perPage: 100,
+    totalPages: null,
+    totalEntries: null,
+  });
   assert.equal(result.nextCursor, next);
   let request: ProviderRequest | undefined;
   await invoke("harvest.projects.list", { cursor: next }, page("projects", []), (r) => {
@@ -178,6 +184,10 @@ test("Harvest follows only provider page/cursor links with unchanged resource an
     new URL(request!.path, "https://unit.invalid").searchParams.get("cursor"),
     "opaque+/=",
   );
+  assert.equal(op("harvest.projects.list").input.safeParse({ cursor: "" }).success, false);
+  await assert.rejects(invoke("harvest.projects.list", {}, page("projects", [], "")), {
+    code: "provider-invalid-response",
+  });
   const pageNext = "https://api.harvestapp.com/v2/projects?per_page=100&is_active=true&page=2";
   await invoke("harvest.projects.list", { cursor: pageNext }, page("projects", []));
   for (const bad of [

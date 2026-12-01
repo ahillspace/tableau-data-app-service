@@ -59,7 +59,24 @@ const samples = [
   [
     "charges",
     "charges",
-    { id: "ch_one", object: "charge", amount: 1099, currency: "usd", paid: true },
+    {
+      id: "ch_one",
+      object: "charge",
+      amount: 1099,
+      currency: "usd",
+      paid: true,
+    },
+  ],
+  [
+    "charges",
+    "charges",
+    {
+      id: "py_one",
+      object: "charge",
+      amount: 1099,
+      currency: "usd",
+      paid: true,
+    },
   ],
   [
     "payment-intents",
@@ -151,9 +168,14 @@ test("Stripe reporting descriptors install with scoped static template and exact
     false,
   );
   assert.equal(
-    operation("charges.list").input.safeParse({ starting_after: "pi_wrongresource" }).success,
+    operation("charges.list").input.safeParse({
+      starting_after: "pi_wrongresource",
+    }).success,
     false,
   );
+  for (const cursor of ["starting_after", "ending_before"])
+    assert.ok(operation("charges.list").input.safeParse({ [cursor]: "py_one" }).success);
+  assert.equal(operation("payment-intents.get").input.safeParse({ id: "py_one" }).success, false);
   assert.equal(operation("charges.list").input.safeParse({ limit: 101 }).success, false);
   assert.equal(operation("charges.get").input.safeParse({ id: "ch_one/../other" }).success, false);
 });
@@ -331,7 +353,10 @@ test("Stripe subscription nested prices remain reporting projections with native
   });
   assert.equal(JSON.stringify(result).includes("hidden"), false);
   const value = result as {
-    items: { has_more: boolean; data: { price: { unit_amount_decimal: string } }[] };
+    items: {
+      has_more: boolean;
+      data: { price: { unit_amount_decimal: string } }[];
+    };
   };
   assert.equal(value.items.has_more, true);
   assert.equal(value.items.data[0]?.price.unit_amount_decimal, "0.125");

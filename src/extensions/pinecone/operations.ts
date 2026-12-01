@@ -31,6 +31,23 @@ const record = z.object({
   values: vector.optional(),
   metadata: metadata.optional(),
 });
+type VectorMap = Record<string, z.output<typeof record>>;
+// Decode entries individually so every JSON key survives record projection.
+const vectorMap = z
+  .preprocess(
+    (value) =>
+      value !== null && typeof value === "object" && !Array.isArray(value)
+        ? Object.entries(value)
+        : undefined,
+    z.array(z.tuple([z.string(), record])),
+  )
+  .transform((entries) => Object.fromEntries(entries))
+  .pipe(
+    (z.unknown() as z.ZodType<VectorMap, VectorMap>).meta({
+      type: "object",
+      additionalProperties: z.toJSONSchema(z.record(z.string(), record)).additionalProperties,
+    }),
+  );
 const index = z.object({
   name: z.string(),
   dimension: z.int().optional(),
@@ -227,7 +244,7 @@ export const pineconeProvider: ProviderPackage = {
       }),
       options: dataOptions,
       output: z.object({
-        vectors: z.record(z.string(), record),
+        vectors: vectorMap,
         namespace: z.string().optional(),
         usage: z.record(z.string(), z.json()).optional(),
         requestedIds: z.array(z.string()),
@@ -243,7 +260,7 @@ export const pineconeProvider: ProviderPackage = {
       project: (v, i) => {
         const p = z
           .object({
-            vectors: z.record(z.string(), record),
+            vectors: vectorMap,
             namespace: z.string().optional(),
             usage: z.record(z.string(), z.json()).optional(),
           })
@@ -256,7 +273,7 @@ export const pineconeProvider: ProviderPackage = {
         return {
           ...p.data,
           requestedIds: i.ids,
-          missingIds: i.ids.filter((id) => !(id in p.data.vectors)),
+          missingIds: i.ids.filter((id) => !Object.hasOwn(p.data.vectors, id)),
         };
       },
     }),

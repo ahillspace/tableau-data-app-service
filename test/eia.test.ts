@@ -64,6 +64,39 @@ test("EIA data pagination encodes repeated filters, stable explicit sorts and re
   assert.equal(q.get("length"), "12");
   assert.equal(q.has("api_key"), false);
 });
+test("EIA quarterly queries serialize quarter bounds and accept coarser annual bounds", async () => {
+  const op = eiaProvider.operations[2]!;
+  const input = {
+    ...(op.example as object),
+    frequency: "quarterly",
+    start: "2025-Q1",
+    end: "2025-Q4",
+  };
+  const { request } = await call(
+    2,
+    {
+      response: {
+        total: 0,
+        dateFormat: "YYYY-Qn",
+        frequency: "quarterly",
+        data: [],
+      },
+    },
+    200,
+    input,
+  );
+  const query = new URL(request!.path, request!.host).searchParams;
+  assert.equal(query.get("start"), input.start);
+  assert.equal(query.get("end"), input.end);
+  assert.ok(op.input.safeParse({ ...input, start: "2024", end: "2025" }).success);
+  for (const change of [
+    { start: "2025-Q0" },
+    { end: "2025-Q5" },
+    { frequency: "monthly" },
+    { end: "2025-12" },
+  ])
+    assert.equal(op.input.safeParse({ ...input, ...change }).success, false);
+});
 test("EIA fixed route, bounded output and semantic/HTTP failures", async () => {
   assert.throws(() => eiaProvider.operations[0]!.options.parse({ route: "../other" }));
   assert.throws(() =>

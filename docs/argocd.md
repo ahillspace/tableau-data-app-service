@@ -41,8 +41,9 @@ For larger installations, configure applicationNames subsets or separate fixed p
 No automatic polling, continuation or retries occur.
 HTTP 403/404, 429 and malformed/mismatched responses fail through safe bounded errors without returning provider text that could contain deployment details.
 
-No sync, rollback, refresh, delete, resource action, manifest download, terminal or cluster/credential administration is exposed.
-Native requests at the same API base remain governed separately by actual token rights and service policy; restrict native routes when only this projected metadata should be available.
+No sync, rollback, refresh, delete, resource action, manifest download, terminal or cluster/credential administration is exposed by the named operations.
+The definition audience can make native requests at the configured Argo CD API base using all rights of the token, including actions its role permits.
+Scope the token’s Argo CD RBAC to the intended applications and verbs and limit the audience to sites trusted with those rights.
 
 `test/argocd.test.ts` has four synthetic registered-template tests covering both routes, fixed filters, safe sync/health projection, empty results, mismatches, input limits and failures.
 No live Argo CD server, Kubernetes namespace, token or deployment action was accessed.

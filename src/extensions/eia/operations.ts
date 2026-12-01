@@ -43,13 +43,14 @@ const metadata = z.object({
   ...warning,
 });
 const row = z.record(z.string(), z.union([z.string(), z.number(), z.null()]));
+const period = z.string().regex(/^\d{4}(?:-Q[1-4]|-\d{2}(?:-\d{2}(?:T\d{2})?)?)?$/);
 const queryInput = z
   .strictObject({
     frequency: z.enum(["annual", "quarterly", "monthly", "weekly", "daily", "hourly"]),
     data: z.array(identifier).min(1).max(10),
     facets: z.record(identifier, z.array(z.string().min(1).max(100)).min(1).max(20)).default({}),
-    start: z.string().regex(/^\d{4}(?:-\d{2}(?:-\d{2}(?:T\d{2})?)?)?$/),
-    end: z.string().regex(/^\d{4}(?:-\d{2}(?:-\d{2}(?:T\d{2})?)?)?$/),
+    start: period,
+    end: period,
     offset: z.int().nonnegative().max(1000000).default(0),
     length: z.int().min(1).max(1000).default(100),
     sort: z
@@ -59,7 +60,11 @@ const queryInput = z
   })
   .refine(
     (i) =>
-      i.start.length === i.end.length && i.start <= i.end && Object.keys(i.facets).length <= 10,
+      i.start.length === i.end.length &&
+      i.start <= i.end &&
+      (!(i.start.includes("Q") || i.end.includes("Q")) ||
+        (i.frequency === "quarterly" && i.start.includes("Q") && i.end.includes("Q"))) &&
+      Object.keys(i.facets).length <= 10,
   );
 function op<I extends z.ZodType, O extends z.ZodType>(c: {
   name: string;

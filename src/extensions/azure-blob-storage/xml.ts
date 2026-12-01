@@ -75,6 +75,7 @@ export function parseBlobList(
       if (encoded !== undefined && encoded !== "true" && encoded !== "false") throw Error();
       const name = encoded === "true" ? decodeURIComponent(nameNode.text) : nameNode.text;
       const properties = one(blob, "Properties", true)!;
+      const listEtag = text(properties, "Etag", true)!;
       const versionId = text(blob, "VersionId"),
         isCurrentVersion = text(blob, "IsCurrentVersion");
       if (
@@ -86,7 +87,7 @@ export function parseBlobList(
       return {
         name,
         size: text(properties, "Content-Length", true)!,
-        etag: text(properties, "Etag", true)!,
+        etag: listEtag.startsWith('"') ? listEtag : `"${listEtag}"`,
         ...(text(properties, "Content-Type") !== undefined
           ? { contentType: text(properties, "Content-Type") }
           : {}),

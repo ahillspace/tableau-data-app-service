@@ -40,8 +40,8 @@ Processing ms is retained when the provider supplies it; query text, source maps
 
 HTTP failures, rate limits, invalid rich values, malformed envelopes and mismatched content fail explicitly with safe shared errors.
 JSON is capped at 8 MiB, and no retry, polling, asset download or data export occurs.
-The read token may have broader authority than these named operations; restrict native request exposure separately because published is a request perspective rather than a replacement for token permissions.
-Native requests at the bound project/version base can access broader documented API resources only under service policy and actual token authority.
+The same definition audience can send native queries at the bound project/version base for any documents and perspectives the token can read.
+Limit the token’s dataset and document permissions and select sites trusted with all readable content.
 
 `test/sanity.test.ts` provides five synthetic registered-template tests for list/get/count wires, the published boundary, fixed origins, safe named filter values, keyset lookahead, projections and failures.
 No live project/dataset, API token, draft, release or tenant query was accessed.

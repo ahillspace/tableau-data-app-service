@@ -14,7 +14,8 @@ OAuth uses the existing confidential-client code flow, S256 PKCE, offline consen
 For service accounts, import the JSON key through the existing credential import flow and grant the service-account email appropriate Google Ads account access.
 No domain-wide delegation or user impersonation is configured.
 See [REST authentication](https://developers.google.com/google-ads/api/rest/auth) and [service-account setup](https://developers.google.com/google-ads/api/docs/oauth/service-accounts).
-The adwords scope is broader than reporting, so use read-only Google Ads account permissions where suitable and restrict native operation exposure separately.
+The definition audience can use the native v26 API with the same adwords grant for accounts and actions accessible to the connected identity.
+Use read-only Google Ads account access for reporting and select sites trusted with the identity’s account access.
 
 Reporting bindings require `customerId` before they can be enabled or reported ready.
 Bind `customerId` and optional `loginCustomerId` as ten-digit strings without hyphens in operation settings.
