@@ -518,35 +518,48 @@ export class JobService {
     if (!handler?.cancel) return;
     const controller = new AbortController();
     const { signal } = controller;
+    const deadline = performance.now() + REMOTE_CANCEL_MS;
+    const timeoutError = new DOMException(
+      "Remote cancellation exceeded its deadline",
+      "TimeoutError",
+    );
     const expired = Promise.withResolvers<never>();
-    const timer = setTimeout(() => {
-      const error = new DOMException("Remote cancellation exceeded its deadline", "TimeoutError");
-      expired.reject(error);
-      controller.abort(error);
-    }, REMOTE_CANCEL_MS);
+    const expire = () => {
+      expired.reject(timeoutError);
+      controller.abort(timeoutError);
+    };
+    const checkDeadline = () => {
+      if (performance.now() >= deadline) expire();
+      signal.throwIfAborted();
+    };
+    const timer = setTimeout(expire, Math.max(0, deadline - performance.now()));
     try {
       const cancellation = (async () => {
         const caller = await ownerCaller(this.#db, task.owner);
-        signal.throwIfAborted();
+        checkDeadline();
         const definition = await this.#connections.definitions.get(task.definitionId);
-        signal.throwIfAborted();
+        checkDeadline();
         if (!definition) return;
+        const fetch = this.#connections.extensionContext(definition, signal).fetch;
         return handler.cancel!({
           externalTaskId: task.externalTaskId,
           checkout: async () => {
-            signal.throwIfAborted();
+            checkDeadline();
             const lease = await this.#connections.checkout(caller, task.definitionId, signal);
-            signal.throwIfAborted();
+            checkDeadline();
             return lease;
           },
-          fetch: this.#connections.extensionContext(definition, signal).fetch,
+          fetch: async (...args) => {
+            checkDeadline();
+            return fetch(...args);
+          },
           signal,
         });
       })();
       // Bound the wait even when trusted handler code ignores its cooperative abort signal.
       // Keep persistence outside the raced work so late completion cannot change the Job.
       const outcome = await Promise.race([cancellation, expired.promise]);
-      signal.throwIfAborted();
+      checkDeadline();
       if (outcome?.kind !== "confirmed-stopped") return;
       await this.#db
         .updateTable("jobs")

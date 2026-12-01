@@ -634,6 +634,48 @@ describe("jobs", () => {
     assert.equal(lines.filter((line) => line.includes("remote cancel failed")).length, 2);
   });
 
+  for (const action of ["confirmation", "fetch"])
+    test(`remote cancellation rejects ${action} past its deadline before timer dispatch`, async (t) => {
+      behaviors.set("remote", async () => ({ kind: "wait", externalTaskId: "delayed-timer" }));
+      const { job } = await submit(a, "remote", null, `cancel-delayed-timer-${action}`);
+      await step(worker());
+      let elapsed = 0;
+      t.mock.method(performance, "now", () => elapsed);
+      let transportCalls = 0;
+      t.mock.method(
+        c.connections,
+        "extensionContext",
+        (_definition: unknown, signal: AbortSignal) => ({
+          signal,
+          fetch: async () => {
+            transportCalls++;
+            return new Response(null);
+          },
+        }),
+      );
+      let context: JobCancelContext | undefined;
+      let fetchOutcome: Promise<unknown> | undefined;
+      let abortedBeforeDeadlineCheck = false;
+      cancelBehaviors.set("delayed-timer", async (scope) => {
+        context = scope;
+        elapsed = 10_001;
+        abortedBeforeDeadlineCheck = scope.signal.aborted;
+        if (action === "fetch")
+          fetchOutcome = scope.fetch("https://work.example/late").then(
+            () => "sent",
+            (error: unknown) => error,
+          );
+        return { kind: "confirmed-stopped" };
+      });
+      const ended = await jobs.cancelOwn(a, job.id);
+      assert.equal(ended.remoteEffectsUnknown, true, "overdue proof must not clear uncertainty");
+      assert.equal(abortedBeforeDeadlineCheck, false, "the timer has not dispatched");
+      assert.ok(context);
+      assert.equal(context.signal.reason.name, "TimeoutError");
+      if (action === "fetch") assert.equal(await fetchOutcome, context.signal.reason);
+      assert.equal(transportCalls, 0, "an overdue fetch must not reach the transport");
+    });
+
   test("a supported runtime beyond the Node timer range does not abort immediately", async () => {
     jobs = new JobService({
       db,
