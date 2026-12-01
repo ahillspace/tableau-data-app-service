@@ -48,12 +48,13 @@ test("an operator can inspect templates, installed packages and a single Slack c
   const nextPage = await run("packages", "search", "--limit", "2", "--after", firstPage.nextAfter);
   assert.equal(nextPage.operations.length, 2);
   assert.ok(nextPage.operations.every((row: { name: string }) => row.name > firstPage.nextAfter));
-  const unique = await run("packages", "search", "chat.post-message");
+  const unique = await run("packages", "search", "admin.analytics.get-file");
   assert.deepEqual(
     unique.operations.map((r: { name: string }) => r.name),
-    ["slack.chat.post-message"],
+    ["slack.admin.analytics.get-file"],
   );
   assert.equal(unique.nextAfter, null);
+  assert.equal((await run("packages", "search", "chat.post-message")).total, 0);
   const blank = await run("packages", "search", "zz-no-such-operation-zz");
   assert.deepEqual(blank, { total: 0, operations: [], nextAfter: null });
   for (const search of ["limit=101", "after=https%3A%2F%2Fexample.test", "q=" + "a".repeat(161)])
@@ -62,13 +63,9 @@ test("an operator can inspect templates, installed packages and a single Slack c
   assert.equal(pack.operations.length, slackProvider.operations.length);
   const summaries = await run("packages", "operations", "slack", "ADMIN", "analytics");
   assert.equal(summaries.id, "slack");
-  assert.ok(
-    summaries.operations.length > 1 && summaries.operations.length < pack.operations.length,
-  );
-  assert.ok(
-    summaries.operations.some(
-      (row: { name: string }) => row.name === "slack.admin.analytics.get-file",
-    ),
+  assert.deepEqual(
+    summaries.operations.map((row: { name: string }) => row.name),
+    ["slack.admin.analytics.get-file"],
   );
   assert.deepEqual(Object.keys(summaries.operations[0]).sort(), [
     "contractMajor",
@@ -84,7 +81,7 @@ test("an operator can inspect templates, installed packages and a single Slack c
     [],
   );
   assert.equal((await f.call("/v1/admin/packages/absent/operations")).status, 404);
-  const name = "slack.chat.post-message";
+  const name = "slack.admin.analytics.get-file";
   const contract = await run("packages", "operation", name);
   assert.deepEqual(
     contract,
@@ -114,7 +111,7 @@ test("an operator can inspect templates, installed packages and a single Slack c
   assert.deepEqual(first.definition.operations, { [name]: binding });
   const repeated = await run("definitions", "bind", id, name);
   assert.equal(first.definition.version, repeated.definition.version);
-  const next = "slack.chat.update";
+  const next = "slack.slack-lists.download.start";
   const second = await run("definitions", "bind", id, next);
   assert.deepEqual(second.definition.operations, { [name]: binding, [next]: binding });
   assert.equal(await tdas(["definitions", "bind", id, "slack.unavailable"], deps), 1);

@@ -74,8 +74,13 @@ export class Client {
     try {
       parsed = text ? JSON.parse(text) : undefined;
     } catch {
-      parsed = undefined;
+      if (response.ok)
+        throw new Error("The service returned invalid JSON; check the installation URL and proxy.");
     }
+    if (response.ok && parsed === undefined)
+      throw new Error(
+        "The service returned an empty JSON response; check the installation URL and proxy.",
+      );
     if (!response.ok) throw new ApiError(response.status, parsed, this.#mode);
     return parsed as T;
   }
@@ -131,7 +136,8 @@ export async function login(deps: CliDeps, origin: string, mode: Mode): Promise<
       return;
     }
     const code = url.searchParams.get("code");
-    const ok = !!code && url.searchParams.get("state") === state;
+    const denied = url.searchParams.get("error") === "access_denied";
+    const ok = (!!code || denied) && url.searchParams.get("state") === state;
     response.writeHead(ok ? 200 : 400, {
       "content-type": "text/plain; charset=utf-8",
       "cache-control": "no-store",
@@ -141,7 +147,10 @@ export async function login(deps: CliDeps, origin: string, mode: Mode): Promise<
         ? "Sign-in response received. You can close this window and return to the terminal.\n"
         : "This request did not match the command-line sign-in.\n",
     );
-    if (ok) resolve(code);
+    if (ok) {
+      if (denied) reject(new Error("Operator sign-in was denied; no access was granted"));
+      else resolve(code as string);
+    }
   });
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);

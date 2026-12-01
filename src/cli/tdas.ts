@@ -102,7 +102,7 @@ const USAGE = `Usage: tdas <command>
   operators remove <operatorId>
 
   apps
-  jobs list [--state <state>] [--handler <name>]
+  jobs list [--state <state>] [--handler <name>] [--before <jobId>]
   jobs cancel <jobId>
   sessions revoke <deployment:siteId:userId>
   audit [--limit <n>] [--before <id>]
@@ -210,7 +210,7 @@ const enc = encodeURIComponent;
 function operationPath(name: string): string {
   const dot = name.indexOf(".");
   if (dot < 1 || dot === name.length - 1)
-    throw new UsageError("Use a qualified name such as slack.chat.post-message");
+    throw new UsageError("Use a qualified name such as slack.files.upload-report");
   return `/v1/admin/packages/${enc(name.slice(0, dot))}/operations/${enc(name)}`;
 }
 
@@ -436,7 +436,9 @@ async function run(argv: string[], deps: CliDeps): Promise<void> {
       return print(
         await client.call("PATCH", `/v1/admin/definitions/${enc(id)}`, {
           ...changes,
-          expectedVersion: current.version,
+          expectedVersion: Object.hasOwn(changes, "expectedVersion")
+            ? changes.expectedVersion
+            : current.version,
         }),
       );
     }
@@ -452,7 +454,9 @@ async function run(argv: string[], deps: CliDeps): Promise<void> {
       return print(
         await client.call("PUT", `/v1/admin/definitions/${enc(id)}`, {
           ...body,
-          expectedVersion: definition.version,
+          expectedVersion: Object.hasOwn(body, "expectedVersion")
+            ? Reflect.get(body, "expectedVersion")
+            : definition.version,
         }),
       );
     }
@@ -522,7 +526,10 @@ async function run(argv: string[], deps: CliDeps): Promise<void> {
 
     case "jobs list":
       return print(
-        await client.call("GET", `/v1/admin/jobs${filters(["state", "handler", "limit"])}`),
+        await client.call(
+          "GET",
+          `/v1/admin/jobs${filters(["state", "handler", "limit", "before"])}`,
+        ),
       );
     case "jobs cancel":
       return print(

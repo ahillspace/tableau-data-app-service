@@ -43,7 +43,7 @@ function operation<I extends z.ZodType, O extends z.ZodType>(c: {
     description:
       "Read one bounded public Treasury Fiscal Data page, retaining string precision and field metadata without following provider URLs.",
     contractMajor: 1,
-    requirements: { authentication: ["none"], connection: true, apiHosts: [host] },
+    requirements: { authentication: ["none"], connection: false, apiHosts: [host] },
     options: z.strictObject({}),
     input: c.input,
     output,

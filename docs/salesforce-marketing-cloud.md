@@ -28,6 +28,7 @@ Detail/schema/rows additionally bind `dataExtensionId` and `customerKey`; return
 Rows require 1-50 explicit operator-selected `fields`; no subscriber/contact fields are returned by default.
 The adapter sends `$fields` and also projects native `keys` and `values` locally, since primary-key fields may appear separately.
 Extra identifiers, subscriber keys, email addresses and arbitrary fields are omitted unless the operator explicitly selected that field.
+Selected numeric integers outside JavaScript’s safe integer range fail with `sfmc-invalid-response`; exact large identifiers must arrive as strings.
 Missing selected values are reported as `missingFields` with `partial:true`, rather than becoming null or zero silently.
 Native strings remain strings, including decimal and date representations.
 No SQL or arbitrary data-extension name/field override is accepted from a viewer.
@@ -51,3 +52,6 @@ Tests use synthetic fixtures and make no live business-unit requests.
 
 The API schemas were verified from Salesforce's official reference-page AMF models, including `getDataExtensions`, `getDataExtension`, `getDataExtensionFields` and `getDataByKey`.
 Sources: [Installed Package token grant and MID](https://developer.salesforce.com/docs/marketing/marketing-cloud/guide/access-token-s2s.html), [server-to-server behavior](https://developer.salesforce.com/docs/marketing/marketing-cloud/guide/integration-s2s-client-credentials.html), [Data Extensions REST reference](https://developer.salesforce.com/docs/marketing/marketing-cloud/references/mc-custom_objects), [Data Extension Data REST reference](https://developer.salesforce.com/docs/marketing/marketing-cloud/references/mc-custom_object_data), and [read permission mapping](https://developer.salesforce.com/docs/marketing/marketing-cloud/references/mc_rest_rest_permission_scopes/rest-permissions-and-scopes.html).
+
+Numeric pagination returns `limitReached: true` and a null continuation when more pages may remain beyond the operation’s accepted page or offset range.
+Treat that response as locally truncated and narrow the report rather than declaring a complete traversal.

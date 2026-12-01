@@ -87,7 +87,7 @@ function operation<I extends z.ZodType>(
       authentication: ["authorization_code", "jwt_bearer"],
       connection: true,
     },
-    options,
+    options: query ? options.extend({ customerId: id }) : options,
     input,
     output: z.object({
       httpStatus: z.number().int(),
@@ -103,12 +103,6 @@ function operation<I extends z.ZodType>(
     }),
     example,
     async run({ upstream, input, options }) {
-      if (query && !options.customerId)
-        throw new ServiceError(
-          400,
-          "google-ads-customer-required",
-          "Bind a customer ID before reporting",
-        );
       const response = await upstream.request({
         host: googleAdsHost,
         path: query

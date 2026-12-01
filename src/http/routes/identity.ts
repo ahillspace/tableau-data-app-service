@@ -2,7 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { isUuid } from "../../identity/sessions.ts";
 import { TABLEAU_CALLBACK_PATH, TABLEAU_CLIENT_PATH } from "../../identity/tableau-cloud.ts";
 import { invalid, ServiceError } from "../../platform/errors.ts";
-import { pkceChallenge, randomToken } from "../../platform/secrets.ts";
+import { hashToken, pkceChallenge, randomToken } from "../../platform/secrets.ts";
 import { caller } from "../auth.ts";
 import {
   CONSOLE_TX_COOKIE,
@@ -38,6 +38,10 @@ function sessionBody(principal: Awaited<ReturnType<typeof caller>>) {
   };
 }
 
+function tableauTransactionCookie(browserBindingId: string): string {
+  return `${TABLEAU_TX_COOKIE}-${browserBindingId}`;
+}
+
 /** Sends the browser through Tableau sign-in and back to `returnTo` on the service. */
 async function toTableau(
   services: Services,
@@ -49,7 +53,10 @@ async function toTableau(
   const chosen = deploymentId ?? (deployments.length === 1 ? deployments[0] : undefined);
   if (!chosen) return sendDeploymentChoice(reply, deployments, returnTo);
   const begun = await services.identity.beginTableauSignIn({ deploymentId: chosen, returnTo });
-  setCookie(reply, TABLEAU_TX_COOKIE, begun.browserToken, { sameSite: "Lax", maxAgeSeconds: 600 });
+  setCookie(reply, tableauTransactionCookie(begun.browserBindingId), begun.browserToken, {
+    sameSite: "Lax",
+    maxAgeSeconds: 600,
+  });
   return redirect(reply, begun.authorizationUrl.href);
 }
 
@@ -194,10 +201,12 @@ export function identityRoutes(app: FastifyInstance, services: Services): void {
   app.get(TABLEAU_CLIENT_PATH, async () => identity.clientMetadata());
 
   app.get(TABLEAU_CALLBACK_PATH, async (request, reply) => {
-    const browserToken = readCookie(request, TABLEAU_TX_COOKIE);
-    clearCookie(reply, TABLEAU_TX_COOKIE, { sameSite: "Lax" });
+    const params = new URL(request.url, services.publicOrigin).searchParams;
+    const state = params.get("state");
+    const cookieName = state ? tableauTransactionCookie(hashToken(state)) : undefined;
+    const browserToken = cookieName ? readCookie(request, cookieName) : undefined;
+    if (cookieName) clearCookie(reply, cookieName, { sameSite: "Lax" });
     try {
-      const params = new URL(request.url, services.publicOrigin).searchParams;
       const completed = await identity.completeTableauSignIn({ query: params, browserToken });
       setCookie(reply, SIGN_IN_COOKIE, completed.cookie, {
         sameSite: "Lax",
@@ -240,7 +249,10 @@ export function identityRoutes(app: FastifyInstance, services: Services): void {
           state: query(request, "state"),
         });
         if (verifier)
-          setCookie(reply, CONSOLE_TX_COOKIE, verifier, { sameSite: "Lax", maxAgeSeconds: 600 });
+          setCookie(reply, `${CONSOLE_TX_COOKIE}-${id}`, verifier, {
+            sameSite: "Lax",
+            maxAgeSeconds: 600,
+          });
         return redirect(reply, `/operator-sign-in?transaction=${id}`, 303);
       }
       if (!isUuid(transaction)) throw invalid([{ path: "transaction", rule: "format:uuid" }]);
@@ -284,22 +296,36 @@ export function identityRoutes(app: FastifyInstance, services: Services): void {
       const mode = await identity.operatorSignInMode(transaction);
       if (mode === "console" && !services.consoleEnabled)
         throw new ServiceError(404, "not-found", "No such route");
-      if (form.decision !== "approve" && mode === "console")
-        return redirect(reply, "/console?auth=denied", 303);
-      if (form.decision !== "approve")
+      if (form.decision !== "approve") {
+        const denied = await identity.denyOperatorSignIn(
+          transaction,
+          typeof form.consent === "string" ? form.consent : undefined,
+          session,
+        );
+        if (denied.mode === "console") {
+          clearCookie(reply, `${CONSOLE_TX_COOKIE}-${transaction}`, { sameSite: "Lax" });
+          return redirect(reply, "/console?auth=denied", 303);
+        }
+        if (denied.mode === "loopback") {
+          const target = new URL(denied.redirectUri as string);
+          target.searchParams.set("error", "access_denied");
+          if (denied.state !== null) target.searchParams.set("state", denied.state);
+          return redirect(reply, target.href, 303);
+        }
         return sendErrorPage(
           reply,
           new ServiceError(403, "operator-sign-in-denied", "Operator access was not approved"),
         );
+      }
       const approved = await identity.approveOperatorSignIn(
         transaction,
         typeof form.consent === "string" ? form.consent : undefined,
         session,
       );
       if (approved.mode === "console") {
-        const verifier = readCookie(request, CONSOLE_TX_COOKIE);
+        const verifier = readCookie(request, `${CONSOLE_TX_COOKIE}-${transaction}`);
         const redeemed = await identity.redeemOperatorCode({ code: approved.code, verifier });
-        clearCookie(reply, CONSOLE_TX_COOKIE, { sameSite: "Lax" });
+        clearCookie(reply, `${CONSOLE_TX_COOKIE}-${transaction}`, { sameSite: "Lax" });
         setCookie(reply, OPERATOR_COOKIE, redeemed.bearer, {
           sameSite: "Strict",
           expiresAt: redeemed.principal.expiresAt,

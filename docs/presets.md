@@ -31,8 +31,8 @@ tdas catalog show jira-cloud-oauth
 tdas packages list
 tdas packages search invoice --limit 20
 tdas packages show jira
-tdas packages operations slack canvas
-tdas packages operation slack.chat.post-message
+tdas packages operations slack files
+tdas packages operation slack.files.upload-report
 ```
 
 The cross-package search returns matching names, descriptions and contract majors in stable name order.

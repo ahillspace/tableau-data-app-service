@@ -39,9 +39,14 @@ This document covers the data the service keeps, how it is stored, and how an in
 
 ## Migrations
 
-The complete undeployed product schema is defined directly in src/persistence/migrations/0001-initial.
-Fresh installation is the proof target; there are no upgrade migrations, backfills, credential conversions or compatibility flags for earlier designs.
-The `migrate` role runs pending migrations and exits; API and worker roles refuse to start when the schema is behind.
+The ordered migration registry in `src/persistence/migrations/index.ts` is the schema source of truth.
+It includes the initial schema, app sign-in loopback delivery and connection requested-scope snapshots.
+The `migrate` role runs pending migrations and exits; API and worker roles require the exact known migration history and refuse schemas behind or ahead of their binary.
+Schema changes use a stopped rollout: stop every API and worker process, run the new release's migrate role once, then start only that matching release.
+Do not overlap older writers with the requested-scope migration or perform a rolling mixed-binary schema upgrade.
+Previously released binaries cannot be retroactively made to reject a newer schema, so the host rollout must keep them stopped.
+Started pending provider setups lacking a requested-scope snapshot are invalidated by migration and must be restarted.
+A binary rollback after schema migration requires restoring a compatible database backup; starting an older binary against the migrated database is unsupported.
 
 ## Postgres TLS
 
@@ -58,14 +63,30 @@ The sealing key is a 256-bit key given to the process through the `SEALING_KEYS`
 ```
 
 Key IDs are 1 to 64 characters of letters, digits, `.`, `_` and `-`.
-New values seal with the current key; old values open with their own key ID.
-`tdas-admin reseal` reseals every value with the current key, after which old keys can be removed.
-The sealing key is the one secret the host holds, and it seals no provider value in plain text anywhere else.
-`tdas-admin reseal` runs while the service is up, after every process has the new current key.
-It replaces each value with a compare-and-swap on the old sealed value, so a concurrent write is never overwritten, and finishes with a second pass that confirms no value still names an old key.
-It exits with status 1 if any value still names an old key, and it is safe to rerun after an interruption.
+Each sealed value names the key that opens it.
+Add the new key to every process's key ring before any writer starts using it as the current key.
+Keep existing keys readable throughout rotation.
 
-Only secrets are sealed: application client secrets and signing keys, webhook verification secrets, owner credentials and cached derived tokens.
+1. Switch all writers to the new current key, then run `tdas-admin reseal` against the core database.
+   It reseals definition secrets and connection credentials with a compare-and-swap so concurrent writes win.
+   The `remaining` count covers those two tables.
+   The command is safe to resume and exits with status 1 if old-key rows remain.
+2. For each existing Storage database, including one whose service is temporarily disabled, run the following inventory as its administrator.
+   Retain every listed key in `SEALING_KEYS` for as long as the workspace records use it.
+   Workspace creation seals role passwords and the journal proof in that database, and the core reseal command has no access to them.
+
+   ```sql
+   SELECT DISTINCT credential.value->>'keyId' AS key_id
+   FROM storage_control.workspaces AS workspace
+   CROSS JOIN LATERAL jsonb_each(workspace.credentials) AS credential
+   ORDER BY key_id;
+   ```
+
+3. If this installation issued Local Files download links under the retiring key, keep it readable for seven days from the last time any process could issue such a link.
+   The sealed grant lives in the issued URL and expires within that interval.
+4. Remove an old key from the running installation only after the core count reaches zero, every Storage database has been checked and any Local Files links issued under it have expired.
+   Keep the keys required by retained backups with their recovery materials.
+
 Job inputs, results and progress are app data and are stored as ordinary rows, covered by the database's own protection at rest.
 
 ## Maintenance
@@ -120,3 +141,10 @@ An empty value counts as unset.
 | `UPSTREAM_IDLE_TIMEOUT` | 120000 | Milliseconds a stream may make no progress. |
 
 Every setting is validated at startup, and a failure lists every bad field with its rule and no value.
+
+### API shutdown
+
+The API stops accepting new work and closes live event streams when shutdown starts.
+Existing native requests may finish for ten seconds; remaining HTTP connections are then closed so an indefinitely streaming provider cannot hold a restart open.
+Closing a native connection aborts its upstream work; shutdown never retries that business request.
+Clients must treat a response interrupted by shutdown as an unknown provider outcome.

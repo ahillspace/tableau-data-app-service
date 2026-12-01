@@ -1,6 +1,13 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { pipeline } from "node:stream/promises";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import {
+  encodeNativeMetadata,
+  NATIVE_CARRIER,
+  NATIVE_METADATA,
+  NATIVE_METHOD,
+  NATIVE_ORIGIN,
+} from "../../contracts/native-carrier.ts";
 import { ServiceError } from "../../platform/errors.ts";
 import { caller } from "../auth.ts";
 import { corsHeaders, exposeHeader } from "../cors.ts";
@@ -64,17 +71,78 @@ export function nativeRoutes(app: FastifyInstance, services: Services): void {
         if (!res.writableFinished) abort();
       });
       const principal = await caller(services.identity, request);
+      const controls = rawHeaderPairs(raw);
+      const values = (name: string) =>
+        controls
+          .filter(([key]) => key.toLowerCase() === name.toLowerCase())
+          .map(([, value]) => value);
+      const carrier = values(NATIVE_CARRIER);
+      const original = values(NATIVE_METHOD);
+      if (
+        carrier.length > 1 ||
+        (carrier.length === 1 && carrier[0] !== "1") ||
+        original.length > 1 ||
+        (original.length &&
+          (raw.method !== "POST" || carrier[0] !== "1" || !["GET", "HEAD"].includes(original[0]!)))
+      )
+        throw new ServiceError(400, "invalid-request", "Invalid native browser carrier controls", {
+          upstream: "not-sent",
+        });
+      const method = original[0] ?? raw.method ?? "GET";
       const upstream = await services.router.forward({
         principal,
         definitionId,
-        method: raw.method ?? "GET",
+        method,
         target,
         headers: rawHeaderPairs(raw),
         body: hasBody(raw) ? raw : null,
         signal: controller.signal,
       });
+      const metadataCarrier =
+        carrier[0] === "1" &&
+        ((upstream.status >= 300 && upstream.status <= 399) || original[0] === "HEAD");
+      let responseHeaders = upstream.headers;
+      if (metadataCarrier) {
+        try {
+          const metadata = encodeNativeMetadata({
+            version: 1,
+            status: upstream.status,
+            headers: privateHeaders(upstream.headers),
+          });
+          const bodyless = method === "HEAD" || [204, 205, 304].includes(upstream.status);
+          responseHeaders = [
+            [NATIVE_METADATA, metadata],
+            [NATIVE_ORIGIN, "provider"],
+            ...(!bodyless
+              ? upstream.headers.filter(([name]) =>
+                  ["content-type", "content-encoding", "content-length"].includes(
+                    name.toLowerCase(),
+                  ),
+                )
+              : []),
+          ];
+        } catch {
+          upstream.body.destroy();
+          throw new ServiceError(
+            502,
+            "native-protocol-error",
+            "The provider response exceeds the browser metadata limit",
+            { upstream: "may-have-been-sent" },
+          );
+        }
+      }
       reply.hijack();
-      await sendNative(raw, res, upstream.status, upstream.headers, upstream.body, abort, services);
+      await sendNative(
+        raw,
+        res,
+        metadataCarrier ? 200 : upstream.status,
+        responseHeaders,
+        upstream.body,
+        abort,
+        services,
+        upstream.completeWithoutBody,
+        method === "HEAD" || [204, 205, 304].includes(upstream.status),
+      );
     };
 
     scope.route({
@@ -107,6 +175,22 @@ export function nativeRoutes(app: FastifyInstance, services: Services): void {
   });
 }
 
+function privateHeaders(headers: [string, string][]): [string, string][] {
+  return [
+    ...headers.filter(([name]) => {
+      const lower = name.toLowerCase();
+      return (
+        lower !== "cache-control" &&
+        lower !== "surrogate-control" &&
+        lower !== "cdn-cache-control" &&
+        !lower.endsWith("-cdn-cache-control")
+      );
+    }),
+    ["cache-control", "private, no-store"],
+    ["cdn-cache-control", "no-store"],
+  ];
+}
+
 async function sendNative(
   request: IncomingMessage,
   res: ServerResponse,
@@ -115,12 +199,14 @@ async function sendNative(
   body: NodeJS.ReadableStream & { destroy(error?: Error): void },
   abort: () => void,
   services: Services,
+  completeWithoutBody: () => void,
+  bodyless: boolean,
 ): Promise<void> {
   const cors = corsHeaders(request, false);
-  const expose = exposeHeader(headers.map(([name]) => name));
+  const outgoing = [...privateHeaders(headers), ...Object.entries(cors)];
+  const expose = exposeHeader(outgoing.map(([name]) => name));
   const flat: string[] = [];
-  for (const [name, value] of headers) flat.push(name, value);
-  for (const [name, value] of Object.entries(cors)) flat.push(name, value);
+  for (const [name, value] of outgoing) flat.push(name, value);
   if (expose) flat.push("access-control-expose-headers", expose);
   try {
     res.writeHead(status, flat);
@@ -131,6 +217,7 @@ async function sendNative(
       res.writeHead(502, {
         "content-type": "application/json",
         "tableau-service-error": "1",
+        "cache-control": "private, no-store",
         ...cors,
       });
       res.end(
@@ -146,7 +233,8 @@ async function sendNative(
     } else res.destroy();
     return;
   }
-  if (request.method === "HEAD" || status === 204 || status === 304) {
+  if (bodyless) {
+    completeWithoutBody();
     body.destroy();
     res.end();
     return;

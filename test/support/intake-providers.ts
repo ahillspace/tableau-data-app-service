@@ -263,6 +263,7 @@ export async function intakeHarness(provider: IntakeProvider, eventsEnabled = fa
       },
     });
     const events = await createEvents({
+      publicOrigin: "https://service.test",
       redisUrl: eventsEnabled ? process.env.TDAS_TEST_REDIS : undefined,
       connections: c.connections,
       clock: identity.clock,

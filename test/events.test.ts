@@ -6,7 +6,7 @@ import { createServer } from "node:net";
 import { after, before, beforeEach, describe, test } from "node:test";
 import { templates } from "../src/catalog/index.ts";
 import { createEvents } from "../src/events/index.ts";
-import { RedisEventBus } from "../src/events/redis.ts";
+import { eventChannel, RedisEventBus } from "../src/events/redis.ts";
 import { EventService, STREAM_BUFFER, type StreamSink } from "../src/events/service.ts";
 import { addSite, listSites } from "../src/identity/directory.ts";
 import type { Principal, SignInSession } from "../src/identity/types.ts";
@@ -122,7 +122,11 @@ describe("events", () => {
   const replica = async (url = process.env.TDAS_TEST_REDIS as string) => {
     const lines: string[] = [];
     const service = new EventService({
-      bus: new RedisEventBus({ url, log: new Log((l) => lines.push(l)) }),
+      bus: new RedisEventBus({
+        publicOrigin: "https://service.test",
+        url,
+        log: new Log((l) => lines.push(l)),
+      }),
       connections: c.connections,
       clock: h.clock,
       log: new Log((l) => lines.push(l)),
@@ -243,13 +247,22 @@ describe("events", () => {
     assert.ok(!lines.includes(authorization));
   });
 
+  test("event channel metadata uses canonical installation origin and exact namespace", () => {
+    assert.equal(eventChannel("https://service.test"), eventChannel("https://SERVICE.test:443/"));
+    assert.notEqual(eventChannel("https://service.test"), eventChannel("https://other.test"));
+    assert.match(
+      eventChannel("https://service.test"),
+      /^tableau-data-app-service:events:v1:[0-9a-f]{64}$/,
+    );
+  });
+
   test("V24 with events off no Redis module is loaded and no client is created", async () => {
     const script = `
       import { registerHooks } from "node:module";
       const seen = [];
       registerHooks({ resolve(specifier, context, next) { if (specifier === "redis" || specifier.endsWith("/redis.ts")) seen.push(specifier); return next(specifier, context); } });
       const { createEvents } = await import(${JSON.stringify(new URL("../src/events/index.ts", import.meta.url).href)});
-      const off = await createEvents({ redisUrl: process.argv[1] || undefined, connections: {}, clock: { now: () => new Date() }, log: { child() { return this; } }, sessionValid: async () => true });
+      const off = await createEvents({ publicOrigin: "https://service.test", redisUrl: process.argv[1] || undefined, connections: {}, clock: { now: () => new Date() }, log: { child() { return this; } }, sessionValid: async () => true });
       process.stdout.write(JSON.stringify({ created: off !== undefined, seen }));
     `;
     const run = (url: string) =>
@@ -264,6 +277,7 @@ describe("events", () => {
     assert.ok(on.seen.length > 0);
     assert.equal(
       await createEvents({
+        publicOrigin: "https://service.test",
         redisUrl: undefined,
         connections: c.connections,
         clock: h.clock,
@@ -445,6 +459,7 @@ describe("events", () => {
     let valid = true;
     const service = new EventService({
       bus: new RedisEventBus({
+        publicOrigin: "https://service.test",
         url: process.env.TDAS_TEST_REDIS as string,
         log: new Log((l) => lines.push(l)),
       }),

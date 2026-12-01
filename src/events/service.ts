@@ -8,6 +8,8 @@ import { verifyDelivery } from "./verification.ts";
 
 /** Events a slow client may have queued before the oldest are dropped. */
 export const STREAM_BUFFER = 256;
+/** Pending deliveries before per-stream fan-out, excluding the one currently being checked. */
+export const FANOUT_BUFFER = 256;
 const HEARTBEAT_MS = 25_000;
 const RECHECK_MS = 30_000;
 const MAX_DEFINITIONS = 50;
@@ -125,7 +127,8 @@ export class EventService {
   #heartbeat: NodeJS.Timeout | undefined;
   #recheck: NodeJS.Timeout | undefined;
   /** Deliveries run one at a time so streams see events in the order the bus carried them. */
-  #delivering: Promise<void> = Promise.resolve();
+  readonly #pending: ServiceEvent[] = [];
+  #delivering = false;
   #stopping = false;
 
   constructor(options: EventsOptions) {
@@ -147,11 +150,19 @@ export class EventService {
   async start(): Promise<void> {
     await this.#bus.start({
       onEvent: (event) => {
-        this.#delivering = this.#delivering
-          .then(() => this.#deliver(event))
-          .catch((error: unknown) =>
-            this.#log.warn("event not delivered", { eventId: event.id, error }),
-          );
+        if (
+          this.#stopping ||
+          ![...this.#streams].some((stream) => stream.definitions.has(event.definitionId))
+        )
+          return;
+        if (this.#pending.length >= FANOUT_BUFFER) {
+          const dropped = this.#pending.shift();
+          for (const stream of this.#streams)
+            if (dropped && stream.definitions.has(dropped.definitionId))
+              stream.loss("fan-out-overflow");
+        }
+        this.#pending.push(event);
+        void this.#drain();
       },
       onLoss: (reason) => {
         for (const stream of this.#streams) stream.loss(reason);
@@ -171,6 +182,7 @@ export class EventService {
    */
   closeStreams(): void {
     this.#stopping = true;
+    this.#pending.length = 0;
     for (const stream of [...this.#streams]) stream.close("service-stopping");
   }
 
@@ -227,6 +239,24 @@ export class EventService {
     stream.loss("stream-start");
     if (!this.#bus.ready) stream.loss("fan-out-unavailable");
     return { close: () => stream.close() };
+  }
+
+  async #drain(): Promise<void> {
+    if (this.#delivering) return;
+    this.#delivering = true;
+    try {
+      while (!this.#stopping && this.#pending.length) {
+        const event = this.#pending.shift();
+        if (!event) continue;
+        try {
+          await this.#deliver(event);
+        } catch (error) {
+          this.#log.warn("event not delivered", { eventId: event.id, error });
+        }
+      }
+    } finally {
+      this.#delivering = false;
+    }
   }
 
   async #deliver(event: ServiceEvent): Promise<void> {

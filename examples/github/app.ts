@@ -17,6 +17,7 @@ const element = <T extends HTMLElement>(id: string) => document.getElementById(i
 const identity = element("identity");
 const status = element("status");
 const signIn = element<HTMLButtonElement>("sign-in");
+const retrySession = element<HTMLButtonElement>("retry-session");
 const reload = element<HTMLButtonElement>("reload");
 const workspace = element<HTMLFieldSetElement>("workspace");
 const repoContent = element("repo-content");
@@ -173,8 +174,8 @@ async function refreshConnection() {
   reload.hidden = false;
   workspace.hidden = repoContent.hidden = tokenForm.hidden = true;
   repositories.clear();
-  const definition = await service.definition(config.definitionId);
   identity.textContent = `Signed in to Tableau as ${service.session?.userName ?? "viewer"}.`;
+  const definition = await service.definition(config.definitionId);
   if (!definition) {
     say(`GitHub definition “${config.definitionId}” is unavailable to your Tableau site.`);
     return;
@@ -330,7 +331,19 @@ disconnect.onclick = () =>
     await service.disconnect(config.definitionId);
     await refreshConnection();
   });
-void run(async () => {
-  if (await service.restore()) await refreshConnection();
+async function restoreSession(): Promise<void> {
+  retrySession.hidden = true;
+  let restored: boolean;
+  try {
+    restored = await service.restore();
+  } catch (error) {
+    retrySession.hidden = false;
+    identity.textContent =
+      "Your sign-in could not be checked. Retry when the service is available.";
+    throw error;
+  }
+  if (restored) await refreshConnection();
   else signedOut();
-});
+}
+retrySession.onclick = () => void run(restoreSession);
+void run(restoreSession);

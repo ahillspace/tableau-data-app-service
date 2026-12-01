@@ -20,6 +20,18 @@ export async function buildSdk(
     entryPoints: entries,
     outdir,
     bundle: true,
+    plugins: [
+      {
+        name: "shared-sdk-runtime",
+        setup(bundle) {
+          // The optional Storage module uses the public base SDK constructor at its served URL.
+          bundle.onResolve({ filter: /^\.\/index\.ts$/ }, () => ({
+            path: "./index.js",
+            external: true,
+          }));
+        },
+      },
+    ],
     minify: true,
     format: "esm",
     platform: "browser",

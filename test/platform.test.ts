@@ -154,3 +154,35 @@ test("V26: the log redacts secret keys and protected values wherever they appear
   assert.ok(!out.includes("r-123456"));
   assert.ok(out.includes("calling provider"));
 });
+
+test("finished Job records must outlive their promised results", () => {
+  for (const record of ["60", "120"]) {
+    const error = failure(() =>
+      loadSettings({ ...goodEnv, JOB_RESULT_RETENTION: "120", JOB_RECORD_RETENTION: record }),
+    );
+    assert.deepEqual(error.fields, [
+      { path: "JOB_RECORD_RETENTION", rule: "longer-than-result-retention" },
+    ]);
+  }
+  const settings = loadSettings({
+    ...goodEnv,
+    JOB_RESULT_RETENTION: "120",
+    JOB_RECORD_RETENTION: "121",
+  });
+  assert.equal(settings.jobRecordRetentionSeconds, 121);
+});
+
+test("retention errors are reported alongside unrelated invalid settings", () => {
+  const error = failure(() =>
+    loadSettings({
+      ...goodEnv,
+      DATABASE_URL: "invalid",
+      JOB_RESULT_RETENTION: "120",
+      JOB_RECORD_RETENTION: "60",
+    }),
+  );
+  assert.deepEqual(error.fields, [
+    { path: "DATABASE_URL", rule: "postgres-url" },
+    { path: "JOB_RECORD_RETENTION", rule: "longer-than-result-retention" },
+  ]);
+});

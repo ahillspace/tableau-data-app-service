@@ -1,8 +1,10 @@
 import { z } from "zod";
 import { ServiceError } from "../../platform/errors.ts";
 import { readProviderJson } from "../http-json.ts";
+import { numericContinuation } from "../numeric-continuation.ts";
 import { API_MAJOR, defineOperation, type ProviderPackage } from "../provider.ts";
 
+const pageRange = z.number().int().min(1).max(1000000);
 const id = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 const apiBase = z.string().refine((v) => {
   try {
@@ -82,7 +84,7 @@ const result = z.object({
   }),
 });
 const paging = {
-  page: z.number().int().min(1).max(1000000).default(1),
+  page: pageRange.default(1),
   page_size: z.number().int().min(1).max(250).default(25),
   q: z.string().max(1024).optional(),
 };
@@ -114,6 +116,7 @@ function read<I extends z.ZodType, O extends z.ZodType>(
       httpStatus: z.number().int(),
       result: output,
       nextPage: z.number().int().nullable(),
+      limitReached: z.boolean(),
     }),
     example,
     async run({ upstream, input, options }) {
@@ -169,16 +172,19 @@ function read<I extends z.ZodType, O extends z.ZodType>(
         throw new ServiceError(502, "redash-invalid-response", "Redash exceeded its page size", {
           upstream: "may-have-been-sent",
         });
+      const nextPage =
+        p.count !== undefined &&
+        p.page !== undefined &&
+        p.page_size !== undefined &&
+        p.page * p.page_size < p.count
+          ? p.page + 1
+          : null;
+      const continuation = numericContinuation(nextPage, pageRange);
       return {
         httpStatus: response.status,
         result: parsed.data as z.input<O>,
-        nextPage:
-          p.count !== undefined &&
-          p.page !== undefined &&
-          p.page_size !== undefined &&
-          p.page * p.page_size < p.count
-            ? p.page + 1
-            : null,
+        nextPage: continuation.cursor,
+        limitReached: continuation.limitReached,
       };
     },
   });

@@ -1,8 +1,10 @@
 import { z } from "zod";
 import { ServiceError } from "../../platform/errors.ts";
 import { readProviderJson } from "../http-json.ts";
+import { numericContinuation } from "../numeric-continuation.ts";
 import { API_MAJOR, defineOperation, type ProviderPackage } from "../provider.ts";
 
+const pageRange = z.number().int().min(0).max(10000);
 const id = z
   .string()
   .regex(/^[A-Za-z0-9_.:-]{1,256}$/)
@@ -10,7 +12,7 @@ const id = z
 const component = z.string().regex(/^[A-Za-z0-9_./:-]{1,256}$/);
 const paging = {
   limit: z.number().int().min(1).max(100).default(25),
-  page: z.number().int().min(0).max(10000).default(0),
+  page: pageRange.default(0),
 };
 const options = z.strictObject({
   companyId: id,
@@ -146,6 +148,7 @@ function operation(
       outcome: z.enum(["success", "partial"]),
       result,
       nextPage: z.number().int().nullable(),
+      limitReached: z.boolean(),
     }),
     example: reporting ? { from: "2026-01-01T00:00:00Z", to: "2026-01-15T00:00:00Z" } : {},
     async run({ input, options, upstream }) {
@@ -265,6 +268,7 @@ function operation(
           );
         if (rows.length === Number(v.limit)) nextPage = Number(v.page) + 1;
       }
+      const continuation = numericContinuation(nextPage, pageRange);
       return {
         httpStatus: response.status,
         outcome:
@@ -272,7 +276,8 @@ function operation(
             ? ("partial" as const)
             : ("success" as const),
         result: parsed.data,
-        nextPage,
+        nextPage: continuation.cursor,
+        limitReached: continuation.limitReached,
       };
     },
   });

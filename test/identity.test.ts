@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, test } from "node:test";
+import { sql } from "kysely";
 import {
   addOperator,
   addSite,
@@ -7,12 +8,16 @@ import {
   listOperators,
   listSites,
   removeOperator,
+  removeSite,
   setSiteEnabled,
 } from "../src/identity/directory.ts";
 import { sameIdentity } from "../src/identity/types.ts";
 import type { Db } from "../src/persistence/database.ts";
 import { ServiceError } from "../src/platform/errors.ts";
+import { Log } from "../src/platform/log.ts";
 import { pkceChallenge, randomToken } from "../src/platform/secrets.ts";
+import { readAttribution } from "../src/sdk/index.ts";
+import { Maintenance } from "../src/worker/maintenance.ts";
 import { freshDatabase } from "./support/db.ts";
 import {
   appSignIn,
@@ -352,6 +357,276 @@ describe("identity", () => {
       ),
       "invalid-request",
     );
+  });
+
+  test("operator approval and denial share consent binding and one-time consumption", async () => {
+    const first = await tableauSignIn(h, tableau, operator);
+    const second = await tableauSignIn(h, tableau, operator);
+    const start = async () => {
+      const id = await h.identity.beginOperatorSignIn({
+        mode: "loopback",
+        redirectUri: "http://127.0.0.1:5000/cb",
+        codeChallenge: pkceChallenge(randomToken()),
+        state: "bound-state",
+      });
+      const { consent } = await h.identity.prepareOperatorConsent(id, first.session);
+      return { id, consent };
+    };
+    for (const decision of ["approveOperatorSignIn", "denyOperatorSignIn"] as const) {
+      const { id, consent } = await start();
+      assert.equal(
+        await code(h.identity[decision](id, consent, second.session)),
+        "sign-in-transaction-invalid",
+      );
+      const renewed = await h.identity.prepareOperatorConsent(id, first.session);
+      assert.equal(
+        await code(h.identity[decision](id, consent, first.session)),
+        "sign-in-transaction-invalid",
+      );
+      const result = await h.identity[decision](id, renewed.consent, first.session);
+      assert.equal(result.redirectUri, "http://127.0.0.1:5000/cb");
+      assert.equal(result.state, "bound-state");
+      const row = await db
+        .selectFrom("operator_sign_ins")
+        .selectAll()
+        .where("id", "=", id)
+        .executeTakeFirstOrThrow();
+      assert.equal(row.consent_hash, null);
+      assert.equal(row.code_hash === null, decision === "denyOperatorSignIn");
+      assert.equal(row.redeemed_at !== null, decision === "denyOperatorSignIn");
+      assert.equal(
+        await code(h.identity[decision](id, renewed.consent, first.session)),
+        "sign-in-transaction-invalid",
+      );
+    }
+    const { id, consent } = await start();
+    const decisions = await Promise.allSettled([
+      h.identity.approveOperatorSignIn(id, consent, first.session),
+      h.identity.denyOperatorSignIn(id, consent, first.session),
+    ]);
+    assert.equal(decisions.filter((result) => result.status === "fulfilled").length, 1);
+    const lost = decisions.find((result) => result.status === "rejected");
+    assert.ok(lost?.status === "rejected" && lost.reason instanceof ServiceError);
+    assert.equal(lost.reason.code, "sign-in-transaction-invalid");
+  });
+
+  test("Unicode character limits accept exact emoji boundaries and reject one character over", async () => {
+    const appId = `${"a".repeat(199)}🚀`;
+    const title = `${"w".repeat(999)}🚀`;
+    const attribution = readAttribution(
+      `https://tableau.example/#/site/alpha/views/${encodeURIComponent(title)}/${encodeURIComponent(title)}`,
+    );
+    assert.equal(attribution.workbook, title);
+    assert.equal(attribution.view, title);
+    const { session } = await tableauSignIn(h, tableau, alice);
+    const proof = randomToken();
+    const started = await h.identity.startAppSignIn({
+      appId,
+      attribution,
+      proofHash: pkceChallenge(proof),
+    });
+    const completion = await h.identity.issueCompletionCode(started.transactionId, session);
+    const issued = await h.identity.redeemAppSignIn(started.transactionId, {
+      code: completion,
+      proof,
+    });
+    assert.equal(issued.principal.appId, appId);
+    assert.equal(issued.principal.attribution.workbook, title);
+    assert.equal(issued.principal.attribution.view, title);
+    assert.equal(
+      await code(
+        h.identity.startAppSignIn({
+          appId: `${"a".repeat(200)}🚀`,
+          proofHash: pkceChallenge(proof),
+        }),
+      ),
+      "invalid-request",
+    );
+    for (const field of ["siteContentUrl", "workbook", "view"] as const) {
+      assert.ok(
+        (
+          await h.identity.startAppSignIn({
+            appId: "boundary",
+            attribution: { [field]: title },
+            proofHash: pkceChallenge(proof),
+          })
+        ).transactionId,
+      );
+      assert.equal(
+        await code(
+          h.identity.startAppSignIn({
+            appId: "boundary",
+            attribution: { [field]: `${"w".repeat(1000)}🚀` },
+            proofHash: pkceChallenge(proof),
+          }),
+        ),
+        "invalid-request",
+      );
+    }
+  });
+
+  test("supplementary Unicode labels survive ordinary app sign-in attribution", async () => {
+    const { session } = await tableauSignIn(h, tableau, alice);
+    const proof = randomToken();
+    const started = await h.identity.startAppSignIn({
+      proofHash: pkceChallenge(proof),
+      appId: "Data App 🚀",
+      attribution: { workbook: "Quarterly results 📈", view: "Sales 😀" },
+    });
+    const completion = await h.identity.issueCompletionCode(started.transactionId, session);
+    const redeemed = await h.identity.redeemAppSignIn(started.transactionId, {
+      code: completion,
+      proof,
+    });
+    assert.equal(redeemed.principal.appId, "Data App 🚀");
+    assert.deepEqual(redeemed.principal.attribution, {
+      workbook: "Quarterly results 📈",
+      view: "Sales 😀",
+    });
+    for (const workbook of ["line\nbreak", "unpaired\ud800"])
+      assert.equal(
+        await code(
+          h.identity.startAppSignIn({
+            proofHash: pkceChallenge(randomToken()),
+            appId: "valid",
+            attribution: { workbook },
+          }),
+        ),
+        "invalid-request",
+      );
+  });
+
+  test("mistyped operator and site IDs return field errors without mutating directory data", async () => {
+    const sites = await listSites(db);
+    const operators = await listOperators(db);
+    for (const request of [
+      setSiteEnabled(db, "test", "mistyped", false),
+      removeSite(db, "test", "mistyped"),
+      removeOperator(db, "test", "mistyped"),
+    ]) {
+      await assert.rejects(
+        request,
+        (error: unknown) =>
+          error instanceof ServiceError && error.status === 400 && error.fields?.[0]?.path === "id",
+      );
+    }
+    assert.deepEqual(await listSites(db), sites);
+    assert.deepEqual(await listOperators(db), operators);
+  });
+
+  test("concurrent verified first sign-ins share the winning trusted-site binding", async () => {
+    let pending!: Promise<unknown[]>;
+    await db.transaction().execute(async (holder) => {
+      await holder.selectFrom("trusted_sites").select("id").forUpdate().execute();
+      pending = Promise.all([
+        tableauSignIn(h, tableau, alice),
+        tableauSignIn(h, tableau, {
+          ...alice,
+          userId: "second-user",
+          userName: "second@example.com",
+        }),
+      ]);
+      for (let i = 0; ; i++) {
+        const waiting = await sql<{
+          n: string;
+        }>`select count(*) as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`.execute(
+          db,
+        );
+        if (Number(waiting.rows[0]?.n) >= 2) break;
+        assert.ok(i < 100, "both first sign-ins reached the binding lock");
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+    });
+    assert.equal((await pending).length, 2);
+    assert.equal((await listSites(db))[0]?.siteId, alice.siteId);
+    assert.equal(
+      (await db.selectFrom("audit").select("id").where("action", "=", "site.bind").execute())
+        .length,
+      1,
+    );
+  });
+
+  test("child bearer and restore expiry stay bounded after a later policy increase and maintenance", async () => {
+    const parent = await tableauSignIn(h, tableau, alice);
+    const shorter = await identityHarness(db, tableau, { signInLimitSeconds: 3 * 86400 });
+    const longer = await identityHarness(db, tableau, { signInLimitSeconds: 14 * 86400 });
+    try {
+      shorter.clock.offsetMs = 86400_000;
+      const child = await appSignIn(shorter, parent.cookie);
+      const expiry = parent.session.verifiedAt.getTime() + 3 * 86400_000;
+      assert.equal(child.principal.expiresAt.getTime(), expiry);
+      longer.clock.offsetMs = 2 * 86400_000;
+      assert.equal((await longer.identity.authenticate(child.bearer))?.expiresAt.getTime(), expiry);
+      assert.equal(await longer.identity.sessionActive(child.principal.sessionId), true);
+      const restored = await longer.identity.restore(child.restoreToken, { appId: "returned-app" });
+      assert.equal(restored.principal.expiresAt.getTime(), expiry);
+      assert.equal(
+        (
+          await db
+            .selectFrom("app_sessions")
+            .select("expires_at")
+            .where("id", "=", restored.principal.sessionId)
+            .executeTakeFirstOrThrow()
+        ).expires_at.getTime(),
+        expiry,
+      );
+      longer.clock.offsetMs = 4 * 86400_000;
+      const expired = async () => {
+        assert.equal(await longer.identity.authenticate(child.bearer), undefined);
+        assert.equal(await longer.identity.authenticate(restored.bearer), undefined);
+        assert.equal(await longer.identity.sessionActive(child.principal.sessionId), false);
+        assert.equal(
+          await code(longer.identity.restore(child.restoreToken, { appId: "expired-app" })),
+          "sign-in-required",
+        );
+        assert.equal(
+          (await longer.identity.readSignInSession(parent.cookie))?.expiresAt.getTime(),
+          parent.session.expiresAt.getTime(),
+        );
+      };
+      await expired();
+      const maintenance = new Maintenance({
+        db,
+        jobs: { cleanup: async () => ({ results: 0, records: 0 }) },
+        clock: longer.clock,
+        log: new Log(() => {}),
+      });
+      const removed = await maintenance.run();
+      assert.equal(removed.restore_tokens, 1);
+      assert.equal(removed.app_sessions, 2);
+      await expired();
+    } finally {
+      await shorter.close();
+      await longer.close();
+    }
+  });
+
+  test("changing the sign-in interval never extends issued expiry and reports reductions consistently", async () => {
+    const { cookie, session } = await tableauSignIn(h, tableau, alice);
+    const app = await appSignIn(h, cookie);
+    const longer = await identityHarness(db, tableau, { signInLimitSeconds: 14 * 86400 });
+    const shorter = await identityHarness(db, tableau, { signInLimitSeconds: 3 * 86400 });
+    try {
+      longer.clock.offsetMs = 6 * 86400_000;
+      assert.equal(
+        (await longer.identity.authenticate(app.bearer))?.expiresAt.getTime(),
+        session.expiresAt.getTime(),
+      );
+      const reduced = await shorter.identity.authenticate(app.bearer);
+      assert.equal(reduced?.expiresAt.getTime(), session.verifiedAt.getTime() + 3 * 86400_000);
+      longer.clock.offsetMs = 8 * 86400_000;
+      assert.equal(await longer.identity.authenticate(app.bearer), undefined);
+      assert.equal(await longer.identity.readSignInSession(cookie), undefined);
+      assert.equal(
+        await code(longer.identity.restore(app.restoreToken, { appId: "x" })),
+        "sign-in-required",
+      );
+      shorter.clock.offsetMs = 4 * 86400_000;
+      assert.equal(await shorter.identity.authenticate(app.bearer), undefined);
+    } finally {
+      await longer.close();
+      await shorter.close();
+    }
   });
 
   test("V8 the sign-in limit is enforced and only a Tableau sign-in moves it", async () => {

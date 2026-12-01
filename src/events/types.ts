@@ -11,6 +11,7 @@ export type ServiceEvent = {
 export type LossReason =
   | "stream-start"
   | "slow-client"
+  | "fan-out-overflow"
   | "fan-out-reconnected"
   | "fan-out-unavailable";
 

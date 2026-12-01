@@ -35,6 +35,20 @@ export function canonicalJson(value: unknown): { text: string; bytes: number } {
   } catch {
     text = undefined;
   }
+  if (text !== undefined) {
+    // JSONB cannot represent NUL or unpaired UTF-16 surrogates, even in object keys.
+    const pending: unknown[] = [JSON.parse(text)];
+    while (pending.length) {
+      const item = pending.pop();
+      if (typeof item === "string" && /[\u0000\ud800-\udfff]/u.test(item)) {
+        text = undefined;
+        break;
+      }
+      if (item && typeof item === "object") {
+        for (const [key, value] of Object.entries(item)) pending.push(key, value);
+      }
+    }
+  }
   if (text === undefined) throw invalid([{ path: "input", rule: "json" }], "The input is not JSON");
   return { text, bytes: Buffer.byteLength(text) };
 }
@@ -213,9 +227,18 @@ export class JobService {
     if (typeof submission.submissionKey !== "string" || !KEY_PATTERN.test(submission.submissionKey))
       errors.push({ path: "key", rule: "printable-1-200" });
     if (errors.length) throw invalid(errors);
+    const canonical = canonicalJson(submission.input ?? null);
+    const hash = inputHash(canonical.text);
+    const existing = await this.#bySubmissionKey(
+      principal.identityId,
+      submission.handler,
+      submission.submissionKey,
+    );
+    if (existing)
+      return { job: await this.#existing(existing, hash, submission.definitionId), created: false };
+
     const { handler } = this.#handler(submission.handler);
     const limits = limitsFor(this.#limits, handler);
-    const canonical = canonicalJson(submission.input ?? null);
     if (canonical.bytes > limits.inputBytes)
       throw new ServiceError(
         413,
@@ -224,15 +247,14 @@ export class JobService {
       );
     const inputErrors = handler.validateInput?.(submission.input ?? null) ?? [];
     if (inputErrors.length) throw invalid(inputErrors, "The input is invalid");
-    const hash = inputHash(canonical.text);
 
-    const existing = await this.#bySubmissionKey(
-      principal.identityId,
-      handler.name,
-      submission.submissionKey,
-    );
-    if (existing)
-      return { job: await this.#existing(existing, hash, submission.definitionId), created: false };
+    const definition = await this.#connections.definitions.get(submission.definitionId);
+    if (!definition) throw notFound("definition-not-found", "No such definition");
+    if (!handler.appliesTo(definition))
+      throw invalid(
+        [{ path: "definition", rule: "handler-applicability" }],
+        "The handler cannot use this definition",
+      );
 
     // The caller must be able to use the definition now; the Job later runs with the owner's current connection.
     await this.#connections.checkout(principal, submission.definitionId);
@@ -336,13 +358,28 @@ export class JobService {
     state?: string | undefined;
     handler?: string | undefined;
     limit?: number | undefined;
+    before?: string | undefined;
   }): Promise<Job[]> {
     let query = this.#query()
       .orderBy("j.created_at", "desc")
+      .orderBy("j.id", "desc")
       .limit(Math.min(Math.max(filter.limit ?? 100, 1), 1000));
     if (filter.owner) query = query.where("j.owner_identity_id", "=", filter.owner);
     if (filter.state) query = query.where("j.state", "=", filter.state as JobState);
     if (filter.handler) query = query.where("j.handler", "=", filter.handler);
+    if (filter.before !== undefined) {
+      if (!isUuid(filter.before)) throw invalid([{ path: "before", rule: "job-id" }]);
+      let cursorQuery = this.#query().where("j.id", "=", filter.before);
+      if (filter.owner) cursorQuery = cursorQuery.where("j.owner_identity_id", "=", filter.owner);
+      const cursor = await cursorQuery.executeTakeFirst();
+      if (!cursor) throw invalid([{ path: "before", rule: "retained-job-id" }]);
+      query = query.where((eb) =>
+        eb.or([
+          eb("j.created_at", "<", cursor.created_at),
+          eb.and([eb("j.created_at", "=", cursor.created_at), eb("j.id", "<", cursor.id)]),
+        ]),
+      );
+    }
     const rows = (await query.execute()) as ReadRow[];
     const now = this.#clock.now();
     const succeeded = rows.filter((r) => r.state === "succeeded").map((r) => r.id);
@@ -361,7 +398,10 @@ export class JobService {
     return rows.map((r) => toJob(r, available.has(r.id)));
   }
 
-  listOwn(principal: Principal, filter: { state?: string; limit?: number } = {}): Promise<Job[]> {
+  listOwn(
+    principal: Principal,
+    filter: { state?: string; limit?: number; before?: string } = {},
+  ): Promise<Job[]> {
     return this.list({ ...filter, owner: principal.identityId });
   }
 
@@ -391,14 +431,7 @@ export class JobService {
   /** An operator cancels any Job. */
   async cancelAny(operator: Principal, id: string): Promise<Job> {
     if (!isUuid(id) || !(await this.#read(id))) throw notFound("job-not-found", "No such Job");
-    const job = await this.#cancel(id, actorOf(operator));
-    await writeAudit(this.#db, {
-      actor: actorOf(operator),
-      action: "job.cancel",
-      target: id,
-      detail: { state: job.state },
-    });
-    return job;
+    return this.#cancel(id, actorOf(operator), true);
   }
 
   /**
@@ -407,7 +440,7 @@ export class JobService {
    * asks to wait. The row is locked while the state is read, so a cancel never falls between a
    * running Job's check and its move to waiting.
    */
-  async #cancel(id: string, actor: string): Promise<Job> {
+  async #cancel(id: string, actor: string, audit = false): Promise<Job> {
     const now = this.#clock.now();
     const ended = await transaction(this.#db, async (tx) => {
       const row = await tx
@@ -424,6 +457,15 @@ export class JobService {
         .forUpdate()
         .executeTakeFirst();
       if (!row) return undefined;
+      if (audit)
+        await writeAudit(tx, {
+          actor,
+          action: "job.cancel",
+          target: id,
+          detail: {
+            state: row.state === "queued" || row.state === "waiting" ? "cancelled" : row.state,
+          },
+        });
       if (row.state === "running") {
         await tx.updateTable("jobs").set({ cancel_requested: true }).where("id", "=", id).execute();
         return undefined;
@@ -464,7 +506,7 @@ export class JobService {
   }
 
   /**
-   * Asks a cancelled Job's handler to stop its external task. Success settles the task, so the Job's
+   * Asks a cancelled Job's handler to stop its external task. A confirmed-stopped result settles the task, so the Job's
    * remote effects are unknown afterwards only if an earlier attempt left them so; failure is logged
    * and the flag stays.
    */
@@ -479,12 +521,13 @@ export class JobService {
       const caller = await ownerCaller(this.#db, task.owner);
       const definition = await this.#connections.definitions.get(task.definitionId);
       if (!definition) return;
-      await handler.cancel({
+      const outcome = await handler.cancel({
         externalTaskId: task.externalTaskId,
         checkout: () => this.#connections.checkout(caller, task.definitionId, signal),
         fetch: this.#connections.extensionContext(definition, signal).fetch,
         signal,
       });
+      if (outcome?.kind !== "confirmed-stopped") return;
       await this.#db
         .updateTable("jobs")
         .set({ remote_effects_unknown: sql<boolean>`earlier_effects_unknown` })

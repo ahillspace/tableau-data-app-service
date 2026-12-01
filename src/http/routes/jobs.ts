@@ -22,10 +22,12 @@ export function jobRoutes(app: FastifyInstance, services: Services): void {
     const principal = await caller(identity, request);
     const state = query(request, "state");
     const limit = limitQuery(request);
+    const before = query(request, "before");
     return {
       jobs: await jobs.listOwn(principal, {
         ...(state ? { state } : {}),
         ...(limit ? { limit } : {}),
+        ...(before ? { before } : {}),
       }),
     };
   });

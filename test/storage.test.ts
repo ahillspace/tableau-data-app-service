@@ -6,11 +6,13 @@ import { join } from "node:path";
 import { test } from "node:test";
 import type pg from "pg";
 import { load, runApi } from "../src/main.ts";
+import { ServiceError } from "../src/platform/errors.ts";
 import { Log } from "../src/platform/log.ts";
 import { Sealer } from "../src/sealing/sealer.ts";
 import { installStorage } from "../src/storage/install.ts";
 import { identifier, storagePool } from "../src/storage/postgres.ts";
 import { Registry } from "../src/storage/registry.ts";
+import { WorkspaceScopes } from "../src/storage/scopes.ts";
 import { ADMIN, WORKSPACES } from "../src/storage/service.ts";
 import { caCert, freshDatabase, freshDatabaseUrl, sealingKeysEnv, testKeys } from "./support/db.ts";
 import {
@@ -31,6 +33,12 @@ const bootstrap = (podOrigin: string) => ({
 });
 const migrationSql = (editor: string, reader: string) => `-- UTF-8 boundary: approbación; coût
 create table product (sku text primary key, price numeric(30,12) not null);
+create domain required_label as text not null;
+create domain nested_label as required_label;
+create table domain_model (label nested_label);
+create function revision_barrier() returns int language plpgsql stable as $$
+begin perform pg_advisory_xact_lock(28913071426::bigint); return 1; end $$;
+grant execute on function revision_barrier() to ${editor};
 create table purchase (id uuid primary key, actor uuid not null default tdas.actor_id());
 create table purchase_line (
   purchase_id uuid references purchase(id),
@@ -268,6 +276,49 @@ test("opt-in relational Storage serves two Tableau identities and workspace role
   });
   assert.deepEqual(explored.rows, [{ price: "123456789012345678.125000000001" }]);
   assert.equal(explored.visibility, "model-owner");
+  const lossless = await app(`${w}/query`, author.bearer, "POST", {
+    sql: "select 'NaN'::float8 as nan, 'Infinity'::float8 as inf, null::float8 as empty, timestamp '2026-01-01 01:02:03.123987' as stamp",
+  });
+  assert.deepEqual(lossless.rows, [
+    { nan: "NaN", inf: "Infinity", empty: null, stamp: "2026-01-01 01:02:03.123987" },
+  ]);
+  assert.equal(lossless.truncated, false);
+  const arrays = await app(`${w}/query`, author.bearer, "POST", {
+    sql: `select array[1.25,2.5]::float8[] as finite,
+      array[['NaN'::float8,null],['Infinity'::float8,'-Infinity'::float8]] as special,
+      array[timestamp '2026-01-01 01:02:03.123987',null] as stamps,
+      array[timestamptz '2026-01-01 01:02:03.123987+00'] as zoned,
+      array[date '2026-01-01',null] as dates`,
+  });
+  assert.deepEqual(arrays.rows, [
+    {
+      finite: [1.25, 2.5],
+      special: [
+        ["NaN", null],
+        ["Infinity", "-Infinity"],
+      ],
+      stamps: ["2026-01-01 01:02:03.123987", null],
+      zoned: arrays.rows[0].zoned,
+      dates: ["2026-01-01", null],
+    },
+  ]);
+  assert.match(arrays.rows[0].zoned[0], /\.123987[+-]/);
+  assert.equal(new Date(arrays.rows[0].zoned[0]).toISOString(), "2026-01-01T01:02:03.123Z");
+  const page = await app(`${w}/query`, author.bearer, "POST", {
+    sql: "select i, repeat('x',1024) as value from generate_series(1,9000) i order by i",
+  });
+  assert.equal(page.truncated, true);
+  assert.ok(page.rows.length > 0 && page.rows.length < 9000);
+  assert.ok(Buffer.byteLength(JSON.stringify(page.rows)) <= 8 * 1024 * 1024);
+  await app(`${w}/query`, author.bearer, "POST", { sql: "select 11 as id, 22 as id" }, 422);
+  assert.deepEqual(
+    (
+      await app(`${w}/query`, author.bearer, "POST", {
+        sql: "select 11 as left_id, 22 as right_id",
+      })
+    ).rows,
+    [{ left_id: 11, right_id: 22 }],
+  );
   await app(`${w}/query`, author.bearer, "POST", { sql: "select 1; select 2" }, 422);
   await app(
     `${w}/query`,
@@ -297,6 +348,11 @@ test("opt-in relational Storage serves two Tableau identities and workspace role
   }
   const contract = await app(`${w}/schema`);
   assert.match(contract.sdl, /submitPurchase/);
+  assert.equal(
+    contract.model.columns.find((column: { object: string }) => column.object === "domain_model")
+      .nullable,
+    false,
+  );
   assert.ok(
     contract.model.columns.some(
       ({ object, column }: { object: string; column: string }) =>
@@ -362,6 +418,31 @@ test("opt-in relational Storage serves two Tableau identities and workspace role
     submitted.data.submitPurchase.result.purchaseLinesByPurchaseId.nodes[0].productBySku.sku,
     "pencil",
   );
+  // Model-change errors from completed work must never restart a mutation.
+  const withSchema = WorkspaceScopes.prototype.withSchema;
+  const afterExecution = t.mock.method(
+    WorkspaceScopes.prototype,
+    "withSchema",
+    async function (this: WorkspaceScopes, ...args: Parameters<typeof withSchema>) {
+      await withSchema.apply(this, args);
+      throw new ServiceError(409, "storage-model-changed", "Model changed after execution");
+    },
+  );
+  try {
+    await app(
+      `${w}/graphql`,
+      author.bearer,
+      "POST",
+      {
+        query: submit,
+        variables: { id: randomUUID(), items: [{ sku: "pencil", qty: 1 }] },
+      },
+      409,
+    );
+    assert.equal(afterExecution.mock.callCount(), 1);
+  } finally {
+    afterExecution.mock.restore();
+  }
   const targets = (await app(`${w}/identities?username=editor%40example.com`)).identities;
   assert.deepEqual(targets, [
     { identityId: second.principal.identityId, username: "editor@example.com" },
@@ -415,7 +496,44 @@ test("opt-in relational Storage serves two Tableau identities and workspace role
       "alter table product add column description text; revoke select on product from " +
       one.roles.reader,
   };
-  await app(`${w}/migrations`, author.bearer, "POST", changed);
+  const revisionBarrier = await databaseAdmin.connect();
+  const revisionObserver = pool(observerUrl);
+  try {
+    await revisionBarrier.query("select pg_advisory_lock(28913071426::bigint)");
+    const executing = fetch(`${replica}${w}/graphql`, {
+      method: "POST",
+      headers: {
+        "tableau-service-authorization": `Bearer ${author.bearer}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ query: "{ revisionBarrier }" }),
+    });
+    const waiting = async (login: string) => {
+      const deadline = Date.now() + 2000;
+      while (
+        !(
+          await revisionObserver.query(
+            "select exists(select from pg_stat_activity where usename=$1 and wait_event='advisory') as waiting",
+            [login],
+          )
+        ).rows[0].waiting
+      ) {
+        assert.ok(Date.now() < deadline, "Expected controlled revision lease wait");
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+    };
+    await waiting(main.editor);
+    const migrating = app(`${w}/migrations`, author.bearer, "POST", changed);
+    await waiting(main.model);
+    await revisionBarrier.query("select pg_advisory_unlock(28913071426::bigint)");
+    const response = await executing;
+    assert.equal(response.headers.get("x-tdas-storage-revision"), "1");
+    assert.deepEqual(await response.json(), { data: { revisionBarrier: 1 } });
+    assert.equal((await migrating).revision, 2);
+  } finally {
+    await revisionBarrier.query("select pg_advisory_unlock_all()");
+    revisionBarrier.release();
+  }
   const newReader = await request(replica, `${w}/schema`, reader.bearer);
   assert.equal(newReader.revision, 2);
   assert.doesNotMatch(newReader.sdl, /allProducts/);

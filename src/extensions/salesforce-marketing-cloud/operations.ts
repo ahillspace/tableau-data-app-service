@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { ServiceError } from "../../platform/errors.ts";
 import { readProviderJson } from "../http-json.ts";
+import { numericContinuation } from "../numeric-continuation.ts";
 import {
   API_MAJOR,
   defineOperation,
@@ -8,6 +9,7 @@ import {
   type ProviderPackage,
 } from "../provider.ts";
 
+const pageRange = z.int().min(1).max(10000);
 const origin = z.url().refine((value) => {
   const url = new URL(value);
   return (
@@ -62,7 +64,12 @@ const fieldName = z
   .min(1)
   .max(128)
   .regex(/^[A-Za-z_][A-Za-z0-9_ ]*$/);
-const scalar = z.union([z.string(), z.number(), z.boolean(), z.null()]);
+const scalar = z.union([
+  z.string(),
+  z.number().refine((value) => !Number.isInteger(value) || Number.isSafeInteger(value)),
+  z.boolean(),
+  z.null(),
+]);
 const requirements = {
   authentication: ["client_credentials"],
   credentialPlacements: ["bearer"],
@@ -119,7 +126,7 @@ export const salesforceMarketingCloudProvider: ProviderPackage = {
       options: base,
       input: z.strictObject({
         search: z.string().min(1).max(128),
-        page: z.int().min(1).max(10000).default(1),
+        page: pageRange.default(1),
         pageSize: z.int().min(1).max(500).default(100),
       }),
       output: z.object({
@@ -128,6 +135,7 @@ export const salesforceMarketingCloudProvider: ProviderPackage = {
         page: count,
         pageSize: count,
         nextPage: count.nullable(),
+        limitReached: z.boolean(),
       }),
       example: { search: "Report", pageSize: 100 },
       errors,
@@ -153,12 +161,16 @@ export const salesforceMarketingCloudProvider: ProviderPackage = {
           parsed.data.pageSize !== context.input.pageSize
         )
           throw invalid();
+        const continuation = numericContinuation(
+          context.input.page * context.input.pageSize < parsed.data.count
+            ? context.input.page + 1
+            : null,
+          pageRange,
+        );
         return {
           ...parsed.data,
-          nextPage:
-            context.input.page * context.input.pageSize < parsed.data.count
-              ? context.input.page + 1
-              : null,
+          nextPage: continuation.cursor,
+          limitReached: continuation.limitReached,
         };
       },
     }),
@@ -220,7 +232,7 @@ export const salesforceMarketingCloudProvider: ProviderPackage = {
         pageSize: z.int().min(1).max(500).default(100),
         filter: z.string().min(1).max(2048).optional(),
       }),
-      input: z.strictObject({ page: z.int().min(1).max(10000).default(1) }),
+      input: z.strictObject({ page: pageRange.default(1) }),
       output: z.object({
         customObjectId: z.uuid(),
         customObjectKey: z.string(),
@@ -237,6 +249,7 @@ export const salesforceMarketingCloudProvider: ProviderPackage = {
           )
           .max(500),
         nextPage: count.nullable(),
+        limitReached: z.boolean(),
         partial: z.boolean(),
       }),
       example: { page: 1 },
@@ -304,6 +317,10 @@ export const salesforceMarketingCloudProvider: ProviderPackage = {
             ),
           };
         });
+        const continuation = numericContinuation(
+          input.page * options.pageSize < parsed.data.count ? input.page + 1 : null,
+          pageRange,
+        );
         return {
           customObjectId: parsed.data.customObjectId,
           customObjectKey: parsed.data.customObjectKey,
@@ -311,7 +328,8 @@ export const salesforceMarketingCloudProvider: ProviderPackage = {
           pageSize: parsed.data.pageSize,
           count: parsed.data.count,
           items,
-          nextPage: input.page * options.pageSize < parsed.data.count ? input.page + 1 : null,
+          nextPage: continuation.cursor,
+          limitReached: continuation.limitReached,
           partial: items.some((row) => row.missingFields.length > 0),
         };
       },

@@ -51,7 +51,7 @@ export const blsProvider: ProviderPackage = {
       contractMajor: 1,
       description:
         "Read anonymous BLS v1 series in an explicit <=10-year window; retain messages, footnotes and unresolved series.",
-      requirements: { authentication: ["none"], connection: true, apiHosts: [host] },
+      requirements: { authentication: ["none"], connection: false, apiHosts: [host] },
       options: z.strictObject({}),
       input,
       output,

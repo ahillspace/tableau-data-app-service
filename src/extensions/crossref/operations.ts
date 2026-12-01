@@ -81,7 +81,7 @@ export const crossrefProvider: ProviderPackage = {
       contractMajor: 1,
       description:
         "Read Crossref's deposited DOI metadata, citation/reference counts and funding provenance without following publisher/fulltext links.",
-      requirements: { authentication: ["none"], connection: true, apiHosts: [host] },
+      requirements: { authentication: ["none"], connection: false, apiHosts: [host] },
       options,
       input: z.strictObject({ doi }),
       output: work,
@@ -107,7 +107,7 @@ export const crossrefProvider: ProviderPackage = {
       contractMajor: 1,
       description:
         "Read one cursor page of date-bounded Crossref works with optional text/author/funder selection; metadata only.",
-      requirements: { authentication: ["none"], connection: true, apiHosts: [host] },
+      requirements: { authentication: ["none"], connection: false, apiHosts: [host] },
       options,
       input,
       output,

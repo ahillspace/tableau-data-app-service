@@ -78,9 +78,9 @@ for (const descriptor of dremioProvider.operations)
     assert.equal(calls, descriptor.name.endsWith("results") ? 2 : 1);
   });
 const op = dremioProvider.operations[2]!;
-const run = (b: unknown, status = 200) =>
+const run = (b: unknown, status = 200, offset = 0) =>
   op.run({
-    input: op.input.parse(op.example),
+    input: op.input.parse({ reportId: "report", jobId: "job123", offset }),
     options: op.options.parse(options),
     signal: AbortSignal.timeout(1000),
     upstream: {
@@ -141,4 +141,27 @@ test("result failures retain confirmed job and do not replay", async () => {
       },
     );
   await assert.rejects(() => run({}, 429));
+});
+
+test("result cardinality rejects premature exhaustion and rows beyond the reported end", async () => {
+  for (const [body, offset] of [
+    [{ ...page, rows: [] }, 0],
+    [{ ...page, rowCount: 0 }, 0],
+    [{ ...page, rowCount: 10 }, 10],
+    [{ ...page, rows: [page.rows[0], page.rows[0]], rowCount: 10 }, 9],
+  ] as const)
+    await assert.rejects(run(body, 200, offset), {
+      code: "dremio-invalid-results",
+      confirmedResource: { kind: "dremio-job", id: "job123" },
+    });
+  for (const [body, offset, nextOffset] of [
+    [{ ...page, rowCount: 0, rows: [] }, 0, null],
+    [{ ...page, rowCount: 10, rows: [] }, 10, null],
+    [{ ...page, rowCount: 10, rows: [] }, 11, null],
+    [{ ...page, rowCount: 10 }, 9, null],
+    [{ ...page, rowCount: 10 }, 8, 9],
+  ] as const) {
+    const result = await run(body, 200, offset);
+    assert.equal((result as { nextOffset: number | null }).nextOffset, nextOffset);
+  }
 });

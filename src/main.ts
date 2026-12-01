@@ -312,6 +312,7 @@ async function startApi(
     log: log.child({ component: "jobs" }),
   });
   const events = await createEvents({
+    publicOrigin: installation.publicOrigin,
     redisUrl: settings.redisUrl,
     connections,
     clock: systemClock,

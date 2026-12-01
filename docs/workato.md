@@ -40,3 +40,6 @@ Provider recipe/job read quotas and plan retention still apply; do not poll mere
 Sources: [Developer API availability, current authentication and regional hosts](https://docs.workato.com/workato-api), [recipe listing, exclude_code and 90-day job counts](https://docs.workato.com/en/workato-api/recipes), and [job-list metadata, repeat-chain semantics and offset paging](https://docs.workato.com/en/workato-api/jobs).
 Synthetic checks in `test/workato.test.ts` cover catalog code exclusion, projected metadata, all documented region mappings, allowlist/identity errors and preset authentication.
 No tenant, API client, job payload or live network write was accessed.
+
+Numeric pagination returns `limitReached: true` and a null continuation when more pages may remain beyond the operation’s accepted page or offset range.
+Treat that response as locally truncated and narrow the report rather than declaring a complete traversal.

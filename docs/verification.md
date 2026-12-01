@@ -77,9 +77,10 @@ The browser SDK and its declarations were downloaded and compiled outside the ch
 ## Slack coverage
 
 The [capability index](slack-capabilities.md) can be regenerated from Slack's reference pages and checked against the published XML sitemap.
-The Slack fixtures exercise method registration, argument encoding, pagination, rate-limit propagation, error envelopes and an explicitly bound operation through the HTTP API and browser SDK.
+The Slack fixtures exercise the seven named operations and their reference links, report argument encoding, rate-limit propagation and error envelopes.
+The HTTP API and browser SDK fixtures exercise an explicitly bound operation and native message posting on the same connection.
 The upload example uses synthetic preparation, transfer and completion responses.
-The public Slack Status operations have also been exercised against the live current and history endpoints without credentials.
+The public Slack Status current and history endpoints have been checked live without Slack credentials.
 Workspace, SCIM, audit and legal hold calls use fixtures and still require acceptance with a suitably authorized installation.
 
 ## Run the checks

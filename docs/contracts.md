@@ -144,6 +144,7 @@ Native provider responses are never wrapped in this shape.
 A service error on a native or capability route is marked with the response header `Tableau-Service-Error: 1`, so the SDK can tell a service error from a provider's own error.
 The router removes every `Tableau-Service-*` header from provider responses, so only the service can set the marker.
 The SDK restores and resends a request only after a marked `sign-in-required` error, which the service returns before any provider is called; it never resends after any other 401.
+If restoration selects another deployment, site or user, the SDK throws `viewer-changed` and the app must present the new account before a fresh viewer action.
 
 ## Revision
 

@@ -1,10 +1,17 @@
+import {
+  decodeNativeMetadata,
+  NATIVE_CARRIER,
+  NATIVE_METADATA,
+  NATIVE_METHOD,
+  NATIVE_ORIGIN,
+} from "../contracts/native-carrier.ts";
 import type { ConfirmedResource, CredentialInput } from "../contracts/operator.js";
 
 export type { ConfirmedResource, CredentialInput };
 
 /**
  * The browser SDK for Data Apps. It holds the service bearer in memory only, signs in through a
- * service popup, and returns native provider responses untouched. It validates only what it needs
+ * service popup, and preserves native provider statuses, headers and streamed bodies. It validates only what it needs
  * to talk to the service and has no runtime dependencies.
  */
 
@@ -119,6 +126,7 @@ export type ServiceEvent = {
 export type LossReason =
   | "stream-start"
   | "slow-client"
+  | "fan-out-overflow"
   | "fan-out-reconnected"
   | "fan-out-unavailable"
   | (string & {});
@@ -160,7 +168,13 @@ export function readAttribution(...urls: string[]): Attribution {
     const views = /\/views\/([^/?#]+)(?:\/([^/?#]+))?/.exec(route);
     const site = /\/(?:site|t)\/([^/?#]+)/.exec(route);
     if (!views && !site) continue;
-    const decode = (part: string | undefined) => (part ? decodeURIComponent(part) : undefined);
+    const decode = (part: string | undefined) => {
+      try {
+        return part ? decodeURIComponent(part) : undefined;
+      } catch {
+        return undefined;
+      }
+    };
     const attribution: Attribution = {};
     const siteContentUrl = decode(site?.[1]);
     const workbook = decode(views?.[1]);
@@ -248,9 +262,14 @@ export class Service {
   #bearer: string | undefined;
   #session: Session | undefined;
   #restoring: Promise<boolean> | undefined;
+  #authenticationRevision = 0;
+  #signOutRevision = 0;
 
   constructor(options: ServiceOptions) {
-    const origin = new URL(options.origin).origin;
+    const configured = new URL(options.origin);
+    if (configured.protocol !== "https:" && configured.protocol !== "http:")
+      throw new ServiceError("invalid-options", "The service origin must use HTTP or HTTPS");
+    const origin = configured.origin;
     if (!options.appId) throw new ServiceError("invalid-options", "appId is required");
     this.origin = origin;
     this.appId = options.appId;
@@ -288,6 +307,9 @@ export class Service {
 
   /** Forgets the bearer in memory. The restore cookie is kept, so a later restore still works. */
   signOut(): void {
+    this.#signOutRevision++;
+    this.#authenticationRevision++;
+    this.#restoring = undefined;
     this.#bearer = undefined;
     this.#session = undefined;
   }
@@ -297,7 +319,9 @@ export class Service {
    * user needs to sign in. Concurrent callers share one attempt.
    */
   restore(): Promise<boolean> {
-    this.#restoring ??= (async () => {
+    if (this.#restoring) return this.#restoring;
+    const revision = this.#authenticationRevision;
+    const attempt = Promise.resolve().then(async () => {
       try {
         const response = await this.#fetch(`${this.origin}/v1/session/restore`, {
           method: "POST",
@@ -305,18 +329,48 @@ export class Service {
           headers: { "content-type": "application/json" },
           body: JSON.stringify(this.#declaration()),
         });
+        if (revision !== this.#authenticationRevision) return false;
         if (response.status === 401 || response.status === 403) {
-          this.signOut();
+          this.#bearer = undefined;
+          this.#session = undefined;
           return false;
         }
         if (!response.ok) throw await errorFrom(response);
-        this.#accept(await response.json());
+        const body = await response.json();
+        if (revision !== this.#authenticationRevision) return false;
+        this.#accept(body);
         return true;
       } finally {
-        this.#restoring = undefined;
+        if (this.#restoring === attempt) this.#restoring = undefined;
       }
-    })();
-    return this.#restoring;
+    });
+    this.#restoring = attempt;
+    return attempt;
+  }
+
+  /** Stops only this request's wait; shared authentication state is owned by restore/signOut. */
+  #restoreForRequest(signal: AbortSignal | null | undefined): Promise<boolean> {
+    signal?.throwIfAborted();
+    const pending = this.restore();
+    if (!signal) return pending;
+    return new Promise((resolve, reject) => {
+      const aborted = () => {
+        signal.removeEventListener("abort", aborted);
+        reject(signal.reason);
+      };
+      signal.addEventListener("abort", aborted, { once: true });
+      pending.then(
+        (restored) => {
+          signal.removeEventListener("abort", aborted);
+          resolve(restored);
+        },
+        (error: unknown) => {
+          signal.removeEventListener("abort", aborted);
+          reject(error);
+        },
+      );
+      if (signal.aborted) aborted();
+    });
   }
 
   /**
@@ -325,6 +379,8 @@ export class Service {
    */
   signIn(): Promise<Session> {
     const popup = this.#openPopup();
+    const revision = ++this.#authenticationRevision;
+    this.#restoring = undefined;
     return (async () => {
       try {
         const proof = base64url(crypto.getRandomValues(new Uint8Array(32)));
@@ -355,7 +411,13 @@ export class Service {
           },
         );
         if (!response.ok) throw await errorFrom(response);
-        return this.#accept(await response.json());
+        const body = await response.json();
+        if (revision !== this.#authenticationRevision)
+          throw new ServiceError("sign-in-cancelled", "This sign-in was superseded or signed out");
+        // Successful interactive consent supersedes restores that started while the popup was open.
+        this.#authenticationRevision++;
+        this.#restoring = undefined;
+        return this.#accept(body);
       } finally {
         if (!popup.closed) popup.close();
       }
@@ -413,7 +475,7 @@ export class Service {
   /**
    * A service call with the bearer. When the service rejects the bearer itself with
    * `sign-in-required`, nothing was sent to a provider, so the SDK tries one restore and resends,
-   * when the body can be sent again; a failed restore throws `sign-in-required`. Any other 401,
+   * when the identity is unchanged and the body can be sent again; a failed restore throws `sign-in-required`. Any other 401,
    * including a provider's, is never resent.
    */
   async request(
@@ -421,27 +483,61 @@ export class Service {
     init: RequestInit = {},
     options: { native?: boolean } = {},
   ): Promise<Response> {
-    if (!this.#bearer && !(await this.restore())) throw this.#signInRequired();
+    const url = new URL(path, this.origin);
+    if (!path.startsWith("/") || path.startsWith("//") || url.origin !== this.origin)
+      throw new ServiceError(
+        "invalid-path",
+        "Service requests must use a rooted path on the configured origin",
+      );
+    const signOutRevision = this.#signOutRevision;
+    const requireCurrentRequest = () => {
+      init.signal?.throwIfAborted();
+      if (signOutRevision !== this.#signOutRevision) throw this.#signInRequired();
+    };
+    if (!this.#bearer) {
+      const restored = await this.#restoreForRequest(init.signal);
+      init.signal?.throwIfAborted();
+      if (!restored) throw this.#signInRequired();
+    }
+    const identity = this.#session?.identity;
     const send = () => {
+      requireCurrentRequest();
       const headers = new Headers(init.headers);
       headers.set(BEARER_HEADER, `Bearer ${this.#bearer}`);
-      // The bearer is a header fetch keeps across redirects, so a redirect is returned, never followed.
-      return this.#fetch(`${this.origin}${path}`, {
+      // A front-door redirect must fail without forwarding the bearer; native redirects use a carrier.
+      return this.#fetch(url, {
         ...init,
         headers,
         credentials: "omit",
-        redirect: "manual",
+        redirect: "error",
       });
     };
     let response = await send();
     const isServiceError = (r: Response) => !options.native || r.headers.get(ERROR_MARKER) === "1";
     if (
       response.status === 401 &&
-      isServiceError(response) &&
+      response.headers.get(ERROR_MARKER) === "1" &&
       replayable(init.body) &&
       (await errorFrom(response.clone())).code === "sign-in-required"
     ) {
-      if (!(await this.restore())) throw this.#signInRequired();
+      requireCurrentRequest();
+      const recovered = await this.#restoreForRequest(init.signal);
+      requireCurrentRequest();
+      if (!recovered) throw this.#signInRequired();
+      const restored = this.#session?.identity;
+      if (
+        !identity ||
+        !restored ||
+        identity.deploymentId !== restored.deploymentId ||
+        identity.siteId !== restored.siteId ||
+        identity.userId !== restored.userId
+      )
+        throw new ServiceError(
+          "viewer-changed",
+          "The signed-in viewer changed; review the account and start the action again",
+          409,
+          { upstream: "not-sent" },
+        );
       response = await send();
     }
     if (isServiceError(response) && !response.ok) throw await errorFrom(response);
@@ -455,9 +551,9 @@ export class Service {
   async #json<T>(
     method: string,
     path: string,
-    options: { body?: unknown; anonymous?: boolean } = {},
+    options: { body?: unknown; anonymous?: boolean; signal?: AbortSignal } = {},
   ): Promise<T> {
-    const init: RequestInit = { method };
+    const init: RequestInit = { method, ...(options.signal ? { signal: options.signal } : {}) };
     if (options.body !== undefined) {
       init.headers = { "content-type": "application/json" };
       init.body = JSON.stringify(options.body);
@@ -471,20 +567,73 @@ export class Service {
   }
 
   /** @internal Used by Jobs and Events. */
-  call<T>(method: string, path: string, body?: unknown): Promise<T> {
-    return this.#json<T>(method, path, body === undefined ? {} : { body });
+  call<T>(
+    method: string,
+    path: string,
+    body?: unknown,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<T> {
+    return this.#json<T>(method, path, { ...options, ...(body === undefined ? {} : { body }) });
   }
 
   /**
-   * A native request to the provider behind a definition. The provider's response is returned as
-   * is, including its errors; only the service's own errors are thrown.
+   * A native request behind a definition, including GET/HEAD bodies and inspectable redirects.
+   * Versioned browser carriers preserve native status, headers and streamed body without following
+   * redirects. Provider errors are returned; service and carrier protocol errors are thrown.
    */
-  fetch(definitionId: string, path: string, init: RequestInit = {}): Promise<Response> {
+  async fetch(definitionId: string, path: string, init: RequestInit = {}): Promise<Response> {
     if (!path.startsWith("/"))
       throw new ServiceError("invalid-path", "The native path starts with /");
-    return this.request(`/v1/native/${encodeURIComponent(definitionId)}${path}`, init, {
-      native: true,
-    });
+    const method = (init.method ?? "GET").toUpperCase();
+    const tunneled =
+      (method === "GET" || method === "HEAD") && init.body !== undefined && init.body !== null;
+    const headers = new Headers(init.headers);
+    headers.set(NATIVE_CARRIER, "1");
+    headers.delete(NATIVE_METHOD);
+    if (tunneled) headers.set(NATIVE_METHOD, method);
+    if (
+      typeof FormData !== "undefined" &&
+      init.body instanceof FormData &&
+      headers.has("content-type")
+    )
+      throw new ServiceError("invalid-request", "Let the browser set Content-Type for FormData");
+    const response = await this.request(
+      `/v1/native/${encodeURIComponent(definitionId)}${path}`,
+      {
+        ...init,
+        headers,
+        ...(tunneled ? { method: "POST" } : {}),
+      },
+      { native: true },
+    );
+    const metadata = response.headers.get(NATIVE_METADATA);
+    if (
+      metadata === null &&
+      !(tunneled && method === "HEAD") &&
+      !response.headers.has(NATIVE_ORIGIN)
+    )
+      return response;
+    try {
+      if (
+        metadata === null ||
+        response.status !== 200 ||
+        response.headers.get(NATIVE_ORIGIN) !== "provider"
+      )
+        throw new Error();
+      const native = decodeNativeMetadata(metadata, tunneled && method === "HEAD");
+      const bodyless = method === "HEAD" || [204, 205, 304].includes(native.status);
+      if (bodyless) await response.body?.cancel();
+      return new Response(bodyless ? null : response.body, {
+        status: native.status,
+        headers: native.headers,
+      });
+    } catch {
+      await response.body?.cancel().catch(() => {});
+      throw new ServiceError(
+        "native-protocol-error",
+        "The service returned invalid native response metadata",
+      );
+    }
   }
 
   /** Calls a named code capability. */
@@ -519,12 +668,7 @@ export class Service {
           `/v1/definitions/${encodeURIComponent(definitionId)}/connect`,
         );
         popup.location.href = started.url;
-        try {
-          await this.#awaitPopup(popup, "tableau-service:connect", started.transactionId);
-        } catch (error) {
-          // A window closed by hand may still have finished; the status decides.
-          if (!(error instanceof ServiceError) || error.code !== "popup-closed") throw error;
-        }
+        await this.#awaitPopup(popup, "tableau-service:connect", started.transactionId);
         const definition = await this.definition(definitionId);
         if (definition?.status !== "connected")
           throw new ServiceError("connect-incomplete", "The connection was not completed");
@@ -582,14 +726,21 @@ export class Jobs {
     return body.job;
   }
 
-  async get(id: string): Promise<Job> {
-    return (await this.#service.call<{ job: Job }>("GET", `/v1/jobs/${encodeURIComponent(id)}`))
-      .job;
+  async get(id: string, options: { signal?: AbortSignal } = {}): Promise<Job> {
+    return (
+      await this.#service.call<{ job: Job }>(
+        "GET",
+        `/v1/jobs/${encodeURIComponent(id)}`,
+        undefined,
+        options,
+      )
+    ).job;
   }
 
-  async list(filter: { state?: JobState; limit?: number } = {}): Promise<Job[]> {
+  async list(filter: { state?: JobState; limit?: number; before?: string } = {}): Promise<Job[]> {
     const query = new URLSearchParams();
     if (filter.state) query.set("state", filter.state);
+    if (filter.before) query.set("before", filter.before);
     if (filter.limit) query.set("limit", String(filter.limit));
     const suffix = query.size ? `?${query}` : "";
     return (await this.#service.call<{ jobs: Job[] }>("GET", `/v1/jobs${suffix}`)).jobs;
@@ -615,18 +766,22 @@ export class Jobs {
     const interval = options.intervalMs ?? 2_000;
     for (;;) {
       options.signal?.throwIfAborted();
-      const job = await this.get(id);
+      const job = await this.get(id, options);
+      options.signal?.throwIfAborted();
       if (FINISHED.includes(job.state)) return job;
       await new Promise<void>((resolve, reject) => {
-        const timer = setTimeout(resolve, interval);
-        options.signal?.addEventListener(
-          "abort",
-          () => {
-            clearTimeout(timer);
-            reject(options.signal?.reason);
-          },
-          { once: true },
-        );
+        const finish = () => {
+          options.signal?.removeEventListener("abort", aborted);
+          resolve();
+        };
+        const aborted = () => {
+          clearTimeout(timer);
+          options.signal?.removeEventListener("abort", aborted);
+          reject(options.signal?.reason);
+        };
+        const timer = setTimeout(finish, interval);
+        options.signal?.addEventListener("abort", aborted, { once: true });
+        if (options.signal?.aborted) aborted();
       });
     }
   }
@@ -665,6 +820,8 @@ export class Events {
           if (finished !== undefined) return end(finished);
         } catch (error) {
           if (controller.signal.aborted) return;
+          if (error instanceof ServiceError && error.code === "event-callback-failed")
+            return end(error.code, error);
           if (error instanceof ServiceError && error.status >= 400 && error.status < 500)
             return end(error.code, error);
         }
@@ -683,41 +840,50 @@ export class Events {
     options: SubscribeOptions,
   ): Promise<string | undefined> {
     const reader = (response.body as ReadableStream<Uint8Array>).getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) return undefined;
-      buffer += decoder.decode(value, { stream: true }).replace(/\r\n?/g, "\n");
-      let boundary = buffer.indexOf("\n\n");
-      while (boundary >= 0) {
-        const block = buffer.slice(0, boundary);
-        buffer = buffer.slice(boundary + 2);
-        boundary = buffer.indexOf("\n\n");
-        let name = "message";
-        const data: string[] = [];
-        for (const line of block.split("\n")) {
-          if (line.startsWith(":")) continue;
-          const colon = line.indexOf(":");
-          const field = colon < 0 ? line : line.slice(0, colon);
-          const text = colon < 0 ? "" : line.slice(colon + 1).replace(/^ /, "");
-          if (field === "event") name = text;
-          else if (field === "data") data.push(text);
-        }
-        if (!data.length) continue;
-        let parsed: Record<string, unknown>;
-        try {
-          parsed = JSON.parse(data.join("\n"));
-        } catch {
-          continue;
-        }
-        if (name === "event") onEvent(parsed as ServiceEvent);
-        else if (name === "possible-loss") options.onLoss?.(String(parsed.reason));
-        else if (name === "end") {
-          await reader.cancel().catch(() => {});
-          return String(parsed.reason);
+    try {
+      const decoder = new TextDecoder();
+      let buffer = "";
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) return undefined;
+        buffer += decoder.decode(value, { stream: true }).replace(/\r\n?/g, "\n");
+        let boundary = buffer.indexOf("\n\n");
+        while (boundary >= 0) {
+          const block = buffer.slice(0, boundary);
+          buffer = buffer.slice(boundary + 2);
+          boundary = buffer.indexOf("\n\n");
+          let name = "message";
+          const data: string[] = [];
+          for (const line of block.split("\n")) {
+            if (line.startsWith(":")) continue;
+            const colon = line.indexOf(":");
+            const field = colon < 0 ? line : line.slice(0, colon);
+            const text = colon < 0 ? "" : line.slice(colon + 1).replace(/^ /, "");
+            if (field === "event") name = text;
+            else if (field === "data") data.push(text);
+          }
+          if (!data.length) continue;
+          let parsed: Record<string, unknown>;
+          try {
+            parsed = JSON.parse(data.join("\n"));
+          } catch {
+            continue;
+          }
+          if (name === "end") return String(parsed.reason);
+          try {
+            if (name === "event") onEvent(parsed as ServiceEvent);
+            else if (name === "possible-loss") options.onLoss?.(String(parsed.reason));
+          } catch {
+            throw new ServiceError(
+              "event-callback-failed",
+              "An event callback failed; the subscription stopped",
+            );
+          }
         }
       }
+    } finally {
+      await reader.cancel().catch(() => {});
+      reader.releaseLock();
     }
   }
 }

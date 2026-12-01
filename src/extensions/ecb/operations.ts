@@ -85,7 +85,7 @@ export const ecbProvider: ProviderPackage = {
       contractMajor: 1,
       description:
         "Read bounded daily ECB spot-reference exchange rates denominated in EUR, preserving SDMX status/unit attributes and dictionaries.",
-      requirements: { authentication: ["none"], connection: true, apiHosts: [host] },
+      requirements: { authentication: ["none"], connection: false, apiHosts: [host] },
       options: z.strictObject({}),
       input: z
         .strictObject({

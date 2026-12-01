@@ -1,5 +1,10 @@
 # Connections
 
+An OAuth connection records scopes returned by the provider, or the scopes saved with its original authorization request when the provider omits them.
+The saved request scopes are read from the finalized authorization URL using the configured scope parameter and separator, including literal authorization parameters or endpoint query values.
+Changing definition scopes during consent never changes that recorded grant metadata.
+The requested-scope migration invalidates started pending setups from older binaries because their original scope snapshot is unavailable; those setups must restart.
+
 The connections component owns definitions, application secrets, owner-bound connection credentials, setup, refresh, exchange and disconnect.
 Its operator interface creates, patches, redefines and retires definitions, sets write-only secrets and connects shared definitions.
 Its app interface lists usable definitions, connects a personal account, sets an owner-bound credential and returns one request-scoped credential lease.
@@ -97,6 +102,7 @@ The three permitted reporting paths acquire the current credentials at dispatch.
 Within a transaction, rotation increments the authoritative secret/credential generation and installation revision, invalidates derived tokens and prevents an older exchange from committing.
 Every checkout rechecks authoritative generations before reusing a derived token, even if the definition cache has not refreshed yet.
 Keep protocol-derived tokens sealed in the owner connection; a connection row lock coordinates exchange/refresh across replicas.
+Refresh lead time is capped at sixty seconds and one tenth of the observed token lifetime, so short-lived tokens remain reusable before refresh.
 The cache key covers definition generation, application-secret generation, credential generation, normalized scopes and effective audience.
 The simplest implementation caches one current derived variant per connection and replaces it under that lock.
 Already-issued authorization-code tokens retain their grant identity; client-secret rotation changes future token authentication and invalidates in-memory secret copies, not the viewer's consent.
@@ -165,6 +171,8 @@ A response may update account metadata only while the definition generation, app
 Redefinition, retirement, disablement, disconnect and credential rotation prevent stale enrichment from changing current metadata.
 Preparation, provider, metadata-write and diagnostic failures in that optional path cannot reject committed custody; diagnostics use only a stable code.
 Disconnect deletes local credential authority even when remote revocation fails.
+It also invalidates pending setup transactions for that connection owner under the same definition lock.
+Setup completion rechecks its pending transaction and current personal audience and trusted-site authority before committing credential custody.
 A late refresh or exchange cannot resurrect a disconnected connection.
 Failed revocation records only a safe code and never restores local access.
 

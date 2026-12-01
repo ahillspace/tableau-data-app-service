@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { ServiceError } from "../../platform/errors.ts";
 import { readProviderJson } from "../http-json.ts";
+import { numericContinuation } from "../numeric-continuation.ts";
 import {
   API_MAJOR,
   defineOperation,
@@ -8,6 +9,7 @@ import {
   type ProviderPackage,
 } from "../provider.ts";
 
+const pageRange = z.int().min(1).max(10000);
 const company = z
   .string()
   .min(1)
@@ -226,7 +228,7 @@ export const bamboohrProvider: ProviderPackage = {
       "dataset-fields.list",
       "Read one bounded dataset field-catalog page for operator setup; native endpoint may clamp page numbers",
       z.strictObject({
-        page: z.int().min(1).max(10000).default(1),
+        page: pageRange.default(1),
         pageSize: z.int().min(1).max(1000).default(100),
       }),
       z.object({
@@ -274,7 +276,7 @@ export const bamboohrProvider: ProviderPackage = {
       "dataset-data.list",
       "Read one page of operator-fixed dataset fields and filters with explicit restricted/missing field markers",
       z.strictObject({
-        page: z.int().min(1).max(10000).default(1),
+        page: pageRange.default(1),
         pageSize: z.int().min(1).max(500).default(100),
       }),
       z.object({
@@ -287,6 +289,7 @@ export const bamboohrProvider: ProviderPackage = {
         ),
         meta,
         nextPage: count.nullable(),
+        limitReached: z.boolean(),
         partial: z.boolean(),
       }),
       datasetOptions,
@@ -357,10 +360,15 @@ export const bamboohrProvider: ProviderPackage = {
             }
           return { fields, restrictedFields, missingFields };
         });
+        const continuation = numericContinuation(
+          input.page < parsed.data.meta.totalPages ? input.page + 1 : null,
+          pageRange,
+        );
         return {
           data,
           meta: parsed.data.meta,
-          nextPage: input.page < parsed.data.meta.totalPages ? input.page + 1 : null,
+          nextPage: continuation.cursor,
+          limitReached: continuation.limitReached,
           partial: data.some(
             (row) => row.restrictedFields.length > 0 || row.missingFields.length > 0,
           ),

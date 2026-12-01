@@ -286,6 +286,7 @@ export function adminRoutes(app: FastifyInstance, services: Services): void {
       jobs: await jobs.list({
         state: query(request, "state"),
         handler: query(request, "handler"),
+        before: query(request, "before"),
         limit: limitQuery(request),
       }),
     };

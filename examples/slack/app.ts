@@ -9,7 +9,7 @@ import {
   type Subscription,
 } from "../../src/sdk/index.ts";
 
-import { uploadSlackFile } from "./workflows.ts";
+import { SlackUploadError, uploadSlackFile } from "./workflows.ts";
 
 declare const EXAMPLE_CONFIGURATION: {
   serviceOrigin: string;
@@ -24,6 +24,7 @@ const service = createService({ origin: config.serviceOrigin, appId: config.appI
 const element = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const identity = element<HTMLParagraphElement>("identity");
 const signIn = element<HTMLButtonElement>("sign-in");
+const retrySession = element<HTMLButtonElement>("retry-session");
 const list = element<HTMLUListElement>("definitions");
 const definitionSelect = element<HTMLSelectElement>("definition");
 const method = element<HTMLSelectElement>("method");
@@ -55,7 +56,9 @@ async function attempt(action: () => Promise<void>): Promise<void> {
   try {
     await action();
   } catch (error) {
-    if (error instanceof ServiceError && error.code === "sign-in-required") showSignedOut();
+    const serviceError = error instanceof SlackUploadError ? error.serviceError : error;
+    if (serviceError instanceof ServiceError && serviceError.code === "sign-in-required")
+      showSignedOut();
     say(describe(error));
   }
 }
@@ -141,9 +144,9 @@ function button(label: string, onClick: () => void, secondary = false): HTMLButt
 
 function connect(definitionId: string): void {
   // The popup opens inside the click, before any await.
-  const connecting = service.connect(definitionId);
-  say("Finish connecting Slack in the window that opened.");
   void attempt(async () => {
+    const connecting = service.connect(definitionId);
+    say("Finish connecting Slack in the window that opened.");
     await connecting;
     say("Slack is connected.");
     await refresh();
@@ -186,9 +189,9 @@ function disconnect(definitionId: string): void {
 }
 
 signIn.addEventListener("click", () => {
-  const signingIn = service.signIn();
-  say("Sign in with Tableau in the window that opened.");
   void attempt(async () => {
+    const signingIn = service.signIn();
+    say("Sign in with Tableau in the window that opened.");
     await signingIn;
     say("Ready.");
     await showSignedIn();
@@ -240,10 +243,28 @@ function note(text: string): void {
   while (eventLog.children.length > 50) eventLog.lastElementChild?.remove();
 }
 
-void attempt(async () => {
-  if (await service.restore()) await showSignedIn();
-  else showSignedOut();
-});
+async function restoreSession(): Promise<void> {
+  retrySession.hidden = true;
+  say("");
+  let restored: boolean;
+  try {
+    restored = await service.restore();
+  } catch (error) {
+    retrySession.hidden = false;
+    identity.textContent =
+      "Your sign-in could not be checked. Retry when the service is available.";
+    throw error;
+  }
+  if (restored) {
+    await showSignedIn();
+    if (!status.textContent) say("Ready.");
+  } else {
+    showSignedOut();
+    say("Sign in with Tableau to continue.");
+  }
+}
+retrySession.onclick = () => void attempt(restoreSession);
+void attempt(restoreSession);
 
 element<HTMLButtonElement>("upload").addEventListener("click", () => {
   const file = element<HTMLInputElement>("upload-file").files?.[0];

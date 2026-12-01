@@ -109,7 +109,7 @@ export const oecdProvider: ProviderPackage = {
       contractMajor: 1,
       description:
         "Read fixed dataflow identity/version and provider annotations, including production/status notes, without following links.",
-      requirements: { authentication: ["none"], connection: true, apiHosts: [host] },
+      requirements: { authentication: ["none"], connection: false, apiHosts: [host] },
       options,
       input: z.strictObject({}),
       output: flowOutput,
@@ -137,7 +137,7 @@ export const oecdProvider: ProviderPackage = {
       contractMajor: 1,
       description:
         "Read one explicit dimension slice and <=5year window as decoded flat SDMX observations with attribute dictionaries; no wildcard dimensions.",
-      requirements: { authentication: ["none"], connection: true, apiHosts: [host] },
+      requirements: { authentication: ["none"], connection: false, apiHosts: [host] },
       options,
       input,
       output,

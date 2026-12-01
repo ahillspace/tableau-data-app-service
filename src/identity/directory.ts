@@ -40,6 +40,14 @@ export type Operator = {
   createdAt: Date;
 };
 
+function requireId(id: string): void {
+  if (
+    typeof id !== "string" ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)
+  )
+    throw invalid([{ path: "id", rule: "uuid" }]);
+}
+
 const CONTENT_URL = /^[A-Za-z0-9_-]{0,255}$/;
 
 function siteRow(row: {
@@ -219,6 +227,7 @@ export async function setSiteEnabled(
   id: string,
   enabled: boolean,
 ): Promise<TrustedSite> {
+  requireId(id);
   return await transaction(db, async (tx) => {
     const row = await tx
       .updateTable("trusted_sites")
@@ -234,8 +243,15 @@ export async function setSiteEnabled(
   });
 }
 
+/** Serializes the rare operator writes that change trusted-site audience membership. */
+export async function lockSiteAudiences(tx: Tx): Promise<void> {
+  await sql`select pg_advisory_xact_lock(7342002)`.execute(tx);
+}
+
 export async function removeSite(db: Db, actor: string, id: string): Promise<void> {
+  requireId(id);
   await transaction(db, async (tx) => {
+    await lockSiteAudiences(tx);
     const row = await tx
       .deleteFrom("trusted_sites")
       .where("id", "=", id)
@@ -297,7 +313,17 @@ export async function matchAndBindSite(
     .where(sql`lower(content_url)`, "=", contentUrl.toLowerCase())
     .returningAll()
     .executeTakeFirst();
-  if (!named) return undefined;
+  if (!named) {
+    // A concurrent verified first sign-in may have bound the named row while this UPDATE waited.
+    const winner = await tx
+      .selectFrom("trusted_sites")
+      .selectAll()
+      .where("deployment_id", "=", deploymentId)
+      .where("site_id", "=", siteId)
+      .forUpdate()
+      .executeTakeFirst();
+    return winner?.enabled ? siteRow(winner) : undefined;
+  }
   await bumpRevision(tx);
   await writeAudit(tx, {
     actor: "sign-in",
@@ -383,6 +409,7 @@ export async function addOperator(
 
 /** Removes an operator. The last operator cannot be removed through the API. */
 export async function removeOperator(db: Db, actor: string, id: string): Promise<void> {
+  requireId(id);
   await transaction(db, async (tx) => {
     await sql`lock table operators in share row exclusive mode`.execute(tx);
     const count = await tx

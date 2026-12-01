@@ -23,6 +23,7 @@ import type { Services } from "./services.ts";
 
 /** Room for JSON framing around the largest Job input or result the service accepts. */
 const JSON_OVERHEAD = 64 * 1024;
+export const API_DRAIN_GRACE_MS = 10_000;
 
 function pathOf(url: string | undefined): string {
   const raw = url ?? "/";
@@ -31,10 +32,6 @@ function pathOf(url: string | undefined): string {
 }
 
 /** Routes whose service errors carry `Tableau-Service-Error: 1`, so the SDK can tell them from a provider's. */
-function marksServiceErrors(path: string): boolean {
-  return path.startsWith("/v1/native/") || path.startsWith("/v1/capabilities/");
-}
-
 /** The API role's HTTP server: every route group, CORS for API routes, and one error shape. */
 export async function createApi(services: Services): Promise<FastifyInstance> {
   const limits = services.jobs.limits;
@@ -63,9 +60,19 @@ export async function createApi(services: Services): Promise<FastifyInstance> {
     },
   );
 
-  // Open event streams would keep the server from closing, so they end first.
+  let drain: NodeJS.Timeout | undefined;
+  app.addHook("onClose", async () => {
+    clearTimeout(drain);
+  });
+  // Open event streams end immediately; native streams have a finite graceful drain.
+
   app.addHook("preClose", async () => {
     services.events?.closeStreams();
+    drain = setTimeout(() => {
+      services.log.info("API drain grace elapsed; closing active connections");
+      app.server.closeAllConnections();
+    }, API_DRAIN_GRACE_MS);
+    drain.unref();
   });
 
   app.addHook("onRequest", async (request, reply) => {
@@ -97,7 +104,7 @@ export async function createApi(services: Services): Promise<FastifyInstance> {
 
   app.setErrorHandler((error: FastifyError | ServiceError, request, reply) => {
     const path = pathOf(request.raw.url);
-    if (marksServiceErrors(path)) reply.header("tableau-service-error", "1");
+    reply.header("tableau-service-error", "1");
     if (error instanceof ServiceError) {
       if (error.retryAfterSeconds !== undefined)
         reply.header("retry-after", error.retryAfterSeconds);
@@ -133,8 +140,8 @@ export async function createApi(services: Services): Promise<FastifyInstance> {
       );
   });
 
-  app.setNotFoundHandler((request, reply) => {
-    if (marksServiceErrors(pathOf(request.raw.url))) reply.header("tableau-service-error", "1");
+  app.setNotFoundHandler((_request, reply) => {
+    reply.header("tableau-service-error", "1");
     return reply.status(404).send(new ServiceError(404, "not-found", "No such route").toBody());
   });
 

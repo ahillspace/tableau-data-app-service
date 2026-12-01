@@ -11,7 +11,7 @@ import {
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { NodeHttpHandler } from "@smithy/node-http-handler";
-import { ServiceError } from "../platform/errors.ts";
+import { invalid, ServiceError } from "../platform/errors.ts";
 import { compareKeys, type FilesBackend, type ListedObject, stableId } from "./backend.ts";
 import type { RemoteFilesConfiguration } from "./config.ts";
 
@@ -167,6 +167,8 @@ export class S3Store implements FilesBackend {
     cacheControl?: string | undefined;
     ifNoneMatch?: boolean;
   }): Promise<{ etag?: string | undefined }> {
+    if (Buffer.byteLength(input.key, "utf8") > 1024)
+      throw invalid([{ path: "path", rule: "complete-object-key-max-1024-utf8-bytes" }]);
     try {
       const response = await this.#client.send(
         new PutObjectCommand({
@@ -284,8 +286,8 @@ export class S3Store implements FilesBackend {
               name: rest,
               id: stableId(key),
               updated_at: lastModified,
-              created_at: lastModified,
-              last_accessed_at: lastModified,
+              created_at: null,
+              last_accessed_at: null,
               metadata: {
                 ...(item.Size !== undefined ? { size: item.Size } : {}),
                 ...(item.ETag ? { etag: item.ETag } : {}),
@@ -304,6 +306,8 @@ export class S3Store implements FilesBackend {
   }
 
   async signedGetUrl(key: string, expiresIn: number): Promise<string> {
+    if (key.split("/").some((segment) => segment === "." || segment === ".."))
+      throw invalid([{ path: "path", rule: "use-authenticated-download-for-legacy-dot-segments" }]);
     try {
       return await getSignedUrl(
         this.#client,

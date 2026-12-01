@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import type { Selectable } from "kysely";
 import type { ConnectResult } from "../contracts/operator.ts";
-import { isOperator } from "../identity/directory.ts";
+import { isOperator, lockSiteAudiences } from "../identity/directory.ts";
 import { actorOf, type Principal } from "../identity/types.ts";
 import { writeAudit } from "../persistence/audit.ts";
 import {
@@ -22,6 +22,7 @@ import type { Extensions } from "./extensions.ts";
 import { normalizeCredential, signingKey } from "./protocol.ts";
 import {
   connectionNeedsAuthorization,
+  invalidatePendingSetup,
   readDefinitionSecret,
   replaceConnection,
   requiredApplicationSecret,
@@ -176,6 +177,14 @@ export class DefinitionStore {
         return this.#view(tx, definitionFromRow(row));
       });
   }
+  async #viewById(tx: Queryable, id: string): Promise<DefinitionView> {
+    const row = await tx
+      .selectFrom("definitions")
+      .selectAll()
+      .where("id", "=", id)
+      .executeTakeFirstOrThrow();
+    return this.#view(tx, definitionFromRow(row));
+  }
   async #view(tx: Queryable, d: ConnectionDefinition): Promise<DefinitionView> {
     const rows = await tx
       .selectFrom("definition_secrets")
@@ -224,7 +233,12 @@ export class DefinitionStore {
     )
       missing.push(a.method === "client_credentials" ? "authorization" : "credential");
     if (missing.some((p) => p.startsWith("secrets."))) actions.push("set-secrets");
-    if (d.ownership === "shared" && ["authorization_code", "client_credentials"].includes(a.method))
+    if (
+      d.enabled &&
+      !d.retired &&
+      d.ownership === "shared" &&
+      ["authorization_code", "client_credentials"].includes(a.method)
+    )
       actions.push("connect");
     if (
       d.ownership === "shared" &&
@@ -332,8 +346,10 @@ export class DefinitionStore {
           .execute();
       }
     }
-    if (credential === null) await endConnections(tx, d.id, "credential-cleared", now);
-    else if (credential !== undefined) {
+    if (credential === null) {
+      await endConnections(tx, d.id, "credential-cleared", now);
+      await invalidatePendingSetup(tx, d.id, { kind: "shared" });
+    } else if (credential !== undefined) {
       const existing = await tx
         .selectFrom("connections")
         .select(["id", "credential_generation"])
@@ -446,11 +462,13 @@ export class DefinitionStore {
       write = splitWrite(input);
     if (input.expectedVersion !== undefined)
       throw invalid([{ path: "expectedVersion", rule: "not-used-on-create" }]);
-    const d = await this.#validate(write.definition, this.#db);
-    const { errors, operations } = this.extensions.validateBindings(d);
-    if (errors.length) throw invalid(errors);
+    let view: DefinitionView;
     try {
-      await transaction(this.#db, async (tx) => {
+      view = await transaction(this.#db, async (tx) => {
+        await lockSiteAudiences(tx);
+        const d = await this.#validate(write.definition, tx);
+        const { errors, operations } = this.extensions.validateBindings(d);
+        if (errors.length) throw invalid(errors);
         const row = await tx
           .insertInto("definitions")
           .values({ id: d.id, ...columns({ ...d, operations }), updated_at: this.#clock.now() })
@@ -466,6 +484,7 @@ export class DefinitionStore {
           target: d.id,
           detail: { method: d.authentication.method },
         });
+        return this.#viewById(tx, d.id);
       });
     } catch (error) {
       if (isUniqueViolation(error))
@@ -473,7 +492,7 @@ export class DefinitionStore {
       throw error;
     }
     this.#snapshot = undefined;
-    return this.viewForOperators(d.id);
+    return view;
   }
   async patch(actor: string, id: string, raw: unknown): Promise<DefinitionView> {
     const input = object(raw),
@@ -481,7 +500,8 @@ export class DefinitionStore {
       write = splitWrite(input);
     const errors = unknownKeyErrors(input, IN_PLACE_FIELDS);
     if (errors.length) throw invalid(errors);
-    await transaction(this.#db, async (tx) => {
+    const view = await transaction(this.#db, async (tx) => {
+      await lockSiteAudiences(tx);
       const current = await this.#lock(tx, id, version);
       const merged = { ...publicDefinition(current), ...write.definition };
       if (merged.reauthorizationInterval === null) delete merged.reauthorizationInterval;
@@ -501,9 +521,10 @@ export class DefinitionStore {
         .execute();
       await bumpRevision(tx);
       await writeAudit(tx, { actor, action: "definition.update", target: id });
+      return this.#viewById(tx, id);
     });
     this.#snapshot = undefined;
-    return this.viewForOperators(id);
+    return view;
   }
   async setSecrets(actor: string, id: string, raw: unknown): Promise<DefinitionView> {
     const input = object(raw);
@@ -523,6 +544,7 @@ export class DefinitionStore {
     if (write.definition.id !== undefined && write.definition.id !== id)
       throw invalid([{ path: "id", rule: "matches-path" }]);
     const result = await transaction(this.#db, async (tx) => {
+      await lockSiteAudiences(tx);
       const existing = await this.#lock(tx, id, version);
       const d = await this.#validate({ ...write.definition, id }, tx);
       if (
@@ -560,11 +582,10 @@ export class DefinitionStore {
         target: id,
         detail: { generation, connectionsEnded },
       });
-      return { generation, connectionsEnded };
+      return { generation, connectionsEnded, view: await this.#viewById(tx, id) };
     });
     this.#snapshot = undefined;
-    const view = await this.viewForOperators(id);
-    return { definition: view, view, ...result };
+    return { definition: result.view, ...result };
   }
   async retire(
     actor: string,
@@ -572,7 +593,7 @@ export class DefinitionStore {
     raw: unknown,
   ): Promise<{ view: DefinitionView; connectionsEnded: number }> {
     const version = expectedVersion(object(raw));
-    const connectionsEnded = await transaction(this.#db, async (tx) => {
+    const result = await transaction(this.#db, async (tx) => {
       await this.#lock(tx, id, version);
       const now = this.#clock.now();
       await tx
@@ -596,10 +617,10 @@ export class DefinitionStore {
         target: id,
         detail: { connectionsEnded: ended },
       });
-      return ended;
+      return { connectionsEnded: ended, view: await this.#viewById(tx, id) };
     });
     this.#snapshot = undefined;
-    return { view: await this.viewForOperators(id), connectionsEnded };
+    return result;
   }
 }
 export async function endConnections(

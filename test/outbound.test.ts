@@ -3,7 +3,7 @@ import { createServer } from "node:net";
 import { after, before, describe, test } from "node:test";
 import { ServiceError } from "../src/platform/errors.ts";
 import { classifyAddress, Outbound, type Resolver } from "../src/platform/outbound.ts";
-import { loopback, type StandIn, standIn, testCa } from "./support/https.ts";
+import { loopback, readBody, type StandIn, standIn, testCa } from "./support/https.ts";
 
 const timeouts = { connectTimeoutMs: 2000, headersTimeoutMs: 2000, idleTimeoutMs: 2000 };
 
@@ -264,4 +264,268 @@ describe("outbound HTTPS", () => {
       await outbound.close();
     }
   });
+});
+
+test("protocol fetch accepts Request method, body and signal with normal init overrides", async () => {
+  const seen: Array<{ method: string; body: string; marker: string | undefined }> = [];
+  const server = await standIn(async (req, res) => {
+    seen.push({
+      method: req.method ?? "",
+      body: (await readBody(req)).toString(),
+      marker: req.headers["x-marker"] as string | undefined,
+    });
+    res.end("ok");
+  });
+  const outbound = new Outbound({ ...timeouts, resolver: loopback, extraCa: [testCa()] });
+  try {
+    const fetch = outbound.fetcher(true);
+    const first = new Request(`${server.origin}/normal`, {
+      method: "PATCH",
+      body: "request-body",
+      headers: { "x-marker": "request" },
+    });
+    await (await fetch(first)).text();
+    await (
+      await fetch(new Request(`${server.origin}/override`, { method: "POST", body: "old" }), {
+        method: "PUT",
+        body: "new",
+        headers: { "x-marker": "override" },
+      })
+    ).text();
+    const parts = new ReadableStream<Uint8Array>({
+      start(producer) {
+        for (const part of ["part-1", "part-2", "part-3"])
+          producer.enqueue(new TextEncoder().encode(part));
+        producer.close();
+      },
+    });
+    await (
+      await fetch(
+        new Request(`${server.origin}/chunks`, {
+          method: "POST",
+          body: parts,
+          headers: { "x-marker": "chunks" },
+          duplex: "half",
+        } as RequestInit & { duplex: "half" }),
+      )
+    ).text();
+    const controller = new AbortController();
+    controller.abort(new Error("fixture cancelled"));
+    await assert.rejects(
+      fetch(new Request(`${server.origin}/cancelled`, { signal: controller.signal })),
+      /fixture cancelled/,
+    );
+    assert.deepEqual(seen, [
+      { method: "PATCH", body: "request-body", marker: "request" },
+      { method: "PUT", body: "new", marker: "override" },
+      { method: "POST", body: "part-1part-2part-3", marker: "chunks" },
+    ]);
+  } finally {
+    await outbound.close();
+    await server.close();
+  }
+});
+
+test("protocol fetch aborts while an ordinary delayed request producer remains open", async () => {
+  let hits = 0;
+  const server = await standIn((_req, res) => {
+    hits++;
+    res.end("unused");
+  });
+  const outbound = new Outbound({ ...timeouts, resolver: loopback, extraCa: [testCa()] });
+  let pulled!: () => void;
+  const waiting = new Promise<void>((resolve) => {
+    pulled = resolve;
+  });
+  let cancelled: unknown;
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(new Uint8Array([1]));
+    },
+    pull() {
+      pulled();
+      return new Promise<void>(() => {});
+    },
+    cancel(reason) {
+      cancelled = reason;
+      return new Promise<void>(() => {});
+    },
+  });
+  const controller = new AbortController();
+  const reason = new Error("ordinary producer cancelled");
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    const input = new Request(`${server.origin}/delayed`, {
+      method: "POST",
+      body: stream,
+      signal: controller.signal,
+      duplex: "half",
+    } as RequestInit & { duplex: "half" });
+    const result = outbound.fetcher(true)(input);
+    await waiting;
+    controller.abort(reason);
+    const bound = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => reject(new Error("abort waited for producer")), 1000);
+    });
+    await assert.rejects(Promise.race([result, bound]), (error: unknown) => error === reason);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(cancelled, reason);
+    assert.equal(hits, 0);
+  } finally {
+    clearTimeout(timer);
+    await outbound.close();
+    await server.close();
+  }
+});
+
+test("scoped protocol fetch combines owner cancellation with each normalized request signal", async () => {
+  let started!: () => void;
+  const incoming = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  let hits = 0;
+  const server = await standIn((_req, res) => {
+    hits++;
+    started();
+    res.flushHeaders();
+  });
+  const outbound = new Outbound({ ...timeouts, resolver: loopback, extraCa: [testCa()] });
+  try {
+    const owner = new AbortController();
+    const fetch = outbound.fetcher(true, owner.signal);
+    const request = new AbortController();
+    const requestReason = new Error("request cancelled");
+    request.abort(requestReason);
+    await assert.rejects(
+      fetch(new Request(`${server.origin}/request`, { signal: request.signal })),
+      (error: unknown) => error === requestReason,
+    );
+    assert.equal(hits, 0);
+
+    const active = fetch(`${server.origin}/owner`);
+    await incoming;
+    const reason = new Error("owner cancelled");
+    owner.abort(reason);
+    await assert.rejects(active, (error: unknown) => error === reason);
+    await assert.rejects(fetch(`${server.origin}/after`), (error: unknown) => error === reason);
+    assert.equal(hits, 1);
+  } finally {
+    await outbound.close();
+    await server.close();
+  }
+});
+
+test("scoped protocol fetch cancels body preparation without a caller-supplied signal", async () => {
+  const outbound = new Outbound(timeouts);
+  const owner = new AbortController();
+  let pulled!: () => void;
+  const preparing = new Promise<void>((resolve) => {
+    pulled = resolve;
+  });
+  let cancelled: unknown;
+  const stream = new ReadableStream<Uint8Array>({
+    pull() {
+      pulled();
+      return new Promise<void>(() => {});
+    },
+    cancel(reason) {
+      cancelled = reason;
+      return new Promise<void>(() => {});
+    },
+  });
+  try {
+    const active = outbound.fetcher(
+      false,
+      owner.signal,
+    )(
+      new Request("https://example.com/body", {
+        method: "POST",
+        body: stream,
+        duplex: "half",
+      } as RequestInit & { duplex: "half" }),
+    );
+    await preparing;
+    const reason = new Error("attempt ended");
+    owner.abort(reason);
+    await assert.rejects(active, (error: unknown) => error === reason);
+    assert.equal(cancelled, reason);
+  } finally {
+    await outbound.close();
+  }
+});
+
+test("protocol fetch retains native framing for FormData and populated Request bodies", async () => {
+  const seen: Array<{ length: number; content: string }> = [];
+  const server = await standIn(async (request, response) => {
+    if (!request.headers["content-length"]) {
+      response.writeHead(411).end("length required");
+      return;
+    }
+    const content = (await readBody(request)).toString();
+    seen.push({ length: Number(request.headers["content-length"]), content });
+    response.end("ok");
+  });
+  const outbound = new Outbound({ ...timeouts, resolver: loopback, extraCa: [testCa()] });
+  const text = "a".repeat(200_000);
+  const form = new FormData();
+  form.set("value", text);
+  try {
+    const fetch = outbound.fetcher(true);
+    assert.equal(
+      (await fetch(`${server.origin}/form`, { method: "POST", body: form })).status,
+      200,
+    );
+    assert.equal(seen[0]?.length, Buffer.byteLength(seen[0]?.content ?? ""));
+    assert.ok(seen[0]?.content.includes(text));
+    assert.equal(
+      (await fetch(new Request(`${server.origin}/request`, { method: "POST", body: text }))).status,
+      200,
+    );
+    assert.deepEqual(seen[1], { length: text.length, content: text });
+  } finally {
+    await outbound.close();
+    await server.close();
+  }
+});
+
+test("protocol fetch reads stateful body inputs only during native normalization", async () => {
+  const seen: string[] = [];
+  const server = await standIn(async (request, response) => {
+    try {
+      seen.push((await readBody(request)).toString());
+      response.end("ok");
+    } catch {}
+  });
+  const outbound = new Outbound({ ...timeouts, resolver: loopback, extraCa: [testCa()] });
+  let bodyReads = 0;
+  let serializations = 0;
+  class StatefulParams extends URLSearchParams {
+    override toString(): string {
+      serializations++;
+      return `value=${"a".repeat(serializations * 1000)}`;
+    }
+  }
+  try {
+    const fetch = outbound.fetcher(true);
+    const response = await fetch(`${server.origin}/getter`, {
+      method: "POST",
+      get body() {
+        bodyReads++;
+        return "a".repeat(bodyReads * 1000);
+      },
+    });
+    assert.equal(response.status, 200);
+    assert.equal(bodyReads, 1);
+    assert.equal(seen[0], "a".repeat(1000));
+    assert.equal(
+      (await fetch(`${server.origin}/parameters`, { method: "POST", body: new StatefulParams() }))
+        .status,
+      200,
+    );
+    assert.equal(serializations, 1);
+    assert.equal(seen[1], `value=${"a".repeat(1000)}`);
+  } finally {
+    await outbound.close();
+    await server.close();
+  }
 });

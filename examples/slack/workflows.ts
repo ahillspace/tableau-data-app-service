@@ -1,5 +1,5 @@
 import { slackUploadTarget } from "../../src/extensions/slack/upload-url.ts";
-import type { Service } from "../../src/sdk/index.ts";
+import { type Service, ServiceError } from "../../src/sdk/index.ts";
 
 export type UploadPhase = "prepare" | "transfer" | "complete";
 
@@ -7,12 +7,14 @@ export type UploadPhase = "prepare" | "transfer" | "complete";
 export class SlackUploadError extends Error {
   readonly phase: UploadPhase;
   readonly fileId: string | undefined;
+  readonly serviceError: ServiceError | undefined;
 
-  constructor(phase: UploadPhase, fileId?: string) {
+  constructor(phase: UploadPhase, fileId?: string, serviceError?: ServiceError) {
     super(`Slack file upload failed during ${phase}${fileId ? ` (${fileId})` : ""}`);
     this.name = "SlackUploadError";
     this.phase = phase;
     this.fileId = fileId;
+    this.serviceError = serviceError;
   }
 }
 
@@ -76,8 +78,8 @@ export async function uploadSlackFile(
     const final = (await completed.json()) as Record<string, unknown>;
     if (final.ok !== true || !Array.isArray(final.files)) throw new Error();
     return { fileId, files: final.files };
-  } catch {
+  } catch (error) {
     // Provider errors, network errors and URLs may contain secrets; keep only recovery facts.
-    throw new SlackUploadError(phase, fileId);
+    throw new SlackUploadError(phase, fileId, error instanceof ServiceError ? error : undefined);
   }
 }

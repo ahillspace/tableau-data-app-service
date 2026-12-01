@@ -359,6 +359,23 @@ test("provider package binds typed options per definition and scopes sends to th
     "not-connected",
   );
 
+  for (const [id, authentication, state, canInvoke] of [
+    ["z-public", { method: "none" }, "available", true],
+    ["z-static", { method: "static" }, "setup_required", false],
+  ] as const) {
+    const created = await create(id, undefined, { authentication, operations: binding(id) });
+    assert.equal(created.statusCode, 201, created.body);
+    const discovery = (await call(one, "/v1/discovery", viewer.bearer)).json();
+    const advertised = discovery.providers.find((provider: { id: string }) => provider.id === id);
+    assert.equal(advertised.operations[0].state, state);
+    const providerCallsBefore: number = seen.length;
+    const invoked = await invoke(one, id);
+    assert.equal(invoked.statusCode, canInvoke ? 200 : 403, invoked.body);
+    assert.equal(seen.length, providerCallsBefore + (canInvoke ? 1 : 0));
+    if (canInvoke) assert.equal(seen.at(-1)?.authorization, undefined);
+    else assert.equal(invoked.json().error.code, "not-connected");
+  }
+
   const current = async (id: string): Promise<DefinitionView> =>
     (await call(one, definitionHref(id), actor.bearer)).json().definition;
   const first = await current("first");
@@ -563,11 +580,10 @@ test("direct service composition allocates enabled resources, isolates outages, 
       (p) => p.id === "jira" && p.operations.some((o) => o.name.startsWith("jira.jsm.")),
     ),
   );
-  assert.ok(
-    packages.some(
-      (p) => p.id === "slack" && p.operations.some((o) => o.name === "slack.chat.post-message"),
-    ),
-  );
+  const slackOperations = packages.find((p) => p.id === "slack")?.operations;
+  assert.equal(slackOperations?.length, 7);
+  assert.ok(slackOperations?.some((o) => o.name === "slack.files.upload-report"));
+  assert.ok(!slackOperations?.some((o) => o.name === "slack.chat.post-message"));
   assert.ok(!packages.some((p) => p.id === "fixture"));
   assert.equal(new Set(packages.map((p) => p.id)).size, packages.length);
   assert.ok(
@@ -586,7 +602,12 @@ test("direct service composition allocates enabled resources, isolates outages, 
   );
   const slack = JSON.parse(indexBody);
   const post = slack.methods.find((method: { name: string }) => method.name === "chat.postMessage");
-  assert.equal(post.operation, "slack.chat.post-message");
+  assert.equal(post.operation, null);
+  assert.equal(post.supportReason, "reference-only");
+  assert.equal(
+    slack.methods.find((m: { name: string }) => m.name === "admin.analytics.getFile").operation,
+    "slack.admin.analytics.get-file",
+  );
   assert.deepEqual(post.scopes.bot, ["chat:write"]);
   assert.equal(
     slack.methods.find((m: { name: string }) => m.name === "oauth.v2.access").operation,

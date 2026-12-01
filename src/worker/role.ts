@@ -40,9 +40,6 @@ export class WorkerRole {
   }
 
   async start(healthPort: number, host = "0.0.0.0"): Promise<number> {
-    this.#worker.start();
-    this.#maintain();
-    this.#timer = setInterval(() => this.#maintain(), this.#intervalMs);
     this.#server = createServer((req, res) => {
       void this.#health(req.method ?? "GET", (req.url ?? "/").split("?")[0] as string).then(
         ({ status, body }) => {
@@ -54,7 +51,17 @@ export class WorkerRole {
         },
       );
     });
-    await new Promise<void>((resolve) => this.#server?.listen(healthPort, host, resolve));
+    const server = this.#server;
+    await new Promise<void>((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(healthPort, host, () => {
+        server.removeListener("error", reject);
+        resolve();
+      });
+    });
+    this.#worker.start();
+    this.#maintain();
+    this.#timer = setInterval(() => this.#maintain(), this.#intervalMs);
     return (this.#server.address() as AddressInfo).port;
   }
 

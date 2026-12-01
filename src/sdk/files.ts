@@ -1,4 +1,5 @@
-import type { Service, ServiceError } from "./index.js";
+import type { ServiceError as PublicServiceError, Service } from "./index.js";
+import { ServiceError } from "./index.ts";
 
 export type FilesObject = { path: string; id: string; fullPath: string };
 export type FilesListObject = {
@@ -16,13 +17,20 @@ export type UploadOptions = {
   cacheControl?: string;
 };
 
-type FilesResult<T> = Promise<{ data: T | null; error: ServiceError | null }>;
+type FilesResult<T> = Promise<{ data: T | null; error: PublicServiceError | null }>;
 
 async function asResult<T>(run: () => Promise<T>): FilesResult<T> {
   try {
     return { data: await run(), error: null };
   } catch (error) {
-    return { data: null, error: error as ServiceError };
+    if (error instanceof ServiceError) return { data: null, error };
+    return {
+      data: null,
+      error: new ServiceError(
+        "files-request-failed",
+        "The Files request could not complete. Check its outcome before retrying.",
+      ),
+    };
   }
 }
 
@@ -34,7 +42,9 @@ export function filesApi(service: Pick<Service, "request">, workspaceId: string)
   const base = `/v1/storage/workspaces/${encodeURIComponent(workspaceId)}/files/buckets`;
   function bucket(bucketId: string) {
     if (!bucketId) throw new Error("A Files bucket ID is required");
-    const bucketBase = `${base}/${encodeURIComponent(bucketId)}`;
+    // Reserved aliases keep legacy dot-only bucket names intact through URL normalization.
+    const addressedBucket = bucketId === "." || bucketId === ".." ? `~${bucketId}` : bucketId;
+    const bucketBase = `${base}/${encodeURIComponent(addressedBucket)}`;
     return {
       async upload(
         path: string,

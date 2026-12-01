@@ -59,6 +59,8 @@ for (const region of ["us", "eu", "jp"] as const)
             const body = JSON.parse(req.body as string);
             assert.equal(body.variables.account, 123);
             assert.ok(!body.query.includes("mutation"));
+            if (descriptor.name === "newrelic.nrql.aggregate")
+              assert.match(body.query, /SINCE 1767225600000 UNTIL 1767229200000/);
             return response({
               data: {
                 actor: {

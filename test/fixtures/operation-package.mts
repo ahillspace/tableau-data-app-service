@@ -18,7 +18,7 @@ export function fixturePackage(wait: () => Promise<void>): ProviderPackage {
           host: z.string().optional(),
         }),
         output: z.strictObject({ found: z.boolean() }),
-        requirements: { authentication: ["static"], connection: true },
+        requirements: { authentication: ["none", "static"], connection: true },
         example: { id: "example" },
         async run({ input, options, upstream }) {
           if (input.wait) await wait();

@@ -11,6 +11,7 @@ import type { Sealer } from "../sealing/sealer.ts";
 import type { StorageConfiguration } from "./config.ts";
 import { assertStorageReady } from "./install.ts";
 import {
+  exploreStatement,
   oneStatement,
   onScopedConnection,
   restoreRunnerSettings,
@@ -24,7 +25,7 @@ import {
   type Workspace,
   workspaceNotFound,
 } from "./registry.ts";
-import { type WorkspaceSchema, WorkspaceScopes } from "./scopes.ts";
+import { STALE_SCHEMA, type WorkspaceSchema, WorkspaceScopes } from "./scopes.ts";
 import {
   explorationStatement,
   inspectModel,
@@ -202,7 +203,7 @@ class Storage {
     run: (client: pg.PoolClient) => Promise<T>,
   ) {
     return this.#scopes.withPool(w.model, this.#registry.roleUrl(w, "model"), (pool) =>
-      onScopedConnection(pool, w.namespace, readOnly, actor, run),
+      onScopedConnection(pool, w.namespace, readOnly, actor, run, undefined, !readOnly),
     );
   }
 
@@ -271,27 +272,26 @@ class Storage {
     workspaceId: string,
     run: (w: Workspace, built: WorkspaceSchema) => Promise<T>,
   ): Promise<T> {
-    for (let attempt = 0; ; attempt++) {
+    for (let attempt = 0; attempt < 3; attempt++) {
       const w = await this.#registry.find(principal, workspaceId);
       requireActive(w);
       const role = w.access === "read" ? "reader" : "editor";
-      try {
-        return await this.#scopes.withSchema(
-          w[role],
-          this.#registry.roleUrl(w, role),
-          w.namespace,
-          w.revision,
-          role === "reader",
-          async () => (await this.#registry.revision(w.id)) === w.revision,
-          (built) => run(w, built),
-        );
-      } catch (error) {
-        // This code originates before execution. A GraphQL mutation is never replayed.
-        if (attempt < 2 && error instanceof ServiceError && error.code === "storage-model-changed")
-          continue;
-        throw error;
-      }
+      const result = await this.#scopes.withSchema(
+        w[role],
+        this.#registry.roleUrl(w, role),
+        w.namespace,
+        w.revision,
+        role === "reader",
+        async () => (await this.#registry.revision(w.id)) === w.revision,
+        (built) => run(w, built),
+      );
+      if (result !== STALE_SCHEMA) return result;
     }
+    throw new ServiceError(
+      409,
+      "storage-model-changed",
+      "The model changed during schema admission. Refresh the schema and try again.",
+    );
   }
 
   routes(app: FastifyInstance, guards: ServiceGuards) {
@@ -353,16 +353,24 @@ class Storage {
         await explorationStatement(input.sql);
         return this.#model(w, true, principal.identityId, async (client) => {
           try {
-            const result = await oneStatement(client, input.sql, input.values);
+            const result = await exploreStatement(client, input.sql, input.values);
+            if (new Set(result.fields.map((field) => field.name)).size !== result.fields.length)
+              throw new ServiceError(
+                422,
+                "storage-query-duplicate-columns",
+                "Exploration columns must have distinct names. Alias duplicate columns in the SELECT.",
+              );
             return {
               columns: result.fields.map(({ name, dataTypeID }) => ({
                 name,
                 dataTypeId: dataTypeID,
               })),
               rows: result.rows,
+              truncated: result.truncated,
               visibility: "model-owner",
             };
           } catch (error) {
+            if (error instanceof ServiceError) throw error;
             throw statementFailure(error);
           }
         });

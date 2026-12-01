@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { ServiceError } from "../../platform/errors.ts";
 import { readProviderJson } from "../http-json.ts";
+import { numericContinuation } from "../numeric-continuation.ts";
 import { API_MAJOR, defineOperation, type ProviderPackage } from "../provider.ts";
 export const workatoRegions = {
   us: "app.workato.com",
@@ -14,6 +15,7 @@ export const workatoRegions = {
   uk: "app.uk.workato.com",
   trial: "app.trial.workato.com",
 } as const;
+const pageRange = z.number().int().min(1).max(10000);
 const id = z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
   jobId = z.string().regex(/^[A-Za-z0-9_-]{1,256}$/);
 const options = z.strictObject({
@@ -60,7 +62,7 @@ function operation(kind: "recipes.list" | "jobs.list" | "jobs.counts") {
   const input =
     kind === "recipes.list"
       ? z.strictObject({
-          page: z.number().int().min(1).max(10000).default(1),
+          page: pageRange.default(1),
           per_page: z.number().int().min(1).max(100).default(50),
           running: z.boolean().optional(),
         })
@@ -116,6 +118,7 @@ function operation(kind: "recipes.list" | "jobs.list" | "jobs.counts") {
       httpStatus: z.number().int(),
       result,
       nextPage: z.number().int().nullable(),
+      limitReached: z.boolean(),
     }),
     example: kind === "jobs.list" ? { recipeId: 1 } : {},
     async run({ input, options, upstream }) {
@@ -181,11 +184,15 @@ function operation(kind: "recipes.list" | "jobs.list" | "jobs.counts") {
         throw new ServiceError(502, "workato-binding-mismatch", "Workato returned another recipe", {
           upstream: "may-have-been-sent",
         });
+      const continuation = numericContinuation(
+        kind === "recipes.list" && r.items?.length === v.per_page ? Number(v.page) + 1 : null,
+        pageRange,
+      );
       return {
         httpStatus: response.status,
         result: parsed.data,
-        nextPage:
-          kind === "recipes.list" && r.items?.length === v.per_page ? Number(v.page) + 1 : null,
+        nextPage: continuation.cursor,
+        limitReached: continuation.limitReached,
       };
     },
   });

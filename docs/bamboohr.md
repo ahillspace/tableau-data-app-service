@@ -56,3 +56,6 @@ The deprecated `/v1/reports/custom` and `/v1/reports/{id}` endpoints are not use
 No production records or live company endpoints were accessed; tests use synthetic directory/dataset fixtures and cover projections, restrictions, exact routes, pagination and errors.
 
 Sources: [API-key authentication](https://documentation.bamboohr.com/docs/getting-started), [published-directory coverage](https://documentation.bamboohr.com/reference/get-employees-directory), [Dataset v2 schema and restrictions](https://documentation.bamboohr.com/reference/get-data-from-dataset-v2), [dataset discovery](https://documentation.bamboohr.com/reference/list-datasets-v1_2), [field catalog](https://documentation.bamboohr.com/reference/get-fields-from-dataset-v1_2), [migration notes](https://documentation.bamboohr.com/docs/past-changes-to-the-api), and [HTTP errors/rates](https://documentation.bamboohr.com/docs/api-details).
+
+Numeric pagination returns `limitReached: true` and a null continuation when more pages may remain beyond the operation’s accepted page or offset range.
+Treat that response as locally truncated and narrow the report rather than declaring a complete traversal.

@@ -25,13 +25,15 @@ export type JobHandlerDefinition = {
   readonly name: string;
   /** Whether an interrupted run may start again; the provider may have acted on the first run. */
   readonly retrySafe: boolean;
+  /** Explicitly declares which connection definitions this handler can use. */
+  appliesTo(definition: Definition): boolean;
   /** Settled failures are retried only when the handler declares a retry count. */
   readonly retries?: { attempts: number; backoffSeconds: number };
   readonly limits?: { inputBytes?: number; resultBytes?: number; runtimeSeconds?: number };
   validateInput?(input: unknown): FieldError[];
   run(context: JobRunContext): Promise<JobStepResult>;
-  /** Asks the external system to stop a waiting Job's task. Best effort; failure leaves remote effects unknown. */
-  cancel?(context: JobCancelContext): Promise<void>;
+  /** Asks the external system to stop a waiting Job's task. Only confirmed-stopped proves its terminal outcome; void/requested merely acknowledge a request. */
+  cancel?(context: JobCancelContext): Promise<void | { kind: "requested" | "confirmed-stopped" }>;
 };
 
 export type JobCancelContext = {
@@ -42,6 +44,8 @@ export type JobCancelContext = {
 };
 
 export type JobRunContext = {
+  /** The durable external task ID from an earlier wait, including scheduled polls. */
+  externalTaskId: string | undefined;
   input: unknown;
   /** The callback body when an external task resumed the Job, otherwise undefined. */
   resume: unknown;
@@ -109,10 +113,20 @@ function operationContract({ operation, contract }: InstalledOperation) {
   };
 }
 
+/** Public authentication has no credential lifecycle; other modes honor the operation's requirement. */
+export function operationRequiresConnection(
+  operation: ProviderOperation,
+  definition: Definition,
+): boolean {
+  return operation.requirements?.connection === true && definition.authentication.method !== "none";
+}
+
 function supportsDefinition(operation: ProviderOperation, definition: Definition): boolean {
   const requirements = operation.requirements;
   return (
-    (!requirements?.connection || definition.authentication.method !== "none") &&
+    (!requirements?.connection ||
+      operationRequiresConnection(operation, definition) ||
+      requirements.authentication?.includes("none") === true) &&
     (!requirements?.authentication ||
       requirements.authentication.includes(definition.authentication.method)) &&
     (!requirements?.awsJsonService ||
@@ -185,7 +199,11 @@ export class Extensions {
     } = {},
   ) {
     for (const handler of options.jobHandlers ?? []) {
-      if (!packageId.test(handler.name) || this.#handlers.has(handler.name))
+      if (
+        !packageId.test(handler.name) ||
+        this.#handlers.has(handler.name) ||
+        typeof handler.appliesTo !== "function"
+      )
         throw new Error("Invalid or duplicate Job handler name");
       this.#handlers.set(handler.name, handler);
     }

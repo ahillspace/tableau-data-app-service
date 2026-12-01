@@ -3,6 +3,7 @@ import { ServiceError } from "../platform/errors.ts";
 import { buildWorkspaceSchema } from "./engine.ts";
 import { storagePool } from "./postgres.ts";
 
+export const STALE_SCHEMA = Symbol("stale schema admission");
 export type WorkspaceSchema = Awaited<ReturnType<typeof buildWorkspaceSchema>>;
 
 type Scope = {
@@ -83,11 +84,11 @@ export class WorkspaceScopes {
     readOnly: boolean,
     validRevision: () => Promise<boolean>,
     work: (schema: WorkspaceSchema) => Promise<T>,
-  ): Promise<T> {
-    return this.#use(login, url, async (scope) => {
+  ): Promise<T | typeof STALE_SCHEMA> {
+    return this.#use<T | typeof STALE_SCHEMA>(login, url, async (scope) => {
       let cached = scope.schema;
       if (cached?.revision !== revision) {
-        const build = buildWorkspaceSchema(scope.pool, namespace, readOnly);
+        const build = buildWorkspaceSchema(scope.pool, namespace, readOnly, validRevision);
         cached = { revision, build };
         // An earlier admission may have been delayed while a newer version was cached.
         if (!scope.schema || revision > scope.schema.revision) scope.schema = cached;
@@ -99,7 +100,7 @@ export class WorkspaceScopes {
       try {
         schema = await cached.build;
       } catch {
-        if (!(await validRevision())) throw modelChanged();
+        if (!(await validRevision())) return STALE_SCHEMA;
         throw new ServiceError(
           503,
           "storage-schema-unavailable",
@@ -108,7 +109,7 @@ export class WorkspaceScopes {
       }
       if (!(await validRevision())) {
         if (scope.schema === cached) delete scope.schema;
-        throw modelChanged();
+        return STALE_SCHEMA;
       }
       return work(schema);
     });
@@ -118,12 +119,4 @@ export class WorkspaceScopes {
     clearInterval(this.#sweep);
     await Promise.all([...this.#scopes].map(([login, scope]) => this.#remove(login, scope)));
   }
-}
-
-function modelChanged(): ServiceError {
-  return new ServiceError(
-    409,
-    "storage-model-changed",
-    "The model changed during schema admission. Refresh the schema and try again.",
-  );
 }

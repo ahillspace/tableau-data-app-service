@@ -10,7 +10,7 @@ import specification from "../specification.json" with { type: "json" };
 import { builtInProviders } from "../src/extensions/builtins.ts";
 import { API_MAJOR } from "../src/extensions/provider.ts";
 import slackReference from "../src/extensions/slack/index-data.json" with { type: "json" };
-import { slackCoverage } from "../src/extensions/slack/operations.ts";
+import { slackMethodCoverage } from "../src/extensions/slack/operations.ts";
 import slackSurfaces from "../src/extensions/slack/surfaces.json" with { type: "json" };
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -62,11 +62,9 @@ try {
     }),
   );
   await cp(join(root, "docs", "specification.html"), join(release, "specification.html"));
-  const coverage = new Map(slackCoverage.map((entry) => [entry.name, entry]));
   const methods = slackReference.methods.map((method) => {
-    const entry = coverage.get(method.name);
-    if (!entry) throw new Error(`Missing Slack coverage for ${method.name}`);
-    return { ...method, operation: entry.operation, supportReason: entry.reason };
+    const { operation, reason } = slackMethodCoverage(method);
+    return { ...method, operation, supportReason: reason };
   });
   await mkdir(join(release, "providers"), { recursive: true });
   const guides = new Set(specification.documents.map((d) => d.id));

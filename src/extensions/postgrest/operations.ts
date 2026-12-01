@@ -1,8 +1,10 @@
 import { z } from "zod";
 import { ServiceError } from "../../platform/errors.ts";
 import { readProviderJson } from "../http-json.ts";
+import { numericContinuation } from "../numeric-continuation.ts";
 import { API_MAJOR, defineOperation, type ProviderPackage } from "../provider.ts";
 
+const offsetRange = z.number().int().min(0).max(1000000);
 const identifier = z
   .string()
   .regex(/^[A-Za-z][A-Za-z0-9_]{0,62}$/)
@@ -73,7 +75,7 @@ const listInput = z.strictObject({
     .min(1)
     .max(10),
   limit: z.number().int().min(1).max(1000).default(100),
-  offset: z.number().int().min(0).max(1000000).default(0),
+  offset: offsetRange.default(0),
 });
 const countInput = z.strictObject({
   ...common,
@@ -200,6 +202,7 @@ export const postgrestProvider: ProviderPackage = {
         rows: z.array(z.record(z.string(), z.json())),
         ...countMetadata,
         nextOffset: z.number().int().nullable(),
+        limitReached: z.boolean(),
         hasMore: z.boolean().nullable(),
       }),
       example: {
@@ -232,11 +235,16 @@ export const postgrestProvider: ProviderPackage = {
           meta.countKind === "exact" && meta.total !== null
             ? BigInt(next ?? input.offset) < BigInt(meta.total)
             : null;
+        const continuation = numericContinuation(
+          rows.length > 0 && hasMore !== false ? next : null,
+          offsetRange,
+        );
         return {
           httpStatus: response.status,
           rows,
           ...meta,
-          nextOffset: rows.length && next !== null && hasMore !== false ? next : null,
+          nextOffset: continuation.cursor,
+          limitReached: continuation.limitReached,
           hasMore,
         };
       },

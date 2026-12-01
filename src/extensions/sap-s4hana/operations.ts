@@ -1,8 +1,10 @@
 import { z } from "zod";
 import { ServiceError } from "../../platform/errors.ts";
 import { readProviderJson } from "../http-json.ts";
+import { numericContinuation } from "../numeric-continuation.ts";
 import { defineOperation, type ProviderPackage } from "../provider.ts";
 
+const skipRange = z.int().nonnegative().max(1000000);
 const options = z.strictObject({
   tenantOrigin: z.url().refine((v) => {
     const u = new URL(v);
@@ -11,7 +13,7 @@ const options = z.strictObject({
 });
 const input = z.strictObject({
   top: z.int().min(1).max(100).default(20),
-  skip: z.int().nonnegative().max(1000000).default(0),
+  skip: skipRange.default(0),
 });
 const partner = z.object({
   BusinessPartner: z.string(),
@@ -51,6 +53,7 @@ function list<O extends z.ZodObject>(c: {
     results: z.array(c.row).max(100),
     count: z.string().regex(/^\d+$/).optional(),
     nextSkip: z.int().nullable(),
+    limitReached: z.boolean(),
   });
   return defineOperation({
     name: c.name,
@@ -96,11 +99,15 @@ function list<O extends z.ZodObject>(c: {
         })
         .safeParse(raw);
       if (!p.success || p.data.d.results.length > ctx.input.top) throw invalid();
-      const next = ctx.input.skip + p.data.d.results.length;
+      const continuation = numericContinuation(
+        p.data.d.results.length > 0 ? ctx.input.skip + p.data.d.results.length : null,
+        skipRange,
+      );
       return {
         results: p.data.d.results,
         ...(p.data.d.__count !== undefined ? { count: p.data.d.__count } : {}),
-        nextSkip: p.data.d.results.length > 0 ? next : null,
+        nextSkip: continuation.cursor,
+        limitReached: continuation.limitReached,
       } as z.input<typeof output>;
     },
   });

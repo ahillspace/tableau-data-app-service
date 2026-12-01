@@ -180,7 +180,7 @@ test("Anthropic malformed successes, provider errors and 429 produce bounded err
   }
 });
 
-test("the actual browser SDK preserves native inference SSE and provider errors with manual redirects", async () => {
+test("the actual browser SDK preserves native inference SSE and provider errors with redirect following disabled", async () => {
   const nativeCalls: RequestInit[] = [];
   let response = () =>
     new Response(
@@ -226,7 +226,7 @@ test("the actual browser SDK preserves native inference SSE and provider errors 
   });
   assert.equal(streamed.headers.get("content-type"), "text/event-stream");
   assert.match(await streamed.text(), /event: message_stop/);
-  assert.equal(nativeCalls[0]!.redirect, "manual");
+  assert.equal(nativeCalls[0]!.redirect, "error");
   response = () =>
     new Response('{"type":"error"}', { status: 429, headers: { "retry-after": "9" } });
   const rejected = await service.fetch("claude", "/v1/messages", { method: "POST", body: "{}" });

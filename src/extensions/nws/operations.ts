@@ -37,7 +37,7 @@ function operation<I extends z.ZodType, O extends z.ZodType>(c: {
     contractMajor: 1,
     description:
       "Read bounded NWS weather metadata on the fixed public API; preserve units, timestamps and unknown observations.",
-    requirements: { authentication: ["none"], connection: true, apiHosts: [host] },
+    requirements: { authentication: ["none"], connection: false, apiHosts: [host] },
     options,
     input: c.input,
     output: c.output,

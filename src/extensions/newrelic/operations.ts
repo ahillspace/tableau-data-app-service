@@ -103,7 +103,7 @@ function operation(report: boolean) {
             "newrelic-field-not-allowed",
             "Select an operator-allowlisted event type, attribute and facet",
           );
-        nrql = `SELECT ${v.aggregation}(${v.attribute ? `\`${v.attribute}\`` : "*"}) AS measurement FROM \`${v.eventType}\` SINCE ${v.since} UNTIL ${v.until}${v.facet ? ` FACET \`${v.facet}\`` : ""} LIMIT ${v.limit}`;
+        nrql = `SELECT ${v.aggregation}(${v.attribute ? `\`${v.attribute}\`` : "*"}) AS measurement FROM \`${v.eventType}\` SINCE ${v.since * 1000} UNTIL ${v.until * 1000}${v.facet ? ` FACET \`${v.facet}\`` : ""} LIMIT ${v.limit}`;
       }
       const response = await upstream.request({
         host: newrelicRegions[options.region],

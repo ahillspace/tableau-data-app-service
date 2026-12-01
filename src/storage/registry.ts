@@ -266,10 +266,17 @@ export class Registry {
   }
 
   async ownerDetails(workspace: Workspace) {
-    const [{ rows: grants }, { rows: migrations }] = await Promise.all([
-      this.#pool.query<Grant>(
-        `select identity_id as "identityId", access from storage_control.grants
-        where workspace_id = $1 order by identity_id`,
+    const [
+      {
+        rows: [policy],
+      },
+      { rows: migrations },
+    ] = await Promise.all([
+      this.#pool.query<{ accessVersion: number; siteAccess: DataAccess | null; grants: Grant[] }>(
+        `select w.access_version as "accessVersion", w.site_access as "siteAccess",
+          coalesce((select jsonb_agg(jsonb_build_object('identityId', g.identity_id, 'access', g.access)
+            order by g.identity_id) from storage_control.grants g where g.workspace_id=w.id), '[]'::jsonb) as grants
+        from storage_control.workspaces w where w.id=$1`,
         [workspace.id],
       ),
       this.#pool.query(
@@ -282,9 +289,9 @@ export class Registry {
     return {
       namespace: workspace.namespace,
       roles: { reader: workspace.reader, editor: workspace.editor },
-      accessVersion: workspace.access_version,
-      siteAccess: workspace.site_access,
-      grants,
+      accessVersion: policy!.accessVersion,
+      siteAccess: policy!.siteAccess,
+      grants: policy!.grants,
       migrations,
     };
   }

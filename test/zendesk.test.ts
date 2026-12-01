@@ -417,3 +417,45 @@ test("Zendesk confidential PKCE exchange and rotating refresh use the exact tena
   }
   assert.equal(calls, 2);
 });
+
+test("Zendesk search retrieves boundary rows using native requests wholly within its window", async () => {
+  for (const count of [995, 1000, 1005]) {
+    const rows: unknown[] = [];
+    let page: number | null = 1;
+    const operation = op("zendesk.search");
+    while (page !== null) {
+      const result = (await operation.run({
+        input: operation.input.parse({ query: "type:ticket", page, per_page: 99 }),
+        options,
+        signal: AbortSignal.timeout(1000),
+        upstream: {
+          async request(request) {
+            const query = new URL(request.path, options.tenantOrigin).searchParams;
+            const nativePage = Number(query.get("page"));
+            const size = Number(query.get("per_page"));
+            assert.ok(nativePage * size <= 1000);
+            const start = (nativePage - 1) * size;
+            return response({
+              results: Array.from({ length: Math.min(size, count - start) }, (_, i) => ({
+                id: start + i,
+              })),
+              count,
+              next_page: start + size < count ? "next" : null,
+            });
+          },
+        },
+      })) as { results: unknown[]; nextPage: number | null; limit_reached: boolean };
+      assert.equal(result.limit_reached, count > 1000);
+      rows.push(...result.results);
+      page = result.nextPage;
+    }
+    assert.deepEqual(
+      rows,
+      Array.from({ length: Math.min(count, 1000) }, (_, id) => ({ id })),
+    );
+  }
+  assert.equal(
+    op("zendesk.search").input.safeParse({ query: "x", page: 12, per_page: 99 }).success,
+    false,
+  );
+});

@@ -3,7 +3,7 @@ import { Readable } from "node:stream";
 import { test } from "node:test";
 import { gzipSync } from "node:zlib";
 import type { ProviderRequest } from "../src/extensions/provider.ts";
-import { slackCoverage, slackProvider } from "../src/extensions/slack/operations.ts";
+import { slackMethodCoverage, slackProvider } from "../src/extensions/slack/operations.ts";
 import { ServiceError } from "../src/platform/errors.ts";
 
 const name = "slack.admin.analytics.get-file";
@@ -40,7 +40,10 @@ async function run(
 }
 const gz = (rows: unknown[]) => gzipSync(rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
 test("Slack member analytics decodes the documented gzip file and returns activity counts without email addresses", async () => {
-  assert.equal(slackCoverage.find((r) => r.name === "admin.analytics.getFile")?.operation, name);
+  assert.equal(
+    slackMethodCoverage({ name: "admin.analytics.getFile", deprecated: false }).operation,
+    name,
+  );
   assert.equal(slackProvider.operations.filter((r) => r.name === name).length, 1);
   const row = {
     enterprise_id: "E1",

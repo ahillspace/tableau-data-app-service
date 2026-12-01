@@ -86,3 +86,6 @@ No ad hoc SQL runner, query refresh, download-URL forwarding, job cancellation o
 It checks exact GET paths, native pagination, cache row/null preservation, metadata/key/SQL projection, query allowlisting, query-key versus user-inventory restrictions, Key header placement, destination enforcement, invalid selectors and safe single-attempt cache absence/403/429/malformed failures.
 Run `node --test test/redash.test.ts` and `npm run typecheck`.
 No live deployment, API key, query execution, dashboard, cache or private result data was accessed.
+
+Numeric pagination returns `limitReached: true` and a null continuation when more pages may remain beyond the operation’s accepted page or offset range.
+Treat that response as locally truncated and narrow the report rather than declaring a complete traversal.

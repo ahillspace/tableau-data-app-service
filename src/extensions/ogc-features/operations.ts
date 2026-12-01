@@ -55,7 +55,7 @@ const input = z.strictObject({
   datetime: z.iso.datetime({ offset: true }).optional(),
   cursor: z.string().min(1).max(16384).optional(),
 });
-const requirements = { authentication: ["none"] as const, connection: true };
+const requirements = { authentication: ["none"] as const, connection: false };
 const errors = [
   "provider-http-error",
   "provider-rate-limited",

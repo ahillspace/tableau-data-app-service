@@ -74,7 +74,7 @@ Components are listed in dependency order; a component depends only on component
 - **Interface:** `Sealer.seal(purpose, recordId, plaintext)`, `Sealer.open(purpose, recordId, sealed)`, `reseal(db, sealer)`.
 - **Invariants:** a sealed value opens only with the same purpose and record ID; each sealed value names its key ID.
 - **Failure:** a missing or wrong key fails closed and names the key ID, never the value.
-- **Extension:** key rotation adds a key ID; `tdas-admin reseal` moves every value to the current key.
+- **Extension:** Key retirement follows the [core, Storage and Local Files inventory](operations.md#sealing-key).
 
 ### Identity
 

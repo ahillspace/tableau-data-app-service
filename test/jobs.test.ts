@@ -48,6 +48,7 @@ function handler(name: string, extra: Partial<JobHandlerDefinition> = {}): JobHa
   return {
     name,
     retrySafe: false,
+    appliesTo: () => true,
     run: (ctx) =>
       (behaviors.get(name) ?? (async () => ({ kind: "succeeded", result: ctx.input })))(ctx),
     ...extra,
@@ -56,13 +57,25 @@ function handler(name: string, extra: Partial<JobHandlerDefinition> = {}): JobHa
 
 const jobHandlers: JobHandlerDefinition[] = [
   handler("echo"),
+  handler("requires-read", { appliesTo: (definition) => definition.scopes.includes("read") }),
+  handler("incompatible", {
+    appliesTo: (definition) => definition.authentication.method === "authorization_code",
+  }),
   handler("safe", { retrySafe: true }),
   handler("flaky", { retries: { attempts: 2, backoffSeconds: 0 } }),
   handler("replayable", { retrySafe: true, retries: { attempts: 1, backoffSeconds: 0 } }),
   handler("small", { limits: { inputBytes: 64, resultBytes: 64, runtimeSeconds: 60 } }),
+  handler("acknowledged", { cancel: async () => ({ kind: "requested" }) }),
+  handler("throwing-cancel", {
+    cancel: async () => {
+      throw new Error("Cancellation unavailable");
+    },
+  }),
+  handler("void-cancel", { cancel: async () => {} }),
   handler("remote", {
     cancel: async (ctx) => {
       cancels.push(ctx.externalTaskId);
+      return { kind: "confirmed-stopped" };
     },
   }),
 ];
@@ -166,6 +179,479 @@ describe("jobs", () => {
     await c.connections.setPersonalCredential(a, "work", { kind: "token", value: "alice-key" });
   });
 
+  test("shutdown cancels a handler fetch that omits an explicit signal", async () => {
+    let started!: () => void;
+    const incoming = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    await c.definitions.create("test", {
+      id: "fetch",
+      displayName: "Fetch",
+      authentication: { method: "none" },
+      ownership: "shared",
+      apiHosts: ["https://work.example"],
+      privateHosts: true,
+      audience: [(await c.definitions.get("work"))!.audience[0]],
+    });
+    const server = await standIn((_request, response) => {
+      started();
+      response.flushHeaders();
+    });
+    let cancelledByAttempt = false;
+    behaviors.set("echo", async (context) => {
+      try {
+        await context.fetch(`${server.origin}/active`);
+        return { kind: "succeeded", result: null };
+      } catch (error) {
+        cancelledByAttempt = context.signal.aborted && error === context.signal.reason;
+        throw error;
+      }
+    });
+    const { job } = await jobs.submit(a, {
+      handler: "echo",
+      definitionId: "fetch",
+      input: null,
+      submissionKey: "scoped-fetch-shutdown",
+    });
+    const w = worker(1, 600_000);
+    try {
+      w.start();
+      await incoming;
+      await w.stop(0);
+      assert.ok(cancelledByAttempt, "the handler fetch must reject with the worker's abort reason");
+      const ended = await jobs.get(a, job.id);
+      assert.equal(ended.state, "interrupted");
+      assert.equal(ended.remoteEffectsUnknown, true);
+      assert.equal(w.active, 0);
+    } finally {
+      await w.stop(0);
+      await server.close();
+    }
+  });
+
+  test("only conclusive task cancellation clears task uncertainty and never discarded-success uncertainty", async () => {
+    for (const name of ["echo", "acknowledged", "throwing-cancel", "void-cancel", "remote"]) {
+      behaviors.set(name, async () => ({ kind: "wait", externalTaskId: `task-${name}` }));
+      const { job } = await submit(a, name, 1, `cancel-contract-${name}`);
+      await step(worker());
+      const ended = await jobs.cancelOwn(a, job.id);
+      assert.equal(ended.remoteEffectsUnknown, name !== "remote");
+    }
+    let id = "";
+    behaviors.set("remote", async (context) => {
+      if (!context.externalTaskId)
+        return { kind: "wait", externalTaskId: "completed-task", checkAt: h.clock.now() };
+      await jobs.cancelOwn(a, id);
+      return { kind: "succeeded", result: "completed-before-cancel-commit" };
+    });
+    const admitted = await submit(a, "remote", 1, "discarded-success");
+    id = admitted.job.id;
+    const w = worker();
+    await step(w);
+    await w.sweep();
+    await step(w);
+    assert.equal((await jobs.get(a, id)).state, "cancelled");
+    assert.equal((await jobs.get(a, id)).remoteEffectsUnknown, true);
+  });
+
+  test("execution and resumed polls recheck handler applicability after definition edits", async () => {
+    for (const resume of [false, true]) {
+      await c.definitions.patch("test", "work", {
+        expectedVersion: (await c.definitions.viewForOperators("work")).version,
+        scopes: ["read"],
+      });
+      let runs = 0;
+      behaviors.set("requires-read", async () => {
+        runs++;
+        return { kind: "wait", externalTaskId: "external", checkAt: h.clock.now() };
+      });
+      const { job } = await submit(a, "requires-read", 1, `edit-before-run-${resume}`);
+      const w = worker();
+      if (resume) await step(w);
+      await c.definitions.patch("test", "work", {
+        expectedVersion: (await c.definitions.viewForOperators("work")).version,
+        scopes: [],
+      });
+      if (resume) await w.sweep();
+      await step(w);
+      const ended = await jobs.get(a, job.id);
+      assert.equal(ended.state, "failed");
+      assert.equal(ended.error?.code, "invalid-request");
+      assert.equal(runs, resume ? 1 : 0);
+      assert.equal(ended.remoteEffectsUnknown, resume);
+    }
+  });
+
+  test("a deadline during setup skips handler entry and preserves only existing uncertainty", async () => {
+    jobs = new JobService({
+      db,
+      connections: c.connections,
+      limits: { ...LIMITS, runtimeSeconds: 1 },
+      publicOrigin: "https://service.test",
+      clock: h.clock,
+      log: new Log(() => {}),
+    });
+    for (const prior of ["none", "external-task", "earlier-attempt"]) {
+      let entered = 0;
+      behaviors.set("echo", async () => {
+        entered++;
+        return { kind: "wait", externalTaskId: "existing-task", checkAt: h.clock.now() };
+      });
+      const { job } = await submit(a, "echo", 1, `deadline-setup-${prior}`);
+      const w = worker();
+      if (prior === "external-task") {
+        await step(w);
+        await w.sweep();
+        entered = 0;
+      }
+      if (prior === "earlier-attempt")
+        await db
+          .updateTable("jobs")
+          .set({ earlier_effects_unknown: true })
+          .where("id", "=", job.id)
+          .execute();
+      const claim = await w.claim();
+      assert.ok(claim);
+      assert.equal(claim.id, job.id);
+      let release!: () => void;
+      let reached!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const setup = new Promise<void>((resolve) => {
+        reached = resolve;
+      });
+      const original = c.definitions.get.bind(c.definitions);
+      c.definitions.get = async (...args) => {
+        reached();
+        await gate;
+        return original(...args);
+      };
+      const controller = new AbortController();
+      const execution = w.execute(claim, controller);
+      try {
+        await setup;
+        for (let i = 0; !controller.signal.aborted; i++) {
+          assert.ok(i < 400, "absolute deadline aborts bounded setup wait");
+          await new Promise((resolve) => setTimeout(resolve, 5));
+        }
+      } finally {
+        release();
+        await execution;
+        c.definitions.get = original;
+      }
+      const ended = await jobs.get(a, job.id);
+      assert.equal(entered, 0);
+      assert.equal(ended.state, "failed");
+      assert.equal(ended.error?.code, "runtime-exceeded");
+      assert.equal(ended.remoteEffectsUnknown, prior !== "none");
+    }
+  });
+
+  test("a cooperative cancel during asynchronous setup prevents handler entry", async () => {
+    let release!: () => void;
+    let reached!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const setup = new Promise<void>((resolve) => {
+      reached = resolve;
+    });
+    let entered = false;
+    behaviors.set("echo", async () => {
+      entered = true;
+      return { kind: "succeeded", result: "unexpected" };
+    });
+    const { job } = await submit(a, "echo", 1, "cancel-setup");
+    const w = worker(1, 5);
+    const claim = await w.claim();
+    assert.ok(claim);
+    const original = c.definitions.get.bind(c.definitions);
+    c.definitions.get = async (...args) => {
+      reached();
+      await gate;
+      return original(...args);
+    };
+    const controller = new AbortController();
+    const execution = w.execute(claim, controller);
+    try {
+      await setup;
+      await jobs.cancelOwn(a, job.id);
+      for (let i = 0; !controller.signal.aborted; i++) {
+        assert.ok(i < 100, "renewal observes cancellation during setup");
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+    } finally {
+      release();
+      await execution;
+      c.definitions.get = original;
+    }
+    assert.equal(entered, false);
+    assert.equal((await jobs.get(a, job.id)).state, "cancelled");
+    assert.equal((await jobs.get(a, job.id)).remoteEffectsUnknown, false);
+  });
+
+  test("lease expiry never replays a handler while its old execution is still alive", async () => {
+    let release!: () => void;
+    let began!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const started = new Promise<void>((resolve) => {
+      began = resolve;
+    });
+    let runs = 0;
+    behaviors.set("safe", async () => {
+      runs++;
+      began();
+      await gate;
+      return { kind: "succeeded", result: "late" };
+    });
+    const { job } = await submit(a, "safe", 1, "live-expiry");
+    const original = worker(1, 60_000);
+    const claimed = await original.claim();
+    assert.ok(claimed);
+    const execution = original.execute(claimed);
+    await started;
+    try {
+      await db
+        .updateTable("jobs")
+        .set({ lease_expires_at: sql<Date>`clock_timestamp() - interval '1 second'` })
+        .where("id", "=", job.id)
+        .execute();
+      const peer = worker();
+      await peer.sweep();
+      assert.equal((await jobs.get(a, job.id)).state, "interrupted");
+      assert.equal(await peer.claim(), undefined);
+      assert.equal(runs, 1);
+    } finally {
+      release();
+      await execution;
+    }
+    assert.equal((await jobs.get(a, job.id)).state, "interrupted");
+  });
+
+  test("owner and operator lists page stably through retained Jobs with tied timestamps", async () => {
+    const own: string[] = [];
+    const created = h.clock.now();
+    const realNow = h.clock.now.bind(h.clock);
+    h.clock.now = () => created;
+    for (let i = 0; i < 5; i++) own.push((await submit(a, "echo", i, `page-${i}`)).job.id);
+    h.clock.now = realNow;
+    const first = await jobs.listOwn(a, { limit: 2 });
+    h.clock.offsetMs += 1000;
+    const newer = await submit(a, "echo", 99, "new-during-pagination");
+    const second = await jobs.listOwn(a, { limit: 2, before: first[1]!.id });
+    const third = await jobs.listOwn(a, { limit: 2, before: second[1]!.id });
+    assert.deepEqual(
+      [...first, ...second, ...third].map((row) => row.id),
+      own.sort().reverse(),
+    );
+    assert.equal((await jobs.listOwn(a, { before: third[0]!.id })).length, 0);
+    assert.equal(await code(jobs.listOwn(b, { before: first[0]!.id })), "invalid-request");
+    assert.equal(await code(jobs.listOwn(a, { before: "invalid" })), "invalid-request");
+    const all = await jobs.list({ limit: 2, before: first[1]!.id });
+    assert.deepEqual(
+      all.map((row) => row.id),
+      second.map((row) => row.id),
+    );
+    assert.ok(![...second, ...third].some((row) => row.id === newer.job.id));
+  });
+
+  test("a worker with a fast local clock cannot expire another worker's live lease", async () => {
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let started!: () => void;
+    const running = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    behaviors.set("echo", async () => {
+      started();
+      await pending;
+      return { kind: "succeeded", result: "done" };
+    });
+    const { job } = await submit(a, "echo", 1, "clock-skew");
+    const first = worker();
+    const claimed = await first.claim();
+    assert.ok(claimed);
+    const execution = first.execute(claimed);
+    await running;
+    try {
+      const fast = new JobWorker({
+        db,
+        connections: c.connections,
+        jobs,
+        concurrency: 1,
+        clock: { now: () => new Date(h.clock.now().getTime() + 3600_000) },
+        log: new Log(() => {}),
+      });
+      await fast.sweep();
+      assert.equal((await jobs.get(a, job.id)).state, "running");
+    } finally {
+      release();
+      await execution;
+    }
+    assert.equal((await jobs.get(a, job.id)).state, "succeeded");
+  });
+
+  test("handler applicability rejects incompatible definitions before admission", async () => {
+    assert.equal(await code(submit(a, "incompatible", 1, "wrong-definition")), "invalid-request");
+    assert.equal((await jobs.listOwn(a)).length, 0);
+    assert.equal((await submit(a, "echo", 1, "matching-definition")).created, true);
+  });
+
+  test("JSONB-incompatible handler results settle as result-invalid without replay", async () => {
+    for (const [index, result] of [
+      "before\u0000after",
+      "\ud800",
+      { ["\udfff"]: "value" },
+    ].entries()) {
+      behaviors.set("safe", async () => ({ kind: "succeeded", result }));
+      const { job } = await submit(a, "safe", 1, `invalid-json-result-${index}`);
+      const w = worker();
+      await step(w);
+      const ended = await jobs.get(a, job.id);
+      assert.equal(ended.state, "failed");
+      assert.equal(ended.error?.code, "result-invalid");
+      assert.equal(ended.remoteEffectsUnknown, false);
+      assert.equal(await step(w), undefined);
+    }
+    behaviors.set("safe", async () => ({
+      kind: "succeeded",
+      result: "valid supplementary character: 😀",
+    }));
+    const { job } = await submit(a, "safe", 1, "valid-unicode-result");
+    await step(worker());
+    assert.equal(await jobs.result(a, job.id), "valid supplementary character: 😀");
+  });
+
+  test("cancelling a settled failing poll retains uncertainty until remote cancel confirms", async () => {
+    for (const name of ["remote", "echo"]) {
+      behaviors.set(name, async (context) => {
+        if (!context.externalTaskId)
+          return { kind: "wait", externalTaskId: `task-${name}`, checkAt: h.clock.now() };
+        await jobs.cancelOwn(a, ids.get(name)!);
+        return { kind: "failed", code: "poll-failed", message: "Status unavailable" };
+      });
+    }
+    const ids = new Map<string, string>();
+    for (const name of ["remote", "echo"]) {
+      const { job } = await submit(a, name, 1, `cancel-poll-${name}`);
+      ids.set(name, job.id);
+      const w = worker();
+      await step(w);
+      await w.sweep();
+      await step(w);
+      const ended = await jobs.get(a, job.id);
+      assert.equal(ended.state, "cancelled");
+      assert.equal(ended.externalTaskId, `task-${name}`);
+      assert.equal(ended.remoteEffectsUnknown, name === "echo");
+    }
+    assert.deepEqual(cancels, ["task-remote"]);
+  });
+
+  test("a supported runtime beyond the Node timer range does not abort immediately", async () => {
+    jobs = new JobService({
+      db,
+      connections: c.connections,
+      limits: { ...LIMITS, runtimeSeconds: 30 * 86400 },
+      publicOrigin: "https://service.test",
+      clock: h.clock,
+      log: new Log(() => {}),
+    });
+    behaviors.set("echo", async (context) => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      assert.equal(context.signal.aborted, false);
+      return { kind: "succeeded", result: "long-runtime" };
+    });
+    const { job } = await submit(a, "echo", 1, "long-runtime");
+    await step(worker());
+    assert.equal((await jobs.get(a, job.id)).state, "succeeded");
+  });
+
+  test("operator cancellation and its audit record commit atomically", async () => {
+    const { job } = await submit(a, "echo", 1, "atomic-cancel");
+    const op = { ...a, kind: "operator" } as Principal;
+    await sql`create function reject_job_audit() returns trigger language plpgsql as $$ begin raise exception 'audit unavailable'; end $$`.execute(
+      db,
+    );
+    await sql`create trigger reject_job_audit before insert on audit for each row execute function reject_job_audit()`.execute(
+      db,
+    );
+    await assert.rejects(jobs.cancelAny(op, job.id), /audit unavailable/);
+    assert.equal((await jobs.get(a, job.id)).state, "queued");
+    assert.equal((await jobs.get(a, job.id)).cancelRequested, false);
+    await sql`drop trigger reject_job_audit on audit`.execute(db);
+    assert.equal((await jobs.cancelAny(op, job.id)).state, "cancelled");
+    const audit = await db
+      .selectFrom("audit")
+      .select("detail")
+      .where("action", "=", "job.cancel")
+      .where("target", "=", job.id)
+      .execute();
+    assert.deepEqual(
+      audit.map((row) => row.detail),
+      [{ state: "cancelled" }],
+    );
+  });
+
+  test("committed submission keys survive changed handler admission rules", async () => {
+    const submission = {
+      handler: "echo",
+      definitionId: "work",
+      input: { accepted: true },
+      submissionKey: "upgrade",
+    };
+    const original = await jobs.submit(a, submission);
+    const upgraded = connectionsHarness(db, {
+      keys: testKeys(),
+      outbound: h.outbound,
+      clock: h.clock,
+      jobHandlers: [
+        handler("echo", {
+          limits: { inputBytes: 1 },
+          validateInput: () => [{ path: "input", rule: "new-contract" }],
+        }),
+      ],
+    });
+    const changed = new JobService({
+      db,
+      connections: upgraded.connections,
+      limits: LIMITS,
+      publicOrigin: "https://service.test",
+      clock: h.clock,
+      log: new Log(() => {}),
+    });
+    const repeated = await changed.submit(a, submission);
+    assert.equal(repeated.created, false);
+    assert.equal(repeated.job.id, original.job.id);
+    assert.equal(
+      await code(changed.submit(a, { ...submission, input: { changed: true } })),
+      "submission-key-conflict",
+    );
+    assert.equal(
+      await code(changed.submit(a, { ...submission, submissionKey: "fresh" })),
+      "input-too-large",
+    );
+    const removed = connectionsHarness(db, {
+      keys: testKeys(),
+      outbound: h.outbound,
+      clock: h.clock,
+      jobHandlers: [],
+    });
+    const missing = new JobService({
+      db,
+      connections: removed.connections,
+      limits: LIMITS,
+      publicOrigin: "https://service.test",
+      clock: h.clock,
+      log: new Log(() => {}),
+    });
+    assert.equal((await missing.submit(a, submission)).job.id, original.job.id);
+  });
+
   test("V20 admission is idempotent per submission key and committed before it answers", async () => {
     assert.equal(await code(submit(b, "echo", 1, "k1")), "not-connected");
     assert.equal(await code(submit(a, "missing", 1, "k1")), "handler-not-found");
@@ -254,7 +740,7 @@ describe("jobs", () => {
     assert.equal(await code(jobs.result(a, second.job.id)), "job-has-no-result");
   });
 
-  test("V21 a crashed worker's Job is interrupted, and replayed only when the handler declares it safe", async () => {
+  test("V21 an expired claim is interrupted without replay even when its handler declares replay safe", async () => {
     const unsafe = await submit(a, "echo", 1, "crash-1");
     const safe = await submit(a, "safe", 1, "crash-2");
     const crashed = worker();
@@ -265,18 +751,17 @@ describe("jobs", () => {
     const survivor = worker();
     await survivor.sweep();
     assert.equal((await jobs.get(a, unsafe.job.id)).state, "running");
-    h.clock.offsetMs += 31_000;
+    await db
+      .updateTable("jobs")
+      .set({ lease_expires_at: sql<Date>`clock_timestamp() - interval '1 second'` })
+      .where("state", "=", "running")
+      .execute();
     await survivor.sweep();
     const interrupted = await jobs.get(a, unsafe.job.id);
     assert.equal(interrupted.state, "interrupted");
     assert.equal(interrupted.remoteEffectsUnknown, true);
     assert.equal(interrupted.error?.code, "interrupted");
-    assert.equal((await jobs.get(a, safe.job.id)).state, "queued");
-    assert.equal(await step(survivor), safe.job.id);
-    const replayed = await jobs.get(a, safe.job.id);
-    assert.equal(replayed.state, "succeeded");
-    assert.equal(replayed.attempt, 2);
-    // Nothing runs the unsafe Job again.
+    assert.equal((await jobs.get(a, safe.job.id)).state, "interrupted");
     assert.equal(await step(survivor), undefined);
 
     // The crashed worker's late ending cannot overwrite what the survivor decided.
@@ -296,7 +781,11 @@ describe("jobs", () => {
       const { job } = await submit(a, name, 1, key);
       const crashed = worker();
       assert.equal((await crashed.claim())?.id, job.id);
-      h.clock.offsetMs += 31_000;
+      await db
+        .updateTable("jobs")
+        .set({ lease_expires_at: sql<Date>`clock_timestamp() - interval '1 second'` })
+        .where("state", "=", "running")
+        .execute();
       const survivor = worker();
       let sweeping: Promise<void> | undefined;
       await db.transaction().execute(async (holder) => {
@@ -586,6 +1075,131 @@ describe("jobs", () => {
     assert.equal(await w.claim(), undefined);
   });
 
+  test("shutdown cancellation cleans up its persisted task once and retains independent uncertainty", async () => {
+    for (const ending of ["throw", "wait"] as const) {
+      const initialTask = `prior-${ending}`;
+      behaviors.set("remote", async () => ({
+        kind: "wait",
+        externalTaskId: initialTask,
+        checkAt: h.clock.now(),
+      }));
+      const { job } = await submit(a, "remote", null, `shutdown-poll-${ending}`);
+      const w = worker(1, 600_000);
+      await step(w);
+      await w.sweep();
+      let started!: () => void;
+      const running = new Promise<void>((resolve) => {
+        started = resolve;
+      });
+      behaviors.set("remote", async (context) => {
+        assert.equal(context.externalTaskId, initialTask);
+        started();
+        await new Promise<void>((resolve) =>
+          context.signal.addEventListener("abort", () => resolve(), { once: true }),
+        );
+        if (ending === "wait") return { kind: "wait", externalTaskId: "replacement-task" };
+        throw new Error("poll aborted");
+      });
+      try {
+        w.start();
+        await running;
+        assert.equal((await jobs.cancelOwn(a, job.id)).state, "running");
+        const before = cancels.length;
+        await w.stop(0);
+        const ended = await jobs.get(a, job.id);
+        const task = ending === "wait" ? "replacement-task" : initialTask;
+        assert.equal(ended.state, "cancelled");
+        assert.equal(ended.externalTaskId, task);
+        assert.deepEqual(cancels.slice(before), [task]);
+        // Stopping the task does not settle effects of the locally interrupted poll.
+        assert.equal(ended.remoteEffectsUnknown, true);
+        const persisted = await db
+          .selectFrom("jobs")
+          .select("earlier_effects_unknown")
+          .where("id", "=", job.id)
+          .executeTakeFirstOrThrow();
+        assert.equal(persisted.earlier_effects_unknown, true);
+      } finally {
+        await w.stop(0);
+      }
+    }
+  });
+
+  test("confirmed cancellation of a pending poll clears task-only uncertainty when its deadline precedes entry", async () => {
+    behaviors.set("remote", async () => ({
+      kind: "wait",
+      externalTaskId: "task-before-deadline",
+      checkAt: h.clock.now(),
+    }));
+    const { job } = await submit(a, "remote", null, "deadline-before-entry-cancel");
+    const w = worker();
+    await step(w);
+    await w.sweep();
+    const poll = await w.claim();
+    assert.ok(poll);
+    await jobs.cancelOwn(a, job.id);
+    poll.deadline_at = h.clock.now();
+    await w.execute(poll);
+    const ended = await jobs.get(a, job.id);
+    assert.equal(ended.state, "cancelled");
+    assert.deepEqual(cancels, ["task-before-deadline"]);
+    assert.equal(ended.remoteEffectsUnknown, false);
+  });
+
+  test("a wait returned on deadline hands its task to a concurrent cancellation", async () => {
+    const w = worker(1, 60_000);
+    behaviors.set("remote", async () => ({
+      kind: "wait",
+      externalTaskId: "initial-task",
+      checkAt: h.clock.now(),
+    }));
+    const { job } = await submit(a, "remote", null, "deadline-cancel-task");
+    await step(w);
+    await w.sweep();
+    const poll = await w.claim();
+    assert.ok(poll);
+    // Renewal has not observed cancellation when the local deadline aborts the poll.
+    await jobs.cancelOwn(a, job.id);
+    behaviors.set("remote", async ({ signal }) => {
+      await new Promise<void>((resolve) =>
+        signal.addEventListener("abort", () => resolve(), { once: true }),
+      );
+      return { kind: "wait", externalTaskId: "replacement-task" };
+    });
+    poll.deadline_at = new Date(h.clock.now().getTime() + 250);
+    await w.execute(poll);
+    const ended = await jobs.get(a, job.id);
+    assert.equal(ended.state, "cancelled");
+    assert.equal(ended.externalTaskId, "replacement-task");
+    assert.deepEqual(cancels, ["replacement-task"]);
+    assert.equal(ended.remoteEffectsUnknown, true);
+  });
+
+  test("expiry recovery cannot infer that a cancelled running poll has stopped", async () => {
+    behaviors.set("remote", async () => ({
+      kind: "wait",
+      externalTaskId: "possibly-live-task",
+      checkAt: h.clock.now(),
+    }));
+    const { job } = await submit(a, "remote", null, "expired-cancelled-poll");
+    const w = worker();
+    await step(w);
+    await w.sweep();
+    assert.equal((await w.claim())?.id, job.id);
+    assert.equal((await jobs.cancelOwn(a, job.id)).state, "running");
+    await db
+      .updateTable("jobs")
+      .set({ lease_expires_at: new Date(0) })
+      .where("id", "=", job.id)
+      .execute();
+    await worker().sweep();
+    const ended = await jobs.get(a, job.id);
+    assert.equal(ended.state, "cancelled");
+    assert.equal(ended.externalTaskId, "possibly-live-task");
+    assert.equal(ended.remoteEffectsUnknown, true);
+    assert.deepEqual(cancels, []);
+  });
+
   test("a cancel recorded before a shutdown interrupts the attempt ends the Job cancelled", async () => {
     for (const [name, key] of [
       ["echo", "shut-unsafe"],
@@ -688,7 +1302,7 @@ describe("jobs", () => {
     assert.equal(await jobs.result(a, job.id), "early");
   });
 
-  test("a callback body survives a worker crash after the claim, and a null body still resumes", async () => {
+  test("an expired resumed attempt is interrupted without replaying its callback", async () => {
     let seen: unknown[] = [];
     behaviors.set("safe", async (ctx) => {
       if (ctx.resume !== undefined) {
@@ -714,13 +1328,15 @@ describe("jobs", () => {
     // The worker claims the resumed attempt and dies before it commits anything.
     const crashed = worker();
     assert.ok(await crashed.claim());
-    h.clock.offsetMs += 31_000;
+    await db
+      .updateTable("jobs")
+      .set({ lease_expires_at: sql<Date>`clock_timestamp() - interval '1 second'` })
+      .where("state", "=", "running")
+      .execute();
     await w.sweep();
-    assert.equal((await jobs.get(a, job.id)).state, "queued");
-    seen = [];
-    await step(w);
-    assert.deepEqual(seen, [null]);
-    assert.deepEqual(await jobs.result(a, job.id), { got: null });
+    assert.equal((await jobs.get(a, job.id)).state, "interrupted");
+    assert.equal(await step(w), undefined);
+    assert.deepEqual(seen, []);
   });
 
   test("a stale claim cannot write over a newer claim of the same Job by the same worker", async () => {
@@ -733,16 +1349,17 @@ describe("jobs", () => {
     const w = worker();
     const first = await w.claim();
     assert.ok(first);
-    h.clock.offsetMs += 31_000;
+    await db
+      .updateTable("jobs")
+      .set({ lease_expires_at: sql<Date>`clock_timestamp() - interval '1 second'` })
+      .where("state", "=", "running")
+      .execute();
     await w.sweep();
-    const second = await w.claim();
-    assert.ok(second);
-    assert.notEqual(first.lease, second.lease);
-    // The first claim finishes late; its ending is fenced out.
+    assert.equal(await w.claim(), undefined);
+    // Dispatch itself is fenced before invoking a handler with expired authority.
     await w.execute(first);
-    assert.equal((await jobs.get(a, job.id)).state, "running");
-    await w.execute(second);
-    assert.equal(await jobs.result(a, job.id), 2);
+    assert.equal((await jobs.get(a, job.id)).state, "interrupted");
+    assert.equal(runs, 0);
   });
 
   test("a cancel that arrives while a running Job asks to wait ends it and stops the external task", async () => {
@@ -778,7 +1395,8 @@ describe("jobs", () => {
 
   test("waiting Jobs check back at their own time, and cancel asks the handler to stop the task", async () => {
     let checks = 0;
-    behaviors.set("remote", async () => {
+    behaviors.set("remote", async (context) => {
+      assert.equal(context.externalTaskId, checks === 0 ? undefined : "t1");
       checks++;
       return {
         kind: "wait",
@@ -791,8 +1409,9 @@ describe("jobs", () => {
     await step(w);
     assert.equal(await step(w), undefined);
     h.clock.offsetMs += 61_000;
-    await w.sweep();
-    assert.equal(await step(w), job.id);
+    const replacement = worker();
+    await replacement.sweep();
+    assert.equal(await step(replacement), job.id);
     assert.equal(checks, 2);
     const cancelled = await jobs.cancelOwn(a, job.id);
     assert.equal(cancelled.state, "cancelled");

@@ -55,8 +55,13 @@ type Input = {
   operationName?: string | null | undefined;
 };
 
-export async function buildWorkspaceSchema(pool: pg.Pool, namespace: string, readOnly: boolean) {
-  const pgService = workspacePgService(pool, namespace, readOnly);
+export async function buildWorkspaceSchema(
+  pool: pg.Pool,
+  namespace: string,
+  readOnly: boolean,
+  validRevision?: () => Promise<boolean>,
+) {
+  const pgService = workspacePgService(pool, namespace, readOnly, validRevision);
   const { schema, resolvedPreset } = await makeSchema({
     extends: [PostGraphileAmberPreset],
     disablePlugins: ["SwallowErrorsPlugin"],

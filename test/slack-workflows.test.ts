@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { SlackUploadError, uploadSlackFile } from "../examples/slack/workflows.ts";
+import { ServiceError } from "../src/sdk/index.ts";
 
 const json = (value: unknown) => Response.json(value);
 const prepared = (upload_url = "https://files.slack.com/upload/v1/opaque?signature=secret") =>
@@ -154,4 +155,32 @@ test("Slack upload stops on redirect instead of completing", async () => {
     },
   );
   assert.equal(count, 2);
+});
+
+test("Slack upload preserves typed sign-in recovery together with phase and confirmed file ID", async () => {
+  for (const failureAt of [1, 2, 3]) {
+    let calls = 0;
+    const failure = new ServiceError("sign-in-required", "Sign in again", 401, {
+      upstream: "not-sent",
+    });
+    await assert.rejects(
+      uploadSlackFile(
+        {
+          fetch: async () => {
+            if (++calls === failureAt) throw failure;
+            return calls === 1 ? prepared() : new Response("ok");
+          },
+        },
+        "slack-bot",
+        input,
+      ),
+      (error) => {
+        assert.ok(error instanceof SlackUploadError);
+        assert.equal(error.serviceError, failure);
+        assert.equal(error.phase, ["prepare", "transfer", "complete"][failureAt - 1]);
+        assert.equal(error.fileId, failureAt === 1 ? undefined : "F123");
+        return true;
+      },
+    );
+  }
 });

@@ -1,5 +1,6 @@
 import type { Readable } from "node:stream";
 import { z } from "zod";
+import { operationRequiresConnection } from "../connections/extensions.ts";
 import { selectApiHost } from "../connections/hosts.ts";
 import { type ConnectionService, checkoutError } from "../connections/service.ts";
 import type {
@@ -45,7 +46,12 @@ export type NativeRequest = {
   signal: AbortSignal;
 };
 
-export type NativeResponse = { status: number; headers: [string, string][]; body: Readable };
+export type NativeResponse = {
+  status: number;
+  headers: [string, string][];
+  body: Readable;
+  completeWithoutBody(): void;
+};
 
 function hopByHop(headers: [string, string][]): Set<string> {
   const named = new Set(HOP_BY_HOP);
@@ -216,7 +222,7 @@ export class NativeRouter {
         host,
         status: response.status,
       });
-      return response;
+      return { ...response, completeWithoutBody: () => record(response.status) };
     } catch (error) {
       if (
         error instanceof ServiceError &&
@@ -251,7 +257,11 @@ export class NativeRouter {
     request: ProviderRequest,
     signal: AbortSignal,
     observe?: { start(): void; finish(sent: boolean): void },
-  ): Promise<{ host: string; elapsed: number; response: NativeResponse }> {
+  ): Promise<{
+    host: string;
+    elapsed: number;
+    response: Omit<NativeResponse, "completeWithoutBody">;
+  }> {
     signal.throwIfAborted();
     const chosen = destination(lease.definition, request.path, request.host);
     const outgoing: OutgoingRequest = {
@@ -330,7 +340,7 @@ export class NativeRouter {
     const { operation } = resolved.installed;
     const args = operation.input.safeParse(input);
     if (!args.success) throw invalid(fieldErrors(args.error, "input"));
-    if (operation.requirements?.connection && admission.view.status !== "connected")
+    if (operationRequiresConnection(operation, definition) && admission.view.status !== "connected")
       throw checkoutError(admission.view.status);
 
     const controller = new AbortController();

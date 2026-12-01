@@ -122,3 +122,6 @@ Any future row-write workflow needs its own explicitly bound write contract and 
 Coverage includes projected GET/profile headers, quoted filter grammar, ordering, actual-range continuation, estimated/unknown totals, exact empty pages, HEAD without a body, large counts, pre-request schema/table/column rejection, unsafe query shapes, 416/429/malformed failures, no replay and all four credential header formats.
 Run `node --test test/postgrest.test.ts` and `npm run typecheck`.
 No live tenant, secret, database schema change, RLS policy or runtime authorization was tested.
+
+Numeric pagination returns `limitReached: true` and a null continuation when more pages may remain beyond the operation’s accepted page or offset range.
+Treat that response as locally truncated and narrow the report rather than declaring a complete traversal.

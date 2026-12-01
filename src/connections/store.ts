@@ -169,6 +169,31 @@ export async function readDefinitionSecret(
   );
 }
 
+export type ConnectionSlot = { kind: "shared" } | { kind: "owner"; identityId: string };
+
+/** Invalidates prior setup for one slot while the caller holds its definition write lock. */
+export async function invalidatePendingSetup(
+  tx: Tx,
+  definitionId: string,
+  slot: ConnectionSlot,
+): Promise<void> {
+  let query = tx
+    .updateTable("connect_transactions")
+    .set({
+      status: "failed",
+      failure: "connection-disconnected",
+      state_hash: null,
+      pkce_verifier: null,
+    })
+    .where("definition_id", "=", definitionId)
+    .where("status", "=", "pending");
+  query =
+    slot.kind === "shared"
+      ? query.where("shared", "=", true)
+      : query.where("shared", "=", false).where("identity_id", "=", slot.identityId);
+  await query.execute();
+}
+
 export type NewConnection = {
   definition: ConnectionDefinition;
   ownerIdentityId: string | null;

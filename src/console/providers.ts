@@ -61,6 +61,8 @@ export class Providers {
   readonly #notify: (message: string) => void;
   readonly #changed: (definitions: DefinitionView[]) => void;
   #definitions: DefinitionView[] = [];
+  #observedAt: string | null = null;
+  #loaded = false;
   #epoch = 0;
   #workflow = 0;
   #popupCleanup: (() => void) | undefined;
@@ -82,6 +84,8 @@ export class Providers {
   }
 
   clear(): void {
+    this.#observedAt = null;
+    this.#loaded = false;
     this.#epoch++;
     this.#workflow++;
     this.#definitions = [];
@@ -124,6 +128,7 @@ export class Providers {
   }
 
   async load(): Promise<void> {
+    this.#loaded = false;
     const epoch = ++this.#epoch;
     element("providerContent").innerHTML = stateBox(
       "Loading providers",
@@ -135,6 +140,8 @@ export class Providers {
         "/v1/admin/definitions",
       );
       if (epoch !== this.#epoch) return;
+      this.#observedAt = new Date().toISOString();
+      this.#loaded = true;
       this.#definitions = result.definitions;
       this.#changed(this.#definitions);
       this.#table();
@@ -148,6 +155,7 @@ export class Providers {
   }
 
   #table(): void {
+    if (!this.#loaded) return;
     const q = element<HTMLInputElement>("search").value.toLocaleLowerCase();
     const selected = (id: string) => element<HTMLSelectElement>(id).value;
     const rows = this.#definitions.filter(
@@ -168,7 +176,7 @@ export class Providers {
       return;
     }
     element("providerContent").innerHTML =
-      `<div class="scroll-x"><table><caption class="screen-reader">Provider definitions</caption><thead><tr><th>Name</th><th>Method</th><th>Ownership</th><th>API hosts</th><th>State</th><th>Generation</th><th>Connections</th></tr></thead><tbody>${rows.map((d) => `<tr><td><button class="flat" data-peek="${esc(d.id)}">${esc(d.displayName)}</button><small>${esc(d.id)}</small></td><td><code>${esc(d.authentication.method)}</code></td><td>${d.ownership === "shared" ? "Shared" : "Personal"}</td><td>${esc(d.apiHosts[0] ?? "No hosts")}${d.apiHosts.length > 1 ? `<small>+ ${d.apiHosts.length - 1} host${d.apiHosts.length > 2 ? "s" : ""}</small>` : ""}</td><td>${badge(STATE_LABELS[d.setup.state], d.setup.state)}</td><td class="num">${d.generation}</td><td class="num">${d.connectionCounts.connected}<small>${d.connectionCounts.needsAuthorization} need authorization</small></td></tr>`).join("")}</tbody></table></div><div class="table-foot"><span>${rows.length} providers</span><span>Observed ${esc(date(new Date().toISOString()))}</span></div>`;
+      `<div class="scroll-x"><table><caption class="screen-reader">Provider definitions</caption><thead><tr><th>Name</th><th>Method</th><th>Ownership</th><th>API hosts</th><th>State</th><th>Generation</th><th>Connections</th></tr></thead><tbody>${rows.map((d) => `<tr><td><button class="flat" data-peek="${esc(d.id)}">${esc(d.displayName)}</button><small>${esc(d.id)}</small></td><td><code>${esc(d.authentication.method)}</code></td><td>${d.ownership === "shared" ? "Shared" : "Personal"}</td><td>${esc(d.apiHosts[0] ?? "No hosts")}${d.apiHosts.length > 1 ? `<small>+ ${d.apiHosts.length - 1} host${d.apiHosts.length > 2 ? "s" : ""}</small>` : ""}</td><td>${badge(STATE_LABELS[d.setup.state], d.setup.state)}</td><td class="num">${d.generation}</td><td class="num">${d.connectionCounts.connected}<small>${d.connectionCounts.needsAuthorization} need authorization</small></td></tr>`).join("")}</tbody></table></div><div class="table-foot"><span>${rows.length} providers</span><span>Observed ${esc(date(this.#observedAt))}</span></div>`;
   }
 
   async #peek(id: string): Promise<void> {

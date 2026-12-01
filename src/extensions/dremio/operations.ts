@@ -161,6 +161,9 @@ function operation(kind: "submit" | "status" | "results") {
         if (
           !data.success ||
           data.data.rows.length > limit ||
+          (data.data.rows.length === 0
+            ? v.offset! < data.data.rowCount
+            : v.offset! + data.data.rows.length > data.data.rowCount) ||
           data.data.rowCount > report!.maxRows ||
           data.data.schema.length !== report!.columns.length ||
           data.data.schema.some((c, i) => c.name !== report!.columns[i])

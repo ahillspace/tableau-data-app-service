@@ -74,7 +74,7 @@ function op<I extends z.ZodType, O extends z.ZodType>(c: {
     contractMajor: 1,
     description:
       "Read one bounded OpenFEMA public reporting page with explicit filters/counts, compact non-personal fields and no URL following.",
-    requirements: { authentication: ["none"], connection: true, apiHosts: [host] },
+    requirements: { authentication: ["none"], connection: false, apiHosts: [host] },
     options: z.strictObject({}),
     input: c.input,
     output,

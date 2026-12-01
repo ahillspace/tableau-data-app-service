@@ -18,12 +18,14 @@ import type {
   JobRunContext,
   JobStepResult,
 } from "../src/connections/extensions.ts";
+import { decodeNativeMetadata } from "../src/contracts/native-carrier.ts";
 import { createEvents } from "../src/events/index.ts";
 import type { EventService } from "../src/events/service.ts";
 import { createApi } from "../src/http/app.ts";
 import { listSites } from "../src/identity/directory.ts";
 import { JobService } from "../src/jobs/service.ts";
 import { JobWorker } from "../src/jobs/worker.ts";
+import { Metrics } from "../src/operations/metrics.ts";
 import type { Db } from "../src/persistence/database.ts";
 import { ServiceError as PlatformError } from "../src/platform/errors.ts";
 import { Log } from "../src/platform/log.ts";
@@ -67,6 +69,7 @@ let waitVerifier: string | undefined;
 const remote: JobHandlerDefinition = {
   name: "remote",
   retrySafe: false,
+  appliesTo: () => true,
   async run(ctx: JobRunContext): Promise<JobStepResult> {
     if (ctx.resume !== undefined)
       return { kind: "succeeded", result: { input: ctx.input, resumed: ctx.resume } };
@@ -84,6 +87,7 @@ describe("http", () => {
   let h: IdentityHarness;
   let c: ConnectionsHarness;
   let jobs: JobService;
+  let metrics: Metrics;
   let events: EventService | undefined;
   let api: FastifyInstance | undefined;
   let origin: string;
@@ -366,6 +370,7 @@ describe("http", () => {
       log,
     });
     events = await createEvents({
+      publicOrigin: "https://service.test",
       redisUrl: process.env.TDAS_TEST_REDIS,
       connections: c.connections,
       clock: h.clock,
@@ -373,12 +378,18 @@ describe("http", () => {
       sessionValid: (p) => h.identity.sessionActive(p.sessionId),
     });
     await events?.start();
+    metrics = new Metrics({
+      db,
+      instanceId: "11111111-1111-4111-8111-111111111111",
+      clock: h.clock,
+      log,
+    });
     api = await createApi({
       db,
       publicOrigin: "https://service.test",
       identity: h.identity,
       connections: c.connections,
-      router: new NativeRouter({ connections: c.connections, outbound: h.outbound, log }),
+      router: new NativeRouter({ connections: c.connections, outbound: h.outbound, log, metrics }),
       jobs,
       events,
       log,
@@ -414,6 +425,54 @@ describe("http", () => {
       authorize.searchParams.get("redirect_uri"),
       "https://service.test/tableau/callback",
     );
+  });
+
+  test("sign-in cookies use the identity binding when the provider redirect has no state parameter", async () => {
+    const browser = new Browser(alice);
+    const original = h.identity.beginTableauSignIn.bind(h.identity);
+    let authorizationUrl: URL | undefined;
+    const providerRedirect = new URL(`${tableau.origin}/authorize?request_uri=opaque-request`);
+    h.identity.beginTableauSignIn = async (input) => {
+      const begun = await original(input);
+      authorizationUrl = begun.authorizationUrl;
+      return { ...begun, authorizationUrl: providerRedirect };
+    };
+    try {
+      const begun = await browser.request("/tableau/sign-in");
+      assert.equal(begun.status, 302);
+      assert.equal(begun.headers.get("location"), providerRedirect.href);
+      assert.equal(
+        [...browser.jar.keys()].filter((name) => name.includes("tableau-tx-")).length,
+        1,
+      );
+      assert.ok(authorizationUrl);
+      const response = await browser.request(
+        `/tableau/callback?${tableau.authorize(authorizationUrl, alice)}`,
+      );
+      assert.equal(response.status, 303, await response.text());
+      assert.equal(
+        [...browser.jar.keys()].filter((name) => name.includes("tableau-tx-")).length,
+        0,
+      );
+    } finally {
+      h.identity.beginTableauSignIn = original;
+    }
+  });
+
+  test("two sign-in windows in one browser keep independent transaction cookies", async () => {
+    const browser = new Browser(alice);
+    const first = await browser.request("/tableau/sign-in");
+    const second = await browser.request("/tableau/sign-in");
+    const firstUrl = new URL(first.headers.get("location") as string);
+    const secondUrl = new URL(second.headers.get("location") as string);
+    const cookies = [...browser.jar.keys()].filter((name) => name.includes("tableau-tx-"));
+    assert.equal(cookies.length, 2);
+    for (const url of [secondUrl, firstUrl]) {
+      const response = await browser.request(`/tableau/callback?${tableau.authorize(url, alice)}`);
+      assert.equal(response.status, 303, await response.text());
+    }
+    assert.equal([...browser.jar.keys()].filter((name) => name.includes("tableau-tx-")).length, 0);
+    assert.equal((await browser.visit("/tableau/signed-in")).status, 200);
   });
 
   test("V7 app sign-in over HTTP: popup needs an opener, redeem sets the partitioned restore cookie, restore needs no prompt", async () => {
@@ -466,6 +525,7 @@ describe("http", () => {
       json: { appId: "app-one" },
     });
     assert.equal(noCookie.status, 401);
+    assert.equal(noCookie.headers.get("tableau-service-error"), "1");
     assert.equal(await errorCode(noCookie), "sign-in-required");
     assert.equal((await call("/v1/session")).status, 401);
   });
@@ -577,6 +637,7 @@ describe("http", () => {
     const begin = new URLSearchParams({
       redirect_uri: "http://127.0.0.1:4555/cb",
       code_challenge: pkceChallenge(randomToken()),
+      state: "cancel-state",
     });
     const html = await (await browser.visit(`/operator-sign-in?${begin}`)).text();
     const field = (name: string) =>
@@ -586,7 +647,18 @@ describe("http", () => {
       consent: field("consent"),
       decision: "deny",
     });
-    assert.equal(denied.status, 403);
+    assert.equal(denied.status, 303);
+    const cancellation = new URL(denied.headers.get("location") as string);
+    assert.equal(cancellation.origin, "http://127.0.0.1:4555");
+    assert.equal(cancellation.searchParams.get("state"), "cancel-state");
+    assert.equal(cancellation.searchParams.get("error"), "access_denied");
+    assert.equal(cancellation.searchParams.has("code"), false);
+    const later = await browser.form("/operator-sign-in", {
+      transaction: field("transaction"),
+      consent: field("consent"),
+      decision: "approve",
+    });
+    assert.equal(later.status, 400);
 
     // An app user who is not an operator reaches the consent page but cannot approve.
     const notOperator = new Browser(alice);
@@ -594,7 +666,7 @@ describe("http", () => {
     assert.equal(refused.status, 403);
   });
 
-  test("V16 native passthrough over HTTP: any method, any content type, CORS and every header exposed", async () => {
+  test("V16 native passthrough over HTTP: any method, any content type, CORS and every header exposed", async (t) => {
     const op = await operatorBearer(new Browser(operatorUser));
     await defineWithSecret(
       op,
@@ -617,6 +689,10 @@ describe("http", () => {
       res.writeHead(207, {
         "content-type": "text/x-odd",
         "x-provider": "yes",
+        "cache-control": "public, max-age=3600",
+        "cdn-cache-control": "public, max-age=3600",
+        "fixture-cdn-cache-control": "public, max-age=3600",
+        "surrogate-control": "max-age=3600",
         "access-control-allow-origin": "https://provider.example",
       });
       res.end(
@@ -634,6 +710,10 @@ describe("http", () => {
       body: "payload",
     });
     assert.equal(answered.status, 207);
+    assert.equal(answered.headers.get("cache-control"), "private, no-store");
+    assert.equal(answered.headers.get("cdn-cache-control"), "no-store");
+    assert.equal(answered.headers.get("fixture-cdn-cache-control"), null);
+    assert.equal(answered.headers.get("surrogate-control"), null);
     assert.equal(
       await answered.text(),
       "PROPFIND /api/items/a%2Fb?x=%20y not a / valid type;; key-1 payload",
@@ -684,6 +764,103 @@ describe("http", () => {
     assert.equal(providerError.status, 500);
     assert.equal(providerError.headers.get("tableau-service-error"), null);
     assert.equal(await providerError.text(), "provider broke");
+    const recorded: (number | string)[] = [];
+    t.mock.method(metrics, "recordNative", (entry: { status: number | string }) =>
+      recorded.push(entry.status),
+    );
+    for (const [method, status] of [
+      ["HEAD", 200],
+      ["GET", 204],
+      ["GET", 304],
+      ["GET", 200],
+    ] as const) {
+      provider.apiHandler = (_req, res) => {
+        res.writeHead(status);
+        res.end(method === "GET" && status === 200 ? "control" : undefined);
+      };
+      const reply = await call("/v1/native/files/bodyless", { method, bearer });
+      await reply.text();
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.equal(recorded.at(-1), status);
+    }
+    assert.deepEqual(recorded, [200, 204, 304, 200]);
+    provider.apiHandler = (_req, res) => {
+      res.end("no provider cache directives");
+    };
+    const defaultPolicy = await call("/v1/native/files/default-cache-policy", { bearer });
+    assert.equal(defaultPolicy.status, 200);
+    assert.equal(await defaultPolicy.text(), "no provider cache directives");
+    assert.equal(defaultPolicy.headers.get("cdn-cache-control"), "no-store");
+    assert.ok(
+      defaultPolicy.headers
+        .get("access-control-expose-headers")
+        ?.split(/,\s*/)
+        .includes("cdn-cache-control"),
+    );
+    provider.apiHandler = (_req, res) => {
+      res.writeHead(302, { location: "/next", "x-native": "retained" });
+      res.end("redirect bytes");
+    };
+    const direct = await call("/v1/native/files/redirect", { bearer });
+    assert.equal(direct.status, 302);
+    const wrapped = await call("/v1/native/files/redirect", {
+      bearer,
+      headers: { "Tableau-Service-Native-Response": "1" },
+    });
+    assert.equal(wrapped.status, 200);
+    assert.equal(wrapped.headers.get("tableau-service-native-origin"), "provider");
+    const metadata = decodeNativeMetadata(
+      wrapped.headers.get("tableau-service-native-metadata")!,
+      false,
+    );
+    assert.equal(metadata.status, 302);
+    assert.ok(
+      metadata.headers.some(
+        ([key, value]) => key.toLowerCase() === "location" && value === "/next",
+      ),
+    );
+    assert.equal(await wrapped.text(), "redirect bytes");
+    provider.apiHandler = (req, res, body) => {
+      res.writeHead(200);
+      res.end(`${req.method}:${body}`);
+    };
+    const getBody = await fetch(`${origin}/v1/native/files/search`, {
+      method: "POST",
+      headers: {
+        "Tableau-Service-Authorization": `Bearer ${bearer}`,
+        "Tableau-Service-Native-Response": "1",
+        "Tableau-Service-Native-Method": "GET",
+      },
+      body: "search bytes",
+    });
+    assert.equal(await getBody.text(), "GET:search bytes");
+    provider.apiHandler = (_req, res) => {
+      res.writeHead(200, { "content-length": "123", "content-encoding": "gzip" });
+      res.end();
+    };
+    const headBody = await fetch(`${origin}/v1/native/files/head`, {
+      method: "POST",
+      headers: {
+        "Tableau-Service-Authorization": `Bearer ${bearer}`,
+        "Tableau-Service-Native-Response": "1",
+        "Tableau-Service-Native-Method": "HEAD",
+      },
+      body: "head bytes",
+    });
+    assert.equal(headBody.status, 200);
+    assert.equal(headBody.headers.get("content-encoding"), null);
+    assert.ok([null, "0"].includes(headBody.headers.get("content-length")));
+    assert.equal(await headBody.text(), "");
+    const headMetadata = decodeNativeMetadata(
+      headBody.headers.get("tableau-service-native-metadata")!,
+      true,
+    );
+    assert.ok(
+      headMetadata.headers.some(
+        ([key, value]) => key.toLowerCase() === "content-length" && value === "123",
+      ),
+    );
+
     assertNoSecretsLogged(["key-1", bearer, op]);
   });
 
@@ -1094,6 +1271,15 @@ describe("http", () => {
     const added = await cli("sites", "add", "cloud-test", "beta");
     assert.equal(added.code, 0, err.join("\n"));
     const beta = (added.json().site as { id: string }).id;
+    const temporarySite = await cli("sites", "add", "cloud-test", "temporary-cli-site");
+    assert.equal(temporarySite.code, 0, err.join("\n"));
+    const removedSite = await cli(
+      "sites",
+      "remove",
+      (temporarySite.json().site as { id: string }).id,
+    );
+    assert.equal(removedSite.code, 0, err.join("\n"));
+    assert.deepEqual(removedSite.json(), { removed: true });
     const file = join(mkdtempSync(join(tmpdir(), "tdas-cli-")), "work.json");
     writeFileSync(
       file,

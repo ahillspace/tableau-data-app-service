@@ -57,7 +57,7 @@ const errors = [
   "provider-response-too-large",
   "arcgis-query-unsupported",
 ];
-const requirements = { authentication: ["none"] as const, connection: true };
+const requirements = { authentication: ["none"] as const, connection: false };
 function invalid(): never {
   throw new ServiceError(
     502,

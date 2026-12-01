@@ -1,8 +1,10 @@
 import { z } from "zod";
 import { ServiceError } from "../../platform/errors.ts";
 import { readProviderJson } from "../http-json.ts";
+import { numericContinuation } from "../numeric-continuation.ts";
 import { API_MAJOR, defineOperation, type ProviderPackage } from "../provider.ts";
 
+const pageRange = z.number().int().min(0).max(10000);
 const id = z.string().regex(/^[a-z0-9]{26}$/);
 const server = z
   .string()
@@ -63,7 +65,7 @@ function operation(kind: "channel.get" | "posts.list" | "report.send") {
   const input =
     kind === "posts.list"
       ? z.strictObject({
-          page: z.number().int().min(0).max(10000).default(0),
+          page: pageRange.default(0),
           per_page: z.number().int().min(1).max(100).default(50),
         })
       : kind === "report.send"
@@ -95,6 +97,7 @@ function operation(kind: "channel.get" | "posts.list" | "report.send") {
       posts: z.array(post).max(100).optional(),
       post: post.optional(),
       nextPage: z.number().int().nullable().optional(),
+      limitReached: z.boolean().optional(),
     }),
     async run({ input, options, upstream }) {
       const v = input as { page?: number; per_page?: number; text?: string };
@@ -149,10 +152,15 @@ function operation(kind: "channel.get" | "posts.list" | "report.send") {
         r.data.order.some((key) => !r.data.posts[key])
       )
         invalid();
+      const continuation = numericContinuation(
+        r.data.order.length === v.per_page ? v.page! + 1 : null,
+        pageRange,
+      );
       return {
         httpStatus: response.status,
         posts: r.data.order.map((key) => r.data.posts[key]!),
-        nextPage: r.data.order.length === v.per_page ? v.page! + 1 : null,
+        nextPage: continuation.cursor,
+        limitReached: continuation.limitReached,
       };
     },
   });

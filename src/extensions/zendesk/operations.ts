@@ -146,7 +146,10 @@ const searchInput = z
     sort_by: z.enum(["created_at", "updated_at", "priority", "status", "ticket_type"]).optional(),
     sort_order: z.enum(["asc", "desc"]).optional(),
   })
-  .refine((input) => input.page * input.per_page <= 1000, "Search cannot page beyond 1000 results");
+  .refine(
+    (input) => (input.page - 1) * input.per_page < 1000,
+    "Search cannot page beyond 1000 results",
+  );
 const exportInput = z.union([
   z.strictObject({
     start_time: z.int().nonnegative(),
@@ -275,7 +278,11 @@ export const zendeskProvider: ProviderPackage = {
         limit_reached: z.boolean(),
       }),
       example: { query: "type:ticket status:open", page: 1, per_page: 100 },
-      path: (input) => `/api/v2/search.json${query(input)}`,
+      // A crossing logical page reads the final native 100-row window and projects its suffix.
+      path: (input) =>
+        `/api/v2/search.json${query(
+          input.page * input.per_page > 1000 ? { ...input, page: 10, per_page: 100 } : input,
+        )}`,
       project: (value, input) => {
         const parsed = z
           .object({
@@ -287,9 +294,12 @@ export const zendeskProvider: ProviderPackage = {
         if (!parsed.success) throw invalid();
         const next = input.page + 1;
         return {
-          results: parsed.data.results,
+          results:
+            input.page * input.per_page > 1000
+              ? parsed.data.results.slice((input.page - 1) * input.per_page - 900)
+              : parsed.data.results,
           count: parsed.data.count,
-          nextPage: parsed.data.next_page && next * input.per_page <= 1000 ? next : null,
+          nextPage: parsed.data.next_page && (next - 1) * input.per_page < 1000 ? next : null,
           limit_reached: parsed.data.count > 1000,
         };
       },

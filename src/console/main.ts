@@ -105,6 +105,15 @@ element("signout").onclick = async () => {
   }
 };
 
+function scheduleExpiry(expiresAt: number): void {
+  const remaining = expiresAt - Date.now();
+  if (remaining <= 0) {
+    signedOut("required", "Your operator session has expired.");
+    return;
+  }
+  sessionTimer = setTimeout(() => scheduleExpiry(expiresAt), Math.min(remaining, 2_147_483_647));
+}
+
 async function start(): Promise<void> {
   if (new URLSearchParams(location.search).get("auth") === "denied") {
     signedOut("denied");
@@ -128,10 +137,7 @@ async function start(): Promise<void> {
     status.mount();
     providers.mount();
     tab("providers");
-    sessionTimer = setTimeout(
-      () => signedOut("required", "Your operator session has expired."),
-      Math.max(0, Date.parse(current.expiresAt) - Date.now()),
-    );
+    scheduleExpiry(Date.parse(current.expiresAt));
     await providers.load();
   } catch (error) {
     if (error instanceof ApiError && (error.status === 401 || error.code === "operator-required"))

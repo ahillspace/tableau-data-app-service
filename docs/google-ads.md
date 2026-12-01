@@ -16,6 +16,7 @@ No domain-wide delegation or user impersonation is configured.
 See [REST authentication](https://developers.google.com/google-ads/api/rest/auth) and [service-account setup](https://developers.google.com/google-ads/api/docs/oauth/service-accounts).
 The adwords scope is broader than reporting, so use read-only Google Ads account permissions where suitable and restrict native operation exposure separately.
 
+Reporting bindings require `customerId` before they can be enabled or reported ready.
 Bind `customerId` and optional `loginCustomerId` as ten-digit strings without hyphens in operation settings.
 The latter selects a manager through which the authenticated identity accesses the target; it does not grant access.
 Inputs cannot override either ID.

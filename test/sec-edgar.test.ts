@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { Readable } from "node:stream";
 import test from "node:test";
 import { Extensions } from "../src/connections/extensions.ts";
+import type { ConnectionDefinition } from "../src/connections/types.ts";
 import { definitionTemplateSchema } from "../src/connections/validation.ts";
 import type { ProviderRequest } from "../src/extensions/provider.ts";
 import { secedgarProvider as provider } from "../src/extensions/sec-edgar/operations.ts";
@@ -37,11 +38,27 @@ const recent = {
   primaryDocument: ["report.htm"],
 };
 test("SEC public definition, discovery, declared contact and aligned filing columns", async () => {
-  new Extensions({ providerPackages: [provider] });
+  const registry = new Extensions({ providerPackages: [provider] });
   const t = JSON.parse(
     readFileSync(new URL("../src/catalog/templates/sec-edgar.json", import.meta.url), "utf8"),
   );
   assert.ok(definitionTemplateSchema.safeParse(t.definition).success);
+  const definition = {
+    ...definitionTemplateSchema.parse(t.definition),
+    id: "sec-public",
+    version: 1,
+    generation: 1,
+  } as ConnectionDefinition;
+  for (const operation of provider.operations) {
+    const binding = { contractMajor: 1, enabled: true, options };
+    assert.ok(registry.resolve(operation.name, binding, definition).ready);
+    assert.deepEqual(
+      registry.validateBindings({ ...definition, operations: { [operation.name]: binding } })
+        .errors,
+      [],
+    );
+    assert.equal(operation.requirements?.connection, false);
+  }
   const { output, request } = await call(0, {
     cik: "0000320193",
     name: "Fixture",

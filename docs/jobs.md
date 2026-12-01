@@ -7,7 +7,10 @@ Shared types are in [contracts](contracts.md).
 ## Handlers
 
 A Job handler is code registered under a name unique across the installation.
-A handler declares how its input is validated, whether an attempt may be replayed (`retrySafe`), any retries for settled failures, and any limits lower than the installation's.
+A handler declares its accepted definitions with the required `appliesTo(definition)` predicate, how its input is validated, whether an attempt may be replayed (`retrySafe`), any retries for settled failures, and any limits lower than the installation's.
+The predicate is checked both at new admission and immediately before each execution or resumed poll against the current definition.
+A definition that no longer matches ends the Job with `invalid-request` without invoking the handler.
+Existing custom handlers must add `appliesTo`; a provider-independent handler can explicitly return `true`.
 The catalog supplies no executable handlers; an installation has none until an explicit code extension registers one.
 A Data App submits a Job by handler name and the definition it runs against, which must satisfy the handler registration's explicit applicability contract; it cannot submit code.
 
@@ -30,7 +33,7 @@ The Jobs table is the only queue.
 Workers claim due Jobs with `FOR UPDATE SKIP LOCKED`, set a 30-second lease, and renew it every 10 seconds while running.
 Each worker runs up to `WORKER_CONCURRENCY` Jobs at once, four by default.
 
-A handler receives its input, the callback body when it resumes (`resume`), the attempt number, a checkout function for its definition bound to the owner's identity, a protocol fetch, a progress reporter, a callback issuer and an abort signal.
+A handler receives its input, the callback body when it resumes (`resume`), the attempt number, the durable external task ID from an earlier wait (`externalTaskId`), a checkout function for its definition bound to the owner's identity, a protocol fetch, a progress reporter, a callback issuer and an abort signal.
 The Job's owner identity is fixed at admission; the Job runs with that identity's current connection, and fails with `not-connected` if it has been disconnected.
 
 The runtime cap, 24 hours by default, runs from first start and includes waits and retries; nothing resets it.
@@ -61,7 +64,8 @@ It is uncertain when the handler throws, when its worker stops or loses its leas
 
 - A settled failure is retried only when the handler declares retries, with the backoff and retry count it declares.
 - An uncertain attempt is replayed only when the handler declares replay safe (`retrySafe`); otherwise the Job ends `failed` or `interrupted`.
-  A thrown failure is replayed when the handler declares both retries and replay safe; an interrupted attempt is replayed when it declares replay safe.
+  A thrown failure is replayed when the handler declares both retries and replay safe; an attempt whose handler settled after a local shutdown abort can be replayed when it declares replay safe.
+  An expired lease always ends `interrupted` without automatic replay because expiry does not prove the previous process stopped.
 - Once any attempt was uncertain, the Job's `remoteEffectsUnknown` stays true for every ending except `succeeded`, so a later settled attempt never hides an earlier one.
   A remote cancel that the handler confirms clears only the uncertainty of the external task it stopped.
 
@@ -77,10 +81,19 @@ Cancelling a running Job aborts its signal; the Job ends as `cancelled` when the
 A cancel recorded before the attempt's commit wins over whatever the attempt returned: a success is discarded and reports unknown remote effects, and a failure is neither retried nor replayed and keeps its uncertainty.
 An attempt stopped by its worker shutting down, or recovered after its lease expired, ends `cancelled` with unknown remote effects when a cancel was recorded before that transition locks its row, rather than being interrupted or replayed.
 A handler may implement remote cancel for its external task, which is given 10 seconds.
+Its result must be `{ kind: "confirmed-stopped" }` only when the provider conclusively confirms that task is terminal and stopped.
+Returning `{ kind: "requested" }` or no value acknowledges dispatch only and leaves remote effects unknown.
+Conclusive task cancellation never clears independent uncertainty from prior work, an uncertain attempt or a successful result discarded by cancellation.
+A running handler must settle within ten seconds of its abort signal.
+If it does not, the worker process exits unsuccessfully without releasing any occupied slot or publishing a replacement attempt.
+This stops every sibling attempt in that process; lease recovery marks each unfinished attempt interrupted without automatic replay.
+A failed lease renewal terminates the worker unsuccessfully; it does not keep dispatching with unconfirmed authority.
+An independent host watchdog must also terminate a worker whose event loop cannot answer health probes, as described in [running](running.md#worker-supervision).
 
 ## Results and retention
 
-A result larger than the result cap, 100 MiB by default, fails the Job with `result-too-large`, and a result that is not JSON fails it with `result-invalid`.
+A result larger than the result cap, 100 MiB by default, fails the Job with `result-too-large`, and a result that is not JSON representable in PostgreSQL JSONB fails it with `result-invalid`.
+JSON strings and object keys must not contain NUL characters or unpaired UTF-16 surrogates.
 Either is still a success at the commit: a recorded cancel or a passed deadline takes precedence over the rejection, as for any other success.
 Results are kept for seven days and finished-Job records for thirty days after the Job finishes, both configurable.
 A finished-Job record outlives its result so a repeated submission key still returns the original Job, and a late reader is told `result-expired`.
@@ -92,12 +105,15 @@ The owner reads and lists their own Jobs from any Data App.
 Reading a result needs a valid app session for the owner, not a usable connection, so results stay readable after disconnect.
 Reading a result of an unfinished Job returns `job-not-finished`, and of a Job that finished without one returns `job-has-no-result`.
 Operators can list and cancel any Job.
+Owner and operator lists sort newest first by creation time and Job ID, with up to 1,000 records per page.
+Pass the last returned Job's ID as `before` to read the next page, keeping other filters unchanged.
+The cursor Job must still be retained and visible to the caller; an invalid or expired cursor is rejected as `invalid-request`.
 
 ## Failure and recovery
 
 | Failure | Behavior |
 | --- | --- |
-| Worker crash | Leases expire; running Jobs become `cancelled` when a cancel was recorded, otherwise `interrupted` or retried as their handler declares. |
+| Worker crash | Leases expire; running Jobs become `cancelled` when a cancel was recorded, otherwise `interrupted`, without automatic replay. |
 | Database unavailable at admission | Admission fails; no Job is reported as accepted. |
 | Callback for an unknown or finished Job | `job-callback-invalid` with status 404, logged. |
 | Callback with the wrong verifier | `job-callback-invalid` with status 401, logged. |

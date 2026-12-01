@@ -87,7 +87,7 @@ function page<T>(rows: T[], offset: number, limit: number) {
     nextOffset: offset + limit < rows.length ? offset + limit : null,
   };
 }
-const requirements = { authentication: ["none"] as const, connection: true, apiHosts: [host] };
+const requirements = { authentication: ["none"] as const, connection: false, apiHosts: [host] };
 export const secedgarProvider: ProviderPackage = {
   id: "sec-edgar",
   version: "1.0.0",

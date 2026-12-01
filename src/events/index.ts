@@ -10,6 +10,7 @@ import { EventService } from "./service.ts";
  */
 export async function createEvents(options: {
   redisUrl: string | undefined;
+  publicOrigin: string;
   connections: ConnectionService;
   clock: Clock;
   log: Log;
@@ -19,7 +20,7 @@ export async function createEvents(options: {
   const { RedisEventBus } = await import("./redis.ts");
   const log = options.log.child({ component: "events" });
   return new EventService({
-    bus: new RedisEventBus({ url: options.redisUrl, log }),
+    bus: new RedisEventBus({ url: options.redisUrl, publicOrigin: options.publicOrigin, log }),
     connections: options.connections,
     clock: options.clock,
     log,

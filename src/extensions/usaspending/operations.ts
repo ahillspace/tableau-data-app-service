@@ -58,7 +58,7 @@ const errors = [
   "provider-invalid-response",
   "provider-response-too-large",
 ];
-const requirements = { authentication: ["none"] as const, connection: true, apiHosts: [host] };
+const requirements = { authentication: ["none"] as const, connection: false, apiHosts: [host] };
 const options = z.strictObject({});
 const fields = [
   "Award ID",

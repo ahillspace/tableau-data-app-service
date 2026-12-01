@@ -50,3 +50,6 @@ Sources: [current authentication](https://experienceleague.adobe.com/en/docs/mar
 The [official Identity OpenAPI](https://github.com/AdobeDocs/marketo-apis/blob/main/static/swagger-identity.json) records the machine-grant limitation.
 Synthetic preset, wire, privacy and failure coverage is in `test/marketo.test.ts`.
 No live instance, client credential exchange or private data was accessed.
+
+Numeric pagination returns `limitReached: true` and a null continuation when more pages may remain beyond the operation’s accepted page or offset range.
+Treat that response as locally truncated and narrow the report rather than declaring a complete traversal.

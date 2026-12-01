@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { deflateSync } from "node:zlib";
 import { Extensions } from "../src/connections/extensions.ts";
 import type { ProviderRequest } from "../src/extensions/provider.ts";
-import { slackCoverage, slackProvider } from "../src/extensions/slack/operations.ts";
+import { slackMethodCoverage, slackProvider } from "../src/extensions/slack/operations.ts";
 
 const op = (name: string) => slackProvider.operations.find((o) => o.name === name)!;
 const remoteOptions = {
@@ -84,10 +84,9 @@ test("four Slack methods have custom coverage and installed typed contracts", ()
     "files.remote.add",
     "files.remote.update",
   ]) {
-    const coverage = slackCoverage.find((m) => m.name === method)!;
-    assert.equal(coverage.supported, true);
-    assert.ok(coverage.reason !== "single-request-json-response");
-    const operation = op(coverage.operation!);
+    const { operation: name } = slackMethodCoverage({ name: method, deprecated: false });
+    assert.ok(name);
+    const operation = op(name);
     operation.input.parse(operation.example);
     assert.deepEqual(operation.requirements?.apiHosts, ["https://slack.com/api"]);
   }

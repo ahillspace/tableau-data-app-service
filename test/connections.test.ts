@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, test } from "node:test";
-import { sql } from "kysely";
+import { type KyselyPlugin, sql } from "kysely";
 import type { CredentialLease, OutgoingRequest } from "../src/connections/types.ts";
 import {
   addOperator,
@@ -160,6 +160,567 @@ describe("connections", () => {
     // The trusted site binds to its Tableau site ID at the first sign-in.
     await tableauSignIn(h, tableau, operatorUser);
     siteId = ((await listSites(db))[0] as { id: string }).id;
+  });
+
+  test("queued editor mutations return their own committed versions and projections", async () => {
+    const initial = await c.definitions.create("test", oauthDefinition());
+    let first!: Promise<Awaited<ReturnType<typeof c.definitions.patch>>>;
+    let second!: Promise<Awaited<ReturnType<typeof c.definitions.patch>>>;
+    const waiters = async (count: number) => {
+      for (let i = 0; ; i++) {
+        const result = await sql<{
+          n: string;
+        }>`select count(*) as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`.execute(
+          db,
+        );
+        if (Number(result.rows[0]?.n) >= count) return;
+        assert.ok(i < 100, "queued editors reached transaction lock");
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+    };
+    await db.transaction().execute(async (holder) => {
+      await sql`select pg_advisory_xact_lock(7342002)`.execute(holder);
+      first = c.definitions.patch("first", "crm", {
+        expectedVersion: initial.version,
+        displayName: "First editor",
+      });
+      await waiters(1);
+      second = c.definitions.patch("second", "crm", {
+        expectedVersion: initial.version + 1,
+        displayName: "Second editor",
+      });
+      await waiters(2);
+    });
+    const [one, two] = await Promise.all([first, second]);
+    assert.equal(one.version, initial.version + 1);
+    assert.equal(one.displayName, "First editor");
+    assert.equal(two.version, initial.version + 2);
+    assert.equal(two.displayName, "Second editor");
+    assert.equal((await c.definitions.viewForOperators("crm")).version, two.version);
+  });
+
+  test("short-lived OAuth tokens are reused until their proportional refresh lead time", async () => {
+    provider.expiresIn = 30;
+    await c.definitions.create("test", oauthDefinition());
+    const a = await person(alice);
+    await setClientSecret(a, "crm");
+    await connect(a, "crm");
+    provider.tokenRequests = [];
+    await c.connections.checkout(a.principal, "crm");
+    await c.connections.checkout(a.principal, "crm");
+    assert.equal(provider.tokenRequests.length, 0);
+    h.clock.offsetMs += 28_000;
+    await c.connections.checkout(a.principal, "crm");
+    assert.equal(provider.tokenRequests.length, 1);
+    assert.equal(provider.tokenRequests[0]?.grantType, "refresh_token");
+    await c.connections.checkout(a.principal, "crm");
+    assert.equal(provider.tokenRequests.length, 1);
+  });
+
+  test("OAuth scope snapshots follow the finalized URL and configured scope parameter", async () => {
+    const cases = [
+      {
+        id: "literal-scopes",
+        name: "scope",
+        separator: " " as const,
+        endpoint: "",
+        parameters: { scope: "literal-read literal-write" },
+        expected: ["literal-read", "literal-write"],
+      },
+      {
+        id: "url-scopes",
+        name: "scope",
+        separator: " " as const,
+        endpoint: "?scope=url-read%20url-write",
+        parameters: {},
+        expected: ["url-read", "url-write"],
+      },
+      {
+        id: "custom-scopes",
+        name: "permissions",
+        separator: "," as const,
+        endpoint: "?permissions=custom-read%2Ccustom-write",
+        parameters: {},
+        expected: ["custom-read", "custom-write"],
+      },
+    ];
+    const a = await person(alice);
+    for (const fixture of cases) {
+      const authentication = oauthAuthentication(provider);
+      delete authentication.response.mapping.scope;
+      authentication.authorizationEndpoint += fixture.endpoint;
+      authentication.scopeParameter = { name: fixture.name, separator: fixture.separator };
+      authentication.authorizeParameters = fixture.parameters;
+      await c.definitions.create(
+        "test",
+        oauthDefinition({ id: fixture.id, authentication, scopes: [] }),
+      );
+      await setClientSecret(a, fixture.id);
+      const started = await c.connections.startConnect(a.principal, fixture.id, "personal");
+      const authorization = await c.connections.beginConnect(started.transactionId, a.session);
+      assert.deepEqual(
+        authorization.searchParams.get(fixture.name)?.split(fixture.separator),
+        fixture.expected,
+      );
+      const transaction = await db
+        .selectFrom("connect_transactions")
+        .select("requested_scopes")
+        .where("id", "=", started.transactionId)
+        .executeTakeFirstOrThrow();
+      assert.deepEqual(transaction.requested_scopes, fixture.expected);
+      await c.connections.completeConnect({
+        query: provider.authorize(authorization),
+        session: a.session,
+      });
+      const connection = await db
+        .selectFrom("connections")
+        .select("scopes")
+        .where("definition_id", "=", fixture.id)
+        .executeTakeFirstOrThrow();
+      assert.deepEqual(connection.scopes, fixture.expected);
+    }
+  });
+
+  test("OAuth grant scope metadata falls back to the original authorization request", async () => {
+    const authentication = oauthAuthentication(provider);
+    delete authentication.response.mapping.scope;
+    await c.definitions.create("test", oauthDefinition({ authentication }));
+    const a = await person(alice);
+    await setClientSecret(a, "crm");
+    const started = await c.connections.startConnect(a.principal, "crm", "personal");
+    const authorization = await c.connections.beginConnect(started.transactionId, a.session);
+    assert.equal(authorization.searchParams.get("scope"), "read");
+    await c.definitions.patch("test", "crm", {
+      expectedVersion: (await c.definitions.viewForOperators("crm")).version,
+      scopes: ["write"],
+    });
+    await c.connections.completeConnect({
+      query: provider.authorize(authorization),
+      session: a.session,
+    });
+    const row = await db
+      .selectFrom("connections")
+      .select("scopes")
+      .where("definition_id", "=", "crm")
+      .executeTakeFirstOrThrow();
+    assert.deepEqual(row.scopes, ["read"]);
+  });
+
+  test("queued definition creation validates audience once after authoritative site removal", async () => {
+    const extra = await addSite(db, "test", { deploymentId: DEPLOYMENT, contentUrl: "temporary" });
+    let audienceReads = 0;
+    const observer: KyselyPlugin = {
+      transformQuery(args) {
+        if (
+          args.node.kind === "SelectQueryNode" &&
+          JSON.stringify(args.node.from).includes('"name":"trusted_sites"')
+        )
+          audienceReads++;
+        return args.node;
+      },
+      async transformResult(args) {
+        return args.result;
+      },
+    };
+    const observed = connectionsHarness(db.withPlugin(observer), {
+      keys,
+      outbound: h.outbound,
+      clock: h.clock,
+    });
+    const waiters = async (count: number) => {
+      for (let i = 0; ; i++) {
+        const waiting = await sql<{
+          n: string;
+        }>`select count(*) as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`.execute(
+          db,
+        );
+        if (Number(waiting.rows[0]?.n) >= count) return;
+        assert.ok(i < 100, "operator writes reached shared audience lock");
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+    };
+    let removing!: Promise<void>;
+    let creating!: Promise<string>;
+    await db.transaction().execute(async (holder) => {
+      await sql`select pg_advisory_xact_lock(7342002)`.execute(holder);
+      removing = removeSite(db, "test", extra.id);
+      await waiters(1);
+      creating = code(
+        observed.definitions.create(
+          "test",
+          oauthDefinition({ id: "concurrent-audience", audience: [extra.id] }),
+        ),
+      );
+      await waiters(2);
+      assert.equal(audienceReads, 0);
+    });
+    await removing;
+    assert.equal(await creating, "invalid-request");
+    assert.equal(audienceReads, 1);
+    assert.equal(
+      (
+        await db
+          .selectFrom("definitions")
+          .select("id")
+          .where("id", "=", "concurrent-audience")
+          .execute()
+      ).length,
+      0,
+    );
+  });
+
+  test("repeating an operator disconnect of historical authority preserves a fresh owner setup", async () => {
+    await c.definitions.create("test", oauthDefinition());
+    const a = await person(alice);
+    const op = await person(operatorUser, true);
+    await setClientSecret(op, "crm");
+    await connect(a, "crm");
+    const historical = (await c.connections.listConnections({ definitionId: "crm" }))[0]!;
+    await c.connections.disconnectOwn(a.principal, "crm");
+    const fresh = await c.connections.startConnect(a.principal, "crm", "personal");
+    assert.equal(await c.connections.disconnectAny(op.principal, historical.id), false);
+    assert.equal(
+      (
+        await db
+          .selectFrom("connect_transactions")
+          .select("status")
+          .where("id", "=", fresh.transactionId)
+          .executeTakeFirstOrThrow()
+      ).status,
+      "pending",
+    );
+    assert.equal(await c.connections.disconnectOwn(a.principal, "crm"), false);
+    assert.equal(
+      (
+        await db
+          .selectFrom("connect_transactions")
+          .select("status")
+          .where("id", "=", fresh.transactionId)
+          .executeTakeFirstOrThrow()
+      ).status,
+      "failed",
+    );
+  });
+
+  test("shared credential clear retires pending shared setup under the definition write", async () => {
+    await c.definitions.create("test", oauthDefinition({ ownership: "shared" }));
+    const op = await person(operatorUser, true);
+    await setClientSecret(op, "crm");
+    await connect(op, "crm", "shared");
+    const pending = await c.connections.startConnect(op.principal, "crm", "shared");
+    assert.equal(pending.kind, "redirect");
+    if (pending.kind !== "redirect") assert.fail("OAuth setup expected");
+    await c.definitions.setSecrets("test", "crm", {
+      expectedVersion: (await c.definitions.viewForOperators("crm")).version,
+      credential: null,
+    });
+    const row = await db
+      .selectFrom("connect_transactions")
+      .select(["status", "state_hash", "pkce_verifier"])
+      .where("id", "=", pending.transactionId)
+      .executeTakeFirstOrThrow();
+    assert.deepEqual(row, { status: "failed", state_hash: null, pkce_verifier: null });
+  });
+
+  test("queued personal setup and publication use the audience committed by a concurrent definition edit", async () => {
+    const a = await person(alice);
+    for (const operation of ["start", "manual", "oauth"] as const) {
+      const id = `audience-race-${operation}`;
+      await c.definitions.create(
+        "test",
+        oauthDefinition({
+          id,
+          ...(operation === "manual" ? { authentication: { method: "static" } } : {}),
+        }),
+      );
+      let query: URLSearchParams | undefined;
+      if (operation === "oauth") {
+        await setClientSecret(a, id);
+        const started = await c.connections.startConnect(a.principal, id, "personal");
+        query = provider.authorize(
+          await c.connections.beginConnect(started.transactionId, a.session),
+        );
+      }
+      let outcome!: Promise<string>;
+      await db.transaction().execute(async (holder) => {
+        await holder
+          .selectFrom("definitions")
+          .select("id")
+          .where("id", "=", id)
+          .forUpdate()
+          .execute();
+        outcome = code(
+          operation === "start"
+            ? c.connections.startConnect(a.principal, id, "personal")
+            : operation === "manual"
+              ? c.connections.setPersonalCredential(a.principal, id, {
+                  kind: "token",
+                  value: "inert-key",
+                })
+              : c.connections.completeConnect({ query: query!, session: a.session }),
+        );
+        await until(
+          async () =>
+            Number(
+              (
+                await sql<{
+                  n: string;
+                }>`select count(*) as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`.execute(
+                  db,
+                )
+              ).rows[0]?.n,
+            ) > 0,
+          "setup/publication to wait for the definition edit",
+        );
+        await holder
+          .updateTable("definitions")
+          .set({ audience: "[]" })
+          .where("id", "=", id)
+          .execute();
+      });
+      assert.equal(await outcome, "not-in-audience");
+      assert.equal(
+        (await db.selectFrom("connections").select("id").where("definition_id", "=", id).execute())
+          .length,
+        0,
+      );
+      assert.equal(
+        (
+          await db
+            .selectFrom("connect_transactions")
+            .select("id")
+            .where("definition_id", "=", id)
+            .where("status", "=", "pending")
+            .execute()
+        ).length,
+        0,
+      );
+    }
+  });
+
+  test("isolated personal publication rechecks locked definition snapshots before any credential writer", async () => {
+    for (const oauth of [false, true]) {
+      const id = oauth ? "oauth-publication" : "static-publication";
+      await c.definitions.create(
+        "test",
+        oauthDefinition({ id, ...(oauth ? {} : { authentication: { method: "static" } }) }),
+      );
+      const a = await person(alice);
+      if (oauth) await setClientSecret(a, id);
+      let locked = 0;
+      let writerCalls = 0;
+      const replaced = new Set<object>();
+      const plugin: KyselyPlugin = {
+        transformQuery(args) {
+          if (
+            args.node.kind === "SelectQueryNode" &&
+            JSON.stringify(args.node.from).includes('"name":"definitions"') &&
+            args.node.endModifiers?.some((modifier) => modifier.modifier === "ForShare")
+          ) {
+            locked++;
+            if (locked === (oauth ? 2 : 1)) replaced.add(args.queryId);
+          }
+          if (
+            args.node.kind === "InsertQueryNode" &&
+            args.node.into?.table.identifier.name === "connections"
+          ) {
+            writerCalls++;
+            throw new Error("isolated credential writer must not be reached");
+          }
+          return args.node;
+        },
+        async transformResult(args) {
+          return replaced.has(args.queryId)
+            ? { ...args.result, rows: args.result.rows.map((row) => ({ ...row, audience: [] })) }
+            : args.result;
+        },
+      };
+      const isolated = connectionsHarness(db.withPlugin(plugin), {
+        keys,
+        outbound: h.outbound,
+        clock: h.clock,
+      });
+      let publication: Promise<unknown>;
+      if (oauth) {
+        const started = await c.connections.startConnect(a.principal, id, "personal");
+        const authorization = await c.connections.beginConnect(started.transactionId, a.session);
+        publication = isolated.connections.completeConnect({
+          query: provider.authorize(authorization),
+          session: a.session,
+        });
+      } else
+        publication = isolated.connections.setPersonalCredential(a.principal, id, {
+          kind: "token",
+          value: "inert-fixture-key",
+        });
+      assert.equal(await code(publication), "not-in-audience");
+      assert.equal(writerCalls, 0);
+      assert.equal(
+        (await db.selectFrom("connections").select("id").where("definition_id", "=", id).execute())
+          .length,
+        0,
+      );
+    }
+  });
+
+  test("concurrent browser begins claim one pending setup and preserve its provider state", async () => {
+    await c.definitions.create("test", oauthDefinition());
+    const a = await person(alice);
+    await setClientSecret(a, "crm");
+    const started = await c.connections.startConnect(a.principal, "crm", "personal");
+    const results = await Promise.allSettled([
+      c.connections.beginConnect(started.transactionId, a.session),
+      c.connections.beginConnect(started.transactionId, a.session),
+    ]);
+    const winners = results.filter((result) => result.status === "fulfilled");
+    assert.equal(winners.length, 1);
+    const winner = winners[0]!;
+    assert.ok(winner.status === "fulfilled");
+    const loser = results.find((result) => result.status === "rejected");
+    assert.ok(loser?.status === "rejected" && loser.reason instanceof ServiceError);
+    assert.equal(loser.reason.code, "connect-transaction-invalid");
+    await c.connections.completeConnect({
+      query: provider.authorize(winner.value),
+      session: a.session,
+    });
+    assert.ok(await c.connections.checkout(a.principal, "crm"));
+  });
+
+  test("a browser begin that loses to owner disconnect returns no provider redirect", async () => {
+    await c.definitions.create("test", oauthDefinition());
+    const a = await person(alice);
+    const started = await c.connections.startConnect(a.principal, "crm", "personal");
+    const selected = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    const reads = new Set<object>();
+    const paused = connectionsHarness(
+      db.withPlugin({
+        transformQuery(args) {
+          if (
+            args.node.kind === "SelectQueryNode" &&
+            JSON.stringify(args.node.from).includes('"name":"connect_transactions"')
+          )
+            reads.add(args.queryId);
+          return args.node;
+        },
+        async transformResult(args) {
+          if (reads.delete(args.queryId)) {
+            selected.resolve();
+            await resume.promise;
+          }
+          return args.result;
+        },
+      }),
+      { keys, outbound: h.outbound, clock: h.clock },
+    );
+    const beginning = code(paused.connections.beginConnect(started.transactionId, a.session));
+    try {
+      await selected.promise;
+      assert.equal(await c.connections.disconnectOwn(a.principal, "crm"), false);
+    } finally {
+      resume.resolve();
+    }
+    assert.equal(await beginning, "connect-transaction-invalid");
+  });
+
+  test("OAuth publication cannot restore a slot disconnected during token exchange", async () => {
+    for (const shared of [false, true]) {
+      const id = shared ? "shared-exchange" : "owner-exchange";
+      const a = await person(shared ? operatorUser : alice, shared);
+      await c.definitions.create(
+        "test",
+        oauthDefinition({ id, ownership: shared ? "shared" : "personal" }),
+      );
+      await setClientSecret(a, id);
+      await connect(a, id, shared ? "shared" : "personal");
+      const current = (await c.connections.listConnections({ definitionId: id }))[0]!;
+      const started = await c.connections.startConnect(
+        a.principal,
+        id,
+        shared ? "shared" : "personal",
+      );
+      assert.equal(started.kind, "redirect");
+      if (started.kind !== "redirect") assert.fail("OAuth setup expected");
+      const authorization = await c.connections.beginConnect(started.transactionId, a.session);
+      const requestCount = provider.tokenRequests.length;
+      provider.faults = { delayMs: 200 };
+      const publication = code(
+        c.connections.completeConnect({
+          query: provider.authorize(authorization),
+          session: a.session,
+        }),
+      );
+      await until(
+        () => provider.tokenRequests.length > requestCount,
+        "the token exchange to start",
+      );
+      assert.equal(
+        shared
+          ? await c.connections.disconnectAny(a.principal, current.id)
+          : await c.connections.disconnectOwn(a.principal, id),
+        true,
+      );
+      assert.equal(await publication, "connect-transaction-invalid");
+      provider.faults = {};
+      assert.equal(
+        (await c.connections.listConnections({ definitionId: id })).every(
+          (row) => row.status === "disconnected",
+        ),
+        true,
+      );
+      await connect(a, id, shared ? "shared" : "personal");
+      assert.ok(await c.connections.checkout(a.principal, id));
+    }
+  });
+
+  test("owner disconnect atomically ends only that owner's pending setups and permits fresh consent", async () => {
+    await c.definitions.create("test", oauthDefinition());
+    const a = await person(alice);
+    const b = await person(bob);
+    await setClientSecret(a, "crm");
+    await connect(a, "crm");
+    const own = await c.connections.startConnect(a.principal, "crm", "personal");
+    const other = await c.connections.startConnect(b.principal, "crm", "personal");
+    await c.connections.beginConnect(own.transactionId, a.session);
+    assert.equal(await c.connections.disconnectOwn(a.principal, "crm"), true);
+    const pending = await db
+      .selectFrom("connect_transactions")
+      .select(["id", "status", "state_hash", "pkce_verifier"])
+      .where("id", "in", [own.transactionId, other.transactionId])
+      .execute();
+    const ended = pending.find((row) => row.id === own.transactionId);
+    assert.deepEqual(ended, {
+      id: own.transactionId,
+      status: "failed",
+      state_hash: null,
+      pkce_verifier: null,
+    });
+    assert.equal(pending.find((row) => row.id === other.transactionId)?.status, "pending");
+    await connect(a, "crm");
+    assert.ok(await c.connections.checkout(a.principal, "crm"));
+  });
+
+  test("authorized personal credential commits use the current audience and trusted-site owner", async () => {
+    const a = await person(alice);
+    await c.definitions.create("test", {
+      id: "static-current",
+      displayName: "Current",
+      authentication: { method: "static" },
+      ownership: "personal",
+      apiHosts: ["https://work.example"],
+      audience: [siteId],
+    });
+    await c.connections.setPersonalCredential(a.principal, "static-current", {
+      kind: "token",
+      value: "current-owner-key",
+    });
+    const row = await db
+      .selectFrom("connections")
+      .select(["owner_identity_id", "status"])
+      .where("definition_id", "=", "static-current")
+      .executeTakeFirstOrThrow();
+    assert.deepEqual(row, { owner_identity_id: a.principal.identityId, status: "connected" });
+    assert.ok(await c.connections.checkout(a.principal, "static-current"));
   });
 
   test("V10 a definition is validated as a whole and every failing field is reported", async () => {
@@ -398,6 +959,23 @@ describe("connections", () => {
     assert.equal((await replica.definitions.current({ force: true })).get("crm")?.generation, 2);
   });
 
+  test("operator setup advertises Connect only for enabled, unretired definitions", async () => {
+    await c.definitions.create("test", oauthDefinition({ ownership: "shared" }));
+    let view = await c.definitions.viewForOperators("crm");
+    assert.ok(view.setup.actions.includes("connect"));
+    await c.definitions.patch("test", "crm", { expectedVersion: view.version, enabled: false });
+    view = await c.definitions.viewForOperators("crm");
+    assert.equal(view.setup.actions.includes("connect"), false);
+    await c.definitions.patch("test", "crm", { expectedVersion: view.version, enabled: true });
+    view = await c.definitions.viewForOperators("crm");
+    assert.ok(view.setup.actions.includes("connect"));
+    await c.definitions.retire("test", "crm", { expectedVersion: view.version });
+    assert.equal(
+      (await c.definitions.viewForOperators("crm")).setup.actions.includes("connect"),
+      false,
+    );
+  });
+
   test("V13 personal checkout never returns a shared connection", async () => {
     const op = await person(operatorUser, true);
     const a = await person(alice);
@@ -455,6 +1033,7 @@ describe("connections", () => {
       await db.selectFrom("connections").select("authorized_at").executeTakeFirstOrThrow()
     ).authorized_at;
     provider.tokenRequests = [];
+    h.clock.offsetMs += 28_000;
     provider.expiresIn = 3600;
     provider.faults = { delayMs: 150 };
     const leases = await Promise.all([
@@ -479,6 +1058,7 @@ describe("connections", () => {
     await connect(a, "crm");
     const before = (await db.selectFrom("connections").select("sealed").executeTakeFirstOrThrow())
       .sealed;
+    h.clock.offsetMs += 28_000;
     provider.faults = { drop: true };
     assert.equal(await code(c.connections.checkout(a.principal, "crm")), "refresh-uncertain");
     provider.faults = { status: 503 };

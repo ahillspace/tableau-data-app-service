@@ -9,6 +9,11 @@ Files requires Storage to be configured and available.
 Select exactly one backend with `FILES_BACKEND`, which accepts `s3`, `gcs` or `local`.
 Mixing S3, GCS and local settings is rejected.
 Misconfiguration makes the Files service unavailable without stopping unrelated TDAS routes.
+Discovery availability reports configured Files routes and working workspace authority; it is not an object-store health probe.
+Backend outages are reported by the attempted object operation.
+A missing or inaccessible local root fails listing and bucket lookup with a backend error instead of returning an empty workspace or a missing bucket.
+An absent bucket on a readable, traversable root still returns not-found.
+Marker reads do not require a writable root, so existing data remains readable when a local volume is read-only.
 When Files is disabled, Storage workspaces and data remain unchanged.
 
 ### S3
@@ -57,13 +62,26 @@ A Heroku dyno's local disk is ephemeral, so a Heroku deployment must use a persi
 Mount the persistent volume before the TDAS process starts.
 Keep the directory owned by the service account and do not grant access to other users.
 Back up the root with the volume's normal snapshot or file backup mechanism so payload files and their small reference files are restored together.
+Empty per-object directories are reclaimed after deletion or an interrupted upload, while active uploads retain their staging directory.
+Listings only read references and do not require permission to reclaim empty directories.
+Already empty legacy object directories can remain until a write or delete touches their key.
 The on-disk layout is private to the implementation and has no archive format or user-serviceable files.
 
 ## Workspace model
 
 Buckets are logical names inside a Storage workspace.
+New bucket names cannot be `.` or `..`.
+For existing dot-only buckets, use the reserved HTTP path aliases `~.` and `~..`; the SDK applies these aliases automatically.
+Legacy dot-only buckets reject new uploads and signing; use authenticated downloads for supported existing objects.
+On S3 and GCS, both legacy names support listing, authenticated download and removal of existing objects.
+On Local Files, the `.` bucket supports those same recovery operations; the `..` bucket can be listed, but the original local key validation never supported objects beneath it, and object access remains unsupported.
 TDAS stores objects in the operator-configured private bucket under workspace-scoped keys.
+S3 and GCS uploads validate the complete workspace-prefixed object key against the 1024-byte UTF-8 limit before sending it to the backend.
+Local Files retains its existing logical path limit.
 Objects are not addressable across workspaces through TDAS routes.
+New uploads must not end their object path with a slash or contain a standalone `.` path segment.
+Existing dot-segment objects remain available through authenticated download and remove; the cloud signer rejects any standalone dot segment in the complete workspace-prefixed key because URL consumers normalize it.
+Existing trailing-slash objects remain readable through authenticated download and removable by their exact path.
 
 Permissions follow the Storage workspace access model:
 
@@ -76,7 +94,16 @@ This v1 slice enforces workspace authority on every Files route and stores objec
 It does not yet delete object bytes during Storage workspace purge/retirement; operators should treat object cleanup as a lifecycle follow-up.
 Signed URLs accept `expiresIn` from 1 through 604800 seconds (seven days) and expire independently; TDAS does not revoke them when workspace state changes.
 
+Listings return `last_accessed_at: null` because Files does not track reads.
+Local replacements preserve the original creation timestamp.
+Remote listings expose provider modification time as `updated_at` and return `created_at: null` because the provider listing does not establish original creation time.
+
 ## HTTP routes
+
+Uploads preserve the complete validated media type, including parameters such as charset and multipart boundary, whether supplied in `contentType` or the Content-Type header.
+Semicolon-separated parameter segments may be empty, as RFC 9110 permits.
+Each nonempty parameter requires a name and a token or properly closed quoted value; malformed parameters fail instead of being silently discarded.
+Upload options are validated together; `upsert` accepts only `true` or `false`, and malformed or repeated scalar options return field errors.
 
 All routes require `tableau-service-authorization: Bearer <session>`.
 
@@ -87,6 +114,10 @@ All routes require `tableau-service-authorization: Bearer <session>`.
 - `POST /v1/storage/workspaces/:id/files/buckets/:bucket/list` body `{ "prefix": "", "limit": 100, "offset": 0, "search": "" }`
 - `POST /v1/storage/workspaces/:id/files/buckets/:bucket/remove` body `{ "paths": ["a.txt"] }`
 - `POST /v1/storage/workspaces/:id/files/buckets/:bucket/sign` body `{ "path": "a.txt", "expiresIn": 60 }`
+
+SDK Files results return the base SDK's `ServiceError` on failure, and preserve the original instance for service errors.
+Serve the optional Storage module alongside its matched base SDK module; it imports that module by the relative `./index.js` URL.
+Transport or response-decoding failures use `files-request-failed` with status 0; an interrupted upload may already have committed, so check its outcome before retrying.
 
 ## Supabase-shaped SDK
 

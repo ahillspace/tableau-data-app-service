@@ -74,3 +74,6 @@ Native routing supports other authorized service fields and documented filters; 
 Fixtures verify both exact service/entity requests, Basic pair placement, client paging, decimal strings/statuses, fixed privacy projection, ignored URLs and failure handling.
 No SAP credential, authenticated API Hub session, tenant metadata read or business-data request was made.
 Tenant-specific schema, role restrictions and live paging behavior remain unverified.
+
+Numeric pagination returns `limitReached: true` and a null continuation when more pages may remain beyond the operation’s accepted page or offset range.
+Treat that response as locally truncated and narrow the report rather than declaring a complete traversal.

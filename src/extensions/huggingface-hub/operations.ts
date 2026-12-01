@@ -32,7 +32,7 @@ function invalid() {
     { upstream: "may-have-been-sent" },
   );
 }
-const requirements = { authentication: ["none"] as const, connection: true, apiHosts: [host] };
+const requirements = { authentication: ["none"] as const, connection: false, apiHosts: [host] };
 function search(entity: "models" | "datasets") {
   return defineOperation({
     name: `huggingface-hub.${entity}.search`,

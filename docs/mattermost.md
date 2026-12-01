@@ -46,3 +46,6 @@ Incoming webhook URLs have separate override/secret semantics and are not shippe
 
 Sources: [API authentication](https://docs.mattermost.com/api/reference/mattermost-api), [channel reads](https://docs.mattermost.com/api/reference/get-channel), [channel posts and paging caveats](https://docs.mattermost.com/api/reference/get-posts-for-channel), [post creation and permissions](https://docs.mattermost.com/api/reference/create-post), and [official current post schema including silent integration delivery](https://github.com/mattermost/mattermost/blob/master/api/v4/source/posts.yaml).
 Synthetic fixtures in `test/mattermost.test.ts` cover channel/team binding, ordered paging, privacy projection, exact-origin validation, sealed preset validation, delivery opt-in, mention rejection and failure responses.
+
+Numeric pagination returns `limitReached: true` and a null continuation when more pages may remain beyond the operation’s accepted page or offset range.
+Treat that response as locally truncated and narrow the report rather than declaring a complete traversal.

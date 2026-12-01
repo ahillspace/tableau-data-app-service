@@ -13,6 +13,30 @@ import { ServiceError } from "./errors.ts";
  */
 export const UNLIMITED_HEADER_BYTES = 2 ** 32 - 1;
 
+/** Abort releases the request reader without awaiting an uncooperative producer's cancellation. */
+async function protocolBody(request: Request, signal: AbortSignal): Promise<Buffer | undefined> {
+  signal.throwIfAborted();
+  if (!request.body) return undefined;
+  const reader = request.body.getReader();
+  const chunks: Buffer[] = [];
+  const abort = () => {
+    void reader.cancel(signal.reason).catch(() => {});
+  };
+  signal.addEventListener("abort", abort, { once: true });
+  if (signal.aborted) abort();
+  try {
+    while (true) {
+      const chunk = await reader.read();
+      signal.throwIfAborted();
+      if (chunk.done) return Buffer.concat(chunks);
+      chunks.push(Buffer.from(chunk.value));
+    }
+  } finally {
+    signal.removeEventListener("abort", abort);
+    reader.releaseLock();
+  }
+}
+
 /**
  * Outgoing HTTPS shared by the router, connections and identity.
  * Every new socket's address is checked when it opens, TLS is always verified,
@@ -298,44 +322,41 @@ export class Outbound {
   }
 
   /** A fetch for protocol calls (OAuth, OpenID Connect, Tableau REST). Bodies are small and buffered. */
-  fetcher(privateHosts: boolean): typeof fetch {
+  fetcher(privateHosts: boolean, parentSignal?: AbortSignal): typeof fetch {
     return (async (input: string | URL | Request, init?: RequestInit) => {
-      const url = new URL(input instanceof Request ? input.url : String(input));
+      const normalized = new Request(input, init);
+      const signal = parentSignal
+        ? AbortSignal.any([parentSignal, normalized.signal])
+        : normalized.signal;
+      const url = new URL(normalized.url);
       const headers: [string, string][] = [];
-      new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined)).forEach(
-        (value, name) => {
-          headers.push([name, value]);
-        },
-      );
-      let body: string | Buffer | undefined;
-      const source = init?.body;
-      if (source !== undefined && source !== null) {
-        if (typeof source === "string") body = source;
-        else if (source instanceof URLSearchParams) body = source.toString();
-        else if (source instanceof Uint8Array) body = Buffer.from(source);
-        else if (source instanceof ArrayBuffer) body = Buffer.from(source);
-        else throw new TypeError("Unsupported protocol request body");
-      }
+      normalized.headers.forEach((value, name) => headers.push([name, value]));
+      const body = await protocolBody(normalized, signal);
       const response = await this.request(url, {
-        method: init?.method ?? "GET",
+        method: normalized.method,
         headers,
         ...(body !== undefined ? { body } : {}),
-        ...(init?.signal ? { signal: init.signal } : {}),
+        signal,
         privateHosts,
       });
       const chunks: Buffer[] = [];
       let size = 0;
-      for await (const chunk of response.body) {
-        size += (chunk as Buffer).length;
-        if (size > 4 * 1024 * 1024) {
-          response.body.destroy();
-          throw new ServiceError(
-            502,
-            "upstream-response-invalid",
-            `The response from ${url.host} is too large to parse`,
-          );
+      try {
+        for await (const chunk of response.body) {
+          size += (chunk as Buffer).length;
+          if (size > 4 * 1024 * 1024) {
+            response.body.destroy();
+            throw new ServiceError(
+              502,
+              "upstream-response-invalid",
+              `The response from ${url.host} is too large to parse`,
+            );
+          }
+          chunks.push(chunk as Buffer);
         }
-        chunks.push(chunk as Buffer);
+      } catch (error) {
+        if (signal.aborted) throw signal.reason;
+        throw error;
       }
       const out = new Headers();
       for (const [name, value] of response.headers) {

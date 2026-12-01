@@ -1,8 +1,10 @@
 import { z } from "zod";
 import { ServiceError } from "../../platform/errors.ts";
 import { readProviderJson } from "../http-json.ts";
+import { numericContinuation } from "../numeric-continuation.ts";
 import { defineOperation, type ProviderPackage } from "../provider.ts";
 export const oracleFusionResourceVersion = "11.13.18.05";
+const offsetRange = z.int().nonnegative().max(1000000);
 const options = z.strictObject({
   apiBase: z.string().regex(/^https:\/\/[a-z0-9.-]+\/fscmRestApi\/resources\/11\.13\.18\.05$/),
 });
@@ -11,7 +13,7 @@ const input = z
     fromDate: z.iso.date(),
     untilDate: z.iso.date(),
     limit: z.int().min(1).max(100).default(20),
-    offset: z.int().nonnegative().max(1000000).default(0),
+    offset: offsetRange.default(0),
   })
   .refine((i) => {
     const d = Date.parse(i.untilDate) - Date.parse(i.fromDate);
@@ -54,6 +56,7 @@ function list<O extends z.ZodObject>(c: {
     limit: z.int().positive(),
     offset: z.int().nonnegative(),
     nextOffset: z.int().nullable(),
+    limitReached: z.boolean(),
   });
   return defineOperation({
     name: c.name,
@@ -112,9 +115,15 @@ function list<O extends z.ZodObject>(c: {
           "Unexpected Oracle invoice paging response",
           { upstream: "may-have-been-sent" },
         );
-      return { ...p.data, nextOffset: p.data.hasMore ? i.offset + p.data.count : null } as z.input<
-        typeof output
-      >;
+      const continuation = numericContinuation(
+        p.data.hasMore ? i.offset + p.data.count : null,
+        offsetRange,
+      );
+      return {
+        ...p.data,
+        nextOffset: continuation.cursor,
+        limitReached: continuation.limitReached,
+      } as z.input<typeof output>;
     },
   });
 }

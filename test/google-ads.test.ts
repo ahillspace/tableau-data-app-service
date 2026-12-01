@@ -98,7 +98,18 @@ function run(body: unknown, status = 200, opts: unknown = options) {
   });
 }
 test("customer binding, dates and secret options fail closed", async () => {
-  await assert.rejects(() => run({}, 200, {}), /Bind a customer ID/);
+  for (const definition of definitions) {
+    const binding = { contractMajor: 1, enabled: true, options: {} };
+    const resolved = registry.resolve(reporting.name, binding, definition);
+    assert.equal(resolved.ready, false);
+    assert.equal(resolved.ready ? undefined : resolved.reason, "operation-options-invalid");
+    const checked = registry.validateBindings({
+      ...definition,
+      operations: { [reporting.name]: binding },
+    });
+    assert.ok(checked.errors.some((error) => error.path.endsWith("options.customerId")));
+    assert.ok(registry.resolve("google-ads.customers.list-accessible", binding, definition).ready);
+  }
   assert.equal(
     reporting.options.safeParse({ ...options, developerToken: "secret" }).success,
     false,

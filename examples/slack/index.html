@@ -3,13 +3,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Slack Data App</title>
-<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="./style.css">
 <main>
   <header><p class="eyebrow">Data App example</p><h1>Slack, in your view.</h1><p>Sign in with Tableau, then call Slack as the shared workspace bot or as yourself.</p></header>
   <section aria-labelledby="account-heading">
     <h2 id="account-heading">Slack definitions</h2>
     <p id="identity">Checking your session…</p>
-    <div class="actions"><button id="sign-in" type="button" hidden>Sign in with Tableau</button></div>
+    <div class="actions"><button id="sign-in" type="button" hidden>Sign in with Tableau</button><button id="retry-session" type="button" hidden>Retry sign-in check</button></div>
     <ul id="definitions" class="definitions"></ul>
     <form id="token-form" hidden>
       <label for="slack-token">Slack token for your own account</label>
@@ -44,5 +44,5 @@
     <ol id="event-log" class="event-log"></ol>
   </section>
 </main>
-<script type="module" src="/app.js"></script>
+<script type="module" src="./app.js"></script>
 </html>

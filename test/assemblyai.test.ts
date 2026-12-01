@@ -196,7 +196,7 @@ test("AssemblyAI invalid/mismatched/completed-without-text results and oversized
   );
   assert.equal(calls, 1);
 });
-test("actual SDK native upload preserves a file stream, manual redirects and upstream status", async () => {
+test("actual SDK native upload preserves a file stream, redirect following disabled and upstream status", async () => {
   const stream = new ReadableStream({
     start(c) {
       c.enqueue(new Uint8Array([82, 73, 70, 70]));
@@ -232,7 +232,7 @@ test("actual SDK native upload preserves a file stream, manual redirects and ups
     duplex: "half",
   } as RequestInit);
   assert.equal(captured?.body, stream);
-  assert.equal(captured?.redirect, "manual");
+  assert.equal(captured?.redirect, "error");
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { upload_url: uploadUrl });
 });

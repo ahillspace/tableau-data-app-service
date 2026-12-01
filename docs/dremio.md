@@ -41,7 +41,7 @@ See [job-result schema and paging limits](https://docs.dremio.com/current/refere
 
 Carry the confirmed job ID returned by submit into later operations and keep report settings unchanged throughout the lifecycle.
 These operations are stateless: a job ID is not a signed capability proving it originated from a particular report invocation.
-The service and application must bind handles to the caller's own connection/report context, and the database must enforce actual read authority.
+The application must associate handles with its caller's connection and report context, and Dremio enforces actual read authority.
 Column/row checks reject obvious mismatches but do not prove arbitrary existing jobs have identical SQL.
 The generated SELECT has no automatic ORDER BY, and independent submissions need not return the same first rows.
 Paging reads the selected completed job's result set rather than submitting again.
@@ -49,9 +49,11 @@ Paging reads the selected completed job's result set rather than submitting agai
 No automatic polling, retries or resubmission occurs.
 Transport errors may leave submission outcome unknown, so inspect Dremio before rerunning a POST.
 Errors after a known job retain its ID in confirmedResource, with safe HTTP/429 retry metadata when available.
-A malformed result never becomes an empty complete report.
+Result validation checks configured columns, supported scalar values, local row bounds and page consistency with Dremio's reported rowCount.
+An empty page before the reported end or returned rows beyond it fails with the confirmed job ID.
+These consistency checks do not independently prove the reported total cardinality.
 Bodies are capped at 8 MiB; local output bounds do not guarantee a cheap warehouse scan, so use server workload limits as well.
 No catalog administration, dataset writes, cancellation or outside-recipient export is implemented.
 
-`test/dremio.test.ts` contains six synthetic registered-template tests covering all lifecycle paths, generated SQL and quote escaping, typed parameters, final/pending states, schema/precision failures and confirmed-job recovery.
+`test/dremio.test.ts` contains synthetic registered-template tests covering all lifecycle paths, generated SQL and quote escaping, typed parameters, final/pending states, schema/precision failures, contradictory page cardinality, empty/exhausted results and confirmed-job recovery.
 No live Dremio token, warehouse query or tenant data was used.

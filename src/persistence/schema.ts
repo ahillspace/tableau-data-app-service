@@ -170,6 +170,7 @@ export interface Database {
     identity_id: string;
     shared: boolean;
     pkce_verifier: string | null;
+    requested_scopes: Json<string[]> | null;
     started: Generated<boolean>;
     status: Generated<"pending" | "connected" | "failed">;
     failure: string | null;

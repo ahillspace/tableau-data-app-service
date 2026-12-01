@@ -85,7 +85,7 @@ const freshness = {
   totalSelected: count,
   nextOffset: z.int().nullable(),
 };
-const requirements = { authentication: ["none"] as const, connection: true };
+const requirements = { authentication: ["none"] as const, connection: false };
 const errors = [
   "provider-http-error",
   "provider-rate-limited",

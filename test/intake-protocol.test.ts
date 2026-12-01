@@ -139,7 +139,7 @@ test("Jira OAuth consent exchanges and rotates its token with JSON at the regist
     },
   );
   assert.equal((await flow.finish()).status, 200);
-  h.identity.clock.offsetMs = 70_000;
+  h.identity.clock.offsetMs = 110_000;
   provider.expect(
     "/oauth/token",
     (request) => {
@@ -234,7 +234,7 @@ test("authorization code uses PKCE, nested initial fields and distinct refresh m
   const authorizedAt = records[0].authorizedAt;
   provider.expect("/native", (r) => assert.ok(r.headers.authorization === `Bearer ${TOKEN}`));
   assert.equal((await h.native("oauth")).status, 200);
-  h.identity.clock.offsetMs = 70_000;
+  h.identity.clock.offsetMs = 110_000;
   provider.expect(
     "/refresh",
     (r) => {
@@ -333,7 +333,7 @@ test("HTTP-200 refresh errors, malformed responses and lost replies preserve hon
       .where("definition_id", "=", fault)
       .where("status", "=", "connected")
       .executeTakeFirstOrThrow();
-    h.identity.clock.offsetMs += 70_000;
+    h.identity.clock.offsetMs += 110_000;
     const callsBefore = provider.count("/refresh");
     provider.expect(
       "/refresh",
@@ -415,7 +415,7 @@ test("rotation waits for another pool's in-flight refresh and changes future cli
     },
   });
   assert.equal((await begun.finish()).status, 200);
-  h.identity.clock.offsetMs = 70_000;
+  h.identity.clock.offsetMs = 110_000;
   const entered = deferred(),
     release = deferred();
   provider.expect(
@@ -471,7 +471,7 @@ test("rotation waits for another pool's in-flight refresh and changes future cli
     "already-issued OAuth access token retains its grant identity",
   );
   assert.equal(provider.count("/refresh"), 1);
-  h.identity.clock.offsetMs += 70_000;
+  h.identity.clock.offsetMs += 110_000;
   provider.expect(
     "/refresh",
     (r) => {
@@ -1220,7 +1220,7 @@ test("OAuth renewal replaces expiry and supplied grants while preserving omitted
   ];
   for (const [index, renewal] of renewals.entries()) {
     if (index === 1) await patchScopes(h, "oauth-renewal", ["edited-configuration"]);
-    h.identity.clock.offsetMs += 70_000;
+    h.identity.clock.offsetMs += 110_000;
     provider.expect(
       "/refresh",
       (request) => {
@@ -1946,7 +1946,7 @@ test("Looker OAuth sends the canonical redirect URI on JSON refresh and uses a p
     { json: { access_token: TOKEN, refresh_token: "initial-fixture-token", expires_in: 120 } },
   );
   assert.equal((await flow.finish()).status, 200);
-  h.identity.clock.offsetMs = 70_000;
+  h.identity.clock.offsetMs = 110_000;
   provider.expect(
     "/api/token",
     (r) => {

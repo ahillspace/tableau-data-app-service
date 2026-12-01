@@ -119,8 +119,9 @@ It does not secure Data Apps, and it does not impose practices on how an app is 
 
 - Requests and responses pass through as the provider and the app send them: any method, path, query, headers, body, status, errors and pagination.
 - The service removes only its own headers and cookies and hop-by-hop headers, and sets the credential the definition calls for.
-  It sets no request or response size limit, header limit, caching policy or content-type rule on native traffic.
+  It sets no request or response size limit, header limit or content-type rule on native traffic.
 - No provider endpoint is blocked, including endpoints that create or return provider credentials.
+- Authenticated native responses use `Cache-Control: private, no-store` so caches do not reuse provider data across viewers or selected hosts.
 - Bodies stream in both directions with backpressure.
 - Neither the service nor the SDK retries a business request.
 - Each definition names the HTTPS base URLs it may reach, including constrained patterns within the leftmost DNS label.

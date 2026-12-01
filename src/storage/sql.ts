@@ -136,7 +136,15 @@ export async function inspectModel(client: pg.PoolClient, namespace: string) {
   const query = async (text: string) => (await client.query(text, [namespace])).rows;
   // Catalog expressions are rendered through the actual model login, like owner exploration.
   const columns = await query(`select c.relname as "object", c.relkind as "objectKind",
-    a.attname as column, format_type(a.atttypid, a.atttypmod) as type, not a.attnotnull as nullable,
+    a.attname as column, format_type(a.atttypid, a.atttypmod) as type,
+    not (a.attnotnull or exists (
+      with recursive ancestry as (
+        select t.oid, t.typbasetype, t.typnotnull from pg_type t where t.oid=a.atttypid
+        union all
+        select t.oid, t.typbasetype, t.typnotnull from pg_type t
+          join ancestry parent on t.oid=parent.typbasetype
+      ) select from ancestry where typnotnull
+    )) as nullable,
     pg_get_expr(d.adbin, d.adrelid) as default
     from pg_class c join pg_namespace n on n.oid=c.relnamespace
     join pg_attribute a on a.attrelid=c.oid

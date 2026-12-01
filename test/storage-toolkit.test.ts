@@ -314,7 +314,7 @@ test("optional browser Storage SDK binds variables and surfaces GraphQL errors o
         return Response.json({ bearer: "viewer-token", session });
       assert.equal(url.pathname, `${path}/graphql`);
       assert.equal(new Headers(init?.headers).get(authorization), "Bearer viewer-token");
-      assert.equal(init?.redirect, "manual");
+      assert.equal(init?.redirect, "error");
       assert.deepEqual(body(init), { query: graph, variables: { id }, operationName: "One" });
       const next = responses[send++];
       assert.ok(next);

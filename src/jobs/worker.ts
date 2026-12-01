@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { sql } from "kysely";
 import type { JobHandlerDefinition, JobStepResult } from "../connections/extensions.ts";
 import type { ConnectionService } from "../connections/service.ts";
-import { type Db, type Tx, transaction } from "../persistence/database.ts";
+import { type Db, databaseTime, type Tx, transaction } from "../persistence/database.ts";
 import type { Clock } from "../platform/clock.ts";
 import { ServiceError, type ServiceErrorBody } from "../platform/errors.ts";
 import type { Log } from "../platform/log.ts";
@@ -25,6 +25,8 @@ export type WorkerOptions = {
   pollMs?: number;
   /** Rows deleted per statement by retention cleanup. */
   batchSize?: number;
+  /** Disposal grace after abort; the whole worker exits if trusted handler code does not settle. */
+  abortGraceMs?: number;
 };
 
 type Claimed = {
@@ -60,6 +62,12 @@ type Ending =
   | { state: "failed"; error: ServiceErrorBody["error"]; remoteEffectsUnknown: boolean }
   | { state: "cancelled"; remoteEffectsUnknown: boolean }
   | { state: "interrupted" };
+
+/** A final write and the remote cleanup it authorizes only after that write commits. */
+type CommittedEnding = {
+  ending: Ending;
+  task?: { handler: string; externalTaskId: string; owner: string; definitionId: string };
+};
 
 /**
  * What an attempt produced, before the row lock decides how it ends. A success whose result cannot be
@@ -109,6 +117,7 @@ export class JobWorker {
   readonly #renewMs: number;
   readonly #pollMs: number;
   readonly #batch: number;
+  readonly #abortGraceMs: number;
   readonly #running = new Map<string, { controller: AbortController; done: Promise<void> }>();
   #loop: Promise<void> | undefined;
   #stopping = false;
@@ -126,6 +135,7 @@ export class JobWorker {
     this.#renewMs = options.renewMs ?? DEFAULT_RENEW_MS;
     this.#pollMs = options.pollMs ?? DEFAULT_POLL_MS;
     this.#batch = options.batchSize ?? DEFAULT_BATCH;
+    this.#abortGraceMs = options.abortGraceMs ?? 10_000;
   }
 
   get limits(): JobLimits {
@@ -193,7 +203,6 @@ export class JobWorker {
   /** Claims one due Job, or nothing. */
   async claim(): Promise<Claimed | undefined> {
     const now = this.#clock.now();
-    const lease = new Date(now.getTime() + this.#leaseMs);
     const token = randomUUID();
     const runtime = this.#jobs.limits.runtimeSeconds;
     const result = await sql<Claimed>`
@@ -207,7 +216,7 @@ export class JobWorker {
       update jobs set
         state = 'running',
         lease_owner = ${token},
-        lease_expires_at = ${lease},
+        lease_expires_at = clock_timestamp() + make_interval(secs => ${this.#leaseMs / 1000}),
         attempt = jobs.attempt + 1,
         started_at = coalesce(jobs.started_at, ${now}),
         deadline_at = coalesce(jobs.deadline_at, ${now}::timestamptz + make_interval(secs => ${runtime})),
@@ -278,23 +287,64 @@ export class JobWorker {
       return;
     }
 
-    const deadline = setTimeout(
-      () => controller.abort(new Stop("deadline")),
-      job.deadline_at.getTime() - now.getTime(),
-    );
+    let disposal: NodeJS.Timeout | undefined;
+    const aborting = () => {
+      if (disposal) return;
+      disposal = setTimeout(() => {
+        // Returning capacity while arbitrary trusted JS is alive would permit concurrent effects.
+        // Fail-stop the entire worker; only a confirmed process exit permits replacement recovery.
+        this.#stopping = true;
+        this.#log.error("job handler did not settle after abort; worker terminating", {
+          jobId: job.id,
+        });
+        process.exit(1);
+      }, this.#abortGraceMs);
+    };
+    controller.signal.addEventListener("abort", aborting, { once: true });
+    if (controller.signal.aborted) aborting();
+    let deadline: NodeJS.Timeout;
+    const scheduleDeadline = () => {
+      const remaining = job.deadline_at.getTime() - this.#clock.now().getTime();
+      if (remaining <= 0) {
+        controller.abort(new Stop("deadline"));
+        return;
+      }
+      deadline = setTimeout(scheduleDeadline, Math.min(remaining, 2_147_483_647));
+    };
+    scheduleDeadline();
     const renew = setInterval(() => void this.#renew(job, controller), this.#renewMs);
     let step: JobStepResult | undefined;
     let thrown: unknown;
+    let enteredHandler = false;
     try {
+      const authority = await this.#db
+        .selectFrom("jobs")
+        .select("id")
+        .where("id", "=", job.id)
+        .where("lease_owner", "=", job.lease)
+        .where("state", "=", "running")
+        .where("lease_expires_at", ">", sql<Date>`clock_timestamp()`)
+        .executeTakeFirst();
+      if (!authority) controller.abort(new Stop("lease-lost"));
+      controller.signal.throwIfAborted();
       const caller = await ownerCaller(this.#db, job.owner_identity_id);
       const definition = await this.#connections.definitions.get(definitionId);
-      const fetch = definition
-        ? this.#connections.extensionContext(definition, controller.signal).fetch
-        : ((() =>
-            Promise.reject(
-              new ServiceError(404, "definition-not-found", "No such definition"),
-            )) as typeof globalThis.fetch);
+      if (!definition || !handler.appliesTo(definition)) {
+        await this.#end(job, {
+          state: "failed",
+          error: {
+            code: "invalid-request",
+            message: "The Job handler cannot use the current definition",
+          },
+          remoteEffectsUnknown: false,
+        });
+        return;
+      }
+      const fetch = this.#connections.extensionContext(definition, controller.signal).fetch;
+      controller.signal.throwIfAborted();
+      enteredHandler = true;
       step = await handler.run({
+        externalTaskId: job.external_task_id ?? undefined,
         input: job.input,
         resume: job.has_resume ? job.resumed : undefined,
         attempt: job.attempt,
@@ -307,7 +357,9 @@ export class JobWorker {
     } catch (error) {
       thrown = error;
     } finally {
-      clearTimeout(deadline);
+      clearTimeout(deadline!);
+      clearTimeout(disposal);
+      controller.signal.removeEventListener("abort", aborting);
       clearInterval(renew);
     }
 
@@ -320,17 +372,25 @@ export class JobWorker {
       return;
     }
     if (stop?.why === "shutdown") {
-      await this.#interruptOwn(job, handler);
+      await this.#interruptOwn(
+        job,
+        handler,
+        step?.kind === "wait" ? step.externalTaskId : job.external_task_id,
+      );
+      return;
+    }
+    if (stop?.why === "cancel" && !enteredHandler) {
+      await this.#end(job, { state: "cancelled", remoteEffectsUnknown: false });
       return;
     }
     // A wait commits under the row lock, which also settles a cancel that arrived meanwhile.
-    if (thrown === undefined && step?.kind === "wait" && stop?.why !== "deadline") {
-      await this.#wait(job, step.externalTaskId, step.checkAt);
+    if (step?.kind === "wait") {
+      await this.#wait(job, step.externalTaskId, step.checkAt, stop?.why === "deadline");
       return;
     }
     // A cancel is settled under the row lock by `#end` and `#fail`, whatever the attempt produced.
     if (stop?.why === "deadline") {
-      await this.#end(job, runtimeExceeded(true));
+      await this.#end(job, runtimeExceeded(enteredHandler));
       return;
     }
     if (thrown !== undefined || step === undefined) {
@@ -381,28 +441,30 @@ export class JobWorker {
           remoteEffectsUnknown: step.remoteEffectsUnknown,
         });
         return;
-      case "wait":
-        await this.#wait(job, step.externalTaskId, step.checkAt);
-        return;
     }
   }
 
   async #renew(job: Claimed, controller: AbortController): Promise<void> {
     try {
-      const lease = new Date(this.#clock.now().getTime() + this.#leaseMs);
       const row = await this.#db
         .updateTable("jobs")
-        .set({ lease_expires_at: lease })
+        .set({
+          lease_expires_at: sql<Date>`clock_timestamp() + make_interval(secs => ${this.#leaseMs / 1000})`,
+        })
         .where("id", "=", job.id)
         .where("lease_owner", "=", job.lease)
         .where("state", "=", "running")
+        .where("lease_expires_at", ">", sql<Date>`clock_timestamp()`)
         .returning("cancel_requested")
         .executeTakeFirst();
       if (!row) controller.abort(new Stop("lease-lost"));
       else if (row.cancel_requested) controller.abort(new Stop("cancel"));
     } catch (error) {
-      // A missed renewal is retried on the next tick; the lease outlives several ticks.
-      this.#log.warn("lease renewal failed", { jobId: job.id, error });
+      // Failure to confirm authority cannot be repaired by keeping possibly executing code alive.
+      this.#stopping = true;
+      controller.abort(new Stop("lease-lost"));
+      this.#log.error("lease renewal failed; worker terminating", { jobId: job.id, error });
+      process.exit(1);
     }
   }
 
@@ -476,14 +538,21 @@ export class JobWorker {
    * cancelled, or it waits for this commit and finds the Job waiting. A wait asked for after the
    * deadline ends the Job as `runtime-exceeded`.
    */
-  async #wait(job: Claimed, externalTaskId: string, checkAt: Date | undefined): Promise<void> {
+  async #wait(
+    job: Claimed,
+    externalTaskId: string,
+    checkAt: Date | undefined,
+    deadlineAborted: boolean,
+  ): Promise<void> {
     const outcome = await this.#commit(job, async (tx, locked) => {
-      if (locked.cancelRequested || locked.pastDeadline) {
+      if (locked.cancelRequested || locked.pastDeadline || deadlineAborted) {
         const ending: Ending = locked.cancelRequested
           ? { state: "cancelled", remoteEffectsUnknown: true }
           : runtimeExceeded(true);
-        await this.#writeEnding(tx, job, ending, locked, { external_task_id: externalTaskId });
-        return ending.state;
+        return this.#writeEnding(tx, job, ending, locked, {
+          external_task_id: externalTaskId,
+          ...(deadlineAborted ? { earlier_effects_unknown: true } : {}),
+        });
       }
       const state = locked.hasCallback ? ("queued" as const) : ("waiting" as const);
       const due = checkAt && checkAt < locked.deadline ? checkAt : locked.deadline;
@@ -501,14 +570,8 @@ export class JobWorker {
         .execute();
       return state;
     });
-    this.#log.info("job waiting", { jobId: job.id, state: outcome });
-    if (outcome === "cancelled" && job.definition_id)
-      await this.#jobs.cancelExternalTask(job.id, {
-        handler: job.handler,
-        externalTaskId,
-        owner: job.owner_identity_id,
-        definitionId: job.definition_id,
-      });
+    if (outcome && typeof outcome === "object") await this.#afterEnding(job, outcome);
+    else this.#log.info("job waiting", { jobId: job.id, state: outcome });
   }
 
   /** The columns every final state writes. */
@@ -542,8 +605,13 @@ export class JobWorker {
     const result = await this.#commit(job, async (tx, locked) => {
       if (locked.cancelRequested) {
         const ending: Ending = { state: "cancelled", remoteEffectsUnknown: uncertain };
-        await this.#writeEnding(tx, job, ending, locked);
-        return ending;
+        return this.#writeEnding(
+          tx,
+          job,
+          ending,
+          locked,
+          uncertain ? { earlier_effects_unknown: true } : {},
+        );
       }
       // Past the deadline the failure stands as reported; nothing runs again.
       const replay =
@@ -572,8 +640,7 @@ export class JobWorker {
         }
       }
       const ending: Ending = { state: "failed", error, remoteEffectsUnknown: uncertain };
-      await this.#writeEnding(tx, job, ending, locked);
-      return ending;
+      return this.#writeEnding(tx, job, ending, locked);
     });
     if (result === "retry")
       this.#log.info("job will retry", {
@@ -581,7 +648,7 @@ export class JobWorker {
         attempt: job.attempt,
         errorCode: error.code,
       });
-    else if (result) this.#logEnding(job, result);
+    else if (result) await this.#afterEnding(job, result);
   }
 
   /**
@@ -595,23 +662,27 @@ export class JobWorker {
   async #end(job: Claimed, outcome: Outcome): Promise<void> {
     const succeeded = outcome.state === "succeeded" || outcome.state === "unpublishable";
     const written = await this.#commit(job, async (tx, locked) => {
-      const final: Ending = locked.cancelRequested
-        ? {
-            state: "cancelled",
-            remoteEffectsUnknown:
-              outcome.state === "cancelled" || outcome.state === "failed"
-                ? outcome.remoteEffectsUnknown
-                : true,
-          }
-        : locked.pastDeadline && succeeded
-          ? runtimeExceeded(true)
-          : outcome.state === "unpublishable"
-            ? { state: "failed", error: outcome.error, remoteEffectsUnknown: false }
-            : outcome;
-      await this.#writeEnding(tx, job, final, locked);
-      return final;
+      if (locked.cancelRequested || outcome.state === "cancelled") {
+        // The saved task has its own confirmation path. Only evidence from the attempt survives it.
+        const uncertain = "remoteEffectsUnknown" in outcome ? outcome.remoteEffectsUnknown : true;
+        return this.#writeEnding(
+          tx,
+          job,
+          { state: "cancelled", remoteEffectsUnknown: uncertain },
+          locked,
+          uncertain ? { earlier_effects_unknown: true } : {},
+        );
+      }
+      let final: Ending;
+      if (succeeded && locked.pastDeadline) final = runtimeExceeded(true);
+      else if (outcome.state === "unpublishable")
+        final = { state: "failed", error: outcome.error, remoteEffectsUnknown: false };
+      else if (outcome.state === "failed" && job.external_task_id !== null)
+        final = { ...outcome, remoteEffectsUnknown: true };
+      else final = outcome;
+      return this.#writeEnding(tx, job, final, locked);
     });
-    if (written) this.#logEnding(job, written);
+    if (written) await this.#afterEnding(job, written);
   }
 
   /**
@@ -624,8 +695,9 @@ export class JobWorker {
     job: Claimed,
     ending: Ending,
     locked: Locked,
-    extra: { external_task_id?: string } = {},
-  ): Promise<void> {
+    extra: { external_task_id?: string; earlier_effects_unknown?: boolean } = {},
+  ): Promise<CommittedEnding> {
+    const externalTaskId = extra.external_task_id ?? job.external_task_id;
     const own =
       ending.state === "interrupted"
         ? true
@@ -648,7 +720,10 @@ export class JobWorker {
               ? JSON.stringify(INTERRUPTED)
               : null,
         remote_effects_unknown:
-          ending.state !== "succeeded" && (own || locked.earlierEffectsUnknown),
+          ending.state !== "succeeded" &&
+          (own ||
+            locked.earlierEffectsUnknown ||
+            (ending.state === "cancelled" && externalTaskId !== null)),
         ...(ending.state === "succeeded" ? { result_expires_at: resultExpires } : {}),
       })
       .where("id", "=", job.id)
@@ -663,14 +738,29 @@ export class JobWorker {
           expires_at: resultExpires,
         })
         .execute();
+    return {
+      ending,
+      ...(ending.state === "cancelled" && externalTaskId && job.definition_id
+        ? {
+            task: {
+              handler: job.handler,
+              externalTaskId,
+              owner: job.owner_identity_id,
+              definitionId: job.definition_id,
+            },
+          }
+        : {}),
+    };
   }
 
-  #logEnding(job: Claimed, ending: Ending): void {
+  async #afterEnding(job: Claimed, committed: CommittedEnding): Promise<void> {
+    const { ending, task } = committed;
     this.#log.info("job finished", {
       jobId: job.id,
       state: ending.state,
       ...(ending.state === "failed" ? { errorCode: ending.error.code } : {}),
     });
+    if (task) await this.#jobs.cancelExternalTask(job.id, task);
   }
 
   /**
@@ -678,12 +768,19 @@ export class JobWorker {
    * Job `cancelled` with unknown remote effects; otherwise it is queued again when its handler
    * declares replay safe and time remains, and interrupted when not.
    */
-  async #interruptOwn(job: Claimed, handler: JobHandlerDefinition): Promise<void> {
+  async #interruptOwn(
+    job: Claimed,
+    handler: JobHandlerDefinition,
+    externalTaskId: string | null,
+  ): Promise<void> {
+    const task = externalTaskId === null ? {} : { external_task_id: externalTaskId };
     const written = await this.#commit(job, async (tx, locked) => {
       if (locked.cancelRequested) {
         const ending: Ending = { state: "cancelled", remoteEffectsUnknown: true };
-        await this.#writeEnding(tx, job, ending, locked);
-        return ending;
+        return this.#writeEnding(tx, job, ending, locked, {
+          ...task,
+          earlier_effects_unknown: true,
+        });
       }
       if (handler.retrySafe && !locked.pastDeadline) {
         await tx
@@ -695,21 +792,20 @@ export class JobWorker {
             lease_expires_at: null,
             ...REQUEUE_RESUME,
             earlier_effects_unknown: true,
+            ...task,
           })
           .where("id", "=", job.id)
           .execute();
         return undefined;
       }
       const ending: Ending = { state: "interrupted" };
-      await this.#writeEnding(tx, job, ending, locked);
-      return ending;
+      return this.#writeEnding(tx, job, ending, locked, task);
     });
-    if (written) this.#logEnding(job, written);
+    if (written) await this.#afterEnding(job, written);
   }
 
   /**
-   * Moves Jobs whose time has come: expired leases become interrupted (or queued again when the
-   * handler declares retries safe), and waiting Jobs whose check time arrived run again or, past
+   * Moves Jobs whose time has come: expired leases become interrupted (lease expiry never proves prior code stopped), and waiting Jobs whose check time arrived run again or, past
    * their deadline, fail.
    */
   async sweep(): Promise<void> {
@@ -718,7 +814,7 @@ export class JobWorker {
       .selectFrom("jobs")
       .select("id")
       .where("state", "=", "running")
-      .where("lease_expires_at", "<", now)
+      .where("lease_expires_at", "<=", sql<Date>`clock_timestamp()`)
       .limit(this.#batch)
       .execute();
     for (const { id } of expired) await this.#recoverExpired(id);
@@ -765,9 +861,8 @@ export class JobWorker {
 
   /**
    * Settles one Job whose lease expired, deciding under its row lock with the time, lease, cancel and
-   * deadline read after the lock is held. A recorded cancel ends it `cancelled`; otherwise it is
-   * queued again when its handler declares replay safe and time remains, and interrupted when not.
-   * Its attempt's outcome is unknown either way.
+   * lease read after the lock is held. A recorded cancel ends it `cancelled`; otherwise it is
+   * interrupted. Expiry never proves the old process stopped, even when replay is idempotent.
    */
   async #recoverExpired(id: string): Promise<void> {
     const retried = await transaction(this.#db, async (tx) => {
@@ -779,37 +874,22 @@ export class JobWorker {
         .forUpdate()
         .executeTakeFirst();
       const now = this.#clock.now();
-      if (!row?.lease_expires_at || row.lease_expires_at.getTime() >= now.getTime())
+      const leaseNow = await databaseTime(tx);
+      if (!row?.lease_expires_at || row.lease_expires_at.getTime() > leaseNow.getTime())
         return undefined;
-      const handler = this.#connections.definitions.extensions.handler(row.handler)?.handler;
-      const retry =
-        !row.cancel_requested &&
-        handler?.retrySafe === true &&
-        (row.deadline_at ?? now).getTime() > now.getTime();
       const update = tx.updateTable("jobs").where("id", "=", id);
-      if (retry)
-        await update
-          .set({
-            state: "queued",
-            run_after: now,
-            lease_owner: null,
-            lease_expires_at: null,
-            ...REQUEUE_RESUME,
-            earlier_effects_unknown: true,
-          })
-          .execute();
-      else
-        await update
-          .set({
-            state: row.cancel_requested ? "cancelled" : "interrupted",
-            remote_effects_unknown: true,
-            ...this.#finished(now),
-            ...(row.cancel_requested ? {} : { error: JSON.stringify(INTERRUPTED) }),
-          })
-          .execute();
-      return retry;
+      await update
+        .set({
+          state: row.cancel_requested ? "cancelled" : "interrupted",
+          remote_effects_unknown: true,
+          ...this.#finished(now),
+          ...(row.cancel_requested ? {} : { error: JSON.stringify(INTERRUPTED) }),
+        })
+        .execute();
+      return true;
     });
-    if (retried !== undefined) this.#log.warn("job lease expired", { jobId: id, retried });
+    if (retried !== undefined)
+      this.#log.warn("job lease expired; attempt interrupted", { jobId: id });
   }
 
   /** Deletes expired results and finished-Job records in bounded batches. Returns rows deleted. */

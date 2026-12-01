@@ -101,7 +101,7 @@ tdas apps
 | `sites list`, `sites add <deployment> <content-url>`, `sites enable\|disable\|remove <site>` | Manage trusted sites. |
 | `operators list`, `operators add <deployment> <site-content-url> <username>`, `operators remove <operatorId>` | Manage operators. |
 | `apps` | App registry. |
-| `jobs list [--state <state>] [--handler <name>]`, `jobs cancel <jobId>` | Every Job. |
+| `jobs list [--state <state>] [--handler <name>] [--before <jobId>]`, `jobs cancel <jobId>` | Every Job. |
 | `sessions revoke <deployment:siteId:userId>` | End every session for an identity. |
 | `audit [--limit <n>] [--before <id>]` | Audit log. |
 
@@ -167,3 +167,16 @@ npm run typecheck
 Tests start their own Postgres and Redis from the developer's local installations on macOS or Linux, and stand in for Tableau and providers with local servers.
 They need `openssl`, Postgres (`initdb`, `postgres`, `pg_isready`, found through `pg_config` or on the path) and `redis-server` with `redis-cli`.
 `TDAS_TEST_INITDB`, `TDAS_TEST_POSTGRES` and similar variables point at a binary that is elsewhere.
+
+## Worker supervision
+
+Run each worker under an independent host supervisor that confirms process exit before starting its replacement.
+Restart unsuccessful exits, including the worker's fail-stop when a handler ignores abort for ten seconds.
+Every live sibling attempt stops with that process; the replacement marks expired claims interrupted without automatic replay, because a lease is not proof of process exit.
+Operators must investigate repeated failures and decide whether to submit new work.
+The worker's in-process timers cannot detect or stop a blocked JavaScript event loop.
+The supervisor must probe the worker's `/health/live` endpoint with a finite request timeout and forcibly terminate a nonresponsive process within its configured recovery budget.
+Measure that budget from the last confirmed healthy response, including probe cadence, timeout and kill grace, and wait for confirmed exit before replacement.
+A thirty-second lease or healthy process heartbeat is never permission to replay a possibly executing handler.
+A database readiness failure alone does not prove an unresponsive event loop and must not trigger this watchdog action.
+Deployments without this independent process supervision cannot claim bounded recovery for uncooperative handler code.

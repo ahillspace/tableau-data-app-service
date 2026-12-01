@@ -141,6 +141,14 @@ export function loadSettings(env: Record<string, string | undefined> = process.e
   );
   const parsed = schema.safeParse(input);
   const fields: FieldError[] = parsed.success ? [] : fieldErrors(parsed.error);
+  const resultRetention = schema.shape.JOB_RESULT_RETENTION.safeParse(input.JOB_RESULT_RETENTION);
+  const recordRetention = schema.shape.JOB_RECORD_RETENTION.safeParse(input.JOB_RECORD_RETENTION);
+  if (
+    resultRetention.success &&
+    recordRetention.success &&
+    recordRetention.data <= resultRetention.data
+  )
+    fields.push({ path: "JOB_RECORD_RETENTION", rule: "longer-than-result-retention" });
   let ca: string | undefined;
   if (parsed.success && parsed.data.DATABASE_CA_CERT !== undefined) {
     const value = parsed.data.DATABASE_CA_CERT;

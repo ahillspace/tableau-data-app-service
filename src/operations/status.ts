@@ -1,4 +1,5 @@
 import { sql } from "kysely";
+import { connectionNeedsAuthorization } from "../connections/store.ts";
 import type { Observation, StatusView } from "../contracts/operator.ts";
 import { type Db, databaseTime, schemaIsCurrent } from "../persistence/database.ts";
 import { currentRevision } from "../persistence/revision.ts";
@@ -104,12 +105,24 @@ export class Operations {
     const [connections, jobs, activity] = await Promise.all([
       this.#observe("connections", async () => {
         const rows = await db
-          .selectFrom("connections")
-          .select(["status", sql<string>`count(*)::text`.as("count")])
-          .groupBy("status")
+          .selectFrom("connections as c")
+          .innerJoin("definitions as d", "d.id", "c.definition_id")
+          .select([
+            "c.status",
+            "c.authorized_at",
+            "c.credential_expires_at",
+            "d.configuration",
+            sql<string>`count(*)::text`.as("count"),
+          ])
+          .groupBy(["c.status", "c.authorized_at", "c.credential_expires_at", "d.configuration"])
           .execute();
         const counts = { connected: 0, "needs-authorization": 0, disconnected: 0 };
-        for (const row of rows) counts[row.status] = Number(row.count);
+        for (const row of rows) {
+          const status = connectionNeedsAuthorization(row.configuration, row, now)
+            ? "needs-authorization"
+            : row.status;
+          counts[status] += Number(row.count);
+        }
         return counts;
       }),
       this.#observe("jobs", async () => {

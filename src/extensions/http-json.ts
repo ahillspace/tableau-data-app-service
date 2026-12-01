@@ -1,3 +1,4 @@
+import { parseRfc7231DateTime } from "@smithy/core/serde";
 import { ServiceError } from "../platform/errors.ts";
 import type { ProviderResponse } from "./provider.ts";
 
@@ -47,11 +48,36 @@ export async function readProviderJsonBody(
   return parseJson((await readBytes(response, provider)).toString("utf8"), provider);
 }
 
+function retryAfterSeconds(header: string | undefined): number | undefined {
+  if (header === undefined) return undefined;
+  const value = header.trim();
+  if (/^\d+$/.test(value)) {
+    const seconds = Number(value);
+    return Number.isSafeInteger(seconds) ? seconds : undefined;
+  }
+  try {
+    const date = parseRfc7231DateTime(value);
+    if (date && /^[A-Za-z]+, \d{2}-[A-Za-z]{3}-\d{2} /.test(value)) {
+      // The dependency's RFC 850 cutoff uses 365-day years; HTTP requires calendar years.
+      const now = new Date();
+      const cutoff = new Date(now);
+      cutoff.setUTCFullYear(now.getUTCFullYear() + 50);
+      const year = Math.floor(cutoff.getUTCFullYear() / 100) * 100 + (date.getUTCFullYear() % 100);
+      date.setUTCFullYear(year);
+      if (date > cutoff) date.setUTCFullYear(year - 100);
+    }
+    const time = date?.getTime();
+    return time !== undefined ? Math.max(0, Math.ceil((time - Date.now()) / 1000)) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function checkStatus(response: ProviderResponse, provider: string) {
   if (response.status === 429) {
     response.body.destroy();
     const header = response.headers.find(([name]) => name.toLowerCase() === "retry-after")?.[1];
-    const seconds = header && /^\d+$/.test(header) ? Number(header) : undefined;
+    const seconds = retryAfterSeconds(header);
     throw new ServiceError(
       429,
       `${provider.toLowerCase()}-rate-limited`,

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { Readable } from "node:stream";
+import { text } from "node:stream/consumers";
 import { test } from "node:test";
 import { installedExtensions } from "../src/extensions/index.ts";
 import { slackProvider } from "../src/extensions/slack/operations.ts";
@@ -17,7 +18,7 @@ test("installed Slack operations use caller bindings, sealed credentials, and su
   );
   const f = await intakeFixture(false, [slackProvider]);
   t.after(() => f.close());
-  const name = "slack.chat.post-message";
+  const name = "slack.slack-lists.download.start";
   const path = `/v1/capabilities/slack/${name}`;
   const credential = "synthetic-slack-service-token";
   const sent: { url: string; authorization: string | undefined; body: unknown }[] = [];
@@ -28,7 +29,7 @@ test("installed Slack operations use caller bindings, sealed credentials, and su
     sent.push({
       url: url.href,
       authorization: init.headers.find(([key]) => key.toLowerCase() === "authorization")?.[1],
-      body: JSON.parse(String(init.body)),
+      body: JSON.parse(init.body instanceof Readable ? await text(init.body) : String(init.body)),
     });
     return failureStatus
       ? {
@@ -40,12 +41,11 @@ test("installed Slack operations use caller bindings, sealed credentials, and su
           status: 200,
           headers: [] as [string, string][],
           body: Readable.from([
-            JSON.stringify({
-              ok: true,
-              channel: "C1",
-              ts: "123.456",
-              message: { text: "hello", thread_ts: "100.200" },
-            }),
+            JSON.stringify(
+              url.pathname.endsWith("/chat.postMessage")
+                ? { ok: true, channel: "C1", ts: "123.456" }
+                : { ok: true, job_id: "Le123" },
+            ),
           ]),
         };
   });
@@ -71,20 +71,21 @@ test("installed Slack operations use caller bindings, sealed credentials, and su
   assert.equal(provider.operations[0].name, name);
   assert.equal(provider.operations[0].state, "available");
   assert.equal(JSON.stringify(view).includes(credential), false);
-  const input = { channel: "C1", text: "hello", thread_ts: "100.200", unfurl_links: false };
+  const input = {
+    list_id: "F1234567",
+    format: "json",
+    include_archived: false,
+    include_threads: true,
+    include_attachments: false,
+  };
   const success = await f.call(path, { bearer: f.app.bearer, body: { input } });
   assert.equal(success.status, 200, await success.clone().text());
   assert.deepEqual(await success.json(), {
-    result: {
-      ok: true,
-      channel: "C1",
-      ts: "123.456",
-      message: { text: "hello", thread_ts: "100.200" },
-    },
+    result: { handle: { ...input, job_id: "Le123" } },
   });
   assert.deepEqual(sent, [
     {
-      url: "https://slack.com/api/chat.postMessage",
+      url: "https://slack.com/api/slackLists.download.start",
       authorization: `Bearer ${credential}`,
       body: input,
     },
@@ -94,11 +95,11 @@ test("installed Slack operations use caller bindings, sealed credentials, and su
     body: { input: { ...input, token: "caller-override" } },
   });
   assert.equal(invalid.status, 400);
-  const unbound = await f.call("/v1/capabilities/slack/slack.users.list", {
+  const archived = await f.call("/v1/capabilities/slack/slack.chat.post-message", {
     bearer: f.app.bearer,
     body: { input: {} },
   });
-  assert.equal(unbound.status, 404);
+  assert.equal(archived.status, 404);
   assert.equal(sent.length, 1);
   failureStatus = 429;
   const rateLimit = await f.call(path, { bearer: f.app.bearer, body: { input } });
@@ -152,6 +153,20 @@ test("installed Slack operations use caller bindings, sealed credentials, and su
   const detached = await f.call(path, { bearer: f.app.bearer, body: { input } });
   assert.equal(detached.status, 404);
   assert.equal(sent.length, 4);
+  failureStatus = 0;
+  const message = { channel: "C1", text: "hello" };
+  const native = await service.fetch("slack", "/chat.postMessage", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(message),
+  });
+  assert.equal(native.status, 200);
+  assert.deepEqual(await native.json(), { ok: true, channel: "C1", ts: "123.456" });
+  assert.deepEqual(sent[4], {
+    url: "https://slack.com/api/chat.postMessage",
+    authorization: `Bearer ${credential}`,
+    body: message,
+  });
   assert.equal(
     [...f.lines, ...f.h.lines, ...f.c.lines].some((line) => line.includes(credential)),
     false,

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import type { FastifyInstance } from "fastify";
 import { templates } from "../../catalog/index.ts";
-import type { Extensions } from "../../connections/extensions.ts";
+import { type Extensions, operationRequiresConnection } from "../../connections/extensions.ts";
 import type { ConnectionStatus } from "../../connections/service.ts";
 import type { Definition } from "../../connections/types.ts";
 import { API_MAJOR, authenticationMethods } from "../../extensions/provider.ts";
@@ -62,6 +62,7 @@ function operations(
   definition: Definition & { retired?: boolean },
   connection: ConnectionStatus | "per-viewer",
   operator: boolean,
+  operatorSetupRequired = false,
 ) {
   return Object.entries(definition.operations ?? {}).flatMap(([name, binding]) => {
     if (!binding.enabled && !operator) return [];
@@ -77,21 +78,32 @@ function operations(
           : resolved.ready
             ? undefined
             : resolved.reason;
-    const needsConnection = operation?.requirements?.connection && connection !== "connected";
+    const needsConnection =
+      operation && operationRequiresConnection(operation, definition) && connection !== "connected";
+    const needsOperatorSetup =
+      operation && operationRequiresConnection(operation, definition) && operatorSetupRequired;
     const state = reason
       ? reason === "detached"
         ? "detached"
         : "unavailable"
-      : needsConnection
-        ? definition.ownership === "personal"
-          ? "connect_required"
-          : "setup_required"
-        : "available";
+      : needsOperatorSetup
+        ? "setup_required"
+        : needsConnection
+          ? definition.ownership === "personal"
+            ? "connect_required"
+            : "setup_required"
+          : "available";
     return [
       {
         name,
         state,
-        ...(reason ? { reason } : needsConnection ? { reason: connection } : {}),
+        ...(reason
+          ? { reason }
+          : needsOperatorSetup
+            ? { reason: "operator-setup-required" }
+            : needsConnection
+              ? { reason: connection }
+              : {}),
         method: "POST",
         href: `/v1/capabilities/${encodeURIComponent(definition.id)}/${encodeURIComponent(name)}`,
         contractMajor: binding.contractMajor,
@@ -109,7 +121,7 @@ function operations(
                   "capability-unavailable",
                   "capability-failed",
                   "capability-result-invalid",
-                  ...(operation?.requirements?.connection
+                  ...(operation && operationRequiresConnection(operation, definition)
                     ? ["not-connected", "needs-authorization"]
                     : []),
                   ...installed.contract.errors,
@@ -240,7 +252,13 @@ export async function discoveryRoutes(app: FastifyInstance, services: Services):
             ...definition,
             connection: { status },
             nativeHref: nativeHref(definition.id),
-            operations: operations(extensions, definition, status, true),
+            operations: operations(
+              extensions,
+              definition,
+              status,
+              true,
+              definition.setup.missing.some((field) => field.startsWith("secrets.")),
+            ),
           };
         }),
         operator: {
@@ -270,11 +288,15 @@ export async function discoveryRoutes(app: FastifyInstance, services: Services):
       install,
       services: serviceState,
       providers: providers.map(
-        ({ definition, view: { status, account, authorizedAt, scopes, ...view } }) => ({
+        ({
+          definition,
+          operatorSetupRequired,
+          view: { status, account, authorizedAt, scopes, ...view },
+        }) => ({
           ...view,
           connection: { status, account, authorizedAt, scopes },
           nativeHref: nativeHref(definition.id),
-          operations: operations(extensions, definition, status, false),
+          operations: operations(extensions, definition, status, false, operatorSetupRequired),
         }),
       ),
     };

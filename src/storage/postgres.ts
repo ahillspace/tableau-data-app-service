@@ -6,6 +6,7 @@ import type {
   WithPgClient,
 } from "postgraphile/@dataplan/pg";
 import { makePgService } from "postgraphile/adaptors/pg";
+import { parse as parseArray } from "postgres-array";
 import { openDatabase } from "../persistence/database.ts";
 import { ServiceError } from "../platform/errors.ts";
 
@@ -44,6 +45,59 @@ export function oneStatement(client: pg.PoolClient, text: string, values: unknow
   return client.query(config);
 }
 
+/** Bound the exploration response while draining rows without retaining the full result. */
+export function exploreStatement(client: pg.PoolClient, text: string, values: unknown[] = []) {
+  const maxBytes = 8 * 1024 * 1024;
+  return new Promise<{
+    fields: pg.FieldDef[];
+    rows: Record<string, unknown>[];
+    truncated: boolean;
+  }>((resolve, reject) => {
+    const rows: Record<string, unknown>[] = [];
+    let bytes = 2;
+    let truncated = false;
+    const config: pg.QueryConfig & { queryMode: "extended" } = {
+      text,
+      values,
+      queryMode: "extended",
+      types: {
+        getTypeParser: (oid, format) => {
+          // Keep full PostgreSQL temporal precision and explicit nonfinite float values.
+          if (format !== "binary" && [1182, 1115, 1185].includes(oid))
+            return (value: string) => parseArray(value);
+          if (format !== "binary" && [1021, 1022].includes(oid))
+            return (value: string) =>
+              parseArray(value, (element) =>
+                ["NaN", "Infinity", "-Infinity"].includes(element) ? element : Number(element),
+              );
+          if (format !== "binary" && [1082, 1114, 1184].includes(oid))
+            return (value: string) => value;
+          if (format !== "binary" && [700, 701].includes(oid))
+            return (value: string) =>
+              ["NaN", "Infinity", "-Infinity"].includes(value) ? value : Number(value);
+          return pg.types.getTypeParser(oid, format);
+        },
+      },
+    };
+    const query = new pg.Query(config);
+    query.on("row", (row: Record<string, unknown>) => {
+      if (truncated) return;
+      const size = Buffer.byteLength(JSON.stringify(row)) + (rows.length ? 1 : 0);
+      if (bytes + size > maxBytes) {
+        truncated = true;
+        return;
+      }
+      bytes += size;
+      rows.push(row);
+    });
+    query.on("error", reject);
+    query.on("end", (result: pg.QueryResult) =>
+      resolve({ fields: result.fields, rows, truncated }),
+    );
+    client.query(query);
+  });
+}
+
 /** Begin on the actual restricted login. Even a failing cleanup cannot return a dirty connection. */
 export async function onScopedConnection<T>(
   pool: pg.Pool,
@@ -51,6 +105,8 @@ export async function onScopedConnection<T>(
   readOnly: boolean,
   actor: string | undefined,
   work: (client: pg.PoolClient) => Promise<T>,
+  validRevision?: () => Promise<boolean>,
+  migrating = false,
 ): Promise<T> {
   const client = await pool.connect();
   let clean = false;
@@ -68,6 +124,18 @@ export async function onScopedConnection<T>(
         "select pg_catalog.set_config('search_path', $1, true), pg_catalog.set_config('tdas.actor_id', $2, true)",
         [identifier(schema), actor ?? ""],
       );
+      // A separate model lease leaves lifecycle transitions free to close admissions.
+      // Migrations take it exclusively; executions pin the schema before touching model data.
+      await client.query(
+        `select pg_catalog.pg_advisory_xact_lock${migrating ? "" : "_shared"}(pg_catalog.hashtextextended($1, 7147460391271::bigint))`,
+        [schema],
+      );
+      if (validRevision && !(await validRevision()))
+        throw new ServiceError(
+          409,
+          "storage-model-changed",
+          "The model changed during execution admission. Refresh the schema and try again.",
+        );
       const result = await work(client);
       try {
         const commit = await client.query("commit");
@@ -172,7 +240,12 @@ declare global {
   }
 }
 
-export function workspacePgService(pool: pg.Pool, schema: string, readOnly: boolean) {
+export function workspacePgService(
+  pool: pg.Pool,
+  schema: string,
+  readOnly: boolean,
+  validRevision?: () => Promise<boolean>,
+) {
   const adaptorSettings: WithPgClient<PgClient> = (settings, work) =>
     onScopedConnection(
       pool,
@@ -180,6 +253,7 @@ export function workspacePgService(pool: pg.Pool, schema: string, readOnly: bool
       readOnly || !settings,
       settings?.["tdas.actor_id"],
       async (c) => work(new ScopedPgClient(c)),
+      validRevision,
     );
   return {
     ...makePgService({

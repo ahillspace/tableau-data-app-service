@@ -2,8 +2,10 @@ import { z } from "zod";
 import { marketoInstanceOrigin } from "../../contracts/marketo.ts";
 import { ServiceError } from "../../platform/errors.ts";
 import { readProviderJson } from "../http-json.ts";
+import { numericContinuation } from "../numeric-continuation.ts";
 import { API_MAJOR, defineOperation, type ProviderPackage } from "../provider.ts";
 
+const offsetRange = z.number().int().min(0).max(1000000);
 const id = z.number().int().positive().max(2147483647);
 const token = z.string().min(1).max(6000);
 const options = z.strictObject({
@@ -48,7 +50,7 @@ function operation(
         : name === "programs.list"
           ? z.strictObject({
               maxReturn: z.number().int().min(1).max(200).default(20),
-              offset: z.number().int().min(0).max(1000000).default(0),
+              offset: offsetRange.default(0),
               status: z.enum(["on", "off", "unlocked"]).optional(),
             })
           : name === "programs.get"
@@ -82,6 +84,7 @@ function operation(
     nextPageToken: token.nullable(),
     moreResult: z.boolean().nullable(),
     nextOffset: z.number().int().nullable(),
+    limitReached: z.boolean(),
     errorCodes: z.array(z.string()),
     warningCount: z.number().int(),
   });
@@ -167,6 +170,11 @@ function operation(
           "Marketo omitted required data or exceeded the report binding",
           { upstream: "may-have-been-sent" },
         );
+      const nextOffset =
+        name === "programs.list" && rows.length === Number(v.maxReturn)
+          ? Number(v.offset) + Number(v.maxReturn)
+          : null;
+      const continuation = numericContinuation(nextOffset, offsetRange);
       return {
         httpStatus: response.status,
         outcome:
@@ -181,10 +189,8 @@ function operation(
         result: rows,
         nextPageToken: r.nextPageToken ?? null,
         moreResult: r.moreResult ?? null,
-        nextOffset:
-          name === "programs.list" && rows.length === Number(v.maxReturn)
-            ? Number(v.offset) + Number(v.maxReturn)
-            : null,
+        nextOffset: continuation.cursor,
+        limitReached: continuation.limitReached,
         errorCodes: (r.errors ?? []).map((e) => (/^\d{1,6}$/.test(e.code) ? e.code : "UNKNOWN")),
         warningCount: r.warnings?.length ?? 0,
       };

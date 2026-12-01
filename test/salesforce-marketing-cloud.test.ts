@@ -188,3 +188,48 @@ test("Marketing Cloud rate and permission errors do not expose provider messages
     assert.equal(captures.length, 1);
   }
 });
+
+test("Marketing Cloud rejects unsafe numeric row identities and preserves string identities", async () => {
+  const rowset = {
+    customObjectId: id,
+    customObjectKey: customerKey,
+    page: 1,
+    pageSize: 100,
+    count: 1,
+    items: [{ keys: { reportId: "9007199254740993" }, values: {} }],
+  };
+  const result = (await run(
+    "data-extension-rows.list",
+    [rowset],
+    {},
+    { fields: ["reportId"] },
+  )) as {
+    items: { keys: { reportId: string } }[];
+  };
+  assert.equal(result.items[0]?.keys.reportId, "9007199254740993");
+  const operation = op("data-extension-rows.list");
+  await assert.rejects(
+    operation.run({
+      input: operation.input.parse({}),
+      options: operation.options.parse({
+        restOrigin,
+        dataExtensionId: id,
+        customerKey,
+        fields: ["reportId"],
+      }),
+      signal: AbortSignal.timeout(1000),
+      upstream: {
+        async request() {
+          return {
+            status: 200,
+            headers: [],
+            body: Readable.from([
+              JSON.stringify(rowset).replace('"9007199254740993"', "9007199254740993"),
+            ]),
+          };
+        },
+      },
+    }),
+    { code: "sfmc-invalid-response" },
+  );
+});

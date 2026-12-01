@@ -39,6 +39,10 @@ const bucketName = z
   .min(1)
   .max(BUCKET_NAME_MAX_LENGTH)
   .regex(/^[A-Za-z0-9._-]+$/);
+const addressedBucket = z.preprocess(
+  (value) => (value === "~." ? "." : value === "~.." ? ".." : value),
+  bucketName,
+);
 const objectPath = z
   .string()
   .min(1)
@@ -47,10 +51,19 @@ const objectPath = z
     (v) =>
       !v.includes("\0") && !v.startsWith("/") && !v.includes("//") && !v.split("/").includes(".."),
   );
+// Validate the complete field, including parameter values, rather than a forgiving MIME parser.
+// RFC 9110 parameters permit empty semicolon segments; named parameters still require a value.
+// Quoted values allow HTTP quoted-pairs and obs-text without accepting header control bytes.
+const mediaType = z
+  .string()
+  .regex(
+    /^[!#$%&'*+.^_`|~0-9A-Za-z-]+\/[!#$%&'*+.^_`|~0-9A-Za-z-]+(?:[ \t]*;[ \t]*(?:[!#$%&'*+.^_`|~0-9A-Za-z-]+=(?:[!#$%&'*+.^_`|~0-9A-Za-z-]+|"(?:[\t\x20\x21\x23-\x5b\x5d-\x7e\x80-\xff]|\\[\t\x20-\x7e\x80-\xff])*"))?)*[ \t]*$/,
+    "media-type",
+  );
 const uploadOptions = z
   .object({
-    upsert: z.union([z.boolean(), z.string()]).optional(),
-    contentType: z.string().optional(),
+    upsert: z.union([z.boolean(), z.enum(["true", "false"])]).optional(),
+    contentType: mediaType.optional(),
     cacheControl: z.union([z.string(), z.number()]).optional(),
   })
   .partial();
@@ -195,7 +208,15 @@ export class Files {
     app.post(
       `${byWorkspace}/buckets`,
       caller(async (request, _reply, principal) => {
-        const body = parse(z.object({ name: bucketName }), request.body);
+        const body = parse(
+          z.object({
+            name: bucketName.refine(
+              (name) => name !== "." && name !== "..",
+              "bucket-name-must-not-be-dot-segment",
+            ),
+          }),
+          request.body,
+        );
         const w = await this.#admitted(principal, (request.params as { id: string }).id, true);
         await this.#store.createBucket(w.id, body.name);
         return { data: { name: body.name }, error: null };
@@ -220,24 +241,31 @@ export class Files {
         `${FILES}/:id/files/buckets/:bucket/objects`,
         caller(async (request, reply, principal) => {
           const params = request.params as { id: string; bucket: string };
-          const bucket = parse(bucketName, params.bucket);
+          const bucket = parse(addressedBucket, params.bucket);
+          if (bucket === "." || bucket === "..")
+            throw invalid([
+              { path: "bucket", rule: "legacy-dot-bucket-does-not-accept-new-uploads" },
+            ]);
           const query = request.query as Record<string, unknown>;
-          const path = parse(objectPath, query.path);
-          const options = uploadOptions.safeParse(query);
-          const upsert =
-            options.success && (options.data.upsert === true || options.data.upsert === "true");
+          const path = parse(
+            objectPath
+              .refine((value) => !value.endsWith("/"), "file-name-must-not-end-in-slash")
+              .refine(
+                (value) => !value.split("/").includes("."),
+                "file-name-must-not-contain-dot-segment",
+              ),
+            query.path,
+          );
+          const options = parse(uploadOptions, query);
+          const upsert = options.upsert === true || options.upsert === "true";
           const w = await this.#bucket(principal, params.id, bucket, true);
           const key = bucketObjectKey(w.id, bucket, path);
           const upload = uploadBody(request);
-          const contentType =
-            (options.success ? options.data.contentType : undefined) ??
-            (typeof request.headers["content-type"] === "string"
-              ? request.headers["content-type"].split(";")[0]?.trim()
-              : undefined) ??
-            "application/octet-stream";
-          const cacheControl = normalizeCacheControl(
-            options.success ? options.data.cacheControl : undefined,
+          const contentType = parse(
+            mediaType,
+            options.contentType ?? request.headers["content-type"] ?? "application/octet-stream",
           );
+          const cacheControl = normalizeCacheControl(options.cacheControl);
           await this.#store.putObject({
             key,
             body: upload.body,
@@ -257,7 +285,7 @@ export class Files {
       `${FILES}/:id/files/buckets/:bucket/objects`,
       caller(async (request, reply, principal) => {
         const params = request.params as { id: string; bucket: string };
-        const bucket = parse(bucketName, params.bucket);
+        const bucket = parse(addressedBucket, params.bucket);
         const path = parse(objectPath, (request.query as { path?: string }).path);
         const w = await this.#bucket(principal, params.id, bucket, false);
         const key = bucketObjectKey(w.id, bucket, path);
@@ -274,7 +302,7 @@ export class Files {
       `${FILES}/:id/files/buckets/:bucket/list`,
       caller(async (request, _reply, principal) => {
         const params = request.params as { id: string; bucket: string };
-        const bucket = parse(bucketName, params.bucket);
+        const bucket = parse(addressedBucket, params.bucket);
         const body = parse(
           z.object({
             prefix: z.string().max(1024).optional().default(""),
@@ -295,7 +323,7 @@ export class Files {
       `${FILES}/:id/files/buckets/:bucket/remove`,
       caller(async (request, _reply, principal) => {
         const params = request.params as { id: string; bucket: string };
-        const bucket = parse(bucketName, params.bucket);
+        const bucket = parse(addressedBucket, params.bucket);
         const body = parse(z.object({ paths: z.array(objectPath).min(1).max(1000) }), request.body);
         const w = await this.#bucket(principal, params.id, bucket, true);
         const keys = body.paths.map((p) => bucketObjectKey(w.id, bucket, p));
@@ -308,7 +336,7 @@ export class Files {
       `${FILES}/:id/files/buckets/:bucket/sign`,
       caller(async (request, _reply, principal) => {
         const params = request.params as { id: string; bucket: string };
-        const bucket = parse(bucketName, params.bucket);
+        const bucket = parse(addressedBucket, params.bucket);
         const body = parse(
           z.object({
             path: objectPath,
@@ -316,6 +344,10 @@ export class Files {
           }),
           request.body,
         );
+        if (bucket === "." || bucket === "..")
+          throw invalid([
+            { path: "path", rule: "use-authenticated-download-for-legacy-dot-segments" },
+          ]);
         const w = await this.#bucket(principal, params.id, bucket, false);
         const key = bucketObjectKey(w.id, bucket, body.path);
         const signedUrl = await this.#store.signedGetUrl(key, body.expiresIn);

@@ -13,10 +13,17 @@ import {
 import type { Attribution, Identity, Principal, SignInSession } from "./types.ts";
 
 const TRANSACTION_SECONDS = 600;
-const PRINTABLE = /^[\x20-\x7e -￿]+$/u;
+const PRINTABLE = /^[^\p{Cc}\p{Cs}]+$/u;
 
 export function signInRequired(): ServiceError {
   return new ServiceError(401, "sign-in-required", "Sign in with Tableau to continue");
+}
+
+/** Counts Unicode code points and stops as soon as a public character limit is exceeded. */
+function withinCharacterLimit(value: string, limit: number): boolean {
+  let remaining = limit;
+  for (const _character of value) if (--remaining < 0) return false;
+  return true;
 }
 
 /** The app ID is a printable label; attribution fields are optional printable strings. */
@@ -26,7 +33,12 @@ export function readAppDeclaration(input: { appId?: unknown; attribution?: unkno
 } {
   const fields = [];
   const appId = input.appId;
-  if (typeof appId !== "string" || appId.length < 1 || appId.length > 200 || !PRINTABLE.test(appId))
+  if (
+    typeof appId !== "string" ||
+    appId.length < 1 ||
+    !withinCharacterLimit(appId, 200) ||
+    !PRINTABLE.test(appId)
+  )
     fields.push({ path: "appId", rule: "printable:1-200" });
   const attribution: Attribution = {};
   const raw = input.attribution ?? {};
@@ -36,7 +48,7 @@ export function readAppDeclaration(input: { appId?: unknown; attribution?: unkno
     for (const key of ["siteContentUrl", "workbook", "view"] as const) {
       const value = (raw as Record<string, unknown>)[key];
       if (value === undefined || value === null || value === "") continue;
-      if (typeof value !== "string" || value.length > 1000 || !PRINTABLE.test(value))
+      if (typeof value !== "string" || !withinCharacterLimit(value, 1000) || !PRINTABLE.test(value))
         fields.push({ path: `attribution.${key}`, rule: "printable:1-1000" });
       else attribution[key] = value;
     }
@@ -72,11 +84,18 @@ type SessionRow = {
   site_content_url: string;
   trusted_site_id: string;
   verified_at: Date;
+  expires_at: Date;
 };
 
 type AppSignInDelivery =
   | { mode: "popup" }
   | { mode: "loopback"; redirectUri: string; state: string };
+
+type OperatorConsentDelivery = {
+  mode: "loopback" | "popup" | "console";
+  redirectUri: string | null;
+  state: string | null;
+};
 
 export class IdentityService {
   readonly #db: Db;
@@ -111,8 +130,13 @@ export class IdentityService {
     return new Date(this.#now().getTime() - this.#limitMs);
   }
 
-  #expiry(verifiedAt: Date): Date {
-    return new Date(verifiedAt.getTime() + this.#limitMs);
+  #expiry(verifiedAt: Date, ...issuedExpiries: Date[]): Date {
+    return new Date(
+      Math.min(
+        verifiedAt.getTime() + this.#limitMs,
+        ...issuedExpiries.map((expiry) => expiry.getTime()),
+      ),
+    );
   }
 
   get callbackUri(): string {
@@ -130,7 +154,7 @@ export class IdentityService {
   async beginTableauSignIn(input: {
     deploymentId: string;
     returnTo: string;
-  }): Promise<{ authorizationUrl: URL; browserToken: string }> {
+  }): Promise<{ authorizationUrl: URL; browserToken: string; browserBindingId: string }> {
     const adapter = this.#adapters.get(input.deploymentId);
     if (!adapter) throw invalid([{ path: "deployment", rule: "known-deployment" }]);
     if (!isLocalPath(input.returnTo)) throw invalid([{ path: "returnTo", rule: "service-path" }]);
@@ -138,10 +162,11 @@ export class IdentityService {
     const nonce = randomToken();
     const verifier = randomToken();
     const browserToken = randomToken();
+    const browserBindingId = hashToken(state);
     await this.#db
       .insertInto("sign_in_transactions")
       .values({
-        state_hash: hashToken(state),
+        state_hash: browserBindingId,
         browser_hash: hashToken(browserToken),
         deployment_id: adapter.deploymentId,
         pkce_verifier: verifier,
@@ -156,7 +181,7 @@ export class IdentityService {
       codeChallenge: pkceChallenge(verifier),
       redirectUri: this.callbackUri,
     });
-    return { authorizationUrl, browserToken };
+    return { authorizationUrl, browserToken, browserBindingId };
   }
 
   /**
@@ -294,8 +319,10 @@ export class IdentityService {
         "i.site_content_url",
         "t.id as trusted_site_id",
         "s.verified_at",
+        "s.expires_at",
       ])
-      .where("s.verified_at", ">", this.#cutoff());
+      .where("s.verified_at", ">", this.#cutoff())
+      .where("s.expires_at", ">", this.#now());
   }
 
   #toSession(row: SessionRow): SignInSession {
@@ -307,7 +334,7 @@ export class IdentityService {
       siteContentUrl: row.site_content_url,
       userName: row.user_name,
       verifiedAt: row.verified_at,
-      expiresAt: this.#expiry(row.verified_at),
+      expiresAt: this.#expiry(row.verified_at, row.expires_at),
     };
   }
 
@@ -447,13 +474,22 @@ export class IdentityService {
     return await transaction(this.#db, async (t) => {
       const token = await t
         .selectFrom("restore_tokens")
-        .select("sign_in_session_id")
+        .select(["sign_in_session_id", "expires_at"])
         .where("token_hash", "=", hashToken(restoreToken))
+        .where("expires_at", ">", this.#now())
         .executeTakeFirst();
       if (!token) throw signInRequired();
       const session = await this.#sessionById(t, token.sign_in_session_id);
       if (!session) throw signInRequired();
-      return await this.#issueAppSession(t, session, declaration.appId, declaration.attribution);
+      return await this.#issueAppSession(
+        t,
+        {
+          ...session,
+          expiresAt: this.#expiry(session.verifiedAt, session.expiresAt, token.expires_at),
+        },
+        declaration.appId,
+        declaration.attribution,
+      );
     });
   }
 
@@ -541,8 +577,10 @@ export class IdentityService {
         "a.attribution",
         "a.location",
         "a.last_seen_at",
+        "a.expires_at as app_expires_at",
       ])
       .where("a.bearer_hash", "=", hashToken(bearer))
+      .where("a.expires_at", ">", this.#now())
       .executeTakeFirst();
     if (!row) return undefined;
     const session = this.#toSession(row);
@@ -575,7 +613,7 @@ export class IdentityService {
       appId: row.app_id,
       attribution: row.attribution,
       location: row.location,
-      expiresAt: session.expiresAt,
+      expiresAt: this.#expiry(session.verifiedAt, session.expiresAt, row.app_expires_at),
     };
   }
 
@@ -586,6 +624,7 @@ export class IdentityService {
       .innerJoin("app_sessions as a", "a.sign_in_session_id", "s.id")
       .select("a.id as app_session_id")
       .where("a.id", "=", sessionId)
+      .where("a.expires_at", ">", this.#now())
       .executeTakeFirst();
     return row !== undefined;
   }
@@ -679,17 +718,42 @@ export class IdentityService {
     return { consent, mode: row.mode, redirectUri: row.redirect_uri };
   }
 
+  /** Consumes the consent transaction without issuing a code and returns its stored delivery target. */
+  async denyOperatorSignIn(
+    transactionId: string,
+    consent: string | undefined,
+    session: SignInSession,
+  ) {
+    return this.#consumeOperatorConsent(transactionId, consent, session, false);
+  }
+
   /** The operator approved on the consent screen; issues the one-time code. */
   async approveOperatorSignIn(
     transactionId: string,
     consent: string | undefined,
     session: SignInSession,
-  ): Promise<{
-    code: string;
-    mode: "loopback" | "popup" | "console";
-    redirectUri: string | null;
-    state: string | null;
-  }> {
+  ) {
+    return this.#consumeOperatorConsent(transactionId, consent, session, true);
+  }
+
+  async #consumeOperatorConsent(
+    transactionId: string,
+    consent: string | undefined,
+    session: SignInSession,
+    approve: true,
+  ): Promise<OperatorConsentDelivery & { code: string }>;
+  async #consumeOperatorConsent(
+    transactionId: string,
+    consent: string | undefined,
+    session: SignInSession,
+    approve: false,
+  ): Promise<OperatorConsentDelivery>;
+  async #consumeOperatorConsent(
+    transactionId: string,
+    consent: string | undefined,
+    session: SignInSession,
+    approve: boolean,
+  ): Promise<OperatorConsentDelivery & { code?: string }> {
     if (!isUuid(transactionId) || !consent) throw transactionInvalid();
     if (!(await isOperator(this.#db, session.identity)))
       throw new ServiceError(
@@ -697,10 +761,13 @@ export class IdentityService {
         "operator-required",
         "This Tableau user is not an operator of this service",
       );
-    const code = randomToken();
+    const code = approve ? randomToken() : undefined;
     const row = await this.#db
       .updateTable("operator_sign_ins")
-      .set({ code_hash: hashToken(code), consent_hash: null })
+      .set({
+        consent_hash: null,
+        ...(code ? { code_hash: hashToken(code) } : { redeemed_at: this.#now() }),
+      })
       .where("id", "=", transactionId)
       .where("consent_hash", "=", hashToken(consent))
       .where("sign_in_session_id", "=", session.id)
@@ -710,7 +777,12 @@ export class IdentityService {
       .returning(["mode", "redirect_uri", "client_state"])
       .executeTakeFirst();
     if (!row) throw transactionInvalid();
-    return { code, mode: row.mode, redirectUri: row.redirect_uri, state: row.client_state };
+    return {
+      ...(code ? { code } : {}),
+      mode: row.mode,
+      redirectUri: row.redirect_uri,
+      state: row.client_state,
+    };
   }
 
   /** Redeems an operator code with its PKCE verifier for an operator bearer. */

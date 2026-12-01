@@ -28,7 +28,8 @@ A null argument type means the source omits a type.
 Slack describes additional conditions in the linked method reference, including cases where the caller must supply one of several optional fields.
 The index preserves those links for resolving method-specific questions.
 A non-null `operation` gives the exact qualified name that an operator can attach to a compatible definition.
-A null `operation` has an accompanying `supportReason`; some entries use native routing, some require a different transport, and some are retired.
+A null `operation` means the entry is reference-only or deprecated.
+Consult the linked Slack method for credentials and transport requirements before using native routing.
 The index grants no Slack scopes and never contains installation credentials.
 
 Event entries identify the documented delivery modes and scopes.
@@ -54,50 +55,51 @@ jq '.references[] | select(.id == "interaction-payloads")' slack.json
 jq '.references[] | select(.id == "scopes")' slack.json
 ```
 
-## Attach an operation
+## Call a native method
 
-Use `tdas packages operations slack analytics` with operator credentials to find capabilities by name and description.
-Run `tdas packages operation slack.chat.post-message` to inspect a single contract before binding it.
-
-Create a Slack bot or Slack user definition from the catalog, set its audience, configure the necessary Slack scopes and connect its owner.
-For example, posting an alert requires the Slack app's applicable `chat:write` grant and access to the destination conversation.
-When adding scopes, complete Slack's authorization process for the changed grant.
-Use a personal Slack connection when the upstream action should use the viewer's Slack identity.
-
-Enable posting for the selected definition while preserving its other operation bindings.
-
-```sh
-tdas definitions bind workspace-chat slack.chat.post-message
-```
-
-To remove this permission from the definition, run `tdas definitions unbind workspace-chat slack.chat.post-message`.
-Both commands check the version of the definition and report a conflict if another operator changes it during the update.
-
-After sign-in, the Data App can inspect the selected definition's operations in authenticated discovery.
-Call the attached name with the arguments in its contract.
+Use `service.fetch` with a compatible Slack definition and the method's case-sensitive path.
+For example, post to a channel accessible to the connected account with `chat:write`.
 
 ```ts
-const posted = await service.capability<{ ok: true; channel: string; ts: string }>(
-  "workspace-chat",
-  "slack.chat.post-message",
-  { channel: selectedChannelId, text: "The daily report is ready." },
-);
+const response = await service.fetch("workspace-chat", "/chat.postMessage", {
+  method: "POST",
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify({ channel: selectedChannelId, text: "The daily report is ready." }),
+});
+const message = await response.json();
+if (!response.ok || message.ok !== true) throw new Error(message.error ?? "Slack request failed");
 ```
 
-The Web API handler checks the HTTP status and Slack's JSON success flag, returns one response page, and limits the decoded response size to 8 MiB.
-Keep Slack timestamps as strings.
-To continue a cursor-paginated result, send the returned nonempty `response_metadata.next_cursor` in the method's next `cursor` argument.
-For a rate-limited request, `ServiceError.retryAfterSeconds` carries Slack's delay when supplied as a whole number of seconds.
-The handler makes one request per invocation.
-If a mutation may already have reached Slack, inspect its outcome before issuing it again.
-Native Slack responses, including files and provider error bodies, remain available through `service.fetch`.
+Native requests return Slack's response, including its errors and pagination fields.
+If a write may already have reached Slack, inspect its outcome before issuing it again.
+Replace old one-request operation bindings with native calls, then remove the unused bindings from their definitions.
+
+## Attach a workflow operation
+
+| Operation | Behavior |
+| --- | --- |
+| `slack.files.upload-report` | Transfer and finalize a small report with recoverable Slack file identity. |
+| `slack.webhooks.post` | Validate a message and acknowledge delivery to an installed incoming webhook. |
+| `slack.files.remote.add` and `slack.files.remote.update` | Register a bounded reference to a report hosted elsewhere. |
+| `slack.slack-lists.download.start` and `slack.slack-lists.download.get` | Start an export and check its status with the original format options. |
+| `slack.admin.analytics.get-file` | Decode selected rows from an Enterprise analytics export. |
+
+Use `tdas packages operations slack` with operator credentials to list the seven operations.
+Run `tdas packages operation slack.files.upload-report` to inspect its contract.
+Configure a compatible definition and obtain the Slack grants required by the workflow.
+For example, report uploads require `files:write`, access to the destination channel, and both approved Slack upload origins.
+
+```sh
+tdas definitions bind workspace-chat slack.files.upload-report
+```
+
+After sign-in, the Data App can inspect attached operations through authenticated discovery and call them with `service.capability`.
+Use `tdas definitions unbind workspace-chat slack.files.upload-report` to detach the operation.
 
 ## Source and refresh
 
-The checked-in snapshot drives both Web API operations and the downloadable index.
-Method-specific execution classification now includes the typed Lists export start/get steps and bounded remote report add/update adapters.
-Their input/output contracts and transport limits are described in the [workflow guide](slack-workflows.md).
-The generated source snapshot already contains these four methods and remains unchanged; named-operation coverage is computed from the installed package.
+The checked-in snapshot drives the downloadable Slack reference.
+Named-operation links come from the explicit Web API workflow registration and the supplemental endpoint and workflow inventory.
 The release build uses local inputs and requires no Slack account or network lookup.
 Each source page comes from the official Slack method or event inventory, including nested message subtypes.
 Rebuild the snapshot deliberately when Slack publishes changes.

@@ -24,11 +24,14 @@ import {
 } from "./protocol.ts";
 import { firstText } from "./selectors.ts";
 import {
+  type ConnectionSlot,
   connectionNeedsAuthorization,
+  invalidatePendingSetup,
   leaseFor,
   openCredential,
   readDefinitionSecret,
   replaceConnection,
+  requiredApplicationSecret,
   sealCredential,
 } from "./store.ts";
 import { signInTableau, signOutTableau } from "./tableau-pat.ts";
@@ -150,7 +153,7 @@ export class ConnectionService {
     return this.#definitions;
   }
   extensionContext(definition: ConnectionDefinition, signal: AbortSignal): ExtensionContext {
-    return { fetch: this.#outbound.fetcher(definition.privateHosts), signal };
+    return { fetch: this.#outbound.fetcher(definition.privateHosts, signal), signal };
   }
   async #live(id: string): Promise<ConnectionDefinition> {
     const row = await this.#db
@@ -261,6 +264,9 @@ export class ConnectionService {
             ? auth.jwt.audience
             : "",
       ]);
+      const tokenLifetimeMs = credential.expiresAt
+        ? Math.max(0, Date.parse(credential.expiresAt) - row.updated_at.getTime())
+        : 0;
       const valid =
         auth.method === "tableau_pat"
           ? Boolean(
@@ -272,7 +278,8 @@ export class ConnectionService {
             ? Date.parse(credential.expiresAt) -
                 Math.min(
                   REFRESH_SKEW_MS,
-                  "jwt" in auth ? (auth.jwt.ttlSeconds * 1000) / 10 : REFRESH_SKEW_MS,
+                  tokenLifetimeMs / 10,
+                  "jwt" in auth ? (auth.jwt.ttlSeconds * 1000) / 10 : Number.POSITIVE_INFINITY,
                 ) >
               now.getTime()
             : !!credential.accessToken;
@@ -545,6 +552,15 @@ export class ConnectionService {
             ]),
           )
           .execute();
+        const secrets = await tx
+          .selectFrom("definition_secrets")
+          .select(["definition_id", "field"])
+          .where(
+            "definition_id",
+            "in",
+            definitions.map((definition) => definition.id),
+          )
+          .execute();
         const now = this.#clock.now();
         return definitions.map((definition) => {
           const d = definition;
@@ -585,7 +601,11 @@ export class ConnectionService {
             authorizedAt: row?.authorized_at.toISOString() ?? null,
             scopes: row?.scopes ?? [],
           };
-          return { definition, view };
+          const required = requiredApplicationSecret(d);
+          const operatorSetupRequired =
+            !!required &&
+            !secrets.some((secret) => secret.definition_id === d.id && secret.field === required);
+          return { definition, view, operatorSetupRequired };
         });
       });
   }
@@ -622,17 +642,30 @@ export class ConnectionService {
         "Only authorization code connections use browser setup",
       );
     const expiresAt = new Date(this.#clock.now().getTime() + CONNECT_TRANSACTION_MS);
-    const row = await this.#db
-      .insertInto("connect_transactions")
-      .values({
-        definition_id: id,
-        generation: d.generation,
-        identity_id: principal.identityId,
-        shared: mode === "shared",
-        expires_at: expiresAt,
-      })
-      .returning("id")
-      .executeTakeFirstOrThrow();
+    const row = await transaction(this.#db, async (tx) => {
+      const siteId = mode === "personal" ? await this.#lockPersonalSite(tx, principal) : undefined;
+      const live = await tx
+        .selectFrom("definitions")
+        .selectAll()
+        .where("id", "=", id)
+        .forShare()
+        .executeTakeFirst();
+      if (!live || !live.enabled || live.retired || live.generation !== d.generation)
+        throw changed();
+      if (siteId !== undefined && !live.audience.includes(siteId))
+        throw checkoutError("not-in-audience");
+      return tx
+        .insertInto("connect_transactions")
+        .values({
+          definition_id: id,
+          generation: d.generation,
+          identity_id: principal.identityId,
+          shared: mode === "shared",
+          expires_at: expiresAt,
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+    });
     return {
       kind: "redirect",
       transactionId: row.id,
@@ -661,12 +694,6 @@ export class ConnectionService {
     if (d.generation !== tx.generation || auth.method !== "authorization_code") throw changed();
     const state = randomToken(),
       verifier = randomToken();
-    await this.#db
-      .updateTable("connect_transactions")
-      .set({ state_hash: hashToken(state), pkce_verifier: verifier, started: true })
-      .where("id", "=", id)
-      .where("status", "=", "pending")
-      .execute();
     const url = new URL(auth.authorizationEndpoint);
     for (const [key, value] of Object.entries(auth.authorizeParameters ?? {}))
       url.searchParams.set(key, value);
@@ -683,6 +710,25 @@ export class ConnectionService {
         : {}),
     }))
       url.searchParams.set(key, value);
+    const claimed = await this.#db
+      .updateTable("connect_transactions")
+      .set({
+        state_hash: hashToken(state),
+        pkce_verifier: verifier,
+        started: true,
+        requested_scopes: JSON.stringify(
+          url.searchParams
+            .getAll(auth.scopeParameter.name)
+            .flatMap((value) => value.split(auth.scopeParameter.separator).filter(Boolean)),
+        ),
+      })
+      .where("id", "=", id)
+      .where("status", "=", "pending")
+      .where("started", "=", false)
+      .where("expires_at", ">", this.#clock.now())
+      .returning("id")
+      .executeTakeFirst();
+    if (!claimed) throw connectInvalid();
     return url;
   }
   async completeConnect(input: {
@@ -699,8 +745,15 @@ export class ConnectionService {
       .returningAll()
       .executeTakeFirst();
     if (tx?.status === "failed" && tx.failure === "definition-changed") throw changed();
-    if (!tx || tx.status !== "pending" || tx.expires_at <= this.#clock.now() || !tx.pkce_verifier)
+    if (
+      !tx ||
+      tx.status !== "pending" ||
+      tx.expires_at <= this.#clock.now() ||
+      !tx.pkce_verifier ||
+      !tx.requested_scopes
+    )
       throw connectInvalid();
+    const requestedScopes = tx.requested_scopes;
     try {
       if (!input.session || input.session.identityId !== tx.identity_id) throw mismatch();
       if (input.query.has("error"))
@@ -779,6 +832,9 @@ export class ConnectionService {
             : "The token request outcome is unknown",
         );
       const connectionId = await transaction(this.#db, async (t) => {
+        const siteId = !tx.shared
+          ? await this.#lockPersonalSite(t, input.session as SignInSession)
+          : undefined;
         const row = await t
           .selectFrom("definitions")
           .selectAll()
@@ -798,12 +854,22 @@ export class ConnectionService {
           !(await isOperator(t, (input.session as SignInSession).identity, { hold: true }))
         )
           throw new ServiceError(403, "operator-required", "Operator access was removed");
+        const pending = await t
+          .selectFrom("connect_transactions")
+          .select(["status", "expires_at"])
+          .where("id", "=", tx.id)
+          .forUpdate()
+          .executeTakeFirst();
+        if (!pending || pending.status !== "pending" || pending.expires_at <= this.#clock.now())
+          throw connectInvalid();
+        if (siteId !== undefined && !row.audience.includes(siteId))
+          throw checkoutError("not-in-audience");
         const id = await replaceConnection(t, this.#sealer, {
           definition: d,
           ownerIdentityId: tx.shared ? null : tx.identity_id,
           credential: reading.credential,
           account: reading.account,
-          scopes: reading.scopes ?? d.scopes,
+          scopes: reading.scopes ?? requestedScopes,
           now: this.#clock.now(),
         });
         await t
@@ -846,6 +912,7 @@ export class ConnectionService {
     if (!d.audience.includes(principal.trustedSiteId)) throw checkoutError("not-in-audience");
     const credential: StoredCredential = { input: normalizeCredential(d, raw, this.#clock.now()) };
     const connection = await transaction(this.#db, async (tx) => {
+      const siteId = await this.#lockPersonalSite(tx, principal);
       const live = await tx
         .selectFrom("definitions")
         .selectAll()
@@ -854,6 +921,7 @@ export class ConnectionService {
         .executeTakeFirst();
       if (!live || !live.enabled || live.retired || live.generation !== d.generation)
         throw changed();
+      if (!live.audience.includes(siteId)) throw checkoutError("not-in-audience");
       return replaceConnection(tx, this.#sealer, {
         definition: d,
         ownerIdentityId: principal.identityId,
@@ -996,43 +1064,77 @@ export class ConnectionService {
       };
     });
   }
+  /** Hold verified site authority before the definition, matching site removal lock order. */
+  async #lockPersonalSite(tx: Tx, owner: Principal | SignInSession): Promise<string> {
+    const site = await tx
+      .selectFrom("trusted_sites")
+      .select("id")
+      .where("id", "=", owner.trustedSiteId)
+      .where("deployment_id", "=", owner.identity.deploymentId)
+      .where("site_id", "=", owner.identity.siteId)
+      .where("enabled", "=", true)
+      .forShare()
+      .executeTakeFirst();
+    if (!site) throw checkoutError("not-in-audience");
+    return site.id;
+  }
+
   async disconnectOwn(principal: Principal, id: string): Promise<boolean> {
     const d = await this.#live(id);
     if (d.ownership !== "personal")
       throw new ServiceError(409, "shared-definition", "Operators disconnect shared connections");
-    const row = await this.#db
-      .selectFrom("connections")
-      .select("id")
-      .where("definition_id", "=", id)
-      .where("owner_identity_id", "=", principal.identityId)
-      .where("status", "<>", "disconnected")
-      .executeTakeFirst();
-    return row ? this.#disconnect(row.id, "owner", actorOf(principal)) : false;
+    return this.#disconnect(
+      { kind: "owner", definitionId: id, identityId: principal.identityId },
+      "owner",
+      actorOf(principal),
+    );
   }
   async disconnectAny(principal: Principal, id: string): Promise<boolean> {
     if (!uuid(id)) throw notFound("connection-not-found", "No such connection");
-    return this.#disconnect(id, "operator", actorOf(principal));
+    return this.#disconnect({ kind: "connection", id }, "operator", actorOf(principal));
   }
-  async #disconnect(id: string, reason: string, actor: string): Promise<boolean> {
-    const preliminary = await this.#db
-      .selectFrom("connections")
-      .select("definition_id")
-      .where("id", "=", id)
-      .executeTakeFirst();
+  async #disconnect(
+    target:
+      | { kind: "connection"; id: string }
+      | { kind: "owner"; definitionId: string; identityId: string },
+    reason: string,
+    actor: string,
+  ): Promise<boolean> {
+    const preliminary =
+      target.kind === "owner"
+        ? { definition_id: target.definitionId }
+        : await this.#db
+            .selectFrom("connections")
+            .select("definition_id")
+            .where("id", "=", target.id)
+            .executeTakeFirst();
     if (!preliminary) throw notFound("connection-not-found", "No such connection");
     const ended = await transaction(this.#db, async (tx) => {
       const definition = await tx
         .selectFrom("definitions")
         .selectAll()
         .where("id", "=", preliminary.definition_id)
-        .forShare()
-        .executeTakeFirstOrThrow();
-      const row = await tx
-        .selectFrom("connections")
-        .selectAll()
-        .where("id", "=", id)
         .forUpdate()
-        .executeTakeFirst();
+        .executeTakeFirstOrThrow();
+      let connectionQuery = tx.selectFrom("connections").selectAll();
+      connectionQuery =
+        target.kind === "owner"
+          ? connectionQuery
+              .where("definition_id", "=", target.definitionId)
+              .where("owner_identity_id", "=", target.identityId)
+              .where("status", "<>", "disconnected")
+          : connectionQuery.where("id", "=", target.id);
+      const row = await connectionQuery.forUpdate().executeTakeFirst();
+      let slot: ConnectionSlot;
+      if (target.kind === "owner") slot = { kind: "owner", identityId: target.identityId };
+      else {
+        if (!row?.sealed || row.status === "disconnected") return undefined;
+        slot =
+          row.owner_identity_id === null
+            ? { kind: "shared" }
+            : { kind: "owner", identityId: row.owner_identity_id };
+      }
+      await invalidatePendingSetup(tx, definition.id, slot);
       if (!row?.sealed || row.status === "disconnected") return undefined;
       const d = definitionFromRow(definition);
       await tx
@@ -1044,15 +1146,15 @@ export class ConnectionService {
           disconnect_reason: reason,
           updated_at: this.#clock.now(),
         })
-        .where("id", "=", id)
+        .where("id", "=", row.id)
         .execute();
       await writeAudit(tx, { actor, action: "connection.disconnect", target: d.id });
-      return { definition: d, sealed: row.sealed };
+      return { definition: d, id: row.id, sealed: row.sealed };
     });
     if (!ended) return false;
     if (ended.definition.revocation || ended.definition.authentication.method === "tableau_pat") {
       try {
-        const credential = openCredential(this.#sealer, id, ended.sealed);
+        const credential = openCredential(this.#sealer, ended.id, ended.sealed);
         if (ended.definition.authentication.method === "tableau_pat") {
           if (credential.accessToken)
             await signOutTableau(

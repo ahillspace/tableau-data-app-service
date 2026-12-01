@@ -60,7 +60,12 @@ Three records carry a sign-in, each held in a different place.
 Held by the browser as the `__Host-tdas-sign-in` cookie on the service's own origin: `Secure`, `HttpOnly`, `SameSite=Lax`, host-only.
 It is set and read only in top-level service windows: the sign-in popup, the connect page and the operator pages.
 It records the identity and the last verified Tableau sign-in time.
-It is valid while that time is less than the sign-in limit old, seven days by default and configurable.
+It is valid while that time is less than the sign-in limit old, seven days by default and configurable, and before its expiry fixed at issuance.
+Increasing the configured limit applies to new Tableau sign-ins and never extends an issued session.
+Decreasing it immediately shortens authorization and the expiry reported to callers.
+Each bearer and restore token also ends at its own issued expiry, even when its parent sign-in remains valid longer.
+Authorization and reported bearer expiry use the earliest of that credential's expiry, its parent expiry and the current sign-in limit.
+Restoring from a shorter-lived restore token never extends that token's original expiry.
 Nothing but a new Tableau sign-in moves that time.
 
 **Restore cookie.**
@@ -102,6 +107,9 @@ Browsers open popups only from a user gesture, so the first sign-in in a browser
 The completion code is useless without the proof, which never leaves the SDK instance that started the transaction.
 The popup posts the code only to the window that opened it, and refuses to run a transaction when it has no opener, so a link sent to a viewer cannot complete someone else's sign-in.
 The bearer never appears in a URL or a cross-window message.
+Each concurrent Tableau sign-in transaction uses its own browser-binding cookie, selected by a hash of its OAuth state.
+Finishing one window clears only its own transaction cookie.
+Console operator consent likewise binds its verifier cookie to the individual operator-sign-in transaction.
 Transactions expire after ten minutes, and a completion code can be redeemed once.
 
 When the browser already has a sign-in session, for example from a Data App under a different Tableau host, step 4 is skipped and the popup closes at once.

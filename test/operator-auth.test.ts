@@ -69,7 +69,10 @@ test("console uses the operator consent grant and confines its cookie to same-or
     for (const attribute of ["Path=/", "Secure", "HttpOnly", "SameSite=Strict"])
       assert.ok(operatorCookie.includes(attribute));
     assert.equal(/Domain=/i.test(operatorCookie), false);
-    assert.equal(browser.jar.has("__Host-tdas-console-tx"), false);
+    assert.equal(
+      [...browser.jar.keys()].some((name) => name.startsWith("__Host-tdas-console-tx-")),
+      false,
+    );
     const session = await browser.admin("/v1/admin/session");
     assert.equal(session.status, 200);
     assert.equal(session.headers.get("access-control-allow-credentials"), null);
@@ -211,5 +214,42 @@ test("console denial, non-operator, removed authority, expiry and disabled helpe
     assert.equal((await fetch(`${disabled.origin}/operator-sign-in?mode=console`)).status, 404);
   } finally {
     await disabled.close();
+  }
+});
+
+test("overlapping console consent windows retain independent verifier cookies", async () => {
+  const f = await intakeFixture(true);
+  try {
+    const browser = new Browser(f.origin);
+    browser.jar.set("__Host-tdas-sign-in", f.operator.cookie);
+    const forms: Array<{ transaction: string; consent: string }> = [];
+    for (let i = 0; i < 2; i++) {
+      const begin = await browser.request("/operator-sign-in?mode=console");
+      const page = await browser.request(begin.headers.get("location") as string);
+      const html = await page.text();
+      const field = (name: string) =>
+        new RegExp(`name="${name}" value="([^"]+)"`).exec(html)?.[1] as string;
+      forms.push({ transaction: field("transaction"), consent: field("consent") });
+    }
+    assert.equal(
+      [...browser.jar.keys()].filter((name) => name.startsWith("__Host-tdas-console-tx-")).length,
+      2,
+    );
+    for (const form of forms.reverse()) {
+      const response = await browser.request("/operator-sign-in", {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ ...form, decision: "approve" }).toString(),
+      });
+      assert.equal(response.status, 303, await response.text());
+      assert.equal(response.headers.get("location"), "/console");
+    }
+    assert.equal(
+      [...browser.jar.keys()].filter((name) => name.startsWith("__Host-tdas-console-tx-")).length,
+      0,
+    );
+    assert.equal((await browser.admin("/v1/admin/session")).status, 200);
+  } finally {
+    await f.close();
   }
 });

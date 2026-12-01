@@ -127,3 +127,17 @@ test("Mattermost preset uses sealed Bearer and exact operator origins", () => {
     assert.equal(op.options.safeParse({ server, teamId, channelId }).success, false);
   assert.equal(op.input.safeParse({ per_page: 101 }).success, false);
 });
+
+test("Mattermost reports local traversal truncation without an unusable page", async () => {
+  for (const page of [9999, 10000]) {
+    const { result } = await run("posts.list", { page, per_page: 1 });
+    assert.equal(result.limitReached, page === 10000);
+    assert.equal(result.nextPage, page === 10000 ? null : 10000);
+    if (result.nextPage !== null)
+      assert.ok(
+        mattermostProvider.operations
+          .find((operation) => operation.name === "mattermost.posts.list")!
+          .input.safeParse({ page: result.nextPage, per_page: 1 }).success,
+      );
+  }
+});

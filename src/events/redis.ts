@@ -1,8 +1,12 @@
+import { createHash } from "node:crypto";
 import type { RedisClientType } from "redis";
 import type { Log } from "../platform/log.ts";
 import type { EventBus, LossReason, ServiceEvent } from "./types.ts";
 
-const CHANNEL = "tableau-data-app-service:events:v1";
+export function eventChannel(publicOrigin: string): string {
+  const installation = new URL(publicOrigin).origin;
+  return `tableau-data-app-service:events:v1:${createHash("sha256").update(installation).digest("hex")}`;
+}
 const COMMAND_TIMEOUT_MS = 5_000;
 
 /**
@@ -11,6 +15,7 @@ const COMMAND_TIMEOUT_MS = 5_000;
  */
 export class RedisEventBus implements EventBus {
   readonly #url: string;
+  readonly #channel: string;
   readonly #log: Log;
   #publisher: RedisClientType | undefined;
   #subscriber: RedisClientType | undefined;
@@ -19,8 +24,9 @@ export class RedisEventBus implements EventBus {
   #wasReady = false;
   #handlers: { onEvent(event: ServiceEvent): void; onLoss(reason: LossReason): void } | undefined;
 
-  constructor(options: { url: string; log: Log }) {
+  constructor(options: { url: string; publicOrigin: string; log: Log }) {
     this.#url = options.url;
+    this.#channel = eventChannel(options.publicOrigin);
     this.#log = options.log;
   }
 
@@ -78,7 +84,7 @@ export class RedisEventBus implements EventBus {
   async #listen(): Promise<void> {
     const subscriber = this.#subscriber;
     if (!subscriber) return;
-    await subscriber.subscribe(CHANNEL, (message) => {
+    await subscriber.subscribe(this.#channel, (message) => {
       let event: ServiceEvent;
       try {
         event = JSON.parse(message) as ServiceEvent;
@@ -102,7 +108,7 @@ export class RedisEventBus implements EventBus {
 
   async publish(event: ServiceEvent): Promise<void> {
     if (!this.#publisher?.isReady) throw new Error("event fan-out is unavailable");
-    await this.#publisher.publish(CHANNEL, JSON.stringify(event));
+    await this.#publisher.publish(this.#channel, JSON.stringify(event));
   }
 
   async close(): Promise<void> {

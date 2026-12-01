@@ -29,6 +29,8 @@ Graph basic notifications compare each clientState in constant time and remove v
 The Graph validationToken handshake returns URL-decoded plain text and emits no business event.
 Rich encrypted Graph notifications and automatic subscription lifecycle are not implemented.
 A missing webhook signing secret refuses ingress but never blocks normal native checkout.
+Disabled Events rejects ingress before collecting a request body.
+Webhook ingress has a one MiB body budget, enforced while collecting bytes before verification; oversized deliveries return `request-too-large`.
 Verification uses original request bytes, bounded selectors and constant-time comparisons.
 Jira secure admin webhooks use raw-body HMAC with a fixed site binding; this does not imply support for OAuth/Connect webhook registration authentication.
 Azure DevOps Service Hooks can use the narrowly scoped http-basic verifier with a public fixed username and sealed inbound signingSecret password, separate from outbound credentials.
@@ -40,8 +42,17 @@ Handshake requests never enter fan-out or emit business events.
 ### Fan-out
 
 The receiving API replica answers the provider first, then publishes each event to Redis publish and subscribe.
-Every API replica subscribes and delivers to its own streams.
+Every API replica subscribes to the exact channel derived from its canonical installation public origin and delivers to its own streams.
+All replicas of one installation must share its public origin.
+Give independently administered installations distinct public origins and a separate Redis account for each installation when they share a Redis server.
+Restrict each account's Pub/Sub channel ACL to its exact channel, `tableau-data-app-service:events:v1:<digest>`, where `<digest>` is the lowercase hexadecimal SHA-256 of the canonical public origin with no trailing slash.
+Use separate Redis servers if the deployment cannot enforce per-account channel permissions.
+Changing the public origin changes the event channel and has no replay or bridge across the change.
 Delivery is lossy: there is no replay and no stored backlog.
+Before per-client delivery, each API replica keeps at most 256 queued events plus one active authority check and skips events with no local subscription.
+If that queue fills, the oldest queued event is discarded and a `fan-out-overflow` loss indication is recorded for its affected streams.
+Pending loss indications coalesce: a stream retains its first pending reason until it can send `possible-loss`, so an overflow may be represented by an already pending loss reason.
+Shutdown discards pending deliveries and closes streams.
 
 ### Streams
 
@@ -53,7 +64,7 @@ The stream sends these frames:
 | Frame | Meaning |
 | --- | --- |
 | `event` | One event the identity may receive. |
-| `possible-loss` | Events may have been missed, with a reason: `stream-start`, `slow-client`, `fan-out-reconnected` or `fan-out-unavailable`. |
+| `possible-loss` | Events may have been missed, with a reason: `stream-start`, `slow-client`, `fan-out-overflow`, `fan-out-reconnected` or `fan-out-unavailable`. |
 | `end` | The service closed the stream for good, with a reason: `session-expired`, `session-ended` or `service-stopping`. |
 
 Every stream starts with `possible-loss` because nothing before it is replayed.
@@ -96,7 +107,7 @@ const sub = service.events.subscribe(["chat"], onEvent, { onLoss, onEnd });
 | `signIn()` | Runs the first sign-in in a popup; call from a user gesture. |
 | `session`, `signedIn` | The current session and whether one is held. |
 | `attribution()` | The site content URL, workbook and view the SDK declares. |
-| `signOut()` | Discards the bearer in this page; nothing ends on the server. |
+| `signOut()` | Discards the bearer in this page and invalidates pending sign-ins, restores and automatic retries. A new explicit restore can still use the server cookie. |
 | `fetch(definitionId, path, init)` | A native request; `path` starts with `/`. |
 | `capability(definitionId, name, input)` | Calls a named operation attached to the definition. |
 | `definitions()`, `definition(id)` | Definitions the viewer's site may use, with ownership, setup options, connection status and account. |
@@ -104,20 +115,23 @@ const sub = service.events.subscribe(["chat"], onEvent, { onLoss, onEnd });
 | `setCredential(definitionId, credential)` | Stores a typed personal static/JWT credential or catalog JSON import. |
 | `disconnect(definitionId)` | Disconnects the viewer's own connection. |
 | `jobs.submit(handler, input, { definition, key? })` | Admits a Job; a random UUID key is used when `key` is omitted. |
-| `jobs.get`, `jobs.list`, `jobs.result`, `jobs.cancel`, `jobs.wait` | Reads, lists, fetches the result of, cancels, or polls a Job until it finishes. |
+| `jobs.list({ state?, limit?, before? })` | Lists owned Jobs; pass the last returned Job ID as `before` for the next page. |
+| `jobs.get`, `jobs.result`, `jobs.cancel`, `jobs.wait` | Reads, lists, fetches the result of, cancels, or polls a Job until it finishes. |
 | `events.subscribe(definitionIds, onEvent, { onLoss, onEnd })` | Opens a stream that reconnects with a backoff of 1 to 30 seconds and returns `{ close }`. |
 | `readAttribution(...urls)` | Reads site, workbook and view from Tableau URLs. |
 
 ### Behavior
 
-- `fetch` returns the provider's native `Response`; the SDK does not parse, wrap or retry it.
-- Calls that carry the bearer use `redirect: "manual"`, so a redirect comes back to the app and the bearer never follows it; browsers expose such a response as an opaque redirect.
+- `fetch` returns the provider’s status, headers and streamed body as a `Response`; a versioned browser carrier makes redirects inspectable and permits GET/HEAD bodies without replay.
+- Calls that carry the bearer use `redirect: "error"`, so an unexpected front-door redirect fails without forwarding the bearer.
+  Provider redirects use a physical 200 carrier and reconstruct an inspectable native Response; they are not followed.
 - Service errors are thrown as `ServiceError` with the stable code, the status, any field errors and an `upstream` field that says whether the provider may have received the request.
   A named operation can report the original provider HTTP status in `upstreamStatus`, including an expired sync cursor (410).
   For a named operation that reports a rate-limit delay, the SDK exposes the provider delay in `retryAfterSeconds`.
   When a later step fails after the provider allocated a resource, a supporting operation returns its kind and ID on the error in `confirmedResource`.
   On native and capability routes the service marks its own errors with `Tableau-Service-Error: 1`, and the router removes that header from provider responses, so a provider response is never taken for a service error.
-- When the service rejects an expired bearer with `sign-in-required`, which it does before any provider is called, the SDK tries `restore` once and resends, unless the body is a stream that cannot be sent twice; if that fails, calls throw `sign-in-required` and the app calls `signIn` from a user gesture.
+- If restoration changes the viewer identity, the SDK throws `viewer-changed` without resending; show the newly restored account and require a fresh viewer action.
+- When the service rejects an expired bearer with `sign-in-required`, which it does before any provider is called, the SDK tries `restore` once and resends, unless the body is a stream that cannot be sent twice or restoration changes the deployment, site or user; if that fails, calls throw `sign-in-required` and the app calls `signIn` from a user gesture.
   A provider's own 401 is returned to the app and never resent.
 - `restore` and `signIn` read the page's attribution (site content URL, workbook and view) from the page URL and referrer, and send it with the app ID.
 - SDK errors of its own are `popup-blocked`, `popup-closed`, `connect-incomplete`, `invalid-path` and `invalid-options`.
@@ -129,3 +143,21 @@ The SDK validates only what it needs to talk to the service.
 From the service URL, fetch `/v1/discovery` for the built browser SDK, its types, a working example and Tableau sign-in guidance.
 After app sign-in, `service.request("/v1/discovery")` returns the viewer's current service actions, provider definitions, connection readiness and attached operation contracts.
 Use the returned definition ID, qualified operation name and input contract to call `service.capability(definitionId, name, input)`.
+
+An exception from `onEvent` or `onLoss` ends the subscription with `onEnd("event-callback-failed", error)` after disposing its reader; callback failures never trigger transport reconnection.
+
+### Native browser carrier
+
+The SDK opts in with `Tableau-Service-Native-Response: 1`; ordinary native HTTP clients retain their existing direct statuses and manual redirect behavior.
+A GET or HEAD with a supplied body, including an empty string, uses POST to the same route with `Tableau-Service-Native-Method` naming GET or HEAD.
+Other requests retain their normal method.
+FormData must omit an explicit Content-Type so the browser generates its matching boundary.
+Responses with native status 300-399 and responses to tunneled HEAD requests use physical status 200, `Tableau-Service-Native-Origin: provider` and `Tableau-Service-Native-Metadata`.
+Metadata is base64url UTF-8 JSON `{version:1,status,headers}` with a 65,536-character encoded limit; it contains filtered native header pairs and no body.
+The SDK validates controls and constructs a Response with native status, headers and the existing body stream; invalid controls cancel the stream and reject as `native-protocol-error` without replay.
+HEAD and bodyless statuses have null bodies; representation length/encoding stay in metadata without framing a nonexistent physical payload.
+Body-bearing carriers keep physical representation encoding/length, so the browser decodes once as with an ordinary response.
+A reconstructed Response has an empty URL and statusText, type `default` and redirected `false`; inspect its native status, headers and body.
+
+Cancelling a Job wait or another signalled request stops that caller’s pending session-recovery wait immediately and prevents its send or replay.
+Other callers continue sharing the same restore attempt; cancellation does not sign out the page or invalidate another caller’s authentication work.

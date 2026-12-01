@@ -3,7 +3,13 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { assertSchemaCurrent, migrate, openDatabase } from "../src/persistence/database.ts";
+import { sql } from "kysely";
+import {
+  assertSchemaCurrent,
+  migrate,
+  migrator,
+  openDatabase,
+} from "../src/persistence/database.ts";
 import { bumpRevision, currentRevision } from "../src/persistence/revision.ts";
 import { caCert, freshDatabase, freshDatabaseUrl } from "./support/db.ts";
 import { makeCertificates } from "./support/global.ts";
@@ -59,5 +65,34 @@ test("the installation revision only moves when bumped in a transaction", async 
     assert.equal(await currentRevision(db), before + 1n);
   } finally {
     await close();
+  }
+});
+
+test("readiness requires the exact supported migration history", async () => {
+  const url = await freshDatabaseUrl();
+  const { db } = openDatabase({ url, caCert: caCert(), applicationName: "migration-history" });
+  try {
+    for (const history of ["0001-initial", "0002-app-sign-in-loopback"]) {
+      const result = await migrator(db).migrateTo(history);
+      assert.equal(result.error, undefined);
+      await assert.rejects(assertSchemaCurrent(db), { code: "schema-behind" });
+    }
+    await migrate(db);
+    await assertSchemaCurrent(db);
+    await sql`insert into schema_migrations (name, timestamp) values ('9999-future-release', '2099-01-01T00:00:00.000Z')`.execute(
+      db,
+    );
+    await assert.rejects(assertSchemaCurrent(db), { code: "schema-ahead" });
+    await sql`alter table schema_migrations rename column timestamp to unreadable_timestamp`.execute(
+      db,
+    );
+    await assert.rejects(assertSchemaCurrent(db), { code: "schema-unknown" });
+    await sql`alter table schema_migrations rename column unreadable_timestamp to timestamp`.execute(
+      db,
+    );
+    await sql`alter table schema_migrations rename column name to unreadable`.execute(db);
+    await assert.rejects(assertSchemaCurrent(db), { code: "schema-unknown" });
+  } finally {
+    await db.destroy();
   }
 });

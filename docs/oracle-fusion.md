@@ -71,3 +71,6 @@ Native routing supports those authorized discovery calls and additional document
 This guide covers the verified published ADF subset, not every Oracle financial resource, protected role or authenticated tenant configuration.
 Fixtures verify both resource paths, fixed fields/q filters/order, Basic placement, numeric decimal amounts, safe IDs, metadata/page consistency, URL omission and errors.
 No Oracle credential, tenant discovery, private invoice read or remote change was performed.
+
+Numeric pagination returns `limitReached: true` and a null continuation when more pages may remain beyond the operation’s accepted page or offset range.
+Treat that response as locally truncated and narrow the report rather than declaring a complete traversal.

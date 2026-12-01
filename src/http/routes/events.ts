@@ -5,6 +5,8 @@ import { corsHeaders } from "../cors.ts";
 import { param, queryList } from "../request.ts";
 import type { Services } from "../services.ts";
 
+export const EVENT_INGRESS_BYTES = 1024 * 1024;
+
 function eventsOff(): ServiceError {
   return new ServiceError(404, "events-off", "Events are not turned on for this service");
 }
@@ -59,27 +61,35 @@ export function eventRoutes(app: FastifyInstance, services: Services): void {
 
   // Provider deliveries. The body is read raw because signatures cover the exact bytes.
   app.register(async (scope) => {
+    scope.addHook("onRequest", async () => {
+      if (!services.events) throw eventsOff();
+    });
     scope.removeAllContentTypeParsers();
     scope.addContentTypeParser(
       "*",
-      { parseAs: "buffer", bodyLimit: Number.MAX_SAFE_INTEGER },
+      { parseAs: "buffer", bodyLimit: EVENT_INGRESS_BYTES },
       (_request, body, done) => done(null, body),
     );
-    scope.post("/v1/events/ingest/:definitionId", async (request, reply) => {
-      const events = services.events;
-      if (!events) throw eventsOff();
-      const body = Buffer.isBuffer(request.body) ? request.body : Buffer.alloc(0);
-      const outcome = await events.ingest(param(request, "definitionId"), {
-        headers: request.headers,
-        rawHeaders: request.raw.rawHeaders,
-        body,
-        query: new URL(request.url, services.publicOrigin).searchParams,
-      });
-      // Acknowledge first; publishing happens once the provider has its answer.
-      reply.raw.once("finish", () => void outcome.publish());
-      reply.status(outcome.response.status);
-      if (outcome.response.contentType) reply.header("content-type", outcome.response.contentType);
-      return reply.send(outcome.response.body ?? "");
-    });
+    scope.post(
+      "/v1/events/ingest/:definitionId",
+      { bodyLimit: EVENT_INGRESS_BYTES },
+      async (request, reply) => {
+        const events = services.events;
+        if (!events) throw eventsOff();
+        const body = Buffer.isBuffer(request.body) ? request.body : Buffer.alloc(0);
+        const outcome = await events.ingest(param(request, "definitionId"), {
+          headers: request.headers,
+          rawHeaders: request.raw.rawHeaders,
+          body,
+          query: new URL(request.url, services.publicOrigin).searchParams,
+        });
+        // Acknowledge first; publishing happens once the provider has its answer.
+        reply.raw.once("finish", () => void outcome.publish());
+        reply.status(outcome.response.status);
+        if (outcome.response.contentType)
+          reply.header("content-type", outcome.response.contentType);
+        return reply.send(outcome.response.body ?? "");
+      },
+    );
   });
 }

@@ -1,6 +1,18 @@
 import { createHash, randomUUID } from "node:crypto";
-import { createWriteStream } from "node:fs";
-import { link, mkdir, open, readdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
+import {
+  access,
+  constants,
+  link,
+  mkdir,
+  open,
+  readdir,
+  readFile,
+  rename,
+  rmdir,
+  stat,
+  unlink,
+  writeFile,
+} from "node:fs/promises";
 import { join } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -166,6 +178,7 @@ export class LocalStore implements FilesBackend {
   readonly #root: string;
   readonly #downloads: LocalDownloads;
   readonly #locks = new Map<string, Promise<void>>();
+  readonly #uploads = new Map<string, number>();
 
   constructor(options: { root: string; downloads: LocalDownloads }) {
     this.#root = options.root;
@@ -186,29 +199,44 @@ export class LocalStore implements FilesBackend {
 
   /** Serializes the short read-open, publish and reclaim steps; streaming stays outside. */
   async #withKey<T>(key: string, run: () => Promise<T>): Promise<T> {
-    const previous = this.#locks.get(key) ?? Promise.resolve();
+    return this.#withDirectory(this.#dirForKey(key), run);
+  }
+
+  async #withDirectory<T>(dir: string, run: () => Promise<T>): Promise<T> {
+    const previous = this.#locks.get(dir) ?? Promise.resolve();
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
     const chain = previous.then(() => gate);
-    this.#locks.set(key, chain);
+    this.#locks.set(dir, chain);
     await previous;
     try {
       return await run();
     } finally {
       release();
       void chain.then(() => {
-        if (this.#locks.get(key) === chain) this.#locks.delete(key);
+        if (this.#locks.get(dir) === chain) this.#locks.delete(dir);
       });
     }
   }
 
-  async #readRefPath(path: string): Promise<ObjectRef | undefined> {
+  async #readRefPath(path: string, verifyRootOnMissing = false): Promise<ObjectRef | undefined> {
     try {
       return parseRef(await readFile(path, "utf8"));
     } catch (error) {
-      if (isCode(error, "ENOENT") || isCode(error, "ENOTDIR")) return undefined;
+      if (isCode(error, "ENOENT") || isCode(error, "ENOTDIR")) {
+        if (verifyRootOnMissing) {
+          try {
+            if (!(await stat(this.#root)).isDirectory())
+              throw Object.assign(new Error("Files root is not a directory"), { code: "ENOTDIR" });
+            await access(this.#root, constants.R_OK | constants.X_OK);
+          } catch (rootError) {
+            throw backendError(rootError, "bucket");
+          }
+        }
+        return undefined;
+      }
       throw backendError(error, "read");
     }
   }
@@ -220,9 +248,14 @@ export class LocalStore implements FilesBackend {
     cacheControl?: string | undefined,
   ): Promise<{ dir: string; payloadPath: string; ref: ObjectRef }> {
     const dir = this.#dirForKey(key);
-    await mkdir(dir, { recursive: true, mode: 0o700 });
     const payload = `${randomUUID()}.bin`;
     const payloadPath = join(dir, payload);
+    const handle = await this.#withKey(key, async () => {
+      await mkdir(dir, { recursive: true, mode: 0o700 });
+      return open(payloadPath, "wx", 0o600);
+    }).catch((error: unknown) => {
+      throw backendError(error, "upload");
+    });
     const hash = createHash("sha256");
     let size = 0;
     const counter = new Transform({
@@ -235,7 +268,7 @@ export class LocalStore implements FilesBackend {
     });
     const source = body instanceof Readable ? body : Readable.from([Buffer.from(body)]);
     try {
-      await pipeline(source, counter, createWriteStream(payloadPath, { flags: "wx", mode: 0o600 }));
+      await pipeline(source, counter, handle.createWriteStream());
     } catch (error) {
       await unlink(payloadPath).catch(() => {});
       throw backendError(error, "upload");
@@ -279,6 +312,7 @@ export class LocalStore implements FilesBackend {
     return (
       (await this.#readRefPath(
         join(this.#dirForKey(this.#bucketMarkerKey(workspaceId, bucket)), REF_NAME),
+        true,
       )) !== undefined
     );
   }
@@ -303,6 +337,33 @@ export class LocalStore implements FilesBackend {
     cacheControl?: string | undefined;
     ifNoneMatch?: boolean;
   }): Promise<{ etag?: string | undefined }> {
+    const dir = this.#dirForKey(input.key);
+    this.#uploads.set(dir, (this.#uploads.get(dir) ?? 0) + 1);
+    try {
+      return await this.#putObject(input);
+    } finally {
+      const remaining = this.#uploads.get(dir)! - 1;
+      if (remaining) this.#uploads.set(dir, remaining);
+      else {
+        this.#uploads.delete(dir);
+        await this.#withKey(input.key, () => this.#reclaim(dir));
+      }
+    }
+  }
+
+  async #reclaim(dir: string): Promise<void> {
+    if (this.#uploads.has(dir)) return;
+    try {
+      await rmdir(dir);
+    } catch (error) {
+      if (!isCode(error, "ENOENT") && !isCode(error, "ENOTEMPTY") && !isCode(error, "EEXIST"))
+        throw backendError(error, "reclaim");
+    }
+  }
+
+  async #putObject(
+    input: Parameters<FilesBackend["putObject"]>[0],
+  ): Promise<{ etag?: string | undefined }> {
     const staged = await this.#stage(
       input.key,
       input.body,
@@ -312,8 +373,10 @@ export class LocalStore implements FilesBackend {
     const refPath = join(staged.dir, REF_NAME);
     const tempRef = join(staged.dir, `.${randomUUID()}.ref`);
     try {
-      await writeFile(tempRef, JSON.stringify(staged.ref), { flag: "wx", mode: 0o600 });
       const committed = await this.#withKey(input.key, async () => {
+        const previous = input.ifNoneMatch ? undefined : await this.#readRefPath(refPath);
+        if (previous) staged.ref.createdAt = previous.createdAt;
+        await writeFile(tempRef, JSON.stringify(staged.ref), { flag: "wx", mode: 0o600 });
         if (input.ifNoneMatch) {
           try {
             await link(tempRef, refPath);
@@ -324,7 +387,6 @@ export class LocalStore implements FilesBackend {
           }
           return undefined;
         }
-        const previous = await this.#readRefPath(refPath);
         await rename(tempRef, refPath);
         return previous?.payload;
       });
@@ -385,6 +447,7 @@ export class LocalStore implements FilesBackend {
           await unlink(join(dir, ref.payload)).catch((error: unknown) => {
             if (!isCode(error, "ENOENT")) throw error;
           });
+        await this.#reclaim(dir);
       });
     }
   }
@@ -395,8 +458,7 @@ export class LocalStore implements FilesBackend {
     try {
       entries = await readdir(this.#root, { withFileTypes: true });
     } catch (error) {
-      if (!isCode(error, "ENOENT") && !isCode(error, "ENOTDIR")) throw error;
-      return found;
+      throw backendError(error, "list");
     }
     for (const entry of entries) {
       if (!entry.isDirectory() || !PHYSICAL_PATTERN.test(entry.name)) continue;
@@ -445,7 +507,7 @@ export class LocalStore implements FilesBackend {
             id: stableId(key),
             updated_at: ref.updatedAt,
             created_at: ref.createdAt,
-            last_accessed_at: ref.updatedAt,
+            last_accessed_at: null,
             metadata: {
               size: ref.size,
               contentType: ref.contentType,

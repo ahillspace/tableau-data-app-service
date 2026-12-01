@@ -166,6 +166,9 @@ GRANT EXECUTE ON FUNCTION submit_purchase(uuid,jsonb) TO "<editor-role>";
 Apply it and refresh the generated schema.
 The generated mutation is `submitPurchase(input: {id: $id, items: $items}) { result { purchaseId submittedBy } }` with `UUID!` and `JSON!` variables.
 Each GraphQL request may run multiple database transactions.
+Each scoped database transaction checks and pins the generated model revision for that transaction, so a concurrent migration waits until that transaction finishes.
+A migration can commit between transactions in the same GraphQL execution; a later transaction then rejects the changed model, while earlier committed work remains.
+Check the outcome of earlier mutations before refreshing the schema and retrying.
 One invocation of the authored SQL function is the atomic unit for this operation.
 After an ambiguous network failure, query the stable `purchase_id` before retrying.
 If the operation needs exact replay, implement that with an app-owned unique request key and persisted result in the same SQL transaction.
@@ -236,6 +239,14 @@ Commands that require running outside a transaction, such as `CREATE INDEX CONCU
 
 `tdas storage query --file explore.sql --values '["pen"]'` binds parameters to a single read-only `SELECT`.
 The owner model login can see owner-visible data, including rows ordinary viewers cannot read.
+Exploration column names must be distinct; alias duplicate labels in a join.
+Exploration retains at most 8 MiB of JSON row data per response and reports `truncated: true` when rows were omitted.
+Use explicit predicates, a stable ordering and keyset pagination to explore larger results.
+This is a response transport bound, not a workspace or per-app data quota.
+A single PostgreSQL field must still fit in the database driver's memory, so project only the fields needed.
+Exploration returns PostgreSQL date and timestamp values as text with their full database precision, and nonfinite floating-point values as `"NaN"`, `"Infinity"` or `"-Infinity"`; SQL NULL remains JSON null.
+Arrays retain their array shape and SQL NULL elements, with the same lossless conversion applied to each temporal or floating-point element.
+Finite scalar floating-point values remain JSON numbers.
 `tdas storage schema --describe` includes columns, defaults, keys, constraints, indexes, privileges and routines for an owner.
 The schema export always reflects the requesting identity's GraphQL authority.
 A new model revision may rename or remove GraphQL fields.

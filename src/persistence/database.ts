@@ -51,11 +51,13 @@ export function openDatabase(options: DatabaseOptions): { db: Db; pool: pg.Pool 
   return { db: new Kysely<Database>({ dialect: new PostgresDialect({ pool }) }), pool };
 }
 
+const MIGRATION_TABLE = "schema_migrations";
+
 export function migrator(db: Db): Migrator {
   return new Migrator({
     db,
     provider: { getMigrations: async () => migrations },
-    migrationTableName: "schema_migrations",
+    migrationTableName: MIGRATION_TABLE,
     migrationLockTableName: "schema_migrations_lock",
   });
 }
@@ -71,19 +73,33 @@ export async function migrate(db: Db): Promise<string[]> {
 
 /** Refuses to run against a schema that is behind or was created by another design. */
 export async function assertSchemaCurrent(db: Db): Promise<void> {
-  let pending: number;
+  let recorded: Set<string>;
   try {
-    const all = await migrator(db).getMigrations();
-    pending = all.filter((m) => m.executedAt === undefined).length;
+    // Read the same history columns the migrator needs before admitting either service role.
+    const history = await sql<{
+      name: string;
+      timestamp: string;
+    }>`select name, timestamp from ${sql.table(MIGRATION_TABLE)}`.execute(db);
+    recorded = new Set(history.rows.map(({ name }) => name));
   } catch (cause) {
+    // PostgreSQL reports undefined_table before the first migration creates its history.
+    if (cause instanceof Error && "code" in cause && cause.code === "42P01") recorded = new Set();
+    else
+      throw new ServiceError(
+        500,
+        "schema-unknown",
+        "The database schema is not this service's schema",
+        { cause },
+      );
+  }
+  const known = new Set(Object.keys(migrations));
+  if ([...recorded].some((name) => !known.has(name)))
     throw new ServiceError(
       500,
-      "schema-unknown",
-      "The database schema is not this service's schema",
-      { cause },
+      "schema-ahead",
+      "The database includes migrations unknown to this binary; use the matching release",
     );
-  }
-  if (pending > 0)
+  if (recorded.size < known.size)
     throw new ServiceError(
       500,
       "schema-behind",
