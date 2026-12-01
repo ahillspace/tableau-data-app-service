@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, test } from "node:test";
 import { sql } from "kysely";
 import type {
+  JobCancelContext,
   JobHandlerDefinition,
   JobRunContext,
   JobStepResult,
@@ -43,6 +44,7 @@ type Behavior = (ctx: JobRunContext) => Promise<JobStepResult>;
 
 /** Handlers whose behavior each test sets. */
 const behaviors = new Map<string, Behavior>();
+const cancelBehaviors = new Map<string, NonNullable<JobHandlerDefinition["cancel"]>>();
 const cancels: string[] = [];
 function handler(name: string, extra: Partial<JobHandlerDefinition> = {}): JobHandlerDefinition {
   return {
@@ -75,6 +77,8 @@ const jobHandlers: JobHandlerDefinition[] = [
   handler("remote", {
     cancel: async (ctx) => {
       cancels.push(ctx.externalTaskId);
+      const behavior = cancelBehaviors.get(ctx.externalTaskId);
+      if (behavior) return behavior(ctx);
       return { kind: "confirmed-stopped" };
     },
   }),
@@ -88,6 +92,16 @@ async function code(promise: Promise<unknown>): Promise<string> {
     return error.code;
   }
   assert.fail("expected a ServiceError");
+}
+
+async function within<T>(promise: Promise<T>, ms: number): Promise<T> {
+  const expired = Promise.withResolvers<never>();
+  const timer = setTimeout(() => expired.reject(new Error(`Did not settle within ${ms}ms`)), ms);
+  try {
+    return await Promise.race([promise, expired.promise]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 const LIMITS: JobLimits = {
@@ -143,6 +157,7 @@ describe("jobs", () => {
   });
   beforeEach(async () => {
     behaviors.clear();
+    cancelBehaviors.clear();
     cancels.length = 0;
     if (closeDb) {
       await h.close();
@@ -550,6 +565,73 @@ describe("jobs", () => {
       assert.equal(ended.remoteEffectsUnknown, name === "echo");
     }
     assert.deepEqual(cancels, ["task-remote"]);
+  });
+
+  test("remote cancellation releases the worker slot and ignores late results", async () => {
+    const gate = Promise.withResolvers<void>();
+    const entered = Promise.withResolvers<void>();
+    const nextRan = Promise.withResolvers<void>();
+    const contexts = new Map<string, JobCancelContext>();
+    for (const task of ["late-confirm", "late-reject"])
+      cancelBehaviors.set(task, async (context) => {
+        contexts.set(task, context);
+        entered.resolve();
+        await gate.promise;
+        if (task === "late-reject") throw new Error("late cancellation failure");
+        return { kind: "confirmed-stopped" };
+      });
+    let polledId = "";
+    behaviors.set("remote", async (context) => {
+      if (!context.externalTaskId)
+        return {
+          kind: "wait",
+          externalTaskId: String(context.input),
+          ...(context.input === "late-confirm" ? { checkAt: h.clock.now() } : {}),
+        };
+      await jobs.cancelOwn(a, polledId);
+      return { kind: "failed", code: "poll-failed", message: "Status unavailable" };
+    });
+    behaviors.set("echo", async () => {
+      nextRan.resolve();
+      return { kind: "succeeded", result: "next" };
+    });
+    const polled = await submit(a, "remote", "late-confirm", "cancel-deadline-poll");
+    polledId = polled.job.id;
+    const waiting = await submit(a, "remote", "late-reject", "cancel-deadline-wait");
+    const w = worker(1);
+    await step(w);
+    await step(w);
+    await w.sweep();
+    const next = await submit(a, "echo", "next", "after-cancel-deadline");
+    let cancellation: Promise<unknown> | undefined;
+    try {
+      w.start();
+      await within(entered.promise, 1_000);
+      cancellation = jobs.cancelOwn(a, waiting.job.id);
+      assert.equal((await jobs.get(a, next.job.id)).state, "queued");
+      await within(nextRan.promise, 12_000);
+      await within(Promise.all([cancellation, w.stop(1_000)]), 2_000);
+      assert.equal((await jobs.get(a, next.job.id)).state, "succeeded");
+      assert.equal(w.active, 0);
+      assert.equal(contexts.size, 2);
+      for (const context of contexts.values()) {
+        assert.equal(context.signal.aborted, true);
+        await assert.rejects(context.checkout(), (error) => error === context.signal.reason);
+        await assert.rejects(context.fetch("https://work.example/late"), (error) => {
+          return error === context.signal.reason;
+        });
+      }
+    } finally {
+      gate.resolve();
+      await within(Promise.all([cancellation, w.stop(0)]), 2_000);
+    }
+    await new Promise((resolve) => setImmediate(resolve));
+    for (const id of [polled.job.id, waiting.job.id]) {
+      const ended = await jobs.get(a, id);
+      assert.equal(ended.state, "cancelled");
+      assert.equal(ended.remoteEffectsUnknown, true);
+    }
+    assert.equal(lines.filter((line) => line.includes("remote cancel failed")).length, 2);
   });
 
   test("a supported runtime beyond the Node timer range does not abort immediately", async () => {

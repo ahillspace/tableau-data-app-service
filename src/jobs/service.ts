@@ -516,17 +516,37 @@ export class JobService {
   ): Promise<void> {
     const handler = this.#connections.definitions.extensions.handler(task.handler)?.handler;
     if (!handler?.cancel) return;
-    const signal = AbortSignal.timeout(REMOTE_CANCEL_MS);
+    const controller = new AbortController();
+    const { signal } = controller;
+    const expired = Promise.withResolvers<never>();
+    const timer = setTimeout(() => {
+      const error = new DOMException("Remote cancellation exceeded its deadline", "TimeoutError");
+      expired.reject(error);
+      controller.abort(error);
+    }, REMOTE_CANCEL_MS);
     try {
-      const caller = await ownerCaller(this.#db, task.owner);
-      const definition = await this.#connections.definitions.get(task.definitionId);
-      if (!definition) return;
-      const outcome = await handler.cancel({
-        externalTaskId: task.externalTaskId,
-        checkout: () => this.#connections.checkout(caller, task.definitionId, signal),
-        fetch: this.#connections.extensionContext(definition, signal).fetch,
-        signal,
-      });
+      const cancellation = (async () => {
+        const caller = await ownerCaller(this.#db, task.owner);
+        signal.throwIfAborted();
+        const definition = await this.#connections.definitions.get(task.definitionId);
+        signal.throwIfAborted();
+        if (!definition) return;
+        return handler.cancel!({
+          externalTaskId: task.externalTaskId,
+          checkout: async () => {
+            signal.throwIfAborted();
+            const lease = await this.#connections.checkout(caller, task.definitionId, signal);
+            signal.throwIfAborted();
+            return lease;
+          },
+          fetch: this.#connections.extensionContext(definition, signal).fetch,
+          signal,
+        });
+      })();
+      // Bound the wait even when trusted handler code ignores its cooperative abort signal.
+      // Keep persistence outside the raced work so late completion cannot change the Job.
+      const outcome = await Promise.race([cancellation, expired.promise]);
+      signal.throwIfAborted();
       if (outcome?.kind !== "confirmed-stopped") return;
       await this.#db
         .updateTable("jobs")
@@ -535,6 +555,9 @@ export class JobService {
         .execute();
     } catch (error) {
       this.#log.warn("remote cancel failed", { jobId: id, handler: task.handler, error });
+    } finally {
+      clearTimeout(timer);
+      controller.abort();
     }
   }
 
