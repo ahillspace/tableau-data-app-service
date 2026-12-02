@@ -15,6 +15,8 @@ export type Settings = {
   redisUrl: string | undefined;
   port: number;
   consoleEnabled: boolean;
+  /** Serve the HTML documentation pages under /v1/tools and advertise links into them. */
+  toolsHtmlEnabled: boolean;
   workerHealthPort: number;
   /** From SIGN_IN_LIMIT; bootstrap may supply it instead (see resolveInstallation). */
   signInLimitSeconds: number | undefined;
@@ -121,6 +123,10 @@ const schema = z.object({
     .enum(["true", "false"])
     .default("false")
     .transform((v) => v === "true"),
+  TOOLS_HTML_ENABLED: z
+    .enum(["true", "false"])
+    .default("true")
+    .transform((v) => v === "true"),
   WORKER_HEALTH_PORT: port.default(3001),
   SIGN_IN_LIMIT: positiveInt("seconds").optional(),
   JOB_INPUT_CAP: positiveInt("bytes").default(100 * MB),
@@ -175,6 +181,7 @@ export function loadSettings(env: Record<string, string | undefined> = process.e
     redisUrl: d.REDIS_URL,
     port: d.PORT,
     consoleEnabled: d.CONSOLE_ENABLED,
+    toolsHtmlEnabled: d.TOOLS_HTML_ENABLED,
     workerHealthPort: d.WORKER_HEALTH_PORT,
     signInLimitSeconds: d.SIGN_IN_LIMIT,
     jobInputCap: d.JOB_INPUT_CAP,

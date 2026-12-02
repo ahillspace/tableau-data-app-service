@@ -358,6 +358,7 @@ async function startApi(
     db,
     publicOrigin: installation.publicOrigin,
     consoleEnabled: settings.consoleEnabled,
+    toolsHtmlEnabled: settings.toolsHtmlEnabled,
     metrics,
     operations,
     services,
