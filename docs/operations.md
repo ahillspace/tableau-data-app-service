@@ -126,6 +126,7 @@ An empty value counts as unset.
 | `BOOTSTRAP` | Required | Path to the bootstrap file (see [identity](identity.md#bootstrap)). |
 | `PUBLIC_ORIGIN` | From bootstrap | The service's own HTTPS origin; HTTP is allowed on loopback. When it is set in both places the two must match. |
 | `CONSOLE_ENABLED` | false | Serve the optional same-origin operator console. |
+| `TOOLS_HTML_ENABLED` | true | Serve the HTML documentation pages under `/v1/tools` (see [API](api.md#discovery-and-release-assets)); `false` omits them, their discovery links and the catalog's guide links. |
 | `REDIS_URL` | None | Redis for events, `redis://` or `rediss://`; events are off when unset. |
 | `PORT` | 3000 | API role listening port. |
 | `WORKER_HEALTH_PORT` | 3001 | Worker health routes port. |

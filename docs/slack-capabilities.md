@@ -1,6 +1,7 @@
 # Slack capability index
 
 Open `/v1/tools/providers/slack.html` or follow `links.slackReference` in discovery to browse the searchable index without signing in.
+An installation with `TOOLS_HTML_ENABLED=false` serves no such page; the JSON index below stays available.
 Search supports method names, operation names, scopes and argument names.
 Select a section or filter to named operations, then open a result for details and its Slack documentation.
 The page URL preserves the filters for sharing.

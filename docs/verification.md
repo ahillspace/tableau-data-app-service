@@ -71,6 +71,7 @@ No live provider keys, cloud IAM changes or unrelated credentials are needed for
 The service composition fixture starts the API with no providers, checks the enabled service's authenticated route and discovery action, and exercises the disabled state, an unavailable dependency and host cleanup.
 The provider integration compiles a separate package against the public entry point, uses TLS provider fixtures and real Postgres, and checks per-definition options, credential ownership and detach and redefine races across two API instances.
 The discovery checks cover public asset links, viewer filtering, operator removal, revoked or expired credentials and download bytes matching the public SHA-256.
+`test/tools-html.test.ts` starts the API with `TOOLS_HTML_ENABLED=false` and the released HTML files removed, checks that the pages return 404 and discovery advertises none of them, and requests every path in anonymous, viewer and operator discovery and the provider catalog to confirm none answers with HTML.
 A clean Linux client downloaded the CLI over test HTTPS, installed the archive with npm, ran help and used an isolated Secret Service keyring for the existing operator loopback sign-in.
 The browser SDK and its declarations were downloaded and compiled outside the checkout, and the existing SDK popup test reads the viewer discovery projection after sign-in to the Tableau stand-in.
 

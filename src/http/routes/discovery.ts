@@ -42,6 +42,11 @@ const assets = [
   [links.storageSdk, "sdk/storage.js", "text/javascript"],
   [links.storageSdkTypes, "sdk/sdk/storage.d.ts", "text/plain"],
   [links.filesSdkTypes, "sdk/sdk/files.d.ts", "text/plain"],
+  [links.providerCatalog, "release/providers/index.json", "application/json"],
+  [links.slackCapabilities, "release/providers/slack.json", "application/json"],
+] as const;
+/** The HTML pages, with the script and style that exist only for the Slack reference page. */
+const documentationAssets = [
   [links.sdkExample, "release/example/index.html", "text/html"],
   [links.documentation, "release/specification.html", "text/html"],
   [links.slackReference, "release/providers/slack.html", "text/html"],
@@ -51,9 +56,16 @@ const assets = [
     "text/javascript",
   ],
   ["/v1/tools/providers/slack-reference.css", "release/providers/slack-reference.css", "text/css"],
-  [links.providerCatalog, "release/providers/index.json", "application/json"],
-  [links.slackCapabilities, "release/providers/slack.json", "application/json"],
 ] as const;
+const documentationPaths = new Set<string>(documentationAssets.map(([href]) => href));
+/** Whether an href, ignoring its fragment, points into the HTML documentation. */
+const documentationHref = (href: string) => documentationPaths.has(href.split("#", 1)[0] as string);
+const withoutDocumentation = <T extends object>(value: T): Partial<T> =>
+  Object.fromEntries(
+    Object.entries(value).filter(
+      ([, field]) => typeof field !== "string" || !documentationHref(field),
+    ),
+  ) as Partial<T>;
 
 const nativeHref = (id: string) => `/v1/native/${encodeURIComponent(id)}`;
 
@@ -148,13 +160,27 @@ function operations(
   });
 }
 
-async function serviceViews(services: Services, principal: Principal) {
+/** The released provider catalog without its guide and reference links into the documentation. */
+function withoutGuideLinks(released: Buffer): Buffer {
+  const catalog = JSON.parse(released.toString("utf8")) as { packages: object[] };
+  return Buffer.from(
+    JSON.stringify({ ...catalog, packages: catalog.packages.map(withoutDocumentation) }),
+  );
+}
+
+async function serviceViews(services: Services, principal: Principal, documentation: boolean) {
   const operator = principal.kind === "operator";
   const contributions = await Promise.all(
     (services.services ?? []).map(async ({ id, contractHref, mounted }) => {
       if (!mounted) return operator ? { id, state: "disabled" } : undefined;
       const view = await mounted.discover(principal);
-      return view && { id, contractHref, ...view };
+      return (
+        view && {
+          id,
+          ...(documentation || !documentationHref(contractHref) ? { contractHref } : {}),
+          ...view,
+        }
+      );
     }),
   );
   return contributions.filter((view) => view !== undefined);
@@ -176,10 +202,14 @@ export async function discoveryRoutes(app: FastifyInstance, services: Services):
       .header("content-disposition", `attachment; filename="${filename}"`)
       .send(archive),
   );
+  // With the documentation off its files are never read, so a release may omit them.
+  const documentation = services.toolsHtmlEnabled !== false;
   const assetSha256 = Object.fromEntries(
     await Promise.all(
-      assets.map(async ([href, file, type]) => {
-        const body = await readFile(new URL(file, releaseFiles));
+      [...assets, ...(documentation ? documentationAssets : [])].map(async ([href, file, type]) => {
+        const released = await readFile(new URL(file, releaseFiles));
+        const body =
+          href === links.providerCatalog && !documentation ? withoutGuideLinks(released) : released;
         app.get(href, async (_request, reply) => reply.type(type).send(body));
         return [href, createHash("sha256").update(body).digest("hex")];
       }),
@@ -206,7 +236,7 @@ export async function discoveryRoutes(app: FastifyInstance, services: Services):
       ],
       install: `Download the archive, verify SHA-256, then run npm install ./${filename}.`,
     },
-    links,
+    links: documentation ? links : withoutDocumentation(links),
     assetSha256,
     ...(publicServices.length ? { publicServices } : {}),
   };
@@ -230,7 +260,7 @@ export async function discoveryRoutes(app: FastifyInstance, services: Services):
       ...(services.events?.ready ? { eventsHref: "/v1/events/stream" } : {}),
       ...(operator && services.consoleEnabled ? { consoleHref: "/console" } : {}),
     };
-    const serviceState = await serviceViews(services, principal);
+    const serviceState = await serviceViews(services, principal, documentation);
     if (operator) {
       const definitions = await services.connections.definitions.listForOperators();
       return {

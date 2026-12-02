@@ -11,6 +11,7 @@ Built with TypeScript on Node 26, Fastify, Kysely and Postgres, with Redis only 
 
 The automated suite exercises synthetic Tableau/provider servers with real Postgres and Redis.
 The optional same-server operator console is disabled by default; set CONSOLE_ENABLED=true to enable its Providers and Status & analytics tabs.
+The release's HTML documentation pages under /v1/tools are served by default; set TOOLS_HTML_ENABLED=false to serve none of them.
 [Verification](docs/verification.md) records the integrated checks and separates synthetic evidence from live acceptance.
 The service has not yet been run against a live Tableau Cloud site or real provider accounts; [verification](docs/verification.md#known-limitations) lists what that leaves unproven.
 

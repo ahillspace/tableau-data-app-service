@@ -19,10 +19,14 @@ Pages are top-level service windows that read the sign-in cookie; they are serve
 | `GET /v1/tools/contracts/operator.d.ts` | None | HTTP | Fetch the declaration used by the SDK's credential input type. |
 | `GET /v1/tools/example/index.html` | None | HTTP | Open the browser SDK discovery example. |
 | `GET /v1/tools/specification.html` | None | HTTP | Read the release's product and usage documentation. |
+| `GET /v1/tools/providers/slack.html` | None | HTTP | Browse the Slack capability index, with its `slack-reference.js` and `slack-reference.css`. |
 | `GET /v1/tools/providers/index.json` | None | HTTP | Browse released provider packages, named operations and their connection requirements. |
 | `GET /v1/tools/providers/slack.json` | None | HTTP | Download the release's Slack method and event index with named operation coverage. |
 
 An anonymous response contains no installation inventory.
+Its `links` name the SDK and declaration files, `providerCatalog` and `slackCapabilities`, and the HTML pages `sdkExample`, `documentation`, `slackReference`, `viewerSignIn` and `operatorSignIn`; `assetSha256` holds the hash of each served asset.
+With `TOOLS_HTML_ENABLED=false` the three HTML pages and the Slack reference script and style are not served and return 404, and the release may omit their files.
+Discovery then omits the five HTML links and their hashes, omits a service `contractHref` that points into the documentation, and serves the provider catalog without its `guide` and `reference` links.
 A browser app bearer sees visible definitions and native links, caller connection readiness, attached operations with typed contracts and relevant service actions.
 An operator bearer sees the installed package versions, safe definitions, attachment states, available presets and deployed service states.
 The service checks current operator membership.
