@@ -186,3 +186,21 @@ test("retention errors are reported alongside unrelated invalid settings", () =>
     { path: "JOB_RECORD_RETENTION", rule: "longer-than-result-retention" },
   ]);
 });
+
+test("DATABASE_TLS_SERVER_NAME names the host the pinned certificate was issued to", () => {
+  assert.deepEqual(loadSettings(goodEnv).databaseTls, { ca: undefined, serverName: undefined });
+  assert.equal(
+    loadSettings({ ...goodEnv, DATABASE_TLS_SERVER_NAME: "db-1.internal.example" }).databaseTls
+      .serverName,
+    "db-1.internal.example",
+  );
+  assert.equal(
+    loadSettings({ ...goodEnv, DATABASE_TLS_SERVER_NAME: "10.0.60.241" }).databaseTls.serverName,
+    "10.0.60.241",
+  );
+  for (const value of ["https://db.example", "db example", "db..example", "-db.example", "*.x"]) {
+    const error = failure(() => loadSettings({ ...goodEnv, DATABASE_TLS_SERVER_NAME: value }));
+    assert.deepEqual(error.fields, [{ path: "DATABASE_TLS_SERVER_NAME", rule: "host-name" }]);
+    assert.ok(!JSON.stringify(error.fields).includes(value));
+  }
+});

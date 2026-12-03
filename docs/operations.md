@@ -52,6 +52,9 @@ A binary rollback after schema migration requires restoring a compatible databas
 
 The service connects to Postgres with TLS and verifies the server certificate.
 The CA certificate is given through the `DATABASE_CA_CERT` setting, as inline PEM or a file path, when the server's certificate is not signed by a public CA.
+A self-signed server certificate can be pinned the same way.
+When the certificate is issued to a host name other than the one in `DATABASE_URL`, as on hosts that present an internal name behind a public endpoint, set `DATABASE_TLS_SERVER_NAME` to the name the certificate is issued to.
+The certificate is then checked against that name instead of the URL host; the chain is still verified.
 There is no setting that turns verification off.
 
 ## Sealing key
@@ -122,6 +125,7 @@ An empty value counts as unset.
 | --- | --- | --- |
 | `DATABASE_URL` | Required | Postgres connection, `postgres://` or `postgresql://`. |
 | `DATABASE_CA_CERT` | None | CA for Postgres, as inline PEM or a file path. |
+| `DATABASE_TLS_SERVER_NAME` | URL host | Host name the Postgres certificate must be issued to, when it differs from the URL host (see [Postgres TLS](#postgres-tls)). |
 | `SEALING_KEYS` | Required | [Sealing keys](#sealing-key). |
 | `BOOTSTRAP` | Required | Path to the bootstrap file (see [identity](identity.md#bootstrap)). |
 | `PUBLIC_ORIGIN` | From bootstrap | The service's own HTTPS origin; HTTP is allowed on loopback. When it is set in both places the two must match. |

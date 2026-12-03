@@ -26,7 +26,7 @@ export async function freshDatabase(): Promise<{
   close: () => Promise<void>;
 }> {
   const url = await freshDatabaseUrl();
-  const { db } = openDatabase({ url, caCert: caCert(), applicationName: "tdas-test" });
+  const { db } = openDatabase({ url, tls: { ca: caCert() }, applicationName: "tdas-test" });
   await migrate(db);
   return { db, url, close: () => db.destroy() };
 }

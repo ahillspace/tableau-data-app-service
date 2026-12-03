@@ -524,8 +524,8 @@ export function createStorageRuntime(
   config: Exclude<StorageConfiguration, { reason: string }>,
   sealer: Sealer,
 ): StorageRuntime {
-  const pool = storagePool(config.url.href, config.ca, 2);
-  const scopes = new WorkspaceScopes(config.ca, config.connections);
+  const pool = storagePool(config.url.href, config.tls, 2);
+  const scopes = new WorkspaceScopes(config.tls, config.connections);
   const registry = new Registry(pool, config.url, sealer);
   return { pool, scopes, registry };
 }

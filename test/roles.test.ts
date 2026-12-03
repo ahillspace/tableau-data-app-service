@@ -184,7 +184,7 @@ describe("roles", () => {
     );
     const { db } = openDatabase({
       url: env.DATABASE_URL as string,
-      caCert: caCert(),
+      tls: { ca: caCert() },
       applicationName: "tdas-test",
     });
     try {

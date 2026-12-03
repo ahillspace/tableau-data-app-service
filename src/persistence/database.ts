@@ -1,3 +1,4 @@
+import { checkServerIdentity } from "node:tls";
 import { Kysely, type Kysely as KyselyType, PostgresDialect, sql, type Transaction } from "kysely";
 import { Migrator } from "kysely/migration";
 import pg from "pg";
@@ -16,12 +17,38 @@ pg.types.setTypeParser(20, (value) => value);
 export const STATEMENT_TIMEOUT_MS = 30_000;
 export const LOCK_TIMEOUT_MS = 10_000;
 
+/**
+ * How a connection verifies the server: `ca` replaces the public roots with a pinned CA or
+ * self-signed server certificate, and `serverName` is the host name that certificate must be
+ * issued to when it differs from the host in the URL. Neither turns verification off.
+ */
+export type DatabaseTls = { ca?: string | undefined; serverName?: string | undefined };
+
 export type DatabaseOptions = {
   url: string;
-  caCert?: string | undefined;
+  tls?: DatabaseTls | undefined;
   applicationName: string;
   poolSize?: number;
 };
+
+/** Node TLS options that verify the chain and the certificate's name, always. */
+export function verifiedTls(tls: DatabaseTls = {}) {
+  const { ca, serverName } = tls;
+  return {
+    rejectUnauthorized: true as const,
+    ...(ca ? { ca } : {}),
+    // The driver always sends the URL host as SNI and checks the certificate against it;
+    // a configured server name replaces only the name the certificate is checked against.
+    ...(serverName
+      ? {
+          checkServerIdentity: (
+            _host: string,
+            certificate: Parameters<typeof checkServerIdentity>[1],
+          ) => checkServerIdentity(serverName, certificate),
+        }
+      : {}),
+  };
+}
 
 /**
  * Opens a pool that always uses TLS and always verifies the server certificate.
@@ -33,10 +60,7 @@ export function openDatabase(options: DatabaseOptions): { db: Db; pool: pg.Pool 
     if (name.startsWith("ssl") || name === "uselibpqcompat") url.searchParams.delete(name);
   const pool = new pg.Pool({
     connectionString: url.href,
-    ssl: {
-      rejectUnauthorized: true,
-      ...(options.caCert ? { ca: options.caCert } : {}),
-    },
+    ssl: verifiedTls(options.tls),
     max: options.poolSize ?? 10,
     connectionTimeoutMillis: 10_000,
     idleTimeoutMillis: 30_000,

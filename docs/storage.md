@@ -34,7 +34,8 @@ TDAS sends a SCRAM verifier when creating a role and seals the generated passwor
 
 In the existing service environment, set `STORAGE_DATABASE_URL` to the dedicated database and provisioner.
 Use the normal PostgreSQL URL form with a URL-encoded password and no query parameters.
-Set `STORAGE_DATABASE_CA_CERT` to a PEM file path or PEM contents if the server needs a private CA.
+Set `STORAGE_DATABASE_CA_CERT` to a PEM file path or PEM contents if the server needs a private CA or a pinned self-signed certificate.
+Set `STORAGE_DATABASE_TLS_SERVER_NAME` when that certificate is issued to a host name other than the URL host; it works like `DATABASE_TLS_SERVER_NAME` (see [operations](operations.md#postgres-tls)).
 Optionally set `STORAGE_WORKSPACE_CONNECTIONS` to the per-API replica workspace connection budget, which defaults to eight.
 Run the initialization command once before enabling the API.
 The command verifies the database owner and version, initializes the control schema and removes public database and schema grants.

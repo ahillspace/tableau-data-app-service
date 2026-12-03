@@ -18,9 +18,9 @@ import { Outbound } from "../../src/platform/outbound.ts";
 import { NativeRouter } from "../../src/router/router.ts";
 import { connectionsHarness } from "./connections.ts";
 import { caCert, freshDatabase, testKeys } from "./db.ts";
-import { makeCertificates } from "./global.ts";
 import { loopback, readBody } from "./https.ts";
 import { appSignIn, identityHarness, operatorSignIn, tableauSignIn } from "./identity.ts";
+import { makeCertificates } from "./postgres.ts";
 import { TableauStandIn } from "./tableau.ts";
 
 export function deferred() {
@@ -244,8 +244,11 @@ export async function intakeHarness(provider: IntakeProvider, eventsEnabled = fa
 
   async function replica(independentPool = false) {
     const db = independentPool
-      ? openDatabase({ url: database.url, caCert: caCert(), applicationName: "intake-replica-b" })
-          .db
+      ? openDatabase({
+          url: database.url,
+          tls: { ca: caCert() },
+          applicationName: "intake-replica-b",
+        }).db
       : database.db;
     const c = connectionsHarness(db, { keys, outbound, clock: identity.clock });
     const jobs = new JobService({

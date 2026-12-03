@@ -1,9 +1,18 @@
 import { readFileSync } from "node:fs";
 import pg from "pg";
+import type { DatabaseTls } from "../persistence/database.ts";
+import { isTlsServerName } from "../platform/settings.ts";
 
 export type StorageConfiguration =
-  | { url: URL; ca: string | undefined; connections: number }
+  | { url: URL; tls: DatabaseTls; connections: number }
   | { reason: string };
+
+const SETTINGS = [
+  "STORAGE_DATABASE_URL",
+  "STORAGE_DATABASE_CA_CERT",
+  "STORAGE_DATABASE_TLS_SERVER_NAME",
+  "STORAGE_WORKSPACE_CONNECTIONS",
+] as const;
 
 /** Credentials do not identify a database; the driver's effective host, port and name do. */
 function databaseIdentity(connectionString: string): string {
@@ -22,7 +31,7 @@ export function storageConfiguration(
   coreUrl: string,
 ): StorageConfiguration | undefined {
   const raw = env.STORAGE_DATABASE_URL;
-  if (!raw && !env.STORAGE_DATABASE_CA_CERT && !env.STORAGE_WORKSPACE_CONNECTIONS) return undefined;
+  if (!SETTINGS.some((name) => env[name])) return undefined;
   let url: URL;
   try {
     url = new URL(raw ?? "");
@@ -60,5 +69,10 @@ export function storageConfiguration(
       return { reason: "STORAGE_DATABASE_CA_CERT must provide a readable PEM certificate" };
     }
   }
-  return { url, ca, connections };
+  const serverName = env.STORAGE_DATABASE_TLS_SERVER_NAME || undefined;
+  if (serverName !== undefined && !isTlsServerName(serverName))
+    return {
+      reason: "STORAGE_DATABASE_TLS_SERVER_NAME must be the host name the certificate names",
+    };
+  return { url, tls: { ca, serverName }, connections };
 }

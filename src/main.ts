@@ -124,7 +124,7 @@ export function jobLimits(settings: Settings): JobLimits {
 function database(settings: Settings, role: Role, resources: Resources): Db {
   const { db } = openDatabase({
     url: settings.databaseUrl,
-    caCert: settings.databaseCaCert,
+    tls: settings.databaseTls,
     applicationName: `tdas-${role}`,
   });
   return resources.add(db, (d) => d.destroy());
@@ -454,7 +454,7 @@ async function runStorageInit(loaded: Loaded): Promise<void> {
     import("./storage/install.ts"),
     import("./storage/postgres.ts"),
   ]);
-  const pool = storagePool(storage.url.href, storage.ca, 1);
+  const pool = storagePool(storage.url.href, storage.tls, 1);
   try {
     await installStorage(pool);
     loaded.log.info("Storage initialized");
