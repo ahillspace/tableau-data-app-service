@@ -34,6 +34,7 @@ import {
 } from "./sql.ts";
 
 export const WORKSPACES = "/v1/storage/workspaces";
+export const LOGINS = "/v1/storage/logins";
 export const ADMIN = "/v1/admin/storage";
 const CONTRACT = "/v1/tools/specification.html#documents/storage";
 const uuid = z.uuid();
@@ -50,6 +51,7 @@ const text = z
   .min(1)
   .refine((value) => !value.includes("\0") && value.isWellFormed());
 const level = z.enum(["read", "edit"]);
+const password = z.string().min(1).max(1024);
 const create = z.strictObject({
   label,
   creationKey: key,
@@ -59,6 +61,7 @@ const create = z.strictObject({
       workbook: z.string().max(500).optional(),
     })
     .optional(),
+  passwords: z.strictObject({ model: password, reader: password, editor: password }).optional(),
 });
 const edit = z
   .strictObject({ label: label.optional(), state: z.enum(["active", "archived"]).optional() })
@@ -128,7 +131,7 @@ class Storage {
 
   async readiness(): Promise<string | undefined> {
     try {
-      await assertStorageReady(this.#admin);
+      await assertStorageReady(this.#admin, this.#registry.provisioning);
       return undefined;
     } catch {
       return "Check the Storage connection, verified TLS, database privileges and storage-init";
@@ -145,6 +148,9 @@ class Storage {
         actions: [
           { method: "GET", href: WORKSPACES },
           ...(canCreate ? [{ method: "POST", href: WORKSPACES }] : []),
+          ...(canCreate && this.#registry.provisioning === "supplied"
+            ? [{ method: "GET", href: LOGINS }]
+            : []),
           ...(principal.kind === "operator" ? [{ method: "GET", href: ADMIN }] : []),
         ],
       };
@@ -317,6 +323,25 @@ class Storage {
           true,
         ),
       })),
+    );
+    app.get(
+      LOGINS,
+      caller(async (request, _reply, principal) => {
+        if (this.#registry.provisioning !== "supplied")
+          throw new ServiceError(
+            404,
+            "storage-logins-not-supplied",
+            "This Storage database creates workspace logins itself",
+          );
+        const { creationKey } = parse(z.strictObject({ creationKey: key }), request.query ?? {});
+        if (!(await this.#registry.canCreate(principal.trustedSiteId)))
+          throw new ServiceError(
+            403,
+            "storage-create-disabled",
+            "Workspace creation is disabled for this Tableau site",
+          );
+        return { creationKey, logins: this.#registry.logins(principal, creationKey) };
+      }),
     );
     app.get(
       byId,
@@ -526,7 +551,10 @@ export function createStorageRuntime(
 ): StorageRuntime {
   const pool = storagePool(config.url.href, config.tls, 2);
   const scopes = new WorkspaceScopes(config.tls, config.connections);
-  const registry = new Registry(pool, config.url, sealer);
+  const registry = new Registry(pool, config.url, sealer, {
+    tls: config.tls,
+    provisioning: config.provisioning,
+  });
   return { pool, scopes, registry };
 }
 

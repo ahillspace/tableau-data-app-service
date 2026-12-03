@@ -59,6 +59,40 @@ Unset all `STORAGE_` settings to remove Storage routes and database connections 
 Stored workspaces remain in the dedicated database.
 If enabled settings are unusable, the operator readiness endpoint describes what to check and independent routes continue to serve.
 
+### Logins supplied by the database host
+
+Some managed PostgreSQL hosts give no customer login `CREATEROLE`.
+Their credential API creates named logins instead and makes the database owner a member of each one.
+Set `STORAGE_ROLE_PROVISIONING=supplied` to use those logins; the default, `create`, keeps TDAS creating them.
+In supplied mode the Storage provisioner is the database owner without `CREATEROLE`, still with no superuser, `CREATEDB`, replication or `BYPASSRLS` attribute.
+`storage-init` and readiness accept an empty schema the host owns and extensions the host installed, provided each extension lives in a schema with no `PUBLIC` grant outside the Storage schemas.
+
+The person creating a workspace also needs access to the host's credential API.
+TDAS never holds credentials for that API.
+For each workspace:
+
+1. `tdas storage create --name <label>` answers with `loginsRequired`, the three login names TDAS derived from the creation key.
+2. The builder creates those logins with the host's credential API, for example `heroku pg:credentials:create --name <login>` once per login.
+3. The builder pipes the three connection URLs the host returns, one per line, into `tdas storage create --name <label> --logins`.
+
+```sh
+"$TDAS" storage create --name Purchasing
+# Create the three logins on the host, then:
+printf '%s\n' "$MODEL_URL" "$READER_URL" "$EDITOR_URL" | "$TDAS" storage create --name Purchasing --logins
+```
+
+The CLI sends only the passwords, matched to the login named in each URL.
+TDAS refuses any login that has another attribute, role membership, member other than the provisioner, setting or privilege, and proves each password by signing in before it provisions the workspace.
+The refusal names the login without echoing a password.
+Each login needs `CONNECT` on the Storage database, which managed hosts normally grant with the credential.
+
+Purging a workspace drops its data and revokes every privilege its logins held, including `CONNECT`.
+The purge response lists `loginsToRemove`; remove them with the host's credential API, for example `heroku pg:credentials:destroy --name <login>`.
+A repeated purge stops listing logins once they are gone.
+
+Rotating or destroying a supplied login on the host breaks that workspace until the login is restored with the same password.
+A host that changes its server certificate breaks a pinned `STORAGE_DATABASE_CA_CERT` until it is updated.
+
 ## Author a private workspace
 
 From a fresh project directory, fetch `GET /v1/discovery` on the service origin.
@@ -291,7 +325,8 @@ GraphQL errors can contain safe SQLSTATE, constraint and field names without pro
 | --- | --- |
 | `GET /v1/discovery` | Find the matched toolkit and signed-in Storage availability and actions. |
 | `GET /v1/storage/workspaces` | List accessible workspaces. |
-| `POST /v1/storage/workspaces` | Create private workspace with `label`, `creationKey` and optional `attribution`. |
+| `POST /v1/storage/workspaces` | Create private workspace with `label`, `creationKey`, optional `attribution` and, with supplied logins, `passwords` for `model`, `reader` and `editor`. |
+| `GET /v1/storage/logins?creationKey=…` | With supplied logins, name the `model`, `reader` and `editor` logins a creation key needs. |
 | `GET /v1/storage/workspaces/:id` | Return one accessible workspace. |
 | `PATCH /v1/storage/workspaces/:id` | Owner updates `label` or state `active` or `archived`. |
 | `POST /v1/storage/workspaces/:id/query` | Owner submits `sql` and optional bound `values`. |
@@ -303,4 +338,4 @@ GraphQL errors can contain safe SQLSTATE, constraint and field names without pro
 | `GET /v1/admin/storage` | Storage readiness, creator configuration and workspace states. |
 | `PUT /v1/admin/storage/sites/:siteId` | Enable or disable creation with `enabled`. |
 | `PATCH /v1/admin/storage/workspaces/:id` | Set `state` to `active`, `suspended` or `retired`, or set a verified home-site `ownerId`. |
-| `DELETE /v1/admin/storage/workspaces/:id` | Purge a retired workspace with `confirm` equal to its ID and retain its tombstone. |
+| `DELETE /v1/admin/storage/workspaces/:id` | Purge a retired workspace with `confirm` equal to its ID and retain its tombstone; with supplied logins, `loginsToRemove` lists those still on the host. |

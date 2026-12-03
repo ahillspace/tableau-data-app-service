@@ -1,5 +1,31 @@
 import type pg from "pg";
+import type { RoleProvisioning } from "./config.ts";
 import { identifier } from "./postgres.ts";
+
+/** The provisioner owns the database and holds no powers beyond those its provisioning needs. */
+const provisioner = (provisioning: RoleProvisioning) => `d.datdba = r.oid
+  ${provisioning === "create" ? "and r.rolcreaterole" : ""} and not r.rolsuper
+  and not r.rolcreatedb and not r.rolreplication and not r.rolbypassrls`;
+
+/**
+ * Nothing but extension members lives in a non-system schema. A managed host may keep an empty
+ * schema of its own or install a monitoring extension; a database holding data is not fresh.
+ */
+const fresh = `not exists (select from pg_depend d join pg_namespace n on n.oid = d.refobjid
+  where d.refclassid = 'pg_namespace'::regclass and d.classid <> 'pg_extension'::regclass
+    and n.nspname not in ('pg_catalog', 'information_schema')
+    and n.nspname !~ '^pg_(toast|temp_|toast_temp_)'
+    and not exists (select from pg_depend e where e.classid = d.classid and e.objid = d.objid
+      and e.refclassid = 'pg_extension'::regclass and e.deptype = 'e'))`;
+
+/**
+ * Workspace logins reach only PostgreSQL's own schemas, tdas, storage_control and their
+ * workspace's schema, so an extension elsewhere in a schema closed to PUBLIC is out of their reach.
+ */
+const unreachableExtensions = `not exists (select from pg_extension e join pg_namespace n on n.oid = e.extnamespace
+  where e.extname <> 'plpgsql' and (n.nspname in ('pg_catalog', 'information_schema', 'tdas', 'storage_control')
+    or n.nspname ~ '^w_[0-9a-f]{32}$'
+    or exists (select from aclexplode(coalesce(n.nspacl, acldefault('n', n.nspowner))) a where a.grantee = 0)))`;
 
 const storageSchema = `
 create schema storage_control;
@@ -135,7 +161,10 @@ revoke execute on all functions in schema storage_control, tdas from public;
 `;
 
 /** Fixed installation work, run explicitly against a fresh database owned by the provisioner. */
-export async function installStorage(pool: pg.Pool): Promise<void> {
+export async function installStorage(
+  pool: pg.Pool,
+  provisioning: RoleProvisioning = "create",
+): Promise<void> {
   const client = await pool.connect();
   try {
     await client.query("begin");
@@ -150,25 +179,24 @@ export async function installStorage(pool: pg.Pool): Promise<void> {
         empty: boolean;
       }>(`select d.datname as name,
         current_setting('server_version_num')::integer >= 160000
-          and d.datdba = r.oid and r.rolcreaterole and not r.rolsuper
-          and not r.rolcreatedb and not r.rolreplication and not r.rolbypassrls as allowed,
+          and ${provisioner(provisioning)} as allowed,
         to_regclass('storage_control.installation') is not null as installed,
-        not exists (select from pg_namespace where nspname not in ('pg_catalog', 'pg_toast',
-          'information_schema', 'public')) and
-        not exists (select from pg_class c join pg_namespace n on n.oid=c.relnamespace
-          where n.nspname='public') and
-        not exists (select from pg_extension where extname <> 'plpgsql') as empty
+        ${fresh} as empty
         from pg_database d join pg_roles r on r.rolname = current_user
         where d.datname = current_database()`);
       if (!db?.allowed)
-        throw new Error("Use the dedicated PostgreSQL 16+ Storage database owner with CREATEROLE");
+        throw new Error(
+          provisioning === "create"
+            ? "Use the dedicated PostgreSQL 16+ Storage database owner with CREATEROLE"
+            : "Use the dedicated PostgreSQL 16+ Storage database owner",
+        );
       if (!db.installed) {
         if (!db.empty) throw new Error("Storage installation requires a fresh dedicated database");
         await client.query(`revoke all on database ${identifier(db.name)} from public;
           revoke all on schema public from public`);
         await client.query(storageSchema);
       }
-      await assertStorageReady(client);
+      await assertStorageReady(client, provisioning);
       await client.query("commit");
     } catch (error) {
       await client.query("rollback");
@@ -179,18 +207,20 @@ export async function installStorage(pool: pg.Pool): Promise<void> {
   }
 }
 
-export async function assertStorageReady(db: Pick<pg.PoolClient, "query">): Promise<void> {
+export async function assertStorageReady(
+  db: Pick<pg.PoolClient, "query">,
+  provisioning: RoleProvisioning = "create",
+): Promise<void> {
   const {
     rows: [status],
   } = await db.query<{ ready: boolean }>(`select exists (
     select from storage_control.installation where version = 1
   ) and exists (
     select from pg_database d join pg_roles r on r.rolname = current_user
-    where d.datname = current_database() and d.datdba = r.oid and r.rolcreaterole
-      and not r.rolsuper and not r.rolcreatedb and not r.rolreplication and not r.rolbypassrls
+    where d.datname = current_database() and ${provisioner(provisioning)}
       and not exists (select from pg_catalog.aclexplode(coalesce(d.datacl, acldefault('d',d.datdba)))
         where grantee = 0)
-  ) and not exists (select from pg_extension where extname <> 'plpgsql')
+  ) and ${unreachableExtensions}
     and not exists (select from pg_namespace n, lateral aclexplode(coalesce(n.nspacl, acldefault('n',n.nspowner))) a
       where n.nspname in ('public', 'tdas', 'storage_control') and a.grantee=0) as ready`);
   if (!status?.ready)

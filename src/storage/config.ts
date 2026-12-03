@@ -3,8 +3,14 @@ import pg from "pg";
 import type { DatabaseTls } from "../persistence/database.ts";
 import { isTlsServerName } from "../platform/settings.ts";
 
+/**
+ * Who creates each workspace's database logins: TDAS itself, as a provisioner with CREATEROLE, or
+ * the database host (such as a managed service's credential API), with TDAS verifying them.
+ */
+export type RoleProvisioning = "create" | "supplied";
+
 export type StorageConfiguration =
-  | { url: URL; tls: DatabaseTls; connections: number }
+  | { url: URL; tls: DatabaseTls; connections: number; provisioning: RoleProvisioning }
   | { reason: string };
 
 const SETTINGS = [
@@ -12,6 +18,7 @@ const SETTINGS = [
   "STORAGE_DATABASE_CA_CERT",
   "STORAGE_DATABASE_TLS_SERVER_NAME",
   "STORAGE_WORKSPACE_CONNECTIONS",
+  "STORAGE_ROLE_PROVISIONING",
 ] as const;
 
 /** Credentials do not identify a database; the driver's effective host, port and name do. */
@@ -74,5 +81,8 @@ export function storageConfiguration(
     return {
       reason: "STORAGE_DATABASE_TLS_SERVER_NAME must be the host name the certificate names",
     };
-  return { url, tls: { ca, serverName }, connections };
+  const provisioning = env.STORAGE_ROLE_PROVISIONING || "create";
+  if (provisioning !== "create" && provisioning !== "supplied")
+    return { reason: "STORAGE_ROLE_PROVISIONING must be create or supplied" };
+  return { url, tls: { ca, serverName }, connections, provisioning };
 }

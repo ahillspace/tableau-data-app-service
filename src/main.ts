@@ -456,7 +456,7 @@ async function runStorageInit(loaded: Loaded): Promise<void> {
   ]);
   const pool = storagePool(storage.url.href, storage.tls, 1);
   try {
-    await installStorage(pool);
+    await installStorage(pool, storage.provisioning);
     loaded.log.info("Storage initialized");
   } catch (error) {
     throw new ServiceError(

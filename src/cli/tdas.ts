@@ -162,7 +162,9 @@ function parse(argv: string[]): { positional: string[]; options: Options } {
       const value = argv[++i];
       if (value === undefined) throw new UsageError(`--${name} needs a value`);
       values.push(value);
-    } else if (["enable", "disable", "clear", "operator", "viewer", "describe"].includes(name))
+    } else if (
+      ["enable", "disable", "clear", "operator", "viewer", "describe", "logins"].includes(name)
+    )
       values.push("");
     else throw new UsageError(`Unknown option --${name}`);
     options.set(name, values);
