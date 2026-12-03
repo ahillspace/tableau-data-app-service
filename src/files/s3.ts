@@ -14,6 +14,7 @@ import { NodeHttpHandler } from "@smithy/node-http-handler";
 import { invalid, ServiceError } from "../platform/errors.ts";
 import { compareKeys, type FilesBackend, type ListedObject, stableId } from "./backend.ts";
 import type { RemoteFilesConfiguration } from "./config.ts";
+import { GcsHmacSigner } from "./gcs-signer.ts";
 
 export type { ListedObject } from "./backend.ts";
 
@@ -58,33 +59,14 @@ export class S3Store implements FilesBackend {
         ...(config.sessionToken ? { sessionToken: config.sessionToken } : {}),
       },
     };
+    // Cloud Storage takes its create-only precondition only on natively signed requests.
+    if (config.backend === "gcs") clientConfig.signer = new GcsHmacSigner(config);
     if (config.ca) {
       clientConfig.requestHandler = new NodeHttpHandler({
         httpsAgent: new https.Agent({ ca: config.ca }),
       });
     }
     this.#client = new S3Client(clientConfig);
-    if (config.backend === "gcs") {
-      this.#client.middlewareStack.add(
-        (next) => async (args) => {
-          const request = args.request as
-            | { headers?: Record<string, string | string[]> }
-            | undefined;
-          const headers = request?.headers;
-          if (!headers) return next(args);
-          const conditional = Object.keys(headers).filter(
-            (name) =>
-              name.toLowerCase() === "if-none-match" && String(headers[name]).trim() === "*",
-          );
-          if (conditional.length > 0) {
-            for (const name of conditional) delete headers[name];
-            headers["x-goog-if-generation-match"] = "0";
-          }
-          return next(args);
-        },
-        { step: "build", priority: "high" },
-      );
-    }
   }
 
   async close(): Promise<void> {

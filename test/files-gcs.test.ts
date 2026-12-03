@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { createServer, type IncomingHttpHeaders } from "node:http";
 import { Readable } from "node:stream";
 import { test } from "node:test";
@@ -11,7 +12,7 @@ const secretAccessKey = "synthetic-secret-only";
 const gcsBucket = "tdas-gcs-synthetic";
 const s3Bucket = "tdas-s3-synthetic";
 
-type Seen = { method: string; path: string; headers: IncomingHttpHeaders };
+type Seen = { method: string; path: string; headers: IncomingHttpHeaders; body: Buffer };
 
 const headerNames = (headers: IncomingHttpHeaders) =>
   Object.keys(headers).map((name) => name.toLowerCase());
@@ -24,9 +25,22 @@ const collect = async (body: Readable) => {
 
 async function localObjectStore() {
   const seen: Seen[] = [];
-  const server = createServer((request, response) => {
-    seen.push({ method: request.method ?? "", path: request.url ?? "", headers: request.headers });
-    request.resume();
+  const server = createServer(async (request, response) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of request) chunks.push(Buffer.from(chunk));
+    seen.push({
+      method: request.method ?? "",
+      path: request.url ?? "",
+      headers: request.headers,
+      body: Buffer.concat(chunks),
+    });
+    if (request.method === "POST" && request.url?.includes("delete")) {
+      response.writeHead(200, { "content-type": "application/xml" });
+      response.end(
+        '<?xml version="1.0" encoding="UTF-8"?><DeleteResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Deleted><Key>objects/a.txt</Key></Deleted></DeleteResult>',
+      );
+      return;
+    }
     if (request.url?.includes("conflict")) {
       response.writeHead(412, { "content-type": "application/xml" });
       response.end(
@@ -55,7 +69,24 @@ async function localObjectStore() {
   };
 }
 
-test("Files GCS protocol contract keeps S3 writes and presigning unchanged at the SDK boundary", async (t) => {
+const goog4 = (seen: Seen) => {
+  const authorization = seen.headers.authorization ?? "";
+  assert.match(
+    authorization,
+    new RegExp(
+      `^GOOG4-HMAC-SHA256 Credential=${accessKeyId}/\\d{8}/auto/storage/goog4_request, SignedHeaders=[^,]+, Signature=[0-9a-f]{64}$`,
+    ),
+  );
+  assert.ok(!headerNames(seen.headers).some((name) => name.startsWith("x-amz-")));
+  assert.match(String(seen.headers["x-goog-date"]), /^\d{8}T\d{6}Z$/);
+  assert.ok(seen.headers["x-goog-content-sha256"]);
+  const signedHeaders = (/SignedHeaders=([^,]+)/.exec(authorization)?.[1] ?? "").split(";");
+  for (const name of ["host", "x-goog-date", "x-goog-content-sha256"])
+    assert.ok(signedHeaders.includes(name), `${name} is signed`);
+  return signedHeaders;
+};
+
+test("Files GCS signs natively so Cloud Storage honours create-only writes", async (t) => {
   const store = await localObjectStore();
   const gcs = new S3Store({
     backend: "gcs",
@@ -92,6 +123,11 @@ test("Files GCS protocol contract keeps S3 writes and presigning unchanged at th
   );
   assert.equal(create.headers["x-goog-if-generation-match"], "0");
   assert.ok(!headerNames(create.headers).includes("if-none-match"));
+  assert.ok(goog4(create).includes("x-goog-if-generation-match"));
+  assert.equal(
+    create.headers["x-goog-content-sha256"],
+    createHash("sha256").update(create.body).digest("hex"),
+  );
 
   store.seen.length = 0;
   const createBody = Buffer.from("synthetic-body");
@@ -107,10 +143,9 @@ test("Files GCS protocol contract keeps S3 writes and presigning unchanged at th
   assert.equal(createWrite.method, "PUT");
   assert.equal(createWrite.headers["x-goog-if-generation-match"], "0");
   assert.ok(!headerNames(createWrite.headers).includes("if-none-match"));
-  const authorization = createWrite.headers.authorization ?? "";
-  assert.match(authorization, /^AWS4-HMAC-SHA256 /);
-  assert.match(authorization, new RegExp(`Credential=${accessKeyId}/[^,]*/auto/s3/aws4_request`));
-  assert.match(authorization, /SignedHeaders=[^,]*x-goog-if-generation-match/);
+  assert.ok(goog4(createWrite).includes("x-goog-if-generation-match"));
+  assert.equal(createWrite.headers["x-goog-content-sha256"], "UNSIGNED-PAYLOAD");
+  assert.equal(createWrite.body.toString("utf8"), "synthetic-body");
 
   store.seen.length = 0;
   await gcs.putObject({ key: "objects/overwrite.txt", body: Buffer.from("replacement") });
@@ -118,6 +153,18 @@ test("Files GCS protocol contract keeps S3 writes and presigning unchanged at th
   assert.ok(overwrite);
   assert.ok(!headerNames(overwrite.headers).includes("x-goog-if-generation-match"));
   assert.ok(!headerNames(overwrite.headers).includes("if-none-match"));
+  goog4(overwrite);
+
+  store.seen.length = 0;
+  await gcs.deleteObjects(["objects/a.txt"]);
+  const remove = store.seen.at(-1);
+  assert.ok(remove);
+  assert.equal(remove.method, "POST");
+  assert.ok(goog4(remove).includes("content-md5"));
+  assert.equal(
+    remove.headers["content-md5"],
+    createHash("md5").update(remove.body).digest("base64"),
+  );
 
   store.seen.length = 0;
   await s3.putObject({
@@ -129,6 +176,7 @@ test("Files GCS protocol contract keeps S3 writes and presigning unchanged at th
   assert.ok(s3Write);
   assert.equal(s3Write.headers["if-none-match"], "*");
   assert.ok(!headerNames(s3Write.headers).some((name) => name.startsWith("x-goog-")));
+  assert.match(s3Write.headers.authorization ?? "", /^AWS4-HMAC-SHA256 /);
 
   const signed = new URL(await gcs.signedGetUrl("objects/signed.txt", 60));
   assert.equal(signed.searchParams.get("X-Amz-Algorithm"), "AWS4-HMAC-SHA256");
@@ -203,7 +251,12 @@ test("Files GCS configuration uses fixed Google settings and rejects mixed backe
 test("Files bucket marker checks use HEAD without stranding later S3 operations", async (t) => {
   const seen: Seen[] = [];
   const server = createServer((request, response) => {
-    seen.push({ method: request.method ?? "", path: request.url ?? "", headers: request.headers });
+    seen.push({
+      method: request.method ?? "",
+      path: request.url ?? "",
+      headers: request.headers,
+      body: Buffer.alloc(0),
+    });
     const path = request.url ?? "";
     request.resume();
     const xml = (code: string) =>
