@@ -46,6 +46,9 @@ Set `FILES_BACKEND=gcs` and the three required variables:
 The HMAC access ID is used exactly as supplied.
 The endpoint is fixed to `https://storage.googleapis.com` and the region is fixed to `auto`.
 GCS uses path-style requests and accepts no endpoint, region, session-token or CA setting.
+GCS requests are signed with Google's `GOOG4-HMAC-SHA256` HMAC scheme and carry only native `x-goog-*` headers.
+Cloud Storage refuses `x-goog-*` headers on `AWS4-HMAC-SHA256` requests and ignores `If-None-Match`, so a create-only write cannot be expressed through AWS signing.
+Signed download URLs stay AWS-style presigned GET URLs, which Cloud Storage accepts.
 When no `FILES_BACKEND` is set, any `FILES_GCS_*` setting selects GCS.
 
 ### Local
@@ -147,7 +150,7 @@ await bucket.remove(["reports/q1.csv"]);
 
 Supported upload options are `upsert`, `contentType`, and `cacheControl`.
 Default upload rejects an existing object; `upsert: true` replaces it.
-The S3 path sends `If-None-Match: *` and the GCS path sends `x-goog-if-generation-match: 0` for no-upsert uploads.
+The S3 path sends `If-None-Match: *` and the GCS path sends `x-goog-if-generation-match: 0` on a natively signed request for no-upsert uploads and bucket creation.
 S3 and GCS map the provider conflict to TDAS `400 files-already-exists`.
 Local publishes a fully streamed file and its small reference with an atomic link for create-only uploads and an atomic rename for replacements.
 A failed or interrupted local upload never replaces the old object.
