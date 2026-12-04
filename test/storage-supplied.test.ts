@@ -211,6 +211,19 @@ test("supplied Storage logins are verified, provisioned and released without CRE
   for (const kind of ["model", "reader", "editor"] as const)
     await credential(logins[kind], passwords[kind]);
 
+  const reader = identifier(logins.reader);
+  for (const [privilege, delegation] of [
+    ["create on database storage", false],
+    ["temporary on database storage", false],
+    ["connect on database storage", true],
+    ["create on tablespace host_temp", true],
+    ["create on tablespace pg_default", false],
+  ] as const) {
+    await host.query(`grant ${privilege} to ${reader} ${delegation ? "with grant option" : ""}`);
+    await refused({ ...offer, passwords }, /reader login .* plain login/);
+    await host.query(`revoke ${delegation ? "grant option for" : ""} ${privilege} from ${reader}`);
+  }
+
   await host.query(`alter role ${identifier(logins.model)} createdb`);
   await refused({ ...offer, passwords }, /model login .* plain login/);
   await host.query(`alter role ${identifier(logins.model)} nocreatedb`);
@@ -273,6 +286,11 @@ test("supplied Storage logins are verified, provisioned and released without CRE
       code: "42501",
     });
   }
+
+  await hostStorage.query(`grant usage on schema host_ext to ${reader}`);
+  assert.equal((await request(ADMIN, op.bearer)).json.state, "unavailable");
+  await hostStorage.query(`revoke usage on schema host_ext from ${reader}`);
+  assert.equal((await request(ADMIN, op.bearer)).json.state, "available");
 
   const operatorWorkspace = `${ADMIN}/workspaces/${created.id}`;
   await request(operatorWorkspace, op.bearer, "PATCH", { state: "retired" });

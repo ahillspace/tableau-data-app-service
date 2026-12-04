@@ -9,26 +9,33 @@ const provisioner = (provisioning: RoleProvisioning) => `d.datdba = r.oid
   ${provisioning === "create" ? "and r.rolcreaterole" : ""} and not r.rolsuper
   and not r.rolcreatedb and not r.rolreplication and not r.rolbypassrls`;
 
-/**
- * Nothing but extension members lives in a non-system schema. A managed host may keep an empty
- * schema of its own or install a monitoring extension; a database holding data is not fresh.
- */
-const fresh = `not exists (select from pg_depend d join pg_namespace n on n.oid = d.refobjid
+// PostgreSQL reserves names starting with pg_, including its session and TOAST schemas.
+const userSchema = `n.nspname <> 'information_schema' and n.nspname !~ '^pg_'`;
+
+const fresh = (provisioning: RoleProvisioning) => `not exists (
+  select from pg_depend d join pg_namespace n on n.oid = d.refobjid
   where d.refclassid = 'pg_namespace'::regclass and d.classid <> 'pg_extension'::regclass
-    and n.nspname not in ('pg_catalog', 'information_schema')
-    and n.nspname !~ '^pg_(toast|temp_|toast_temp_)'
+    and ${userSchema}
     and not exists (select from pg_depend e where e.classid = d.classid and e.objid = d.objid
-      and e.refclassid = 'pg_extension'::regclass and e.deptype = 'e'))`;
+      and e.refclassid = 'pg_extension'::regclass and e.deptype = 'e'))
+  ${provisioning === "create" ? `and not exists (select from pg_namespace n where ${userSchema} and n.nspname <> 'public')` : ""}`;
 
-/**
- * Workspace logins reach only PostgreSQL's own schemas, tdas, storage_control and their
- * workspace's schema, so an extension elsewhere in a schema closed to PUBLIC is out of their reach.
- */
-const unreachableExtensions = `not exists (select from pg_extension e join pg_namespace n on n.oid = e.extnamespace
-  where e.extname <> 'plpgsql' and (n.nspname in ('pg_catalog', 'information_schema', 'tdas', 'storage_control')
-    or n.nspname ~ '^w_[0-9a-f]{32}$'
-    or exists (select from aclexplode(coalesce(n.nspacl, acldefault('n', n.nspowner))) a where a.grantee = 0)))`;
-
+/** extnamespace can differ from the actual locations of an extension's members. */
+const extensionsReady = (provisioning: RoleProvisioning) => {
+  if (provisioning === "create")
+    return `not exists (select from pg_extension where extname <> 'plpgsql')`;
+  return `not exists (
+    with extension_schemas as (
+      select n.* from host_schemas n where n.nspname !~ '^w_[0-9a-f]{32}$'
+    )
+    select from pg_extension e where e.extname <> 'plpgsql'
+      and (not exists (select from extension_schemas n where n.oid = e.extnamespace)
+        or exists (select from pg_depend d
+          where d.refclassid = 'pg_extension'::regclass and d.refobjid = e.oid and d.deptype = 'e'
+            and not exists (select from extension_schemas n where
+              (d.classid = 'pg_namespace'::regclass and d.objid = n.oid)
+              or (pg_identify_object(d.classid, d.objid, d.objsubid)).schema = quote_ident(n.nspname)))))`;
+};
 const storageSchema = `
 create schema storage_control;
 create schema tdas;
@@ -237,7 +244,7 @@ export async function installStorage(
         current_setting('server_version_num')::integer >= 160000
           and ${provisioner(provisioning)} as allowed,
         to_regclass('storage_control.installation') is not null as installed,
-        ${fresh} as empty
+        ${fresh(provisioning)} as empty
         from pg_database d join pg_roles r on r.rolname = current_user
         where d.datname = current_database()`);
       if (!db?.allowed)
@@ -286,14 +293,24 @@ export async function assertStorageReady(
   await installedProvisioning(db, provisioning);
   const {
     rows: [status],
-  } = await db.query<{ ready: boolean }>(`select exists (
+  } = await db.query<{ ready: boolean }>(`with user_schemas as (
+    select n.* from pg_namespace n where ${userSchema}
+  ), host_schemas as (
+    select n.* from user_schemas n where n.nspname not in ('tdas', 'storage_control')
+      and not exists (select from storage_control.workspaces w
+        where w.namespace = n.nspname and w.purged_at is null)
+  )
+  select exists (
     select from pg_database d join pg_roles r on r.rolname = current_user
     where d.datname = current_database() and ${provisioner(provisioning)}
       and not exists (select from pg_catalog.aclexplode(coalesce(d.datacl, acldefault('d',d.datdba)))
         where grantee = 0)
-  ) and ${unreachableExtensions}
-    and not exists (select from pg_namespace n, lateral aclexplode(coalesce(n.nspacl, acldefault('n',n.nspowner))) a
-      where n.nspname in ('public', 'tdas', 'storage_control') and a.grantee=0) as ready`);
+  ) and ${extensionsReady(provisioning)}
+    and not exists (select from user_schemas n, aclexplode(n.nspacl) a where a.grantee = 0)
+    and not exists (select from host_schemas n, pg_roles r
+      where r.rolname in (select unnest(array[w.model, w.reader, w.editor])
+        from storage_control.workspaces w where w.purged_at is null)
+        and has_schema_privilege(r.oid, n.oid, 'USAGE, CREATE')) as ready`);
   if (!status?.ready)
     throw new Error("Check the Storage database privileges, extensions and installed schema");
 }

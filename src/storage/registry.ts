@@ -144,13 +144,63 @@ async function createLogins(
   await db.query(`grant ${ident(workspace.model)} to current_user with inherit false, set true`);
 }
 
-/**
- * A host-created login must carry no authority beyond signing in: no attributes, no roles, no
- * settings, nothing it owns and no privilege but CONNECT on this database or a host tablespace.
- * Only the provisioner may be its member, with the membership it needs to act as the login and
- * later to drop what the login owns.
- */
-async function verifySuppliedLogins(db: Queryer, workspace: Pick<Workspace, Role>): Promise<void> {
+const commonFunctions = ["tdas.actor_id()", "storage_control.enter_workspace()"];
+const modelFunctions = [
+  "storage_control.migration_check(uuid,uuid,text,text,int,text)",
+  "storage_control.migration_record(uuid,uuid,text,text,int,text)",
+];
+
+/** An enrolled login may hold the service grants and dependencies in its own workspace. */
+async function verifyWorkspaceDependencies(
+  db: Queryer,
+  workspace: Pick<Workspace, "namespace" | Role>,
+): Promise<void> {
+  const { rows } = await db.query<{ name: string }>(
+    `with local_objects as materialized (
+      select r.oid as role, r.rolname as name, d.classid, d.objid, d.objsubid, d.deptype
+      from pg_shdepend d join pg_roles r on r.oid = d.refobjid
+      where d.refclassid = 'pg_authid'::regclass and r.rolname = any($1::name[])
+        and d.dbid = (select oid from pg_database where datname = current_database())
+    )
+    select distinct o.name from local_objects o where not (case o.classid
+      when 'pg_namespace'::regclass then o.deptype = 'a' and exists (
+        select from pg_namespace n where n.oid = o.objid
+          and n.nspname in ('storage_control', 'tdas', $2)
+          and not exists (select from aclexplode(n.nspacl) a where a.grantor = o.role
+            or (a.grantee = o.role and (a.is_grantable or (a.privilege_type <> 'USAGE'
+              and not (a.privilege_type = 'CREATE' and n.nspname = $2 and o.name = $3))))))
+      when 'pg_default_acl'::regclass then exists (
+        select from pg_default_acl a join pg_roles r on r.oid = a.defaclrole
+        where a.oid = o.objid and r.rolname = any($1::name[])
+          and a.defaclnamespace in (0, $2::regnamespace))
+      when 'pg_policy'::regclass then exists (
+        select from pg_policy p join pg_class c on c.oid = p.polrelid
+        where p.oid = o.objid and c.relnamespace = $2::regnamespace)
+      else (pg_identify_object(o.classid, o.objid, o.objsubid)).schema is not distinct from $2
+        or (o.classid = 'pg_proc'::regclass and o.deptype = 'a' and exists (
+          select from pg_proc p where p.oid = o.objid and (p.oid = any($4::regprocedure[])
+            or (o.name = $3 and p.oid = any($5::regprocedure[])))
+            and not exists (select from aclexplode(p.proacl) a where a.grantor = o.role
+              or (a.grantee = o.role and a.is_grantable))))
+      end)`,
+    [
+      ROLES.map((kind) => workspace[kind]),
+      workspace.namespace,
+      workspace.model,
+      commonFunctions,
+      modelFunctions,
+    ],
+  );
+  if (rows[0])
+    throw loginRefused(`The login ${rows[0].name} holds privileges outside its workspace`);
+}
+
+/** Check all role dependencies, then inspect the individual privileges on permitted objects. */
+async function verifySuppliedLogins(
+  db: Queryer,
+  workspace: Pick<Workspace, "namespace" | Role>,
+  phase: "new" | "provisioned" = "new",
+): Promise<void> {
   const { rows } = await db.query<{ name: string; plain: boolean }>(
     `select r.rolname as name,
       r.rolcanlogin and not r.rolsuper and not r.rolcreaterole and not r.rolcreatedb
@@ -161,12 +211,20 @@ async function verifySuppliedLogins(db: Queryer, workspace: Pick<Workspace, Role
       and not exists (select from pg_db_role_setting s where s.setrole = r.oid)
       and not exists (select from pg_shdepend d
         where d.refclassid = 'pg_authid'::regclass and d.refobjid = r.oid
-          and not (d.deptype = 'a' and (d.classid = 'pg_tablespace'::regclass
-            or (d.classid = 'pg_database'::regclass
-              and d.objid = (select oid from pg_database where datname = current_database())))))
+          and not (($2 and d.dbid = db.oid) or (d.deptype = 'a'
+            and (d.classid = 'pg_tablespace'::regclass
+              or (d.classid = 'pg_database'::regclass and d.objid = db.oid)))))
+      and exists (select from aclexplode(db.datacl) a
+        where a.grantee = r.oid and a.privilege_type = 'CONNECT')
+      and not exists (select from aclexplode(db.datacl) a where a.grantor = r.oid or
+        (a.grantee in (0, r.oid) and (a.privilege_type <> 'CONNECT' or a.is_grantable)))
+      and not exists (select from pg_tablespace t, aclexplode(t.spcacl) a
+        where a.grantor = r.oid or (a.grantee in (0, r.oid) and
+          (t.spcname in ('pg_default', 'pg_global') or a.privilege_type <> 'CREATE' or a.is_grantable)))
       and pg_has_role(current_user, r.oid, 'SET') and pg_has_role(current_user, r.oid, 'USAGE') as plain
-    from pg_roles r where r.rolname = any($1::name[])`,
-    [ROLES.map((kind) => workspace[kind])],
+    from pg_roles r, pg_database db
+    where db.datname = current_database() and r.rolname = any($1::name[])`,
+    [ROLES.map((kind) => workspace[kind]), phase === "provisioned"],
   );
   for (const kind of ROLES) {
     const login = rows.find(({ name }) => name === workspace[kind]);
@@ -176,6 +234,7 @@ async function verifySuppliedLogins(db: Queryer, workspace: Pick<Workspace, Role
         `The ${kind} login ${workspace[kind]} must be a plain login with no other attributes, roles, members, settings or privileges, and the Storage provisioner must be able to act as it`,
       );
   }
+  if (phase === "provisioned") await verifyWorkspaceDependencies(db, workspace);
 }
 
 async function provision(
@@ -190,13 +249,11 @@ async function provision(
   await db.query(`create schema ${namespace};
     grant connect on database ${ident(database)} to ${model}, ${reader}, ${editor};
     grant usage on schema tdas to ${model}, ${reader}, ${editor};
-    grant execute on function tdas.actor_id() to ${model}, ${reader}, ${editor};
     grant usage on schema ${namespace} to ${model}, ${reader}, ${editor};
     grant create on schema ${namespace} to ${model};
     grant usage on schema storage_control to ${model}, ${reader}, ${editor};
-    grant execute on function storage_control.enter_workspace() to ${model}, ${reader}, ${editor};
-    grant execute on function storage_control.migration_check(uuid,uuid,text,text,int,text),
-      storage_control.migration_record(uuid,uuid,text,text,int,text) to ${model};
+    grant execute on function ${commonFunctions.join(", ")} to ${model}, ${reader}, ${editor};
+    grant execute on function ${modelFunctions.join(", ")} to ${model};
     set local role ${model};
     alter default privileges in schema ${namespace} grant select on tables to ${reader};
     alter default privileges in schema ${namespace} grant select, insert, update, delete on tables to ${editor};
