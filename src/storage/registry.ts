@@ -228,13 +228,18 @@ export class Registry {
     return { model, reader, editor };
   }
 
+  #loginUrl(login: string, password: string): string {
+    const url = new URL(this.#url);
+    url.username = login;
+    // The URL setter preserves existing percent escapes. The driver decodes them on connection.
+    url.password = encodeURIComponent(password);
+    return url.href;
+  }
+
   /** Each supplied password must sign in as its own login through the provisioner's server. */
   async #proveLogins(workspace: Pick<Workspace, Role>, passwords: Logins): Promise<void> {
     for (const kind of ROLES) {
-      const url = new URL(this.#url);
-      url.username = workspace[kind];
-      url.password = passwords[kind];
-      const pool = storagePool(url.href, this.#tls, 1);
+      const pool = storagePool(this.#loginUrl(workspace[kind], passwords[kind]), this.#tls, 1);
       let signedIn = false;
       try {
         const { rows } = await pool.query<{ login: string }>("select session_user as login");
@@ -388,10 +393,7 @@ export class Registry {
   }
 
   roleUrl(workspace: Workspace, role: Role): string {
-    const url = new URL(this.#url);
-    url.username = workspace[role];
-    url.password = this.secret(workspace, role);
-    return url.href;
+    return this.#loginUrl(workspace[role], this.secret(workspace, role));
   }
 
   async ownerDetails(workspace: Workspace) {

@@ -199,7 +199,7 @@ test("supplied Storage logins are verified, provisioned and released without CRE
   const other = (await request(`${LOGINS}?creationKey=supplied-2`, author.bearer)).json.logins;
   assert.notEqual(other.model, logins.model);
 
-  const secret = () => randomBytes(24).toString("base64url");
+  const secret = () => `${randomBytes(24).toString("base64url")}%41@/`;
   const passwords = { model: secret(), reader: secret(), editor: secret() };
   const refused = async (body: unknown, pattern: RegExp) => {
     const { json, text } = await request(WORKSPACES, author.bearer, "POST", body, 422);
