@@ -76,6 +76,18 @@ test("a Storage installation keeps its first provisioning mode across replicas a
   assert.equal(creation.statusCode, 503, creation.body);
   assert.match(creation.json().error.message, /role provisioning/);
   const id = randomUUID();
+  const loginPath = `${ADMIN}/workspaces/${id}/logins`;
+  for (const result of [
+    await api.inject(loginPath),
+    await api.inject({
+      method: "PUT",
+      url: loginPath,
+      payload: { passwords: { model: "m", reader: "r", editor: "e" } },
+    }),
+  ]) {
+    assert.equal(result.statusCode, 503, result.body);
+    assert.match(result.json().error.message, /role provisioning/);
+  }
   const purge = await api.inject({
     method: "DELETE",
     url: `${ADMIN}/workspaces/${id}`,

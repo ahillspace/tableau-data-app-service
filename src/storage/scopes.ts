@@ -10,6 +10,8 @@ export type WorkspaceSchema = Awaited<ReturnType<typeof buildWorkspaceSchema>>;
 type Scope = {
   pool: pg.Pool;
   uses: number;
+  credentialVersion: number;
+  drained?: () => void;
   touched: number;
   closing?: Promise<void>;
   schema?: { revision: number; build: Promise<WorkspaceSchema> };
@@ -33,25 +35,44 @@ export class WorkspaceScopes {
   }
 
   #remove(login: string, scope: Scope): Promise<void> {
-    scope.closing ??= scope.pool.end().finally(() => {
-      this.#scopes.delete(login);
-    });
+    scope.closing ??= (async () => {
+      if (scope.uses)
+        await new Promise<void>((resolve) => {
+          scope.drained = resolve;
+        });
+      try {
+        await scope.pool.end();
+      } finally {
+        this.#scopes.delete(login);
+      }
+    })();
     return scope.closing;
   }
 
-  async #reserve(login: string, url: string): Promise<Scope> {
+  async #reserve(login: string, url: string, credentialVersion: number): Promise<Scope> {
     for (;;) {
       const existing = this.#scopes.get(login);
       if (existing) {
-        if (existing.closing) {
-          await existing.closing;
+        if (credentialVersion < existing.credentialVersion)
+          throw new ServiceError(
+            409,
+            "storage-logins-changed",
+            "The workspace logins changed. Retry the request.",
+          );
+        if (existing.closing || credentialVersion > existing.credentialVersion) {
+          await this.#remove(login, existing);
           continue;
         }
         existing.uses++;
         return existing;
       }
       if (this.#scopes.size < this.#limit) {
-        const scope = { pool: storagePool(url, this.#tls, 1), uses: 1, touched: Date.now() };
+        const scope = {
+          pool: storagePool(url, this.#tls, 1),
+          credentialVersion,
+          uses: 1,
+          touched: Date.now(),
+        };
         this.#scopes.set(login, scope);
         return scope;
       }
@@ -63,18 +84,29 @@ export class WorkspaceScopes {
     }
   }
 
-  async #use<T>(login: string, url: string, work: (scope: Scope) => Promise<T>): Promise<T> {
-    const scope = await this.#reserve(login, url);
+  async #use<T>(
+    login: string,
+    url: string,
+    credentialVersion: number,
+    work: (scope: Scope) => Promise<T>,
+  ): Promise<T> {
+    const scope = await this.#reserve(login, url, credentialVersion);
     try {
       return await work(scope);
     } finally {
       scope.uses--;
+      if (!scope.uses) scope.drained?.();
       scope.touched = Date.now();
     }
   }
 
-  withPool<T>(login: string, url: string, work: (pool: pg.Pool) => Promise<T>): Promise<T> {
-    return this.#use(login, url, (scope) => work(scope.pool));
+  withPool<T>(
+    login: string,
+    url: string,
+    work: (pool: pg.Pool) => Promise<T>,
+    credentialVersion = 0,
+  ): Promise<T> {
+    return this.#use(login, url, credentialVersion, (scope) => work(scope.pool));
   }
 
   withSchema<T>(
@@ -85,8 +117,9 @@ export class WorkspaceScopes {
     readOnly: boolean,
     validRevision: () => Promise<boolean>,
     work: (schema: WorkspaceSchema) => Promise<T>,
+    credentialVersion: number,
   ): Promise<T | typeof STALE_SCHEMA> {
-    return this.#use<T | typeof STALE_SCHEMA>(login, url, async (scope) => {
+    return this.#use<T | typeof STALE_SCHEMA>(login, url, credentialVersion, async (scope) => {
       let cached = scope.schema;
       if (cached?.revision !== revision) {
         const build = buildWorkspaceSchema(scope.pool, namespace, readOnly, validRevision);

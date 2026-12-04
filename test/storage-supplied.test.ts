@@ -1,8 +1,8 @@
 /**
  * Some managed PostgreSQL hosts let no customer login create roles; their credential API creates
  * named logins instead and makes the database owner a member of each. With
- * STORAGE_ROLE_PROVISIONING=supplied, TDAS names the logins a workspace needs, the builder creates
- * them on the host, and TDAS verifies each one before provisioning the workspace with it.
+ * STORAGE_ROLE_PROVISIONING=supplied, TDAS names the logins a workspace needs, the operator enrolls
+ * their host credentials, and TDAS verifies each one before provisioning the workspace with it.
  * This server authenticates with SCRAM so the password proof is real.
  */
 import assert from "node:assert/strict";
@@ -16,7 +16,7 @@ import { load, runApi } from "../src/main.ts";
 import { Log } from "../src/platform/log.ts";
 import { installStorage } from "../src/storage/install.ts";
 import { identifier, literal, storagePool } from "../src/storage/postgres.ts";
-import { ADMIN, LOGINS, WORKSPACES } from "../src/storage/service.ts";
+import { ADMIN, WORKSPACES } from "../src/storage/service.ts";
 import { freshDatabase, sealingKeysEnv, testKeys } from "./support/db.ts";
 import {
   appSignIn,
@@ -114,32 +114,37 @@ test("supplied Storage logins are verified, provisioned and released without CRE
       },
     }),
   );
-  const runner = await runApi(
-    load(
-      {
-        BOOTSTRAP: bootstrapPath,
-        DATABASE_URL: core.url,
-        DATABASE_CA_CERT: process.env.TDAS_TEST_PG_CA as string,
-        SEALING_KEYS: sealingKeysEnv(keys),
-        PORT: "0",
-        STORAGE_DATABASE_URL: storageUrl,
-        STORAGE_DATABASE_CA_CERT: ca,
-        STORAGE_ROLE_PROVISIONING: "supplied",
-        STORAGE_WORKSPACE_CONNECTIONS: "3",
-      },
-      new Log((line) => lines.push(line)),
-    ),
-  );
-  runners.push(runner);
-  const origin = `http://127.0.0.1:${runner.port}`;
+  const start = async () => {
+    const runner = await runApi(
+      load(
+        {
+          BOOTSTRAP: bootstrapPath,
+          DATABASE_URL: core.url,
+          DATABASE_CA_CERT: process.env.TDAS_TEST_PG_CA as string,
+          SEALING_KEYS: sealingKeysEnv(keys),
+          PORT: "0",
+          STORAGE_DATABASE_URL: storageUrl,
+          STORAGE_DATABASE_CA_CERT: ca,
+          STORAGE_ROLE_PROVISIONING: "supplied",
+          STORAGE_WORKSPACE_CONNECTIONS: "3",
+        },
+        new Log((line) => lines.push(line)),
+      ),
+    );
+    runners.push(runner);
+    return `http://127.0.0.1:${runner.port}`;
+  };
+  const origin = await start();
+  const replica = await start();
   const request = async (
     href: string,
     bearer: string,
     method = "GET",
     body?: unknown,
     status = 200,
+    target = origin,
   ) => {
-    const response = await fetch(`${origin}${href}`, {
+    const response = await fetch(`${target}${href}`, {
       method,
       headers: {
         "tableau-service-authorization": `Bearer ${bearer}`,
@@ -159,7 +164,14 @@ test("supplied Storage logins are verified, provisioned and released without CRE
     siteId: "site-a",
   });
   const op = await operatorSignIn(identity, ownerSignIn.cookie);
-  const author = await appSignIn(identity, ownerSignIn.cookie, "supplied-app");
+  const builder = await tableauSignIn(identity, tableau, {
+    userName: "builder@example.com",
+    userId: "builder@example.com",
+    siteContentUrl: "alpha",
+    siteId: "site-a",
+  });
+  const author = await appSignIn(identity, builder.cookie, "supplied-app");
+  const otherAuthor = await appSignIn(identity, ownerSignIn.cookie, "supplied-app");
   const site = await core.db.selectFrom("trusted_sites").select("id").executeTakeFirstOrThrow();
   assert.equal((await request(ADMIN, op.bearer)).json.state, "available");
 
@@ -172,22 +184,39 @@ test("supplied Storage logins are verified, provisioned and released without CRE
   assert.equal((await request(ADMIN, op.bearer)).json.state, "available");
 
   const creationKey = "supplied-1";
-  await request(`${LOGINS}?creationKey=${creationKey}`, author.bearer, "GET", undefined, 403);
+  const offer = { label: "Supplied", creationKey };
+  await request(WORKSPACES, author.bearer, "POST", offer, 403);
   await request(`${ADMIN}/sites/${site.id}`, op.bearer, "PUT", { enabled: true });
   const discovered = (await request("/v1/discovery", author.bearer)).json.services.find(
     ({ id }: { id: string }) => id === "storage",
   );
   assert.deepEqual(
     discovered.actions.map(({ href }: { href: string }) => href),
-    [WORKSPACES, WORKSPACES, LOGINS],
+    [WORKSPACES, WORKSPACES],
   );
-  const offer = { label: "Supplied", creationKey };
-  const required = await request(WORKSPACES, author.bearer, "POST", offer, 409);
-  assert.equal(required.json.error.code, "storage-logins-required");
-  const { logins } = (await request(`${LOGINS}?creationKey=${creationKey}`, author.bearer)).json;
-  assert.deepEqual(
-    (await request(`${LOGINS}?creationKey=${creationKey}`, author.bearer)).json.logins,
-    logins,
+  const begin = async (bearer = author.bearer, target = origin) =>
+    (await request(WORKSPACES, bearer, "POST", offer, 202, target)).json.request;
+  const pending = await begin();
+  assert.deepEqual(pending, await begin(author.bearer, replica));
+  assert.equal(pending.state, "awaiting-logins");
+  const other = await begin(otherAuthor.bearer);
+  assert.notEqual(other.id, pending.id);
+  await request(WORKSPACES, author.bearer, "POST", { ...offer, label: "Changed" }, 409);
+  const endpoint = `${ADMIN}/workspaces/${pending.id}/logins`;
+  await request(endpoint, author.bearer, "GET", undefined, 403);
+  const { logins } = (await request(endpoint, op.bearer)).json;
+  const status = (await request(ADMIN, op.bearer)).json;
+  assert.ok(
+    status.loginRequests.some(
+      (r: { id: string; label: string }) => r.id === pending.id && r.label === offer.label,
+    ),
+  );
+  await request(
+    `${ADMIN}/workspaces/00000000-0000-4000-8000-000000000000/logins`,
+    op.bearer,
+    "GET",
+    undefined,
+    404,
   );
   const namespace = logins.model.replace(/_model$/, "");
   assert.match(namespace, /^w_[0-9a-f]{32}$/);
@@ -196,18 +225,17 @@ test("supplied Storage logins are verified, provisioned and released without CRE
     reader: `${namespace}_reader`,
     editor: `${namespace}_editor`,
   });
-  const other = (await request(`${LOGINS}?creationKey=supplied-2`, author.bearer)).json.logins;
-  assert.notEqual(other.model, logins.model);
-
   const secret = () => `${randomBytes(24).toString("base64url")}%41@/`;
   const passwords = { model: secret(), reader: secret(), editor: secret() };
+  await request(endpoint, author.bearer, "PUT", { passwords }, 403);
+  await request(WORKSPACES, author.bearer, "POST", { ...offer, passwords }, 400);
   const refused = async (body: unknown, pattern: RegExp) => {
-    const { json, text } = await request(WORKSPACES, author.bearer, "POST", body, 422);
+    const { json, text } = await request(endpoint, op.bearer, "PUT", body, 422);
     assert.equal(json.error.code, "storage-login-refused");
     assert.match(json.error.message, pattern);
     for (const value of Object.values(passwords)) assert.equal(text.includes(value), false);
   };
-  await refused({ ...offer, passwords }, /model login .* does not exist/);
+  await refused({ passwords }, /model login .* does not exist/);
   for (const kind of ["model", "reader", "editor"] as const)
     await credential(logins[kind], passwords[kind]);
 
@@ -220,52 +248,61 @@ test("supplied Storage logins are verified, provisioned and released without CRE
     ["create on tablespace pg_default", false],
   ] as const) {
     await host.query(`grant ${privilege} to ${reader} ${delegation ? "with grant option" : ""}`);
-    await refused({ ...offer, passwords }, /reader login .* plain login/);
+    await refused({ passwords }, /reader login .* plain login/);
     await host.query(`revoke ${delegation ? "grant option for" : ""} ${privilege} from ${reader}`);
   }
 
   await host.query(`alter role ${identifier(logins.model)} createdb`);
-  await refused({ ...offer, passwords }, /model login .* plain login/);
+  await refused({ passwords }, /model login .* plain login/);
   await host.query(`alter role ${identifier(logins.model)} nocreatedb`);
   await host.query(`grant pg_read_all_data to ${identifier(logins.reader)}`);
-  await refused({ ...offer, passwords }, /reader login .* plain login/);
+  await refused({ passwords }, /reader login .* plain login/);
   await host.query(`revoke pg_read_all_data from ${identifier(logins.reader)}`);
   await host.query(`grant ${identifier(logins.editor)} to host_utility`);
-  await refused({ ...offer, passwords }, /editor login .* plain login/);
+  await refused({ passwords }, /editor login .* plain login/);
   await host.query(`revoke ${identifier(logins.editor)} from host_utility`);
   await hostStorage.query(`create table public.owned_by_login (id int);
     alter table public.owned_by_login owner to ${identifier(logins.reader)}`);
-  await refused({ ...offer, passwords }, /reader login .* plain login/);
+  await refused({ passwords }, /reader login .* plain login/);
   await hostStorage.query("drop table public.owned_by_login");
   await refused(
-    { ...offer, passwords: { ...passwords, editor: secret() } },
+    { passwords: { ...passwords, editor: secret() } },
     /editor login .* could not sign in/,
   );
-  await request(
-    WORKSPACES,
-    author.bearer,
-    "POST",
-    { ...offer, passwords: { ...passwords, extra: "x" } },
-    400,
-  );
+  await request(endpoint, op.bearer, "PUT", { passwords: { ...passwords, extra: "x" } }, 400);
   assert.equal(
     (await hostStorage.query("select to_regnamespace($1) as found", [namespace])).rows[0]?.found,
     null,
   );
 
-  const created = (await request(WORKSPACES, author.bearer, "POST", { ...offer, passwords })).json
-    .workspace;
-  assert.equal(`w_${created.id.replaceAll("-", "")}`, namespace);
-  assert.equal(
-    (await request(WORKSPACES, author.bearer, "POST", { ...offer, passwords })).json.workspace.id,
-    created.id,
-  );
+  // Disabling creation cancels outstanding requests and removes any staged credentials.
+  await request(endpoint, op.bearer, "PUT", { passwords });
+  await request(`${ADMIN}/sites/${site.id}`, op.bearer, "PUT", { enabled: false });
+  await request(endpoint, op.bearer, "PUT", { passwords }, 404);
+  await request(WORKSPACES, author.bearer, "POST", offer, 403);
+  await request(`${ADMIN}/sites/${site.id}`, op.bearer, "PUT", { enabled: true });
+  assert.deepEqual(await begin(), pending);
+  await request(endpoint, op.bearer, "PUT", { passwords });
+  assert.equal((await request(endpoint, op.bearer)).json.state, "enrolled");
+  const [first, second] = await Promise.all([
+    request(WORKSPACES, author.bearer, "POST", offer, 200, origin),
+    request(WORKSPACES, author.bearer, "POST", offer, 200, replica),
+  ]);
+  const created = first.json.workspace;
+  assert.equal(created.id, pending.id);
+  assert.equal(second.json.workspace.id, created.id);
+  assert.equal((await request(ADMIN, op.bearer)).json.loginRequests.length, 0);
+  const replay = (await request(WORKSPACES, author.bearer, "POST", offer)).json;
+  assert.equal(replay.workspace.id, created.id);
+  await request(WORKSPACES, author.bearer, "POST", { ...offer, passwords }, 400);
   const w = `${WORKSPACES}/${created.id}`;
   const migrated = await request(`${w}/migrations`, author.bearer, "POST", {
     id: "001",
     predecessor: 0,
     sql: `create table note (id int primary key, body text not null);
-      insert into note values (1, 'hello');`,
+      insert into note values (1, 'hello');
+      create function backend_pid() returns int language sql stable as $$select pg_backend_pid()$$;
+      grant execute on function backend_pid() to ${identifier(logins.reader)}, ${identifier(logins.editor)};`,
   });
   assert.equal(migrated.json.revision, 1);
   const read = await request(`${w}/graphql`, author.bearer, "POST", {
@@ -287,6 +324,85 @@ test("supplied Storage logins are verified, provisioned and released without CRE
     });
   }
 
+  // Warm every role and schema cache in both replicas. The server PID identifies the actual session.
+  await request(`${w}/access`, author.bearer, "PUT", { version: 0, site: "read", grants: [] });
+  const backends = async (target: string): Promise<number[]> => {
+    const model = (
+      await request(
+        `${w}/query`,
+        author.bearer,
+        "POST",
+        { sql: "select pg_backend_pid() as pid" },
+        200,
+        target,
+      )
+    ).json.rows[0].pid;
+    const dataPid = async (bearer: string) => {
+      const result = await request(
+        `${w}/graphql`,
+        bearer,
+        "POST",
+        { query: "{ backendPid }" },
+        200,
+        target,
+      );
+      return result.json.data.backendPid;
+    };
+    return [model, await dataPid(otherAuthor.bearer), await dataPid(author.bearer)];
+  };
+  const allBackends = async () => (await Promise.all([origin, replica].map(backends))).flat();
+  const before = await allBackends();
+  assert.equal(new Set(before).size, 6);
+  const rotated = { model: secret(), reader: secret(), editor: secret() };
+  for (const kind of ["model", "reader", "editor"] as const)
+    await host.query(`alter role ${identifier(logins[kind])} password ${literal(rotated[kind])}`);
+  await refused({ passwords }, /could not sign in/);
+  const state = async () =>
+    (
+      await control.query(
+        "select credential_version, credentials->'proof' as proof, journal_proof from storage_control.workspaces where id=$1",
+        [created.id],
+      )
+    ).rows[0];
+  const old = await state();
+  await hostStorage.query(
+    `create table public.host_note (id int); grant select on public.host_note to ${identifier(logins.reader)}`,
+  );
+  await refused({ passwords: rotated }, /plain login|outside|privileges/i);
+  await hostStorage.query("drop table public.host_note");
+  await request(endpoint, op.bearer, "PUT", { passwords: rotated });
+  await request(endpoint, op.bearer, "PUT", { passwords: rotated });
+  assert.deepEqual(await state(), { ...old, credential_version: old.credential_version + 1 });
+  const after = await allBackends();
+  assert.equal(new Set(after).size, 6);
+  assert.equal(
+    after.some((pid) => before.includes(pid)),
+    false,
+  );
+  assert.deepEqual(
+    (
+      await request(
+        `${w}/graphql`,
+        author.bearer,
+        "POST",
+        { query: "{ allNotes { nodes { body } } }" },
+        200,
+        replica,
+      )
+    ).json.data.allNotes.nodes
+      .map((n: { body: string }) => n.body)
+      .sort(),
+    ["hello", "world"],
+  );
+  const next = await request(
+    `${w}/migrations`,
+    author.bearer,
+    "POST",
+    { id: "002", predecessor: 1, sql: "create table another_note(id int)" },
+    200,
+    replica,
+  );
+  assert.equal(next.json.revision, 2);
   await hostStorage.query(`grant usage on schema host_ext to ${reader}`);
   assert.equal((await request(ADMIN, op.bearer)).json.state, "unavailable");
   await hostStorage.query(`revoke usage on schema host_ext from ${reader}`);
@@ -294,6 +410,7 @@ test("supplied Storage logins are verified, provisioned and released without CRE
 
   const operatorWorkspace = `${ADMIN}/workspaces/${created.id}`;
   await request(operatorWorkspace, op.bearer, "PATCH", { state: "retired" });
+  await request(endpoint, op.bearer, "PUT", { passwords: rotated }, 409);
   const purged = (await request(operatorWorkspace, op.bearer, "DELETE", { confirm: created.id }))
     .json.workspace;
   assert.ok(purged.purgedAt);
@@ -310,7 +427,7 @@ test("supplied Storage logins are verified, provisioned and released without CRE
   );
   assert.deepEqual(released, { namespace: null, connectable: "0", held: "0" });
   await assert.rejects(
-    pool(url(logins.reader, passwords.reader, "storage")).query("select 1"),
+    pool(url(logins.reader, rotated.reader, "storage")).query("select 1"),
     /permission denied for database|does not have CONNECT/,
   );
   for (const login of Object.values(logins) as string[])
@@ -321,6 +438,6 @@ test("supplied Storage logins are verified, provisioned and released without CRE
   assert.equal(replayed.loginsToRemove, undefined);
 
   const logged = lines.join("\n");
-  for (const value of [...Object.values(passwords), OWNER_PASSWORD])
+  for (const value of [...Object.values(passwords), ...Object.values(rotated), OWNER_PASSWORD])
     assert.equal(logged.includes(value), false);
 });

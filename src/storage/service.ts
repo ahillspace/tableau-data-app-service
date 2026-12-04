@@ -34,7 +34,6 @@ import {
 } from "./sql.ts";
 
 export const WORKSPACES = "/v1/storage/workspaces";
-export const LOGINS = "/v1/storage/logins";
 export const ADMIN = "/v1/admin/storage";
 const CONTRACT = "/v1/tools/specification.html#documents/storage";
 const uuid = z.uuid();
@@ -51,7 +50,10 @@ const text = z
   .min(1)
   .refine((value) => !value.includes("\0") && value.isWellFormed());
 const level = z.enum(["read", "edit"]);
-const password = z.string().min(1).max(1024);
+const password = text.pipe(z.string().max(1024));
+const loginInput = z.strictObject({
+  passwords: z.strictObject({ model: password, reader: password, editor: password }),
+});
 const create = z.strictObject({
   label,
   creationKey: key,
@@ -61,7 +63,6 @@ const create = z.strictObject({
       workbook: z.string().max(500).optional(),
     })
     .optional(),
-  passwords: z.strictObject({ model: password, reader: password, editor: password }).optional(),
 });
 const edit = z
   .strictObject({ label: label.optional(), state: z.enum(["active", "archived"]).optional() })
@@ -149,9 +150,6 @@ class Storage {
         actions: [
           { method: "GET", href: WORKSPACES },
           ...(canCreate ? [{ method: "POST", href: WORKSPACES }] : []),
-          ...(canCreate && this.#registry.provisioning === "supplied"
-            ? [{ method: "GET", href: LOGINS }]
-            : []),
           ...(principal.kind === "operator" ? [{ method: "GET", href: ADMIN }] : []),
         ],
       };
@@ -209,8 +207,22 @@ class Storage {
     actor: string,
     run: (client: pg.PoolClient) => Promise<T>,
   ) {
-    return this.#scopes.withPool(w.model, this.#registry.roleUrl(w, "model"), (pool) =>
-      onScopedConnection(pool, w.namespace, readOnly, actor, run, undefined, !readOnly),
+    return this.#scopes.withPool(
+      w.model,
+      this.#registry.roleUrl(w, "model"),
+      (pool) =>
+        onScopedConnection(
+          pool,
+          w.namespace,
+          readOnly,
+          actor,
+          run,
+          this.#registry.provisioning === "supplied"
+            ? () => this.#registry.current(w, false)
+            : undefined,
+          !readOnly,
+        ),
+      w.credential_version,
     );
   }
 
@@ -265,7 +277,7 @@ class Storage {
     const model = await this.#model(w, true, principal.identityId, (client) =>
       inspectModel(client, w.namespace),
     );
-    if ((await this.#registry.revision(w.id)) !== w.revision)
+    if (!(await this.#registry.current(w, true)))
       throw new ServiceError(
         409,
         "storage-model-changed",
@@ -289,8 +301,9 @@ class Storage {
         w.namespace,
         w.revision,
         role === "reader",
-        async () => (await this.#registry.revision(w.id)) === w.revision,
+        () => this.#registry.current(w, true),
         (built) => run(w, built),
+        w.credential_version,
       );
       if (result !== STALE_SCHEMA) return result;
     }
@@ -318,30 +331,12 @@ class Storage {
     );
     app.post(
       WORKSPACES,
-      caller(async (request, _reply, principal) => ({
-        workspace: await this.#view(
-          await this.#registry.create(principal, parse(create, request.body)),
-          true,
-        ),
-      })),
-    );
-    app.get(
-      LOGINS,
-      caller(async (request, _reply, principal) => {
-        if (this.#registry.provisioning !== "supplied")
-          throw new ServiceError(
-            404,
-            "storage-logins-not-supplied",
-            "This Storage database creates workspace logins itself",
-          );
-        const { creationKey } = parse(z.strictObject({ creationKey: key }), request.query ?? {});
-        if (!(await this.#registry.canCreate(principal.trustedSiteId)))
-          throw new ServiceError(
-            403,
-            "storage-create-disabled",
-            "Workspace creation is disabled for this Tableau site",
-          );
-        return { creationKey, logins: this.#registry.logins(principal, creationKey) };
+      caller(async (request, reply, principal) => {
+        const result = await this.#registry.create(principal, parse(create, request.body), () =>
+          guards.requireCaller(request),
+        );
+        if ("request" in result) return reply.code(202).send(result);
+        return { workspace: await this.#view(result, true) };
       }),
     );
     app.get(
@@ -479,7 +474,14 @@ class Storage {
           this.#registry.creatorSites(),
           this.#registry.operatorWorkspaces(),
         ]);
-        return { state: "available", creatorSites, workspaces };
+        return {
+          state: "available",
+          creatorSites,
+          workspaces,
+          ...(this.#registry.provisioning === "supplied"
+            ? { loginRequests: await this.#registry.loginRequests() }
+            : {}),
+        };
       }),
     );
     app.put(
@@ -498,6 +500,22 @@ class Storage {
         }
         return this.#registry.setCreatorSite(principal, siteId, enabled);
       }),
+    );
+    const operatorLogins = `${ADMIN}/workspaces/:id/logins`;
+    app.get(
+      operatorLogins,
+      operator(async (request) => this.#registry.loginInfo(requestedId(request))),
+    );
+    app.put(
+      operatorLogins,
+      operator(async (request, _reply, principal) =>
+        this.#registry.setLogins(
+          principal,
+          requestedId(request),
+          parse(loginInput, request.body).passwords,
+          () => guards.requireOperator(request),
+        ),
+      ),
     );
     app.patch(
       `${ADMIN}/workspaces/:id`,
