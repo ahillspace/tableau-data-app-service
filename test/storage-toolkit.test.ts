@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Readable } from "node:stream";
 import { test } from "node:test";
 import Fastify from "fastify";
 import { type CliDeps, tdas } from "../src/cli/tdas.ts";
@@ -31,6 +32,8 @@ function cli(fetch: CliDeps["fetch"], open: CliDeps["open"] = async () => assert
     credentials,
     out,
     err,
+    /** Text piped to the next runs' stdin; undefined leaves stdin unset. */
+    stdin: undefined as string | undefined,
     async run(...args: string[]) {
       out.length = 0;
       err.length = 0;
@@ -49,6 +52,13 @@ function cli(fetch: CliDeps["fetch"], open: CliDeps["open"] = async () => assert
         out: (text) => out.push(text),
         err: (text) => err.push(text),
         env: {},
+        ...(this.stdin === undefined
+          ? {}
+          : {
+              secretInput: {
+                stdin: Object.assign(Readable.from([this.stdin]), { isTTY: false }),
+              },
+            }),
       });
     },
   };
@@ -185,6 +195,83 @@ test("CLI recovers workspace creation after a lost response and refuses a differ
   assert.deepEqual(config.roles, initial.roles);
   assert.ok((await stat(join(temp, "migrations"))).isDirectory());
   assert.doesNotMatch(JSON.stringify(config), /viewer-token/);
+});
+
+test("only the operator supplies Storage login URLs and the creator resumes the same request", async (test) => {
+  const temp = await mkdtemp(join(tmpdir(), "tdas-storage-logins-"));
+  test.after(() => rm(temp, { recursive: true, force: true }));
+  const file = join(temp, "tdas-storage.json");
+  const namespace = `w_${id.replaceAll("-", "")}`;
+  const logins = {
+    model: `${namespace}_model`,
+    reader: `${namespace}_reader`,
+    editor: `${namespace}_editor`,
+  };
+  const passwords = { model: "m-secret/1", reader: "r-secret?2", editor: "e-secret@3" };
+  const workspace = {
+    id,
+    label: "purchasing",
+    revision: 0,
+    roles: { reader: logins.reader, editor: logins.editor },
+  };
+  const authorRequests: unknown[] = [];
+  let enrolled = false;
+  const t = cli(async (request, init) => {
+    const url = new URL(String(request));
+    const token = new Headers(init?.headers).get(authorization);
+    if (url.pathname === `/v1/admin/storage/workspaces/${id}/logins`) {
+      assert.equal(token, "Bearer operator-token");
+      if (init?.method === "PUT") {
+        assert.deepEqual(body(init), { passwords });
+        enrolled = true;
+      }
+      return Response.json({ id, logins, state: enrolled ? "enrolled" : "awaiting-logins" });
+    }
+    assert.equal(token, "Bearer viewer-token");
+    if (url.pathname === "/v1/session") return Response.json(session);
+    assert.equal(url.pathname, "/v1/storage/workspaces");
+    const sent = body(init);
+    assert.deepEqual(Object.keys(sent).sort(), ["creationKey", "label"]);
+    authorRequests.push(sent);
+    return enrolled
+      ? Response.json({ workspace })
+      : Response.json({ request: { id, state: "awaiting-logins" } }, { status: 202 });
+  });
+  t.credentials.set("viewer-current-service", origin);
+  t.credentials.set(`viewer:${origin}`, "viewer-token");
+  t.credentials.set("current-service", origin);
+  t.credentials.set(origin, "operator-token");
+  const create = (...args: string[]) =>
+    t.run("storage", "create", "--config", file, "--name", "purchasing", ...args);
+  const set = (...args: string[]) => t.run("storage", "set-logins", id, ...args);
+  const at = (login: string, password: string) =>
+    `postgres://${login}:${encodeURIComponent(password)}@db.example:5432/storage`;
+  assert.equal(await create(), 0, t.err.join("\n"));
+  assert.equal(JSON.parse(t.out.join("")).request.id, id);
+  assert.equal(JSON.parse(await readFile(file, "utf8")).workspaceId, undefined);
+  assert.equal(await create("--logins"), 2);
+  assert.equal(await t.run("storage", "logins", id), 0);
+  assert.deepEqual(JSON.parse(t.out.join("")).logins, logins);
+  assert.equal(await set("--viewer"), 2);
+  t.stdin = at(logins.model, passwords.model);
+  assert.equal(await set(), 2);
+  assert.match(t.err.join("\n"), /reader, editor/);
+  t.stdin = at("wrong-user", passwords.editor);
+  assert.equal(await set(), 2);
+  assert.equal(t.err.join("").includes("wrong-user"), false);
+  t.stdin = `${at(logins.editor, passwords.editor)}\r\n${at(logins.model, passwords.model)}\n${at(logins.reader, passwords.reader)}`;
+  assert.equal(await set(), 0, t.err.join("\n"));
+  let printed = [...t.out, ...t.err].join("");
+  t.stdin = undefined;
+  assert.equal(await create(), 0, t.err.join("\n"));
+  assert.deepEqual(authorRequests[0], authorRequests[1]);
+  const config = await readFile(file, "utf8");
+  assert.equal(JSON.parse(config).workspaceId, id);
+  printed += config + [...t.out, ...t.err].join("");
+  for (const value of Object.values(passwords)) {
+    assert.equal(printed.includes(value), false);
+    assert.equal(printed.includes(encodeURIComponent(value)), false);
+  }
 });
 
 test("CLI forwards revision and access preconditions and separates Storage operator commands", async (test) => {

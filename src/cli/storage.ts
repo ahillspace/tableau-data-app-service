@@ -3,9 +3,10 @@ import { basename, dirname, extname, join } from "node:path";
 import { hashToken, randomToken } from "../platform/secrets.ts";
 import { canonicalOrigin } from "../platform/settings.ts";
 import { ApiError, type CliDeps, type Client, type Options, signedIn, UsageError } from "./auth.ts";
+import { readSecret } from "./secret-input.ts";
 
 export const storageUsage = `Storage authoring (tdas login --viewer):
-  storage create --name <label>                           Create and save tdas-storage.json
+  storage create --name <label>                        Create or resume using tdas-storage.json
   storage list
   storage show
   storage rename --name <label>
@@ -21,6 +22,8 @@ export const storageUsage = `Storage authoring (tdas login --viewer):
 
 Storage operations (tdas login):
   storage status
+  storage logins <workspaceId>                             Show required host login names
+  storage set-logins <workspaceId>                         Enroll or refresh three login URLs on piped stdin
   storage enable|disable <siteId>
   storage suspend|resume|retire <workspaceId>
   storage purge <workspaceId> --confirm <workspaceId>
@@ -31,6 +34,8 @@ const storage = "/v1/storage/workspaces";
 const admin = "/v1/admin/storage";
 
 type Creation = { label: string; key: string; creator: string };
+type Logins = { model: string; reader: string; editor: string };
+const ROLES = ["model", "reader", "editor"] as const;
 type Config = {
   service: string;
   workspaceId?: string;
@@ -114,12 +119,37 @@ async function writeConfig(file: string, config: Config, replace: boolean): Prom
   }
 }
 
+/** Each URL names its login; only the passwords travel, matched to the logins TDAS named. */
+function suppliedPasswords(text: string, logins: Logins): Logins {
+  const passwords: Partial<Logins> = {};
+  for (const line of text.split(/\r?\n/).map((value) => value.trim())) {
+    if (!line) continue;
+    let url: URL;
+    try {
+      url = new URL(line);
+      if (!/^postgres(ql)?:$/.test(url.protocol)) throw new Error("Not PostgreSQL");
+    } catch {
+      throw new UsageError("Each input line must be a PostgreSQL connection URL");
+    }
+    const user = decodeURIComponent(url.username);
+    const kind = ROLES.find((role) => logins[role] === user);
+    if (!kind) throw new UsageError("A URL does not name one of this workspace's logins");
+    if (passwords[kind]) throw new UsageError(`The ${kind} login is given twice`);
+    if (!url.password) throw new UsageError(`The ${kind} login URL has no password`);
+    passwords[kind] = decodeURIComponent(url.password);
+  }
+  const missing = ROLES.filter((role) => !passwords[role]);
+  if (missing.length)
+    throw new UsageError(`set-logins needs URLs for the ${missing.join(", ")} login`);
+  return passwords as Logins;
+}
+
 async function createWorkspace(
   client: Client,
   file: string,
   existing: Config | undefined,
   label: string,
-): Promise<WorkspaceResponse> {
+) {
   const { identity } = await client.call<{
     identity: { deploymentId: string; siteId: string; userId: string };
   }>("GET", "/v1/session");
@@ -150,10 +180,14 @@ async function createWorkspace(
     throw new UsageError(`There is already a different Storage workspace setup in ${file}`);
   await mkdir(join(dirname(file), "migrations"), { recursive: true });
 
-  const result = await client.call<WorkspaceResponse>("POST", storage, {
-    label,
-    creationKey: creation.key,
-  });
+  const result = await client.call<
+    WorkspaceResponse | { request: { id: string; state: "awaiting-logins" } }
+  >("POST", storage, { label, creationKey: creation.key });
+  if ("request" in result)
+    return {
+      ...result,
+      next: "Give the request ID to your Storage operator. Repeat this command after the operator enrolls the logins.",
+    };
   const { id, roles } = result.workspace;
   if (config.workspaceId && config.workspaceId !== id)
     throw new Error("The creation result did not match the workspace in the local config");
@@ -190,6 +224,8 @@ async function migrate(
 
 const adminActions = new Set([
   "status",
+  "logins",
+  "set-logins",
   "enable",
   "disable",
   "suspend",
@@ -214,6 +250,7 @@ const viewerActions = new Set([
 ]);
 
 async function adminCommand(
+  deps: CliDeps,
   client: Client,
   action: string,
   [first, second, extra]: string[],
@@ -231,6 +268,17 @@ async function adminCommand(
     });
   }
   const path = `${admin}/workspaces/${pathId(need(first, "workspace ID"))}`;
+  if (action === "logins" || action === "set-logins") {
+    if (!first || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(first))
+      throw new UsageError("Storage login commands require a workspace UUID");
+    const target = `${path}/logins`;
+    const info = await client.call<{ logins: Logins }>("GET", target);
+    if (action === "logins") return info;
+    if ((deps.secretInput?.stdin ?? process.stdin).isTTY)
+      throw new UsageError("set-logins reads the three login URLs from piped stdin");
+    const text = await readSecret(new Map(), deps.err, deps.secretInput);
+    return client.call("PUT", target, { passwords: suppliedPasswords(text ?? "", info.logins) });
+  }
   if (action === "purge") {
     if (confirmation !== first)
       throw new UsageError("Purging workspace data requires --confirm with the same workspace ID");
@@ -259,6 +307,7 @@ export async function storageCommand(
     }
     return print(
       await adminCommand(
+        deps,
         await signedIn(deps, options),
         action,
         args,

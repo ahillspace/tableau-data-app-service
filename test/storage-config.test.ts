@@ -85,3 +85,31 @@ test("Storage TLS server name is validated without echoing values", () => {
   );
   assert.ok(partial && "reason" in partial);
 });
+
+test("Storage role provisioning defaults to create and accepts only create or supplied", () => {
+  const url = "postgresql://u:p@storage.example.com/storage";
+  const configured = (value?: string) =>
+    storageConfiguration(
+      {
+        STORAGE_DATABASE_URL: url,
+        ...(value === undefined ? {} : { STORAGE_ROLE_PROVISIONING: value }),
+      },
+      core,
+    );
+
+  for (const [value, expected] of [
+    [undefined, "create"],
+    ["", "create"],
+    ["create", "create"],
+    ["supplied", "supplied"],
+  ] as const) {
+    const result = configured(value);
+    assert.ok(result && "url" in result);
+    assert.equal(result.provisioning, expected);
+  }
+  for (const value of ["Supplied", "operator", "supplied "]) {
+    const result = configured(value);
+    assert.ok(result && "reason" in result);
+    assert.equal(result.reason, "STORAGE_ROLE_PROVISIONING must be create or supplied");
+  }
+});

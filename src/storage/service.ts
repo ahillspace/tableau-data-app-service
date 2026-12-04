@@ -50,6 +50,10 @@ const text = z
   .min(1)
   .refine((value) => !value.includes("\0") && value.isWellFormed());
 const level = z.enum(["read", "edit"]);
+const password = text.pipe(z.string().max(1024));
+const loginInput = z.strictObject({
+  passwords: z.strictObject({ model: password, reader: password, editor: password }),
+});
 const create = z.strictObject({
   label,
   creationKey: key,
@@ -128,9 +132,10 @@ class Storage {
 
   async readiness(): Promise<string | undefined> {
     try {
-      await assertStorageReady(this.#admin);
+      await assertStorageReady(this.#admin, this.#registry.provisioning);
       return undefined;
-    } catch {
+    } catch (error) {
+      if (error instanceof ServiceError) return error.message;
       return "Check the Storage connection, verified TLS, database privileges and storage-init";
     }
   }
@@ -202,8 +207,22 @@ class Storage {
     actor: string,
     run: (client: pg.PoolClient) => Promise<T>,
   ) {
-    return this.#scopes.withPool(w.model, this.#registry.roleUrl(w, "model"), (pool) =>
-      onScopedConnection(pool, w.namespace, readOnly, actor, run, undefined, !readOnly),
+    return this.#scopes.withPool(
+      w.model,
+      this.#registry.roleUrl(w, "model"),
+      (pool) =>
+        onScopedConnection(
+          pool,
+          w.namespace,
+          readOnly,
+          actor,
+          run,
+          this.#registry.provisioning === "supplied"
+            ? () => this.#registry.current(w, false)
+            : undefined,
+          !readOnly,
+        ),
+      w.credential_version,
     );
   }
 
@@ -258,7 +277,7 @@ class Storage {
     const model = await this.#model(w, true, principal.identityId, (client) =>
       inspectModel(client, w.namespace),
     );
-    if ((await this.#registry.revision(w.id)) !== w.revision)
+    if (!(await this.#registry.current(w, true)))
       throw new ServiceError(
         409,
         "storage-model-changed",
@@ -282,8 +301,9 @@ class Storage {
         w.namespace,
         w.revision,
         role === "reader",
-        async () => (await this.#registry.revision(w.id)) === w.revision,
+        () => this.#registry.current(w, true),
         (built) => run(w, built),
+        w.credential_version,
       );
       if (result !== STALE_SCHEMA) return result;
     }
@@ -311,12 +331,13 @@ class Storage {
     );
     app.post(
       WORKSPACES,
-      caller(async (request, _reply, principal) => ({
-        workspace: await this.#view(
-          await this.#registry.create(principal, parse(create, request.body)),
-          true,
-        ),
-      })),
+      caller(async (request, reply, principal) => {
+        const result = await this.#registry.create(principal, parse(create, request.body), () =>
+          guards.requireCaller(request),
+        );
+        if ("request" in result) return reply.code(202).send(result);
+        return { workspace: await this.#view(result, true) };
+      }),
     );
     app.get(
       byId,
@@ -453,7 +474,14 @@ class Storage {
           this.#registry.creatorSites(),
           this.#registry.operatorWorkspaces(),
         ]);
-        return { state: "available", creatorSites, workspaces };
+        return {
+          state: "available",
+          creatorSites,
+          workspaces,
+          ...(this.#registry.provisioning === "supplied"
+            ? { loginRequests: await this.#registry.loginRequests() }
+            : {}),
+        };
       }),
     );
     app.put(
@@ -472,6 +500,22 @@ class Storage {
         }
         return this.#registry.setCreatorSite(principal, siteId, enabled);
       }),
+    );
+    const operatorLogins = `${ADMIN}/workspaces/:id/logins`;
+    app.get(
+      operatorLogins,
+      operator(async (request) => this.#registry.loginInfo(requestedId(request))),
+    );
+    app.put(
+      operatorLogins,
+      operator(async (request, _reply, principal) =>
+        this.#registry.setLogins(
+          principal,
+          requestedId(request),
+          parse(loginInput, request.body).passwords,
+          () => guards.requireOperator(request),
+        ),
+      ),
     );
     app.patch(
       `${ADMIN}/workspaces/:id`,
@@ -526,7 +570,10 @@ export function createStorageRuntime(
 ): StorageRuntime {
   const pool = storagePool(config.url.href, config.tls, 2);
   const scopes = new WorkspaceScopes(config.tls, config.connections);
-  const registry = new Registry(pool, config.url, sealer);
+  const registry = new Registry(pool, config.url, sealer, {
+    tls: config.tls,
+    provisioning: config.provisioning,
+  });
   return { pool, scopes, registry };
 }
 

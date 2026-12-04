@@ -86,7 +86,10 @@ test("Files service supports Supabase-shaped workspace-scoped object operations 
   const control = storagePool(database.href, { ca: caCert() }, 1);
   pools.push(control);
   const keys = testKeys();
-  const reg = new Registry(control, database, new Sealer(keys));
+  const reg = new Registry(control, database, new Sealer(keys), {
+    tls: { ca: caCert() },
+    provisioning: "create",
+  });
   await installStorage(control);
   const bootstrapPath = join(root, "bootstrap.json");
   await writeFile(bootstrapPath, JSON.stringify(bootstrap(tableau.origin)));
