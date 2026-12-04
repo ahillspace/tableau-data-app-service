@@ -7,14 +7,14 @@ import type {
 } from "postgraphile/@dataplan/pg";
 import { makePgService } from "postgraphile/adaptors/pg";
 import { parse as parseArray } from "postgres-array";
-import { openDatabase } from "../persistence/database.ts";
+import { type DatabaseTls, openDatabase } from "../persistence/database.ts";
 import { ServiceError } from "../platform/errors.ts";
 
 export const identifier = pg.escapeIdentifier;
 export const literal = pg.escapeLiteral;
 
-export function storagePool(url: string, caCert: string | undefined, size: number): pg.Pool {
-  return openDatabase({ url, caCert, applicationName: "tdas-storage", poolSize: size }).pool;
+export function storagePool(url: string, tls: DatabaseTls, size: number): pg.Pool {
+  return openDatabase({ url, tls, applicationName: "tdas-storage", poolSize: size }).pool;
 }
 
 /** Reassert runner-owned settings immediately before each authored statement. */

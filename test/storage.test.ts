@@ -108,7 +108,7 @@ test("opt-in relational Storage serves two Tableau identities and workspace role
     await rm(root, { recursive: true, force: true });
   });
   const pool = (url: string) => {
-    const value = storagePool(url, caCert(), 1);
+    const value = storagePool(url, { ca: caCert() }, 1);
     peers.push(value);
     return value;
   };

@@ -11,7 +11,7 @@ test("requested-scope migration invalidates started legacy consent and preserves
   const tableau = await new TableauStandIn().start();
   const { db } = openDatabase({
     url: await freshDatabaseUrl(),
-    caCert: caCert(),
+    tls: { ca: caCert() },
     applicationName: "scope-migration",
   });
   const old = await migrator(db).migrateTo("0002-app-sign-in-loopback");

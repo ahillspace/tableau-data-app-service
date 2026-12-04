@@ -72,8 +72,8 @@ function pauseMetricRead(pool: Db) {
 beforeEach(async () => {
   now = Date.parse("2026-11-17T07:40:05Z");
   const url = await freshDatabaseUrl();
-  db = openDatabase({ url, caCert: caCert(), applicationName: "operations-a" }).db;
-  replica = openDatabase({ url, caCert: caCert(), applicationName: "operations-b" }).db;
+  db = openDatabase({ url, tls: { ca: caCert() }, applicationName: "operations-a" }).db;
+  replica = openDatabase({ url, tls: { ca: caCert() }, applicationName: "operations-b" }).db;
   await migrate(db);
 });
 afterEach(async () => {

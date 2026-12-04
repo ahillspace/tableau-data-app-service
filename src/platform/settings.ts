@@ -7,7 +7,8 @@ export type SealingKeys = { current: string; keys: Map<string, Buffer> };
 
 export type Settings = {
   databaseUrl: string;
-  databaseCaCert: string | undefined;
+  /** DATABASE_CA_CERT and DATABASE_TLS_SERVER_NAME, applied to every core connection. */
+  databaseTls: { ca: string | undefined; serverName: string | undefined };
   sealingKeys: SealingKeys;
   /** From PUBLIC_ORIGIN; bootstrap may supply it instead (see resolveInstallation). */
   publicOrigin: string | undefined;
@@ -54,6 +55,16 @@ export function canonicalOrigin(value: string): string | undefined {
     return undefined;
   if (value.replace(/\/$/, "") !== url.origin) return undefined;
   return url.origin;
+}
+
+/**
+ * A DNS host name or IPv4 address that a server certificate is issued to. Wildcards, ports and
+ * URLs are refused: the value names one server, never a pattern.
+ */
+export function isTlsServerName(value: string): boolean {
+  if (value.length > 253) return false;
+  const labels = value.replace(/\.$/, "").split(".");
+  return labels.every((label) => /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/.test(label));
 }
 
 const positiveInt = (rule: string) =>
@@ -108,6 +119,7 @@ const schema = z.object({
     .string({ error: "required" })
     .refine((v) => /^postgres(ql)?:\/\//.test(v), "postgres-url"),
   DATABASE_CA_CERT: z.string().optional(),
+  DATABASE_TLS_SERVER_NAME: z.string().refine(isTlsServerName, "host-name").optional(),
   SEALING_KEYS: sealingKeys,
   PUBLIC_ORIGIN: z
     .string()
@@ -174,7 +186,7 @@ export function loadSettings(env: Record<string, string | undefined> = process.e
   const d = parsed.data;
   return {
     databaseUrl: d.DATABASE_URL,
-    databaseCaCert: ca,
+    databaseTls: { ca, serverName: d.DATABASE_TLS_SERVER_NAME },
     sealingKeys: d.SEALING_KEYS,
     publicOrigin: d.PUBLIC_ORIGIN === undefined ? undefined : canonicalOrigin(d.PUBLIC_ORIGIN),
     bootstrapPath: d.BOOTSTRAP,

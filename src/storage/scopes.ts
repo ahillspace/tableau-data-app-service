@@ -1,4 +1,5 @@
 import type pg from "pg";
+import type { DatabaseTls } from "../persistence/database.ts";
 import { ServiceError } from "../platform/errors.ts";
 import { buildWorkspaceSchema } from "./engine.ts";
 import { storagePool } from "./postgres.ts";
@@ -18,11 +19,11 @@ type Scope = {
 export class WorkspaceScopes {
   readonly #scopes = new Map<string, Scope>();
   readonly #sweep: NodeJS.Timeout;
-  readonly #ca: string | undefined;
+  readonly #tls: DatabaseTls;
   readonly #limit: number;
 
-  constructor(ca: string | undefined, limit: number) {
-    this.#ca = ca;
+  constructor(tls: DatabaseTls, limit: number) {
+    this.#tls = tls;
     this.#limit = limit;
     this.#sweep = setInterval(() => {
       for (const [login, scope] of this.#scopes)
@@ -50,7 +51,7 @@ export class WorkspaceScopes {
         return existing;
       }
       if (this.#scopes.size < this.#limit) {
-        const scope = { pool: storagePool(url, this.#ca, 1), uses: 1, touched: Date.now() };
+        const scope = { pool: storagePool(url, this.#tls, 1), uses: 1, touched: Date.now() };
         this.#scopes.set(login, scope);
         return scope;
       }
