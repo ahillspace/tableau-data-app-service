@@ -1,5 +1,7 @@
 import type pg from "pg";
+import { ServiceError } from "../platform/errors.ts";
 import type { RoleProvisioning } from "./config.ts";
+import { installLoginRequests } from "./login-requests.ts";
 import { identifier } from "./postgres.ts";
 
 /** The provisioner owns the database and holds no powers beyond those its provisioning needs. */
@@ -160,11 +162,65 @@ end $$;
 revoke execute on all functions in schema storage_control, tdas from public;
 `;
 
-/** Fixed installation work, run explicitly against a fresh database owned by the provisioner. */
+type Queryer = Pick<pg.PoolClient, "query">;
+
+export async function installedProvisioning(
+  db: Queryer,
+  expected: RoleProvisioning,
+): Promise<RoleProvisioning> {
+  const { rows } = await db.query<{ version: number; role_provisioning: RoleProvisioning }>(
+    "select version, role_provisioning from storage_control.installation",
+  );
+  const installed = rows[0]?.role_provisioning;
+  if (rows.length !== 1 || rows[0]?.version !== 2 || installed !== expected)
+    throw new ServiceError(
+      503,
+      "storage-unavailable",
+      "The Storage installation version or role provisioning mode does not match this replica",
+    );
+  return installed;
+}
+
+async function checkLegacyOwnership(
+  db: Queryer,
+  provisioning: RoleProvisioning,
+  confirmed: RoleProvisioning | undefined,
+) {
+  // Before host-supplied logins existed, every workspace had a random v4 UUID.
+  // The first supplied-login release used v8 IDs in both modes and did not record ownership.
+  await db.query("lock table storage_control.workspaces in share mode");
+  const {
+    rows: [ids],
+  } = await db.query<{ created: boolean; ambiguous: boolean }>(
+    `select exists (select from storage_control.workspaces where substr(id::text, 15, 1) = '4') as created,
+      exists (select from storage_control.workspaces where substr(id::text, 15, 1) <> '4') as ambiguous`,
+  );
+  if (ids?.created && provisioning !== "create")
+    throw new ServiceError(
+      500,
+      "storage-init-failed",
+      "This Storage database contains legacy workspaces with service-created logins and requires create provisioning",
+    );
+  if (ids?.ambiguous && confirmed !== provisioning)
+    throw new ServiceError(
+      500,
+      "storage-init-failed",
+      "Verify that every existing workspace used the same provisioning mode, then run storage-init --confirm-existing-role-provisioning create or supplied",
+    );
+}
+
+/** Initialize a dedicated Storage database or upgrade its installation under the same lock. */
 export async function installStorage(
   pool: pg.Pool,
   provisioning: RoleProvisioning = "create",
+  confirmed?: RoleProvisioning,
 ): Promise<void> {
+  if (confirmed !== undefined && confirmed !== provisioning)
+    throw new ServiceError(
+      500,
+      "storage-init-failed",
+      "The confirmed role provisioning mode must match STORAGE_ROLE_PROVISIONING",
+    );
   const client = await pool.connect();
   try {
     await client.query("begin");
@@ -196,6 +252,22 @@ export async function installStorage(
           revoke all on schema public from public`);
         await client.query(storageSchema);
       }
+      const { rows: versions } = await client.query<{ version: number }>(
+        "select version from storage_control.installation",
+      );
+      if (versions.length === 1 && versions[0]?.version === 1) {
+        if (db.installed) await checkLegacyOwnership(client, provisioning, confirmed);
+        await client.query(installLoginRequests);
+        await client.query(`alter table storage_control.installation add column role_provisioning text
+          check (role_provisioning in ('create','supplied'))`);
+        await client.query(
+          "update storage_control.installation set version = 2, role_provisioning = $1",
+          [provisioning],
+        );
+        await client.query(
+          "alter table storage_control.installation alter column role_provisioning set not null",
+        );
+      }
       await assertStorageReady(client, provisioning);
       await client.query("commit");
     } catch (error) {
@@ -211,11 +283,10 @@ export async function assertStorageReady(
   db: Pick<pg.PoolClient, "query">,
   provisioning: RoleProvisioning = "create",
 ): Promise<void> {
+  await installedProvisioning(db, provisioning);
   const {
     rows: [status],
   } = await db.query<{ ready: boolean }>(`select exists (
-    select from storage_control.installation where version = 1
-  ) and exists (
     select from pg_database d join pg_roles r on r.rolname = current_user
     where d.datname = current_database() and ${provisioner(provisioning)}
       and not exists (select from pg_catalog.aclexplode(coalesce(d.datacl, acldefault('d',d.datdba)))

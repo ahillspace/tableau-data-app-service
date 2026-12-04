@@ -6,6 +6,7 @@ import type { SealedJson } from "../persistence/schema.ts";
 import { notFound, ServiceError } from "../platform/errors.ts";
 import type { Sealer } from "../sealing/sealer.ts";
 import type { RoleProvisioning } from "./config.ts";
+import { installedProvisioning } from "./install.ts";
 import { identifier as ident, literal, storagePool } from "./postgres.ts";
 
 export type DataAccess = "read" | "edit";
@@ -298,6 +299,7 @@ export class Registry {
       ]),
     );
     return transaction(this.#pool, async (db) => {
+      const provisioning = await installedProvisioning(db, this.provisioning);
       // The claimant's idempotency key spans every replica running against this installation.
       await db.query(
         "select pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended($1, 0))",
@@ -326,7 +328,7 @@ export class Registry {
       const { namespace, model, reader, editor } = names;
       const secret = () => randomBytes(32).toString("base64url");
       let logins: Logins;
-      if (this.provisioning === "supplied") {
+      if (provisioning === "supplied") {
         if (!input.passwords)
           throw new ServiceError(
             409,
@@ -546,6 +548,7 @@ export class Registry {
 
   async purge(principal: Principal, id: string, verify: () => Promise<Principal>) {
     return transaction(this.#pool, async (db) => {
+      const provisioning = await installedProvisioning(db, this.provisioning);
       await db.query(
         "select pg_catalog.pg_advisory_xact_lock(storage_control.workspace_lock_key($1))",
         [id],
@@ -589,7 +592,7 @@ export class Registry {
       if (ownership?.outside)
         throw conflict("A workspace role owns an object outside its schema; purge is blocked");
       const roleList = roles.map(ident).join(", ");
-      const created = this.provisioning === "create";
+      const created = provisioning === "create";
       // Remove the model defaults first so PostgreSQL does not revisit their grantees
       // while removing reader and editor grants from other objects. DROP OWNED also revokes
       // every privilege the logins hold here, including CONNECT, so a supplied login keeps

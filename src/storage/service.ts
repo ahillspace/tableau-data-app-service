@@ -133,7 +133,8 @@ class Storage {
     try {
       await assertStorageReady(this.#admin, this.#registry.provisioning);
       return undefined;
-    } catch {
+    } catch (error) {
+      if (error instanceof ServiceError) return error.message;
       return "Check the Storage connection, verified TLS, database privileges and storage-init";
     }
   }
