@@ -119,8 +119,10 @@ These have not yet been run against a deployed installation with a published Tab
 ## Relational Storage
 
 `test/storage.test.ts` exercises opt-in startup and availability, two API replicas and real restricted PostgreSQL logins, Tableau stand-in identities, private workspace creation and creation replay, generated CRUD, migration replay and rollback, foreign-key navigation, exact decimals, atomic SQL function calls, row policies, role changes, revision repair, and operator suspension, transfer and purge.
-`test/storage-supplied.test.ts` runs a SCRAM PostgreSQL host whose database owner lacks `CREATEROLE`, and covers supplied-login naming, every refusal, password proof, provisioning, data access, purge release and host monitoring extensions.
-`test/storage-toolkit.test.ts` covers viewer CLI handoff, supplied-login entry, workspace configuration and replay, request contracts, discovery artifacts, and the optional browser helper.
+`test/storage-privileges.test.ts` checks fresh installation and readiness against host schema permissions in both provisioning modes.
+`test/storage-installation-mode.test.ts` exercises mode selection, upgrades from existing workspace IDs, concurrent initialization and direct API requests to a misconfigured replica.
+`test/storage-supplied.test.ts` runs a SCRAM PostgreSQL host whose database owner lacks `CREATEROLE` and exercises operator enrollment, password verification, rotation, workspace access and purge.
+`test/storage-toolkit.test.ts` covers viewer CLI handoff, operator login entry, workspace configuration and replay, request contracts, discovery artifacts, and the optional browser helper.
 `test/files.test.ts`, `test/files-gcs.test.ts` and `test/files-local.test.ts` cover the S3-compatible, GCS and persistent local backends, workspace authority and signed URLs.
 These automated journeys use synthetic Tableau identities.
 Live Tableau Cloud and Desktop Storage sign-in and application use remain to be verified.

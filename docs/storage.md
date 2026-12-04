@@ -11,7 +11,10 @@ The declared app ID and workbook are attribution, while access follows the verif
 ## Deploy
 
 Use a fresh, private PostgreSQL 16 or later database.
-Create a non-superuser login with `CREATEROLE` and make it the Storage database owner.
+The default provisioning mode, `create`, uses a non-superuser login with `CREATEROLE` as the Storage database owner.
+The service and its databases may run on different hosts.
+For example, an API on Heroku can use `STORAGE_DATABASE_URL` to connect to an external PostgreSQL host and use the default mode.
+If the database host creates login roles through its own credential service, follow [Logins supplied by the database host](#logins-supplied-by-the-database-host).
 Connect to the server as a database administrator and run the following commands in `psql`.
 The `\password` prompt keeps the provisioning password out of shell history and SQL text.
 Use the actual names of the core database and its service login in the last two statements.
@@ -35,11 +38,13 @@ TDAS sends a SCRAM verifier when creating a role and seals the generated passwor
 In the existing service environment, set `STORAGE_DATABASE_URL` to the dedicated database and provisioner.
 Use the normal PostgreSQL URL form with a URL-encoded password and no query parameters.
 Set `STORAGE_DATABASE_CA_CERT` to a PEM file path or PEM contents if the server needs a private CA or a pinned self-signed certificate.
-Set `STORAGE_DATABASE_TLS_SERVER_NAME` when that certificate is issued to a host name other than the URL host; it works like `DATABASE_TLS_SERVER_NAME` (see [operations](operations.md#postgres-tls)).
+Set `STORAGE_DATABASE_TLS_SERVER_NAME` when that certificate is issued to a host name other than the URL host, as described in [Postgres TLS](operations.md#postgres-tls).
+For an IP address, the certificate must contain that IP in its subject alternative names.
 Optionally set `STORAGE_WORKSPACE_CONNECTIONS` to the per-API replica workspace connection budget, which defaults to eight.
 Run the initialization command once before enabling the API.
 The command verifies the database owner and version, initializes the control schema and removes public database and schema grants.
-It can be rerun with the same settings.
+The database records whether TDAS or the host owns role provisioning.
+Use that same mode on every replica and when rerunning initialization.
 
 ```sh
 node --env-file=.env dist/main.js storage-init
@@ -59,39 +64,45 @@ Unset all `STORAGE_` settings to remove Storage routes and database connections 
 Stored workspaces remain in the dedicated database.
 If enabled settings are unusable, the operator readiness endpoint describes what to check and independent routes continue to serve.
 
+### Upgrade an existing Storage installation
+
+Stop all API replicas before running the new `storage-init`, then restart them with the same provisioning mode.
+An empty installation can adopt either mode.
+An installation containing only the older, randomly generated version 4 workspace IDs upgrades automatically in `create` mode.
+For installations with any newer, deterministic workspace IDs, verify who provisioned the roles for every workspace, including retired workspaces.
+Then run `storage-init --confirm-existing-role-provisioning create` or `storage-init --confirm-existing-role-provisioning supplied` with the matching environment setting.
+Version 4 workspaces require `create` mode.
+If ownership is mixed or unknown, keep the installation stopped until each workspace's role ownership has been reconciled.
+Changing the environment setting on an initialized database leaves a mismatched replica unready and prevents it from provisioning or purging roles.
+
 ### Logins supplied by the database host
 
-Some managed PostgreSQL hosts give no customer login `CREATEROLE`.
-Their credential API creates named logins instead and makes the database owner a member of each one.
-Set `STORAGE_ROLE_PROVISIONING=supplied` to use those logins; the default, `create`, keeps TDAS creating them.
-In supplied mode the Storage provisioner is the database owner without `CREATEROLE`, still with no superuser, `CREATEDB`, replication or `BYPASSRLS` attribute.
-`storage-init` and readiness accept an empty schema the host owns and extensions the host installed, provided each extension lives in a schema with no `PUBLIC` grant outside the Storage schemas.
+Set `STORAGE_ROLE_PROVISIONING=supplied` when the host creates database logins and grants the Storage database owner membership in those roles.
+Each login needs a direct, non-delegable `CONNECT` grant on the dedicated database.
+It may also have a non-delegable `CREATE` grant on a host-provided tablespace.
+Keep host monitoring extensions and their objects in schemas closed to workspace logins and `PUBLIC`.
+The operator maintains these permissions on the host throughout the workspace's life.
+The host credential stays with the operator.
+Data App authors use their Tableau sign-in.
 
-The person creating a workspace also needs access to the host's credential API.
-TDAS never holds credentials for that API.
-For each workspace:
+1. The author runs `tdas storage create --name Purchasing` from the project directory and gives the returned request ID to the operator.
+   The local config preserves the creation key for retries.
+2. The operator signs in with `tdas login`, finds outstanding requests with `tdas storage status`, and runs `tdas storage logins <id>` to see the three required database login names.
+   The operator creates those named credentials on the Storage host and retrieves their PostgreSQL connection URLs.
+   The host must allow the database owner to use and act as each login.
+   On Heroku, use a database plan with custom credentials and follow the [Heroku Postgres credential instructions](https://devcenter.heroku.com/articles/heroku-postgresql-credentials).
+3. The operator pipes the three URLs, one per line, to `tdas storage set-logins <id>`.
+   TDAS checks the roles and verifies that each password authenticates to the configured Storage database.
+4. The author repeats the original create command from the same directory to save the workspace ID.
 
-1. `tdas storage create --name <label>` answers with `loginsRequired`, the three login names TDAS derived from the creation key.
-2. The builder creates those logins with the host's credential API, for example `heroku pg:credentials:create --name <login>` once per login.
-3. The builder pipes the three connection URLs the host returns, one per line, into `tdas storage create --name <label> --logins`.
+After host password rotation, the operator supplies the three current URLs with the same `set-logins` command and workspace ID.
+An existing workspace keeps its data, grants and migration history.
+When upgrading a pilot where authors handled raw credentials, rotate all three logins at the host, close any previously authenticated direct sessions using the host's operator tools, then submit the new URLs.
+PostgreSQL password rotation leaves existing sessions connected.
 
-```sh
-"$TDAS" storage create --name Purchasing
-# Create the three logins on the host, then:
-printf '%s\n' "$MODEL_URL" "$READER_URL" "$EDITOR_URL" | "$TDAS" storage create --name Purchasing --logins
-```
-
-The CLI sends only the passwords, matched to the login named in each URL.
-TDAS refuses any login that has another attribute, role membership, member other than the provisioner, setting or privilege, and proves each password by signing in before it provisions the workspace.
-The refusal names the login without echoing a password.
-Each login needs `CONNECT` on the Storage database, which managed hosts normally grant with the credential.
-
-Purging a workspace drops its data and revokes every privilege its logins held, including `CONNECT`.
-The purge response lists `loginsToRemove`; remove them with the host's credential API, for example `heroku pg:credentials:destroy --name <login>`.
-A repeated purge stops listing logins once they are gone.
-
-Rotating or destroying a supplied login on the host breaks that workspace until the login is restored with the same password.
-A host that changes its server certificate breaks a pinned `STORAGE_DATABASE_CA_CERT` until it is updated.
+Purging a retired workspace revokes its database grants and returns any host login names still awaiting removal in `loginsToRemove`.
+The operator removes those credentials with the host's credential service.
+Retrying the purge reports which names remain.
 
 ## Author a private workspace
 
@@ -291,8 +302,10 @@ Refresh the client schema after a model-changed error and verify the outcome of 
 
 ## Operations and recovery
 
-Use `tdas storage status` for readiness, creator enablement, and workspace state.
+Use `tdas storage status` for readiness, creator enablement, workspace state and pending supplied-login requests.
 `tdas storage disable <siteId>` stops new creations on that trusted site while existing workspaces keep serving.
+Disabling a site cancels its pending login requests and discards their enrolled credentials.
+After re-enabling the site, the author can request the workspace again with the same creation key and the operator can enroll it.
 The owner can archive or unarchive a workspace.
 Operators can suspend, resume, retire or transfer a workspace without giving a browser operator access.
 An ownership transfer keeps the workspace ID and revision and removes the former owner's implicit rights.
@@ -325,8 +338,7 @@ GraphQL errors can contain safe SQLSTATE, constraint and field names without pro
 | --- | --- |
 | `GET /v1/discovery` | Find the matched toolkit and signed-in Storage availability and actions. |
 | `GET /v1/storage/workspaces` | List accessible workspaces. |
-| `POST /v1/storage/workspaces` | Create private workspace with `label`, `creationKey`, optional `attribution` and, with supplied logins, `passwords` for `model`, `reader` and `editor`. |
-| `GET /v1/storage/logins?creationKey=…` | With supplied logins, name the `model`, `reader` and `editor` logins a creation key needs. |
+| `POST /v1/storage/workspaces` | Create a workspace using `label`, `creationKey` and optional `attribution`. In supplied mode, return HTTP 202 with the request ID while awaiting operator enrollment. |
 | `GET /v1/storage/workspaces/:id` | Return one accessible workspace. |
 | `PATCH /v1/storage/workspaces/:id` | Owner updates `label` or state `active` or `archived`. |
 | `POST /v1/storage/workspaces/:id/query` | Owner submits `sql` and optional bound `values`. |
@@ -335,7 +347,9 @@ GraphQL errors can contain safe SQLSTATE, constraint and field names without pro
 | `PUT /v1/storage/workspaces/:id/access` | Owner changes `version`, `site` and `grants`. |
 | `GET /v1/storage/workspaces/:id/schema` | Export `revision` and `sdl`, plus physical `model` for owners. Request `?view=model` for owner-only inspection without GraphQL generation. |
 | `POST /v1/storage/workspaces/:id/graphql` | Submit `query`, optional `variables` and `operationName`. |
-| `GET /v1/admin/storage` | Storage readiness, creator configuration and workspace states. |
+| `GET /v1/admin/storage` | Storage readiness, creator configuration, workspace states and, in supplied mode, login requests. |
+| `GET /v1/admin/storage/workspaces/:id/logins` | Look up the required login names for operator enrollment or rotation. |
+| `PUT /v1/admin/storage/workspaces/:id/logins` | Submit the current model, reader and editor passwords for a supplied-login workspace. |
 | `PUT /v1/admin/storage/sites/:siteId` | Enable or disable creation with `enabled`. |
 | `PATCH /v1/admin/storage/workspaces/:id` | Set `state` to `active`, `suspended` or `retired`, or set a verified home-site `ownerId`. |
 | `DELETE /v1/admin/storage/workspaces/:id` | Purge a retired workspace with `confirm` equal to its ID and retain its tombstone; with supplied logins, `loginsToRemove` lists those still on the host. |
