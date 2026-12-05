@@ -3,16 +3,13 @@ import { chmod, mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { LocalDownloads, LocalStore } from "../src/files/local.ts";
-import { Sealer } from "../src/sealing/sealer.ts";
-import { testKeys } from "./support/db.ts";
+import { LocalStore } from "../src/files/local.ts";
 import { filesHttp } from "./support/files-http.ts";
 
 test("local Files reports a lost root as a backend error rather than an empty list", async () => {
   const root = await mkdtemp(join(tmpdir(), "files-root-"));
   const store = new LocalStore({
     root,
-    downloads: new LocalDownloads(new Sealer(testKeys()), "https://service.test"),
   });
   assert.deepEqual(await store.listBuckets("w"), []);
   await rm(root, { recursive: true });

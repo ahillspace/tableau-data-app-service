@@ -540,7 +540,10 @@ test("opt-in relational Storage serves two Tableau identities and workspace role
   await app(`${w}/access`, author.bearer, "PUT", { version: 1, site: null, grants: [] });
   await request(replica, w, reader.bearer, "GET", undefined, 404);
   await request(replica, w, second.bearer, "GET", undefined, 404);
+  assert.equal(await reg.state(one.id), "active");
   await app(`${ADMIN}/workspaces/${one.id}`, op.bearer, "PATCH", { state: "suspended" });
+  assert.equal(await reg.state(one.id), "suspended");
+  assert.equal(await reg.state("00000000-0000-4000-8000-000000000000"), undefined);
   await app(`${w}/schema`, author.bearer, "GET", undefined, 409);
   await app(`${ADMIN}/workspaces/${one.id}`, op.bearer, "PATCH", {
     state: "active",

@@ -10,7 +10,7 @@ export type ListedObject = {
   metadata: { size?: number; contentType?: string; cacheControl?: string; etag?: string } | null;
 };
 
-/** The nine storage operations the Files HTTP service needs from any backend. */
+/** The eight storage operations the Files HTTP service needs from any backend. */
 export interface FilesBackend {
   close(): Promise<void>;
   createBucket(workspaceId: string, bucket: string): Promise<void>;
@@ -26,6 +26,7 @@ export interface FilesBackend {
   }): Promise<{ etag?: string | undefined }>;
   getObject(key: string): Promise<{
     body: Readable;
+    size?: number;
     contentType?: string;
     cacheControl?: string;
     etag?: string;
@@ -35,7 +36,6 @@ export interface FilesBackend {
     prefix: string,
     options: { limit: number; offset: number; search?: string | undefined },
   ): Promise<ListedObject[]>;
-  signedGetUrl(key: string, expiresIn: number): Promise<string>;
 }
 
 /** Object IDs are stable across backends and are not backend credentials. */

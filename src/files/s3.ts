@@ -1,3 +1,4 @@
+import http from "node:http";
 import https from "node:https";
 import { Readable } from "node:stream";
 import {
@@ -9,7 +10,6 @@ import {
   S3Client,
   type S3ClientConfig,
 } from "@aws-sdk/client-s3";
-import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { NodeHttpHandler } from "@smithy/node-http-handler";
 import { invalid, ServiceError } from "../platform/errors.ts";
 import { compareKeys, type FilesBackend, type ListedObject, stableId } from "./backend.ts";
@@ -17,6 +17,24 @@ import type { RemoteFilesConfiguration } from "./config.ts";
 import { GcsHmacSigner } from "./gcs-signer.ts";
 
 export type { ListedObject } from "./backend.ts";
+
+// Object bodies stream on their own connection pool, so slow or many downloads cannot queue
+// bucket checks, listings and removals behind them. Each pool is bounded; requests beyond it wait
+// for a free connection. The socket timeout is an inactivity bound: a stalled store or a reader
+// that stops draining for this long releases its connection rather than holding it forever.
+const CONTROL_SOCKETS = 50;
+const STREAM_SOCKETS = 100;
+const CONNECT_TIMEOUT_MS = 10_000;
+const SOCKET_IDLE_TIMEOUT_MS = 120_000;
+
+function requestHandler(maxSockets: number, ca: string | undefined): NodeHttpHandler {
+  return new NodeHttpHandler({
+    connectionTimeout: CONNECT_TIMEOUT_MS,
+    socketTimeout: SOCKET_IDLE_TIMEOUT_MS,
+    httpAgent: new http.Agent({ keepAlive: true, maxSockets }),
+    httpsAgent: new https.Agent({ keepAlive: true, maxSockets, ...(ca ? { ca } : {}) }),
+  });
+}
 
 type ListCandidate = { sortKey: string; row: ListedObject };
 
@@ -43,6 +61,7 @@ function asServiceError(error: unknown, op: string): ServiceError {
 
 export class S3Store implements FilesBackend {
   readonly #client: S3Client;
+  readonly #streams: S3Client;
   readonly #bucket: string;
 
   constructor(config: RemoteFilesConfiguration) {
@@ -61,16 +80,19 @@ export class S3Store implements FilesBackend {
     };
     // Cloud Storage takes its create-only precondition only on natively signed requests.
     if (config.backend === "gcs") clientConfig.signer = new GcsHmacSigner(config);
-    if (config.ca) {
-      clientConfig.requestHandler = new NodeHttpHandler({
-        httpsAgent: new https.Agent({ ca: config.ca }),
-      });
-    }
-    this.#client = new S3Client(clientConfig);
+    this.#client = new S3Client({
+      ...clientConfig,
+      requestHandler: requestHandler(CONTROL_SOCKETS, config.ca),
+    });
+    this.#streams = new S3Client({
+      ...clientConfig,
+      requestHandler: requestHandler(STREAM_SOCKETS, config.ca),
+    });
   }
 
   async close(): Promise<void> {
     this.#client.destroy();
+    this.#streams.destroy();
   }
 
   bucketMarkerKey(workspaceId: string, bucket: string): string {
@@ -169,11 +191,15 @@ export class S3Store implements FilesBackend {
     }
   }
 
-  async getObject(
-    key: string,
-  ): Promise<{ body: Readable; contentType?: string; cacheControl?: string; etag?: string }> {
+  async getObject(key: string): Promise<{
+    body: Readable;
+    size?: number;
+    contentType?: string;
+    cacheControl?: string;
+    etag?: string;
+  }> {
     try {
-      const response = await this.#client.send(
+      const response = await this.#streams.send(
         new GetObjectCommand({ Bucket: this.#bucket, Key: key }),
       );
       const body = response.Body;
@@ -182,6 +208,7 @@ export class S3Store implements FilesBackend {
         body instanceof Readable ? body : Readable.fromWeb(body.transformToWebStream() as any);
       return {
         body: stream,
+        ...(response.ContentLength !== undefined ? { size: response.ContentLength } : {}),
         ...(response.ContentType ? { contentType: response.ContentType } : {}),
         ...(response.CacheControl ? { cacheControl: response.CacheControl } : {}),
         ...(response.ETag ? { etag: response.ETag } : {}),
@@ -284,22 +311,6 @@ export class S3Store implements FilesBackend {
       return candidates.slice(options.offset, options.offset + options.limit).map((c) => c.row);
     } catch (error) {
       throw asServiceError(error, "list");
-    }
-  }
-
-  async signedGetUrl(key: string, expiresIn: number): Promise<string> {
-    if (key.split("/").some((segment) => segment === "." || segment === ".."))
-      throw invalid([{ path: "path", rule: "use-authenticated-download-for-legacy-dot-segments" }]);
-    try {
-      return await getSignedUrl(
-        this.#client,
-        new GetObjectCommand({ Bucket: this.#bucket, Key: key }),
-        {
-          expiresIn,
-        },
-      );
-    } catch (error) {
-      throw asServiceError(error, "sign");
     }
   }
 }

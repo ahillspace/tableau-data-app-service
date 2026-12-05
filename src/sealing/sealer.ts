@@ -9,7 +9,7 @@ export type SealPurpose =
   | "signing-private-key"
   | "credential"
   | "storage-role"
-  | "files-local-download";
+  | "files-download";
 
 function additionalData(purpose: SealPurpose, recordId: string, keyId: string): Buffer {
   return Buffer.from(JSON.stringify([1, purpose, recordId, keyId]));

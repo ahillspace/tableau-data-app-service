@@ -178,25 +178,6 @@ test("Files GCS signs natively so Cloud Storage honours create-only writes", asy
   assert.ok(!headerNames(s3Write.headers).some((name) => name.startsWith("x-goog-")));
   assert.match(s3Write.headers.authorization ?? "", /^AWS4-HMAC-SHA256 /);
 
-  const signed = new URL(await gcs.signedGetUrl("objects/signed.txt", 60));
-  assert.equal(signed.searchParams.get("X-Amz-Algorithm"), "AWS4-HMAC-SHA256");
-  assert.match(
-    signed.searchParams.get("X-Amz-Credential") ?? "",
-    new RegExp(`^${accessKeyId}/[^/]+/auto/s3/aws4_request$`),
-  );
-  assert.ok(
-    !(signed.searchParams.get("X-Amz-SignedHeaders") ?? "").includes("x-goog-if-generation-match"),
-  );
-  store.seen.length = 0;
-  const response = await fetch(signed);
-  assert.equal(response.status, 200);
-  assert.equal(await response.text(), "synthetic-body");
-  const signedGet = store.seen.at(-1);
-  assert.ok(signedGet);
-  assert.equal(signedGet.method, "GET");
-  assert.ok(!headerNames(signedGet.headers).includes("x-goog-if-generation-match"));
-  assert.ok(!headerNames(signedGet.headers).includes("if-none-match"));
-
   await assert.rejects(
     gcs.putObject({
       key: "objects/conflict.txt",

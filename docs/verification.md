@@ -121,5 +121,6 @@ These have not yet been run against a deployed installation with a published Tab
 `test/storage.test.ts` exercises opt-in startup and availability, two API replicas and real restricted PostgreSQL logins, Tableau stand-in identities, private workspace creation and creation replay, generated CRUD, migration replay and rollback, foreign-key navigation, exact decimals, atomic SQL function calls, row policies, role changes, revision repair, and operator suspension, transfer and purge.
 `test/storage-toolkit.test.ts` covers viewer CLI handoff, workspace configuration and replay, request contracts, discovery artifacts, and the optional browser helper.
 `test/files.test.ts`, `test/files-gcs.test.ts` and `test/files-local.test.ts` cover the S3-compatible, GCS and persistent local backends, workspace authority and signed URLs.
+`test/files-downloads.test.ts` covers TDAS-origin signed links on a remote backend, attachment naming, workspace state and path validation; `test/files-s3-pools.test.ts` covers the separate object-stream connection pool.
 These automated journeys use synthetic Tableau identities.
 Live Tableau Cloud and Desktop Storage sign-in and application use remain to be verified.

@@ -166,6 +166,14 @@ export class Registry {
     return workspace;
   }
 
+  async state(id: string): Promise<State | undefined> {
+    const { rows } = await this.#pool.query<{ state: State }>(
+      "select state from storage_control.workspaces where id=$1",
+      [id],
+    );
+    return rows[0]?.state;
+  }
+
   async revision(id: string): Promise<number | undefined> {
     const { rows } = await this.#pool.query<{ revision: number }>(
       "select revision from storage_control.workspaces where id=$1",

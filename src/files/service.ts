@@ -6,7 +6,12 @@ import type { Principal } from "../identity/types.ts";
 import { invalid, ServiceError } from "../platform/errors.ts";
 import { fieldErrors } from "../platform/validation.ts";
 import type { Sealer } from "../sealing/sealer.ts";
-import { requireActive, type Workspace } from "../storage/registry.ts";
+import {
+  requireActive,
+  type State,
+  type Workspace,
+  workspaceNotFound,
+} from "../storage/registry.ts";
 import {
   BUCKET_NAME_MAX_LENGTH,
   FILES_OBJECT_PREFIX,
@@ -16,7 +21,8 @@ import {
   stableId,
 } from "./backend.ts";
 import type { FilesConfiguration } from "./config.ts";
-import { FILES_DOWNLOAD, LocalDownloads, LocalStore } from "./local.ts";
+import { attachmentDisposition, Downloads, FILES_DOWNLOAD } from "./downloads.ts";
+import { LocalStore } from "./local.ts";
 import { S3Store } from "./s3.ts";
 
 export const FILES = "/v1/storage/workspaces";
@@ -26,6 +32,8 @@ const uuid = z.uuid();
 export interface FilesWorkspaceAuthority {
   find(principal: Principal, id: string): Promise<Workspace>;
   list(principal: Principal): Promise<Workspace[]>;
+  /** The workspace's lifecycle state, for signed links that carry no principal. */
+  state(id: string): Promise<State | undefined>;
 }
 
 const id = (value: unknown) => {
@@ -49,7 +57,11 @@ const objectPath = z
   .max(OBJECT_PATH_MAX_LENGTH)
   .refine(
     (v) =>
-      !v.includes("\0") && !v.startsWith("/") && !v.includes("//") && !v.split("/").includes(".."),
+      v.isWellFormed() &&
+      !v.includes("\0") &&
+      !v.startsWith("/") &&
+      !v.includes("//") &&
+      !v.split("/").includes(".."),
   );
 // Validate the complete field, including parameter values, rather than a forgiving MIME parser.
 // RFC 9110 parameters permit empty semicolon segments; named parameters still require a value.
@@ -130,12 +142,8 @@ function uploadBody(request: FastifyRequest): { body: Readable; contentLength?: 
 export class Files {
   readonly #authority: FilesWorkspaceAuthority;
   readonly #store: FilesBackend;
-  readonly #downloads: LocalDownloads | undefined;
-  constructor(
-    authority: FilesWorkspaceAuthority,
-    store: FilesBackend,
-    downloads?: LocalDownloads | undefined,
-  ) {
+  readonly #downloads: Downloads;
+  constructor(authority: FilesWorkspaceAuthority, store: FilesBackend, downloads: Downloads) {
     this.#authority = authority;
     this.#store = store;
     this.#downloads = downloads;
@@ -177,33 +185,38 @@ export class Files {
     const caller = (run: Parameters<typeof handle>[1]) => handle(guards.requireCaller, run);
     const byWorkspace = `${FILES}/:id/files`;
 
-    const downloads = this.#downloads;
-    if (downloads) {
-      app.get(`${FILES_DOWNLOAD}/:recordId`, async (request, reply) => {
-        reply.header("x-tdas-request-id", request.id);
-        try {
-          const { recordId } = request.params as { recordId: string };
-          const token = (request.query as { token?: unknown }).token;
-          if (typeof token !== "string")
-            throw new ServiceError(
-              403,
-              "files-download-invalid",
-              "The signed download link is invalid or expired",
-            );
-          const key = downloads.verify(recordId, token);
-          const object = await this.#store.getObject(key);
-          reply.header("content-type", "application/octet-stream");
-          reply.header("content-disposition", 'attachment; filename="download"');
-          reply.header("x-content-type-options", "nosniff");
-          reply.header("content-security-policy", "default-src 'none'; sandbox");
-          reply.header("cache-control", "no-store");
-          return reply.send(object.body);
-        } catch (error) {
-          if (error instanceof ServiceError) throw error;
-          throw new ServiceError(503, "files-unavailable", "Files could not complete the request.");
-        }
-      });
-    }
+    // A signed link is its own authority: the sealed grant names one object until it expires.
+    app.get(`${FILES_DOWNLOAD}/:recordId`, async (request, reply) => {
+      reply.header("x-tdas-request-id", request.id);
+      try {
+        const { recordId } = request.params as { recordId: string };
+        const token = (request.query as { token?: unknown }).token;
+        if (typeof token !== "string")
+          throw new ServiceError(
+            403,
+            "files-download-invalid",
+            "The signed download link is invalid or expired",
+          );
+        const key = this.#downloads.verify(recordId, token);
+        // A link answers like its workspace: retired is gone, suspended and archived are inactive.
+        const state = await this.#authority.state(key.slice(0, key.indexOf("/")));
+        if (state === undefined || state === "retired") throw workspaceNotFound();
+        if (state !== "active")
+          throw new ServiceError(409, "storage-workspace-inactive", "The workspace is inactive");
+        const object = await this.#store.getObject(key);
+        reply.header("content-type", "application/octet-stream");
+        if (object.size !== undefined) reply.header("content-length", object.size);
+        reply.header("content-disposition", attachmentDisposition(key));
+        reply.header("x-content-type-options", "nosniff");
+        reply.header("content-security-policy", "default-src 'none'; sandbox");
+        reply.header("referrer-policy", "no-referrer");
+        reply.header("cache-control", "no-store");
+        return reply.send(object.body);
+      } catch (error) {
+        if (error instanceof ServiceError) throw error;
+        throw new ServiceError(503, "files-unavailable", "Files could not complete the request.");
+      }
+    });
 
     app.post(
       `${byWorkspace}/buckets`,
@@ -291,7 +304,8 @@ export class Files {
         const key = bucketObjectKey(w.id, bucket, path);
         const object = await this.#store.getObject(key);
         reply.header("content-type", object.contentType ?? "application/octet-stream");
-        // Authenticated TDAS downloads stay no-store; object cacheControl is preserved on S3/signed URLs.
+        if (object.size !== undefined) reply.header("content-length", object.size);
+        // TDAS downloads stay no-store; object cacheControl is kept on the stored object.
         reply.header("cache-control", "no-store");
         if (object.etag) reply.header("etag", object.etag);
         return reply.send(object.body);
@@ -344,13 +358,9 @@ export class Files {
           }),
           request.body,
         );
-        if (bucket === "." || bucket === "..")
-          throw invalid([
-            { path: "path", rule: "use-authenticated-download-for-legacy-dot-segments" },
-          ]);
         const w = await this.#bucket(principal, params.id, bucket, false);
         const key = bucketObjectKey(w.id, bucket, body.path);
-        const signedUrl = await this.#store.signedGetUrl(key, body.expiresIn);
+        const signedUrl = this.#downloads.sign(key, body.expiresIn);
         return { data: { signedUrl }, error: null };
       }),
     );
@@ -397,14 +407,9 @@ export function filesDeployment(
           discover: async () => ({ state: "unavailable", reason: "files-unavailable" }),
         };
       }
-      let downloads: LocalDownloads | undefined;
-      let store: FilesBackend;
-      if (config.backend === "local") {
-        downloads = new LocalDownloads(options.sealer, options.publicOrigin);
-        store = new LocalStore({ root: config.root, downloads });
-      } else {
-        store = new S3Store(config);
-      }
+      const store: FilesBackend =
+        config.backend === "local" ? new LocalStore({ root: config.root }) : new S3Store(config);
+      const downloads = new Downloads(options.sealer, options.publicOrigin);
       const files = new Files(authority, store, downloads);
       return {
         routes: (app) => files.routes(app, guards),
