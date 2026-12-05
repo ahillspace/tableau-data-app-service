@@ -1,6 +1,7 @@
 import { Readable } from "node:stream";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
+import { escapeHtml, scriptJson, sendErrorPage, sendPage } from "../http/pages.ts";
 import type { ServiceDeployment, ServiceDiscovery, ServiceGuards } from "../http/services.ts";
 import type { Principal } from "../identity/types.ts";
 import { invalid, ServiceError } from "../platform/errors.ts";
@@ -21,7 +22,7 @@ import {
   stableId,
 } from "./backend.ts";
 import type { FilesConfiguration } from "./config.ts";
-import { attachmentDisposition, Downloads, FILES_DOWNLOAD } from "./downloads.ts";
+import { attachmentDisposition, Downloads, downloadName, FILES_DOWNLOAD } from "./downloads.ts";
 import { LocalStore } from "./local.ts";
 import { S3Store } from "./s3.ts";
 
@@ -139,6 +140,16 @@ function uploadBody(request: FastifyRequest): { body: Readable; contentLength?: 
   throw invalid([{ path: "body", rule: "bytes" }]);
 }
 
+/** The page a browser tab shows for a signed link: it names the file and starts the download. */
+function sendDownloadPage(reply: FastifyReply, name: string, start: string): FastifyReply {
+  const file = escapeHtml(name);
+  return sendPage(reply, {
+    title: `Downloading ${name}`,
+    body: `<h1>Your download is starting</h1><p>Getting <b>${file}</b> ready. Your browser saves it when it arrives, which can take a few seconds for a large file; you can close this tab after that.</p><p><a href="${escapeHtml(start)}">Start the download again</a></p>`,
+    script: `location.replace(${scriptJson(start)});`,
+  });
+}
+
 export class Files {
   readonly #authority: FilesWorkspaceAuthority;
   readonly #store: FilesBackend;
@@ -186,23 +197,32 @@ export class Files {
     const byWorkspace = `${FILES}/:id/files`;
 
     // A signed link is its own authority: the sealed grant names one object until it expires.
+    // A browser tab that opens it gets a page first, which names the file and starts the download,
+    // so the tab is never blank while the object streams; every other client gets the bytes.
     app.get(`${FILES_DOWNLOAD}/:recordId`, async (request, reply) => {
       reply.header("x-tdas-request-id", request.id);
+      const tab = request.headers["sec-fetch-dest"] === "document";
       try {
         const { recordId } = request.params as { recordId: string };
-        const token = (request.query as { token?: unknown }).token;
-        if (typeof token !== "string")
+        const query = request.query as { token?: unknown; download?: unknown };
+        if (typeof query.token !== "string")
           throw new ServiceError(
             403,
             "files-download-invalid",
             "The signed download link is invalid or expired",
           );
-        const key = this.#downloads.verify(recordId, token);
+        const key = this.#downloads.verify(recordId, query.token);
         // A link answers like its workspace: retired is gone, suspended and archived are inactive.
         const state = await this.#authority.state(key.slice(0, key.indexOf("/")));
         if (state === undefined || state === "retired") throw workspaceNotFound();
         if (state !== "active")
           throw new ServiceError(409, "storage-workspace-inactive", "The workspace is inactive");
+        if (tab && query.download !== "1") {
+          const start = new URL(`${FILES_DOWNLOAD}/${recordId}`, "http://link.invalid");
+          start.searchParams.set("token", query.token);
+          start.searchParams.set("download", "1");
+          return sendDownloadPage(reply, downloadName(key), `${start.pathname}${start.search}`);
+        }
         const object = await this.#store.getObject(key);
         reply.header("content-type", "application/octet-stream");
         if (object.size !== undefined) reply.header("content-length", object.size);
@@ -213,8 +233,12 @@ export class Files {
         reply.header("cache-control", "no-store");
         return reply.send(object.body);
       } catch (error) {
-        if (error instanceof ServiceError) throw error;
-        throw new ServiceError(503, "files-unavailable", "Files could not complete the request.");
+        const failure =
+          error instanceof ServiceError
+            ? error
+            : new ServiceError(503, "files-unavailable", "Files could not complete the request.");
+        if (tab) return sendErrorPage(reply, failure);
+        throw failure;
       }
     });
 

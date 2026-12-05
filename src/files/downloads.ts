@@ -93,10 +93,15 @@ export class Downloads {
   }
 }
 
+/** The name a download saves under: the object's last path segment, or `download`. */
+export function downloadName(key: string): string {
+  const last = key.slice(key.lastIndexOf("/") + 1).toWellFormed();
+  return last === "" || last === "." || last === ".." ? "download" : last;
+}
+
 /** RFC 6266 attachment naming the object by its last path segment, with an ASCII fallback. */
 export function attachmentDisposition(key: string): string {
-  const last = key.slice(key.lastIndexOf("/") + 1).toWellFormed();
-  const name = last === "" || last === "." || last === ".." ? "download" : last;
+  const name = downloadName(key);
   const fallback = name.replace(/[^\x20-\x7e]|["\\]/g, "_");
   const encoded = encodeURIComponent(name).replace(
     /['()*]/g,

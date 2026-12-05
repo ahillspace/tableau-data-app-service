@@ -161,6 +161,8 @@ The object path is sealed inside the link, so it is not visible in the URL and a
 The link grants read access to exactly its file until expiry, and the bearer proof is not placed in log fields.
 A link follows its workspace's state: it answers `409 storage-workspace-inactive` while the workspace is suspended or archived, and `404` once it is retired.
 Bearer responses are served as non-executable attachments named after the object's last path segment, with restrictive headers, `Referrer-Policy: no-referrer` and `Cache-Control: no-store`.
+A browser tab that opens a link (`Sec-Fetch-Dest: document`) first gets a service page that names the file and starts the download by adding `download=1` to the same link, so the tab is never blank while the object streams; it reads no object bytes and keeps a link to start the download again.
+A refused link opened in a tab shows the same error as a service page; every other client gets the bytes or the JSON error directly.
 A last segment of `.` or `..`, or an empty one, is named `download`.
 On Local Files a link to an object in the legacy `..` bucket can be issued, but it answers `404` like any other access to that bucket.
 

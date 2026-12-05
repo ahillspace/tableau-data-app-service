@@ -149,3 +149,50 @@ test("object paths must be well-formed Unicode", async (t) => {
   const signed = await sign(app, `${base}/assets`, "a\ud800.csv");
   assert.equal(signed.statusCode, 400);
 });
+
+test("a signed link opened in a browser tab shows a page that starts the download", async (t) => {
+  const { backend, objects, reads } = remoteBackend();
+  const { app, base, id } = await filesHttp(t, backend);
+  const key = `${id}/files/buckets/assets/decks/<Q1> & "plan".pptx`;
+  objects.set(key, "<slide bytes>");
+  const url = new URL(
+    (await sign(app, `${base}/assets`, 'decks/<Q1> & "plan".pptx')).json().data.signedUrl,
+  );
+  const navigate = (path: string) =>
+    app.inject({
+      url: path,
+      headers: { "sec-fetch-dest": "document", "sec-fetch-mode": "navigate" },
+    });
+
+  const page = await navigate(`${url.pathname}${url.search}`);
+  assert.equal(page.statusCode, 200);
+  assert.match(String(page.headers["content-type"]), /^text\/html/);
+  assert.equal(page.headers["referrer-policy"], "no-referrer");
+  assert.equal(page.headers["x-frame-options"], "DENY");
+  assert.match(String(page.headers["content-security-policy"]), /frame-ancestors 'none'/);
+  assert.ok(
+    page.body.includes("&lt;Q1&gt; &amp; &quot;plan&quot;.pptx"),
+    "names the file, escaped",
+  );
+  assert.ok(!page.body.includes('<Q1> & "plan"'), "never echoes the raw name");
+  assert.deepEqual(reads, [], "the page does not read the object");
+  const start = `${url.pathname}${url.search}&download=1`;
+  assert.ok(page.body.includes(start.replaceAll("&", "&amp;")), "links the download");
+
+  const download = await navigate(start);
+  assert.equal(download.statusCode, 200);
+  assert.equal(download.body, "<slide bytes>");
+  assert.equal(download.headers["content-type"], "application/octet-stream");
+
+  const expired = new URL(url);
+  expired.searchParams.set("token", `${url.searchParams.get("token")?.slice(0, -2)}AA`);
+  const refused = await navigate(`${expired.pathname}${expired.search}`);
+  assert.equal(refused.statusCode, 403);
+  assert.match(String(refused.headers["content-type"]), /^text\/html/);
+  assert.ok(refused.body.includes("files-download-invalid"));
+
+  objects.delete(key);
+  const missing = await navigate(start);
+  assert.equal(missing.statusCode, 404);
+  assert.match(String(missing.headers["content-type"]), /^text\/html/);
+});
