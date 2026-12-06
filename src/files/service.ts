@@ -145,7 +145,7 @@ function sendDownloadPage(reply: FastifyReply, name: string, start: string): Fas
   const file = escapeHtml(name);
   return sendPage(reply, {
     title: `Downloading ${name}`,
-    body: `<h1>Your download is starting</h1><p>Getting <b>${file}</b> ready. Your browser saves it when it arrives, which can take a few seconds for a large file; you can close this tab after that.</p><p><a href="${escapeHtml(start)}">Start the download again</a></p>`,
+    body: `<h1>Your download is starting</h1><p>Getting <b class="filename">${file}</b> ready. Your browser saves it when it arrives, which can take a few seconds for a large file; you can close this tab after that.</p><p><a href="${escapeHtml(start)}">Start the download again</a></p>`,
     script: `location.replace(${scriptJson(start)});`,
   });
 }
