@@ -33,3 +33,8 @@ Start with [docs](docs/README.md).
 [specification.json](specification.json) lists the documentation sources, and [docs/specification.html](docs/specification.html) is the offline view generated from them.
 
 This project is open source, is not affiliated with Tableau or Salesforce, and has no monetization plans.
+
+## License
+
+Tableau Data App Service is licensed under [Apache 2.0](LICENSE).
+See [third-party notices](THIRD_PARTY_NOTICES.md) for bundled dependencies.
