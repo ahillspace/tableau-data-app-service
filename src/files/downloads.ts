@@ -1,10 +1,9 @@
 import type { SealedJson } from "../persistence/schema.ts";
 import { ServiceError } from "../platform/errors.ts";
-import type { Sealer } from "../sealing/sealer.ts";
+import type { FilesDownloadPurpose, Sealer } from "../sealing/sealer.ts";
 import { MAX_FILE_KEY_LENGTH, stableId } from "./backend.ts";
 
 export const FILES_DOWNLOAD = "/v1/files/download";
-const DOWNLOAD_PURPOSE = "files-download";
 const RECORD_PATTERN = /^[a-f0-9]{32}$/;
 // The grant stays in the query string, so the route parameter limit does not apply. This bound
 // covers the largest HTTP-accepted key after sealing, including JSON escaping of control and
@@ -40,8 +39,10 @@ function readGrant(token: string): SealedJson | undefined {
 export class Downloads {
   readonly #sealer: Sealer;
   readonly #origin: string;
+  readonly #purpose: FilesDownloadPurpose;
 
-  constructor(sealer: Sealer, publicOrigin: string) {
+  constructor(sealer: Sealer, publicOrigin: string, purpose: FilesDownloadPurpose) {
+    this.#purpose = purpose;
     this.#sealer = sealer;
     this.#origin = publicOrigin;
   }
@@ -49,7 +50,7 @@ export class Downloads {
   sign(key: string, expiresIn: number): string {
     const recordId = stableId(key);
     const grant = JSON.stringify({ key, exp: Date.now() + expiresIn * 1000 });
-    const sealed = this.#sealer.seal(DOWNLOAD_PURPOSE, recordId, grant);
+    const sealed = this.#sealer.seal(this.#purpose, recordId, grant);
     const token = Buffer.from(JSON.stringify(sealed)).toString("base64url");
     const url = new URL(`${FILES_DOWNLOAD}/${recordId}`, this.#origin);
     url.searchParams.set("token", token);
@@ -70,7 +71,7 @@ export class Downloads {
     let key: unknown;
     let exp: unknown;
     try {
-      const grant = JSON.parse(this.#sealer.open(DOWNLOAD_PURPOSE, recordId, sealed)) as {
+      const grant = JSON.parse(this.#sealer.open(this.#purpose, recordId, sealed)) as {
         key?: unknown;
         exp?: unknown;
       };

@@ -8,7 +8,6 @@ import { Readable } from "node:stream";
 import { test } from "node:test";
 import { MAX_FILE_KEY_LENGTH, MAX_SIGNED_URL_SECONDS, stableId } from "../src/files/backend.ts";
 import { filesConfiguration } from "../src/files/config.ts";
-import { Downloads } from "../src/files/downloads.ts";
 import { LocalStore } from "../src/files/local.ts";
 import { load, runApi } from "../src/main.ts";
 import { ServiceError } from "../src/platform/errors.ts";
@@ -638,7 +637,7 @@ test("Files local service supports the full HTTP and SDK flow against isolated P
   const limitedSealed = JSON.parse(Buffer.from(limitedToken, "base64url").toString("utf8"));
   const limitedGrant = JSON.parse(
     new Sealer(keys).open(
-      "files-download",
+      "files-local-download",
       stableId(logicalKey(workspaceId, "assets", uploadPath)),
       limitedSealed,
     ),
@@ -679,8 +678,23 @@ test("Files local service supports the full HTTP and SDK flow against isolated P
   assert.equal(unsafe.headers.get("content-type"), "application/octet-stream");
   assert.match(unsafe.headers.get("content-security-policy") ?? "", /default-src 'none'/);
 
-  const downloads = new Downloads(new Sealer(keys), origin);
-  const expired = new URL(downloads.sign(`${workspaceId}/files/buckets/assets/${uploadPath}`, -1));
+  // Build the envelope issued by the original Local Files signer, independently of Downloads.
+  const previousLocalLink = (exp: number) => {
+    const key = logicalKey(workspaceId, "assets", uploadPath);
+    const recordId = stableId(key);
+    const sealed = new Sealer(keys).seal(
+      "files-local-download",
+      recordId,
+      JSON.stringify({ key, exp }),
+    );
+    const url = new URL(`/v1/files/download/${recordId}`, origin);
+    url.searchParams.set("token", Buffer.from(JSON.stringify(sealed)).toString("base64url"));
+    return url;
+  };
+  const upgraded = await fetch(previousLocalLink(Date.now() + 60_000));
+  assert.equal(upgraded.status, 200);
+  assert.equal(await upgraded.text(), "replaced");
+  const expired = previousLocalLink(Date.now() - 1);
   const expiredResponse = await fetch(expired);
   assert.equal(expiredResponse.status, 403);
   const forged = new URL(expired);

@@ -10,6 +10,7 @@ import {
   PutObjectCommand,
   S3Client,
 } from "@aws-sdk/client-s3";
+import { Downloads } from "../src/files/downloads.ts";
 import { load, runApi } from "../src/main.ts";
 import { Log } from "../src/platform/log.ts";
 import { Sealer } from "../src/sealing/sealer.ts";
@@ -223,10 +224,17 @@ test("Files service supports Supabase-shaped workspace-scoped object operations 
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ path: `${prefix}hello.txt`, expiresIn: 60 }),
   });
-  const signedRes = await fetch(signed.body.data.signedUrl);
+  const signedUrl = new URL(signed.body.data.signedUrl);
+  assert.equal(signedUrl.origin, SERVICE_ORIGIN);
+  const signedRes = await fetch(`${origin}${signedUrl.pathname}${signedUrl.search}`);
   assert.equal(signedRes.status, 200);
   assert.equal(await signedRes.text(), "replaced");
-  assert.match(signedRes.headers.get("cache-control") ?? "", /max-age=120/);
+  assert.equal(signedRes.headers.get("cache-control"), "no-store");
+  const key = `${workspaceId}/files/buckets/assets/${prefix}hello.txt`;
+  const stored = await client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }));
+  assert.equal(stored.CacheControl, "max-age=120");
+  const localLink = new Downloads(new Sealer(keys), origin, "files-local-download").sign(key, 60);
+  assert.equal((await fetch(localLink)).status, 403);
 
   // SDK shape: workspace(...).files.from(...)
   const { workspace } = await import("../src/sdk/storage.ts");
@@ -318,8 +326,6 @@ test("Files service supports Supabase-shaped workspace-scoped object operations 
   );
 
   void reg;
-  void client;
   void PutObjectCommand;
-  void HeadObjectCommand;
   void DeleteObjectsCommand;
 });

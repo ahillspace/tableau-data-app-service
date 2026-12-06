@@ -15,7 +15,11 @@ import { testKeys } from "./db.ts";
 
 export async function filesHttp(t: TestContext, backend?: FilesBackend) {
   const root = await mkdtemp(join(tmpdir(), "files-http-"));
-  const downloads = new Downloads(new Sealer(testKeys()), "https://service.test");
+  const downloads = new Downloads(
+    new Sealer(testKeys()),
+    "https://service.test",
+    backend ? "files-download" : "files-local-download",
+  );
   const store = new LocalStore({ root });
   const id = "ab000000-0000-4000-8000-000000000001";
   const principal = { identityId: "owner" } as Principal;

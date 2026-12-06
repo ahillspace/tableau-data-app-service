@@ -94,9 +94,10 @@ Keep existing keys readable throughout rotation.
    ORDER BY key_id;
    ```
 
-3. If this installation issued Local Files download links under the retiring key, keep it readable for seven days from the last time any process could issue such a link.
-   The sealed grant lives in the issued URL and expires within that interval.
-4. Remove an old key from the running installation only after the core count reaches zero, every Storage database has been checked and any Local Files links issued under it have expired.
+3. If the installation issued TDAS download links for Local, S3 or GCS Files under the retiring key, keep it readable for seven days after the last API process stopped issuing links with it.
+   Each grant lives in its URL, outside the database inventory.
+   Earlier TDAS versions issued S3 and GCS URLs signed with provider credentials, which the provider validates until expiry.
+4. Remove an old key from the running installation only after the core count reaches zero, every Storage database has been checked and no longer needs that key, and all TDAS Files links issued under it have expired.
    Keep the keys required by retained backups with their recovery materials.
 
 Job inputs, results and progress are app data and are stored as ordinary rows, covered by the database's own protection at rest.

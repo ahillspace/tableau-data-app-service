@@ -94,7 +94,8 @@ Permissions follow the Storage workspace access model:
 Workspace retirement and purge are governed by Storage.
 This v1 slice enforces workspace authority on every Files route and stores objects under workspace-prefixed keys in the private bucket or local root.
 It does not yet delete object bytes during Storage workspace purge/retirement; operators should treat object cleanup as a lifecycle follow-up.
-Signed URLs accept `expiresIn` from 1 through 604800 seconds (seven days) and expire independently; TDAS does not revoke them when workspace state changes.
+Signed URLs accept `expiresIn` from 1 through 604800 seconds (seven days).
+TDAS checks the expiry and the workspace's current state on each signed download.
 
 Listings return `last_accessed_at: null` because Files does not track reads.
 Local replacements preserve the original creation timestamp.
@@ -159,12 +160,19 @@ A browser context that may reach only the service's origin, such as a Data App a
 A link carries an object-key-bound record ID and an expiry under a dedicated Files seal purpose, is issued only after workspace authorization, and needs no extra sign-in.
 The object path is sealed inside the link, so it is not visible in the URL and a dot segment is never normalized away.
 The link grants read access to exactly its file until expiry, and the bearer proof is not placed in log fields.
-A link follows its workspace's state: it answers `409 storage-workspace-inactive` while the workspace is suspended or archived, and `404` once it is retired.
+An unexpired link returns `409 storage-workspace-inactive` while its workspace is suspended or archived and works again if the workspace returns to active.
+A retired or missing workspace returns `404`.
+An expired link returns `403 files-download-invalid` regardless of workspace state.
 Bearer responses are served as non-executable attachments named after the object's last path segment, with restrictive headers, `Referrer-Policy: no-referrer` and `Cache-Control: no-store`.
 A browser tab that opens a link (`Sec-Fetch-Dest: document`) first gets a service page that names the file and starts the download by adding `download=1` to the same link, so the tab is never blank while the object streams; it reads no object bytes and keeps a link to start the download again.
 A refused link opened in a tab shows the same error as a service page; every other client gets the bytes or the JSON error directly.
 A last segment of `.` or `..`, or an empty one, is named `download`.
 On Local Files a link to an object in the legacy `..` bucket can be issued, but it answers `404` like any other access to that bucket.
+
+Local Files links issued before an upgrade retain their original expiry, and the upgraded API applies the workspace state checks when they are used.
+During an S3 or GCS upgrade, route new TDAS download links to upgraded API replicas until every replica serves the download route.
+Existing provider-signed S3 and GCS URLs still go directly to the provider, which applies its own credential, object and expiry checks.
+Changing workspace state in TDAS cannot revoke those provider URLs.
 
 S3 and GCS stream object bodies on their own bounded connection pool, separate from the pool for bucket checks, listings, uploads and removals, so slow downloads cannot hold back the rest of the API.
 Requests beyond a pool's bound wait for a free connection.

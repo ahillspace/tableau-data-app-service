@@ -433,7 +433,12 @@ export function filesDeployment(
       }
       const store: FilesBackend =
         config.backend === "local" ? new LocalStore({ root: config.root }) : new S3Store(config);
-      const downloads = new Downloads(options.sealer, options.publicOrigin);
+      // Local links keep their original wire format and cannot authorize reads from a remote store.
+      const downloads = new Downloads(
+        options.sealer,
+        options.publicOrigin,
+        config.backend === "local" ? "files-local-download" : "files-download",
+      );
       const files = new Files(authority, store, downloads);
       return {
         routes: (app) => files.routes(app, guards),
