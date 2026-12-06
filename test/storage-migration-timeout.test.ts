@@ -5,7 +5,7 @@ import { restoreRunnerSettings, storagePool } from "../src/storage/postgres.ts";
 import { caCert, freshDatabaseUrl } from "./support/db.ts";
 
 test("Storage restores configured PostgreSQL limits before authored statements and rolls back", async (t) => {
-  const pool = storagePool(await freshDatabaseUrl(), caCert(), 1);
+  const pool = storagePool(await freshDatabaseUrl(), { ca: caCert() }, 1);
   t.after(async () => {
     await pool.end();
   });

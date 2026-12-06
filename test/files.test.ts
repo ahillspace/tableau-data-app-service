@@ -74,7 +74,7 @@ test("Files service supports Supabase-shaped workspace-scoped object operations 
   });
 
   const database = new URL(await freshDatabaseUrl());
-  const databaseAdmin = storagePool(database.href, caCert(), 1);
+  const databaseAdmin = storagePool(database.href, { ca: caCert() }, 1);
   pools.push(databaseAdmin);
   const databaseName = identifier(decodeURIComponent(database.pathname.slice(1)));
   const provisioner = `s_${randomBytes(8).toString("hex")}`;
@@ -83,10 +83,13 @@ test("Files service supports Supabase-shaped workspace-scoped object operations 
   );
   database.username = provisioner;
   database.password = "synthetic-storage-provisioner";
-  const control = storagePool(database.href, caCert(), 1);
+  const control = storagePool(database.href, { ca: caCert() }, 1);
   pools.push(control);
   const keys = testKeys();
-  const reg = new Registry(control, database, new Sealer(keys));
+  const reg = new Registry(control, database, new Sealer(keys), {
+    tls: { ca: caCert() },
+    provisioning: "create",
+  });
   await installStorage(control);
   const bootstrapPath = join(root, "bootstrap.json");
   await writeFile(bootstrapPath, JSON.stringify(bootstrap(tableau.origin)));

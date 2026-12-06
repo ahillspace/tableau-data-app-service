@@ -24,7 +24,7 @@ export async function intakeFixture(consoleEnabled = false, providerPackages?: P
   const replica = async () => {
     const { db } = openDatabase({
       url: database.url,
-      caCert: caCert(),
+      tls: { ca: caCert() },
       applicationName: "tdas-intake-replica",
     });
     const h = await identityHarness(db, tableau);

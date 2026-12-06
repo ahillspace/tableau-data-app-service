@@ -1,6 +1,41 @@
 import type pg from "pg";
+import { ServiceError } from "../platform/errors.ts";
+import type { RoleProvisioning } from "./config.ts";
+import { installLoginRequests } from "./login-requests.ts";
 import { identifier } from "./postgres.ts";
 
+/** The provisioner owns the database and holds no powers beyond those its provisioning needs. */
+const provisioner = (provisioning: RoleProvisioning) => `d.datdba = r.oid
+  ${provisioning === "create" ? "and r.rolcreaterole" : ""} and not r.rolsuper
+  and not r.rolcreatedb and not r.rolreplication and not r.rolbypassrls`;
+
+// PostgreSQL reserves names starting with pg_, including its session and TOAST schemas.
+const userSchema = `n.nspname <> 'information_schema' and n.nspname !~ '^pg_'`;
+
+const fresh = (provisioning: RoleProvisioning) => `not exists (
+  select from pg_depend d join pg_namespace n on n.oid = d.refobjid
+  where d.refclassid = 'pg_namespace'::regclass and d.classid <> 'pg_extension'::regclass
+    and ${userSchema}
+    and not exists (select from pg_depend e where e.classid = d.classid and e.objid = d.objid
+      and e.refclassid = 'pg_extension'::regclass and e.deptype = 'e'))
+  ${provisioning === "create" ? `and not exists (select from pg_namespace n where ${userSchema} and n.nspname <> 'public')` : ""}`;
+
+/** extnamespace can differ from the actual locations of an extension's members. */
+const extensionsReady = (provisioning: RoleProvisioning) => {
+  if (provisioning === "create")
+    return `not exists (select from pg_extension where extname <> 'plpgsql')`;
+  return `not exists (
+    with extension_schemas as (
+      select n.* from host_schemas n where n.nspname !~ '^w_[0-9a-f]{32}$'
+    )
+    select from pg_extension e where e.extname <> 'plpgsql'
+      and (not exists (select from extension_schemas n where n.oid = e.extnamespace)
+        or exists (select from pg_depend d
+          where d.refclassid = 'pg_extension'::regclass and d.refobjid = e.oid and d.deptype = 'e'
+            and not exists (select from extension_schemas n where
+              (d.classid = 'pg_namespace'::regclass and d.objid = n.oid)
+              or (pg_identify_object(d.classid, d.objid, d.objsubid)).schema = quote_ident(n.nspname)))))`;
+};
 const storageSchema = `
 create schema storage_control;
 create schema tdas;
@@ -134,8 +169,65 @@ end $$;
 revoke execute on all functions in schema storage_control, tdas from public;
 `;
 
-/** Fixed installation work, run explicitly against a fresh database owned by the provisioner. */
-export async function installStorage(pool: pg.Pool): Promise<void> {
+type Queryer = Pick<pg.PoolClient, "query">;
+
+export async function installedProvisioning(
+  db: Queryer,
+  expected: RoleProvisioning,
+): Promise<RoleProvisioning> {
+  const { rows } = await db.query<{ version: number; role_provisioning: RoleProvisioning }>(
+    "select version, role_provisioning from storage_control.installation",
+  );
+  const installed = rows[0]?.role_provisioning;
+  if (rows.length !== 1 || rows[0]?.version !== 2 || installed !== expected)
+    throw new ServiceError(
+      503,
+      "storage-unavailable",
+      "The Storage installation version or role provisioning mode does not match this replica",
+    );
+  return installed;
+}
+
+async function checkLegacyOwnership(
+  db: Queryer,
+  provisioning: RoleProvisioning,
+  confirmed: RoleProvisioning | undefined,
+) {
+  // Before host-supplied logins existed, every workspace had a random v4 UUID.
+  // The first supplied-login release used v8 IDs in both modes and did not record ownership.
+  await db.query("lock table storage_control.workspaces in share mode");
+  const {
+    rows: [ids],
+  } = await db.query<{ created: boolean; ambiguous: boolean }>(
+    `select exists (select from storage_control.workspaces where substr(id::text, 15, 1) = '4') as created,
+      exists (select from storage_control.workspaces where substr(id::text, 15, 1) <> '4') as ambiguous`,
+  );
+  if (ids?.created && provisioning !== "create")
+    throw new ServiceError(
+      500,
+      "storage-init-failed",
+      "This Storage database contains legacy workspaces with service-created logins and requires create provisioning",
+    );
+  if (ids?.ambiguous && confirmed !== provisioning)
+    throw new ServiceError(
+      500,
+      "storage-init-failed",
+      "Verify that every existing workspace used the same provisioning mode, then run storage-init --confirm-existing-role-provisioning create or supplied",
+    );
+}
+
+/** Initialize a dedicated Storage database or upgrade its installation under the same lock. */
+export async function installStorage(
+  pool: pg.Pool,
+  provisioning: RoleProvisioning = "create",
+  confirmed?: RoleProvisioning,
+): Promise<void> {
+  if (confirmed !== undefined && confirmed !== provisioning)
+    throw new ServiceError(
+      500,
+      "storage-init-failed",
+      "The confirmed role provisioning mode must match STORAGE_ROLE_PROVISIONING",
+    );
   const client = await pool.connect();
   try {
     await client.query("begin");
@@ -150,25 +242,40 @@ export async function installStorage(pool: pg.Pool): Promise<void> {
         empty: boolean;
       }>(`select d.datname as name,
         current_setting('server_version_num')::integer >= 160000
-          and d.datdba = r.oid and r.rolcreaterole and not r.rolsuper
-          and not r.rolcreatedb and not r.rolreplication and not r.rolbypassrls as allowed,
+          and ${provisioner(provisioning)} as allowed,
         to_regclass('storage_control.installation') is not null as installed,
-        not exists (select from pg_namespace where nspname not in ('pg_catalog', 'pg_toast',
-          'information_schema', 'public')) and
-        not exists (select from pg_class c join pg_namespace n on n.oid=c.relnamespace
-          where n.nspname='public') and
-        not exists (select from pg_extension where extname <> 'plpgsql') as empty
+        ${fresh(provisioning)} as empty
         from pg_database d join pg_roles r on r.rolname = current_user
         where d.datname = current_database()`);
       if (!db?.allowed)
-        throw new Error("Use the dedicated PostgreSQL 16+ Storage database owner with CREATEROLE");
+        throw new Error(
+          provisioning === "create"
+            ? "Use the dedicated PostgreSQL 16+ Storage database owner with CREATEROLE"
+            : "Use the dedicated PostgreSQL 16+ Storage database owner",
+        );
       if (!db.installed) {
         if (!db.empty) throw new Error("Storage installation requires a fresh dedicated database");
         await client.query(`revoke all on database ${identifier(db.name)} from public;
           revoke all on schema public from public`);
         await client.query(storageSchema);
       }
-      await assertStorageReady(client);
+      const { rows: versions } = await client.query<{ version: number }>(
+        "select version from storage_control.installation",
+      );
+      if (versions.length === 1 && versions[0]?.version === 1) {
+        if (db.installed) await checkLegacyOwnership(client, provisioning, confirmed);
+        await client.query(installLoginRequests);
+        await client.query(`alter table storage_control.installation add column role_provisioning text
+          check (role_provisioning in ('create','supplied'))`);
+        await client.query(
+          "update storage_control.installation set version = 2, role_provisioning = $1",
+          [provisioning],
+        );
+        await client.query(
+          "alter table storage_control.installation alter column role_provisioning set not null",
+        );
+      }
+      await assertStorageReady(client, provisioning);
       await client.query("commit");
     } catch (error) {
       await client.query("rollback");
@@ -179,20 +286,31 @@ export async function installStorage(pool: pg.Pool): Promise<void> {
   }
 }
 
-export async function assertStorageReady(db: Pick<pg.PoolClient, "query">): Promise<void> {
+export async function assertStorageReady(
+  db: Pick<pg.PoolClient, "query">,
+  provisioning: RoleProvisioning = "create",
+): Promise<void> {
+  await installedProvisioning(db, provisioning);
   const {
     rows: [status],
-  } = await db.query<{ ready: boolean }>(`select exists (
-    select from storage_control.installation where version = 1
-  ) and exists (
+  } = await db.query<{ ready: boolean }>(`with user_schemas as (
+    select n.* from pg_namespace n where ${userSchema}
+  ), host_schemas as (
+    select n.* from user_schemas n where n.nspname not in ('tdas', 'storage_control')
+      and not exists (select from storage_control.workspaces w
+        where w.namespace = n.nspname and w.purged_at is null)
+  )
+  select exists (
     select from pg_database d join pg_roles r on r.rolname = current_user
-    where d.datname = current_database() and d.datdba = r.oid and r.rolcreaterole
-      and not r.rolsuper and not r.rolcreatedb and not r.rolreplication and not r.rolbypassrls
+    where d.datname = current_database() and ${provisioner(provisioning)}
       and not exists (select from pg_catalog.aclexplode(coalesce(d.datacl, acldefault('d',d.datdba)))
         where grantee = 0)
-  ) and not exists (select from pg_extension where extname <> 'plpgsql')
-    and not exists (select from pg_namespace n, lateral aclexplode(coalesce(n.nspacl, acldefault('n',n.nspowner))) a
-      where n.nspname in ('public', 'tdas', 'storage_control') and a.grantee=0) as ready`);
+  ) and ${extensionsReady(provisioning)}
+    and not exists (select from user_schemas n, aclexplode(n.nspacl) a where a.grantee = 0)
+    and not exists (select from host_schemas n, pg_roles r
+      where r.rolname in (select unnest(array[w.model, w.reader, w.editor])
+        from storage_control.workspaces w where w.purged_at is null)
+        and has_schema_privilege(r.oid, n.oid, 'USAGE, CREATE')) as ready`);
   if (!status?.ready)
     throw new Error("Check the Storage database privileges, extensions and installed schema");
 }

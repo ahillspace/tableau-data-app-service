@@ -113,7 +113,11 @@ test("actual API replicas and worker compose with CLI-shaped secrets, native/SSE
           return false;
         }
       }, "production role did not become ready");
-    database = openDatabase({ url, caCert: caCert(), applicationName: "composition-observer" });
+    database = openDatabase({
+      url,
+      tls: { ca: caCert() },
+      applicationName: "composition-observer",
+    });
     identity = await identityHarness(database.db, tableau);
     const signIn = await tableauSignIn(identity, tableau, {
       siteId: "site-a",

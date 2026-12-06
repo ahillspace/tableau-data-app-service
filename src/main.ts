@@ -38,7 +38,11 @@ import {
 } from "./platform/settings.ts";
 import { NativeRouter } from "./router/router.ts";
 import { Sealer } from "./sealing/sealer.ts";
-import { type StorageConfiguration, storageConfiguration } from "./storage/config.ts";
+import {
+  type RoleProvisioning,
+  type StorageConfiguration,
+  storageConfiguration,
+} from "./storage/config.ts";
 import { Maintenance } from "./worker/maintenance.ts";
 import { WorkerRole } from "./worker/role.ts";
 
@@ -124,7 +128,7 @@ export function jobLimits(settings: Settings): JobLimits {
 function database(settings: Settings, role: Role, resources: Resources): Db {
   const { db } = openDatabase({
     url: settings.databaseUrl,
-    caCert: settings.databaseCaCert,
+    tls: settings.databaseTls,
     applicationName: `tdas-${role}`,
   });
   return resources.add(db, (d) => d.destroy());
@@ -442,7 +446,22 @@ async function startWorker(loaded: Loaded, resources: Resources): Promise<Runnin
   return { port, stop: () => resources.close() };
 }
 
-async function runStorageInit(loaded: Loaded): Promise<void> {
+async function runStorageInit(loaded: Loaded, args: string[]): Promise<void> {
+  let confirmed: RoleProvisioning | undefined;
+  if (args.length) {
+    const [flag, mode] = args;
+    if (
+      args.length !== 2 ||
+      flag !== "--confirm-existing-role-provisioning" ||
+      (mode !== "create" && mode !== "supplied")
+    )
+      throw new ServiceError(
+        500,
+        "storage-init-failed",
+        "Usage: storage-init [--confirm-existing-role-provisioning create|supplied]",
+      );
+    confirmed = mode;
+  }
   const { storage } = loaded;
   if (!storage || "reason" in storage)
     throw new ServiceError(
@@ -454,15 +473,17 @@ async function runStorageInit(loaded: Loaded): Promise<void> {
     import("./storage/install.ts"),
     import("./storage/postgres.ts"),
   ]);
-  const pool = storagePool(storage.url.href, storage.ca, 1);
+  const pool = storagePool(storage.url.href, storage.tls, 1);
   try {
-    await installStorage(pool);
+    await installStorage(pool, storage.provisioning, confirmed);
     loaded.log.info("Storage initialized");
   } catch (error) {
     throw new ServiceError(
       500,
       "storage-init-failed",
-      "Check the dedicated Storage database, TLS, PostgreSQL version and provisioner privileges",
+      error instanceof ServiceError
+        ? error.message
+        : "Check the dedicated Storage database, TLS, PostgreSQL version and provisioner privileges",
       { cause: error },
     );
   } finally {
@@ -480,7 +501,7 @@ async function main(argv: string[]): Promise<void> {
   }
   try {
     const loaded = load(process.env, log.child({ role }));
-    if (role === "storage-init") return await runStorageInit(loaded);
+    if (role === "storage-init") return await runStorageInit(loaded, argv.slice(1));
     if (role === "migrate") return await runMigrate(loaded);
     const running = role === "api" ? await runApi(loaded) : await runWorker(loaded);
     onShutdown(loaded.log, running.stop);

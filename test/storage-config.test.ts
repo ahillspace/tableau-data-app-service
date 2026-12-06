@@ -59,3 +59,57 @@ test("Storage database identity uses the core driver's effective query port and 
   const distinctCoreHost = storage(sameName, `${base}?host=storage.example.com`);
   assert.ok(distinctCoreHost && "url" in distinctCoreHost);
 });
+
+test("Storage TLS server name is validated without echoing values", () => {
+  const url = "postgresql://u:p@storage.example.com/storage";
+  const configured = (env: Record<string, string>) =>
+    storageConfiguration({ STORAGE_DATABASE_URL: url, ...env }, core);
+
+  const defaults = configured({});
+  assert.ok(defaults && "url" in defaults);
+  assert.equal(defaults.tls.serverName, undefined);
+  assert.equal(defaults.tls.ca, undefined);
+
+  const named = configured({ STORAGE_DATABASE_TLS_SERVER_NAME: "db.internal.example" });
+  assert.ok(named && "url" in named);
+  assert.equal(named.tls.serverName, "db.internal.example");
+
+  const badName = configured({ STORAGE_DATABASE_TLS_SERVER_NAME: "https://bad name" });
+  assert.ok(badName && "reason" in badName);
+  assert.match(badName.reason, /STORAGE_DATABASE_TLS_SERVER_NAME/);
+  assert.doesNotMatch(badName.reason, /bad name/);
+
+  const partial = storageConfiguration(
+    { STORAGE_DATABASE_TLS_SERVER_NAME: "db.internal.example" },
+    core,
+  );
+  assert.ok(partial && "reason" in partial);
+});
+
+test("Storage role provisioning defaults to create and accepts only create or supplied", () => {
+  const url = "postgresql://u:p@storage.example.com/storage";
+  const configured = (value?: string) =>
+    storageConfiguration(
+      {
+        STORAGE_DATABASE_URL: url,
+        ...(value === undefined ? {} : { STORAGE_ROLE_PROVISIONING: value }),
+      },
+      core,
+    );
+
+  for (const [value, expected] of [
+    [undefined, "create"],
+    ["", "create"],
+    ["create", "create"],
+    ["supplied", "supplied"],
+  ] as const) {
+    const result = configured(value);
+    assert.ok(result && "url" in result);
+    assert.equal(result.provisioning, expected);
+  }
+  for (const value of ["Supplied", "operator", "supplied "]) {
+    const result = configured(value);
+    assert.ok(result && "reason" in result);
+    assert.equal(result.reason, "STORAGE_ROLE_PROVISIONING must be create or supplied");
+  }
+});

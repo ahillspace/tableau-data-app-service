@@ -58,7 +58,7 @@ export async function admin(
     const settings = loadSettings(env);
     const { db } = openDatabase({
       url: settings.databaseUrl,
-      caCert: settings.databaseCaCert,
+      tls: settings.databaseTls,
       applicationName: "tdas-admin",
     });
     try {

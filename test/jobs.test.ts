@@ -796,7 +796,7 @@ describe("jobs", () => {
       url.pathname = `/${name}`;
       const opened = openDatabase({
         url: url.href,
-        caCert: caCert(),
+        tls: { ca: caCert() },
         applicationName: "tdas-other",
       });
       return { db: opened.db, close: () => opened.db.destroy() };

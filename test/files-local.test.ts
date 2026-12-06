@@ -248,7 +248,7 @@ test("Files local service supports the full HTTP and SDK flow against isolated P
   });
 
   const database = new URL(await freshDatabaseUrl());
-  const databaseAdmin = storagePool(database.href, caCert(), 1);
+  const databaseAdmin = storagePool(database.href, { ca: caCert() }, 1);
   pools.push(databaseAdmin);
   const databaseName = identifier(decodeURIComponent(database.pathname.slice(1)));
   const provisioner = `s_${randomBytes(8).toString("hex")}`;
@@ -257,7 +257,7 @@ test("Files local service supports the full HTTP and SDK flow against isolated P
   );
   database.username = provisioner;
   database.password = "synthetic-storage-provisioner";
-  const control = storagePool(database.href, caCert(), 1);
+  const control = storagePool(database.href, { ca: caCert() }, 1);
   pools.push(control);
   await installStorage(control);
   const keys = testKeys();

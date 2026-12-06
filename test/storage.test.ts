@@ -108,7 +108,7 @@ test("opt-in relational Storage serves two Tableau identities and workspace role
     await rm(root, { recursive: true, force: true });
   });
   const pool = (url: string) => {
-    const value = storagePool(url, caCert(), 1);
+    const value = storagePool(url, { ca: caCert() }, 1);
     peers.push(value);
     return value;
   };
@@ -127,7 +127,10 @@ test("opt-in relational Storage serves two Tableau identities and workspace role
   database.password = "synthetic-storage-provisioner";
   const control = pool(database.href);
   const keys = testKeys();
-  const reg = new Registry(control, database, new Sealer(keys));
+  const reg = new Registry(control, database, new Sealer(keys), {
+    tls: { ca: caCert() },
+    provisioning: "create",
+  });
   const bootstrapPath = join(root, "bootstrap.json");
   await writeFile(bootstrapPath, JSON.stringify(bootstrap(tableau.origin)));
   const start = async (storage: string | undefined) => {
