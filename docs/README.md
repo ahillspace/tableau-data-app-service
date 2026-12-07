@@ -201,6 +201,7 @@ These documents specify the current service contract.
 | [Flows](flows.md) | End-to-end sequences. |
 | [Verification](verification.md) | What the automated tests cover, what is not verified live, and known limitations. |
 | [Running](running.md) | Install, configure, run and operate. |
+| [Heroku](heroku.md) | Run an installation on Heroku with the repository's `Procfile`. |
 
 ## Rebuild the offline view
 

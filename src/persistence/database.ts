@@ -3,6 +3,7 @@ import { Kysely, type Kysely as KyselyType, PostgresDialect, sql, type Transacti
 import { Migrator } from "kysely/migration";
 import pg from "pg";
 import { ServiceError } from "../platform/errors.ts";
+import { isSchemaName } from "../platform/settings.ts";
 import { migrations } from "./migrations/index.ts";
 import type { Database } from "./schema.ts";
 
@@ -27,6 +28,11 @@ export type DatabaseTls = { ca?: string | undefined; serverName?: string | undef
 export type DatabaseOptions = {
   url: string;
   tls?: DatabaseTls | undefined;
+  /**
+   * The one schema every connection resolves unqualified names in, set as its search path.
+   * Unset, the server's default search path applies. The `migrate` role creates it.
+   */
+  schema?: string | undefined;
   applicationName: string;
   poolSize?: number;
 };
@@ -55,6 +61,9 @@ export function verifiedTls(tls: DatabaseTls = {}) {
  * Any `ssl*` parameters in the URL are removed so that verification cannot be turned off there.
  */
 export function openDatabase(options: DatabaseOptions): { db: Db; pool: pg.Pool } {
+  // Settings validate DATABASE_SCHEMA; this keeps any other caller from widening the startup options.
+  if (options.schema !== undefined && !isSchemaName(options.schema))
+    throw new TypeError("schema must be an unquoted lowercase PostgreSQL identifier");
   const url = new URL(options.url);
   for (const name of [...url.searchParams.keys()])
     if (name.startsWith("ssl") || name === "uselibpqcompat") url.searchParams.delete(name);
@@ -65,6 +74,7 @@ export function openDatabase(options: DatabaseOptions): { db: Db; pool: pg.Pool 
     connectionTimeoutMillis: 10_000,
     idleTimeoutMillis: 30_000,
     application_name: options.applicationName,
+    ...(options.schema ? { options: `-c search_path=${options.schema}` } : {}),
     statement_timeout: STATEMENT_TIMEOUT_MS,
     lock_timeout: LOCK_TIMEOUT_MS,
     idle_in_transaction_session_timeout: 60_000,
@@ -77,17 +87,27 @@ export function openDatabase(options: DatabaseOptions): { db: Db; pool: pg.Pool 
 
 const MIGRATION_TABLE = "schema_migrations";
 
-export function migrator(db: Db): Migrator {
+/**
+ * The migrator for the service's tables. With a schema it also keeps its history there, so
+ * installations in other schemas of the same database are never mistaken for this one, and it
+ * creates that schema before the first migration.
+ */
+export function migrator(db: Db, schema?: string): Migrator {
   return new Migrator({
     db,
     provider: { getMigrations: async () => migrations },
     migrationTableName: MIGRATION_TABLE,
     migrationLockTableName: "schema_migrations_lock",
+    ...(schema ? { migrationTableSchema: schema } : {}),
   });
 }
 
-export async function migrate(db: Db): Promise<string[]> {
-  const result = await migrator(db).migrateToLatest();
+/** Applies pending migrations; `schema` must match the one the connections were opened with. */
+export async function migrate(
+  db: Db,
+  options: { schema?: string | undefined } = {},
+): Promise<string[]> {
+  const result = await migrator(db, options.schema).migrateToLatest();
   if (result.error)
     throw new ServiceError(500, "migration-failed", "Database migration failed", {
       cause: result.error,

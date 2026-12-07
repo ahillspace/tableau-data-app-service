@@ -59,6 +59,7 @@ export async function admin(
     const { db } = openDatabase({
       url: settings.databaseUrl,
       tls: settings.databaseTls,
+      schema: settings.databaseSchema,
       applicationName: "tdas-admin",
     });
     try {

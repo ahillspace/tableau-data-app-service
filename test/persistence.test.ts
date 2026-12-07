@@ -96,3 +96,33 @@ test("readiness requires the exact supported migration history", async () => {
     await db.destroy();
   }
 });
+
+test("DATABASE_SCHEMA keeps the service's tables in their own schema, created by migrate", async () => {
+  const url = await freshDatabaseUrl();
+  const tls = { ca: caCert() };
+  const west = openDatabase({ url, tls, schema: "tdas_west", applicationName: "t" }).db;
+  const east = openDatabase({ url, tls, schema: "tdas_east", applicationName: "t" }).db;
+  const plain = openDatabase({ url, tls, applicationName: "t" }).db;
+  try {
+    // Before migrate the schema does not exist, and readiness reports the schema as behind.
+    await assert.rejects(assertSchemaCurrent(west), { code: "schema-behind" });
+    assert.ok((await migrate(west, { schema: "tdas_west" })).length > 0);
+    await assertSchemaCurrent(west);
+    // Another installation in the same database, and the default schema, are untouched.
+    await assert.rejects(assertSchemaCurrent(east), { code: "schema-behind" });
+    await assert.rejects(assertSchemaCurrent(plain), { code: "schema-behind" });
+    const where = await sql<{ schema: string | null; outside: string | null }>`
+      select to_regclass('tdas_west.schema_migrations')::text as schema,
+             to_regclass('public.schema_migrations')::text as outside`.execute(plain);
+    assert.deepEqual(where.rows[0], {
+      schema: "tdas_west.schema_migrations",
+      outside: null,
+    });
+    // Rerunning migrate on an existing schema applies nothing.
+    assert.deepEqual(await migrate(west, { schema: "tdas_west" }), []);
+    await migrate(east, { schema: "tdas_east" });
+    await assertSchemaCurrent(east);
+  } finally {
+    await Promise.all([west.destroy(), east.destroy(), plain.destroy()]);
+  }
+});
