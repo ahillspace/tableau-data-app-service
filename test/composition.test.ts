@@ -5,6 +5,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { sql } from "kysely";
 import type { MetricsView, StatusView } from "../src/contracts/operator.ts";
 import { openDatabase } from "../src/persistence/database.ts";
 import { caCert, freshDatabaseUrl, sealingKeysEnv, testKeys } from "./support/db.ts";
@@ -239,5 +240,82 @@ test("actual API replicas and worker compose with CLI-shaped secrets, native/SSE
     await tableau.close();
     await provider.close();
     await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("roles configured from the environment alone keep their tables in DATABASE_SCHEMA", async () => {
+  const tableau = await new TableauStandIn().start();
+  const url = await freshDatabaseUrl(),
+    apiPort = await port(),
+    workerPort = await port();
+  const env = {
+    PATH: process.env.PATH ?? "",
+    DATABASE_URL: url,
+    DATABASE_CA_CERT: process.env.TDAS_TEST_PG_CA as string,
+    DATABASE_SCHEMA: "tdas",
+    SEALING_KEYS: sealingKeysEnv(testKeys()),
+    // Inline bootstrap JSON, as a host that has no files to mount sets it.
+    BOOTSTRAP: JSON.stringify({
+      publicOrigin: "https://service.test",
+      deployments: [{ id: "cloud-test", kind: "tableau-cloud", podOrigin: tableau.origin }],
+      firstSite: { deploymentId: "cloud-test", contentUrl: "alpha" },
+      firstOperator: {
+        deploymentId: "cloud-test",
+        siteContentUrl: "alpha",
+        username: "op@example.com",
+      },
+    }),
+    PORT: String(apiPort),
+    WORKER_HEALTH_PORT: String(workerPort),
+  };
+  const children: ReturnType<typeof spawn>[] = [];
+  const run = (role: string) => {
+    const child = spawn(process.execPath, [MAIN, role], {
+      env,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    children.push(child);
+    let output = "";
+    child.stdout?.on("data", (data) => (output += data));
+    child.stderr?.on("data", (data) => (output += data));
+    const exited = new Promise<number | null>((resolve) => child.once("exit", resolve));
+    return { exited, output: () => output };
+  };
+  const observer = openDatabase({ url, tls: { ca: caCert() }, applicationName: "observer" }).db;
+  try {
+    const migrated = run("migrate");
+    assert.equal(await migrated.exited, 0, migrated.output());
+    run("api");
+    run("worker");
+    for (const endpoint of [apiPort, workerPort])
+      await until(async () => {
+        try {
+          return (await fetch(`http://127.0.0.1:${endpoint}/health/ready`)).status === 200;
+        } catch {
+          return false;
+        }
+      }, "role did not become ready in its schema");
+    const tables = await sql<{ schema: string; count: number }>`
+      select table_schema as schema, count(*)::int as count from information_schema.tables
+      where table_schema in ('tdas', 'public') group by table_schema`.execute(observer);
+    assert.deepEqual(
+      tables.rows.map((row) => row.schema),
+      ["tdas"],
+    );
+    const site = await sql<{ content_url: string }>`
+      select content_url from tdas.trusted_sites`.execute(observer);
+    assert.deepEqual(
+      site.rows.map((row) => row.content_url),
+      ["alpha"],
+    );
+  } finally {
+    for (const child of children) child.kill("SIGTERM");
+    await Promise.all(
+      children.map((child) =>
+        child.exitCode === null ? new Promise((resolve) => child.once("exit", resolve)) : null,
+      ),
+    );
+    await observer.destroy();
+    await tableau.close();
   }
 });

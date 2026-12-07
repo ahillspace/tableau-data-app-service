@@ -63,15 +63,20 @@ export function parseBootstrap(value: unknown): Bootstrap {
   return parsed.data;
 }
 
-export function loadBootstrap(path: string): Bootstrap {
-  let text: string;
-  try {
-    text = readFileSync(path, "utf8");
-  } catch {
-    throw new ServiceError(500, "invalid-bootstrap", "Bootstrap configuration is invalid", {
-      fields: [{ path: "BOOTSTRAP", rule: "readable-file" }],
-    });
-  }
+/**
+ * Reads the BOOTSTRAP setting: the bootstrap JSON itself when the value is a JSON object, as on
+ * hosts that configure through environment variables alone, otherwise the path of a file holding it.
+ */
+export function loadBootstrap(value: string): Bootstrap {
+  let text = value;
+  if (!value.trimStart().startsWith("{"))
+    try {
+      text = readFileSync(value, "utf8");
+    } catch {
+      throw new ServiceError(500, "invalid-bootstrap", "Bootstrap configuration is invalid", {
+        fields: [{ path: "BOOTSTRAP", rule: "readable-file" }],
+      });
+    }
   let json: unknown;
   try {
     json = JSON.parse(text);

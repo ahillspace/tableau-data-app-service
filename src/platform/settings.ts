@@ -9,10 +9,13 @@ export type Settings = {
   databaseUrl: string;
   /** DATABASE_CA_CERT and DATABASE_TLS_SERVER_NAME, applied to every core connection. */
   databaseTls: { ca: string | undefined; serverName: string | undefined };
+  /** DATABASE_SCHEMA: the one schema holding the service's tables, when not the default. */
+  databaseSchema: string | undefined;
   sealingKeys: SealingKeys;
   /** From PUBLIC_ORIGIN; bootstrap may supply it instead (see resolveInstallation). */
   publicOrigin: string | undefined;
-  bootstrapPath: string;
+  /** BOOTSTRAP: the bootstrap JSON itself, or the path of a file holding it (see loadBootstrap). */
+  bootstrap: string;
   redisUrl: string | undefined;
   port: number;
   consoleEnabled: boolean;
@@ -65,6 +68,14 @@ export function isTlsServerName(value: string): boolean {
   if (value.length > 253) return false;
   const labels = value.replace(/\.$/, "").split(".");
   return labels.every((label) => /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/.test(label));
+}
+
+/**
+ * An unquoted lowercase PostgreSQL identifier outside the reserved `pg_` prefix, so it never needs
+ * quoting in a search path or a statement.
+ */
+export function isSchemaName(value: string): boolean {
+  return /^[a-z_][a-z0-9_]{0,62}$/.test(value) && !value.startsWith("pg_");
 }
 
 const positiveInt = (rule: string) =>
@@ -120,6 +131,7 @@ const schema = z.object({
     .refine((v) => /^postgres(ql)?:\/\//.test(v), "postgres-url"),
   DATABASE_CA_CERT: z.string().optional(),
   DATABASE_TLS_SERVER_NAME: z.string().refine(isTlsServerName, "host-name").optional(),
+  DATABASE_SCHEMA: z.string().refine(isSchemaName, "schema-name").optional(),
   SEALING_KEYS: sealingKeys,
   PUBLIC_ORIGIN: z
     .string()
@@ -187,9 +199,10 @@ export function loadSettings(env: Record<string, string | undefined> = process.e
   return {
     databaseUrl: d.DATABASE_URL,
     databaseTls: { ca, serverName: d.DATABASE_TLS_SERVER_NAME },
+    databaseSchema: d.DATABASE_SCHEMA,
     sealingKeys: d.SEALING_KEYS,
     publicOrigin: d.PUBLIC_ORIGIN === undefined ? undefined : canonicalOrigin(d.PUBLIC_ORIGIN),
-    bootstrapPath: d.BOOTSTRAP,
+    bootstrap: d.BOOTSTRAP,
     redisUrl: d.REDIS_URL,
     port: d.PORT,
     consoleEnabled: d.CONSOLE_ENABLED,

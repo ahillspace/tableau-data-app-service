@@ -137,7 +137,8 @@ An empty value counts as unset.
 | `DATABASE_CA_CERT` | None | CA for Postgres, as inline PEM or a file path. |
 | `DATABASE_TLS_SERVER_NAME` | URL host | Host name the Postgres certificate must be issued to, when it differs from the URL host (see [Postgres TLS](#postgres-tls)). |
 | `SEALING_KEYS` | Required | [Sealing keys](#sealing-key). |
-| `BOOTSTRAP` | Required | Path to the bootstrap file (see [identity](identity.md#bootstrap)). |
+| `DATABASE_SCHEMA` | Server default | One schema of the service's own for its tables, such as `tdas`, when the database is shared; lowercase letters, digits and `_`, not starting with `pg_`. Every connection resolves names only there, and `migrate` creates it. |
+| `BOOTSTRAP` | Required | The bootstrap JSON itself, or the path of a file holding it (see [identity](identity.md#bootstrap)); a value starting with `{` is read as JSON. |
 | `PUBLIC_ORIGIN` | From bootstrap | The service's own HTTPS origin; HTTP is allowed on loopback. When it is set in both places the two must match. |
 | `CONSOLE_ENABLED` | false | Serve the optional same-origin operator console. |
 | `TOOLS_HTML_ENABLED` | true | Serve the HTML documentation pages under `/v1/tools` (see [API](api.md#discovery-and-release-assets)); `false` omits them, their discovery links and the catalog's guide links. |

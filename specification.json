@@ -1353,6 +1353,13 @@
       "description": "Install, configure, run and operate."
     },
     {
+      "id": "heroku",
+      "title": "Heroku",
+      "path": "docs/heroku.md",
+      "kind": "Operations guide",
+      "description": "Run an installation on Heroku with the repository's Procfile."
+    },
+    {
       "id": "protocol",
       "title": "Provider protocol data",
       "path": "docs/provider-protocol.md",

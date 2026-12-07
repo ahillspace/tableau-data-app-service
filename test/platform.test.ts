@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
-import { parseBootstrap } from "../src/platform/bootstrap.ts";
+import { loadBootstrap, parseBootstrap } from "../src/platform/bootstrap.ts";
 import { ServiceError } from "../src/platform/errors.ts";
 import { Log } from "../src/platform/log.ts";
 import { loadSettings, resolveInstallation } from "../src/platform/settings.ts";
@@ -203,4 +206,58 @@ test("DATABASE_TLS_SERVER_NAME names the host the pinned certificate was issued 
     assert.deepEqual(error.fields, [{ path: "DATABASE_TLS_SERVER_NAME", rule: "host-name" }]);
     assert.ok(!JSON.stringify(error.fields).includes(value));
   }
+});
+
+test("DATABASE_SCHEMA names one lowercase schema for the service's tables", () => {
+  assert.equal(loadSettings(goodEnv).databaseSchema, undefined);
+  assert.equal(loadSettings({ ...goodEnv, DATABASE_SCHEMA: "tdas" }).databaseSchema, "tdas");
+  assert.equal(loadSettings({ ...goodEnv, DATABASE_SCHEMA: "_svc_2" }).databaseSchema, "_svc_2");
+  for (const value of [
+    "Tdas",
+    "tdas-west",
+    "tdas,public",
+    '"tdas"',
+    "1tdas",
+    "pg_tdas",
+    "a".repeat(64),
+  ]) {
+    const error = failure(() => loadSettings({ ...goodEnv, DATABASE_SCHEMA: value }));
+    assert.deepEqual(error.fields, [{ path: "DATABASE_SCHEMA", rule: "schema-name" }]);
+  }
+});
+
+const minimalBootstrap = {
+  deployments: [
+    { id: "cloud-west", kind: "tableau-cloud", podOrigin: "https://pod.online.tableau.com" },
+  ],
+  firstSite: { deploymentId: "cloud-west", contentUrl: "example-site" },
+  firstOperator: {
+    deploymentId: "cloud-west",
+    siteContentUrl: "example-site",
+    username: "operator@example.com",
+  },
+};
+
+test("BOOTSTRAP is read from a file path or given inline as JSON", () => {
+  const path = join(mkdtempSync(join(tmpdir(), "tdas-bootstrap-")), "bootstrap.json");
+  writeFileSync(path, JSON.stringify(minimalBootstrap));
+  assert.equal(loadBootstrap(path).firstSite.contentUrl, "example-site");
+  assert.equal(
+    loadBootstrap(`  ${JSON.stringify(minimalBootstrap, null, 2)}\n`).firstSite.contentUrl,
+    "example-site",
+  );
+  assert.equal(
+    loadSettings({ ...goodEnv, BOOTSTRAP: JSON.stringify(minimalBootstrap) }).bootstrap.startsWith(
+      "{",
+    ),
+    true,
+  );
+  assert.deepEqual(failure(() => loadBootstrap(join(path, "missing"))).fields, [
+    { path: "BOOTSTRAP", rule: "readable-file" },
+  ]);
+  assert.deepEqual(failure(() => loadBootstrap('{"deployments": [')).fields, [
+    { path: "bootstrap", rule: "json" },
+  ]);
+  const invalid = failure(() => loadBootstrap(JSON.stringify({ ...minimalBootstrap, extra: 1 })));
+  assert.ok((invalid.fields ?? []).some((f) => f.rule === "unknown-field:extra"));
 });

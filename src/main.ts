@@ -97,7 +97,7 @@ export function load(
   for (const key of settings.sealingKeys.keys.values()) log.protect(key.toString("base64"));
   log.protect(new URL(settings.databaseUrl).password || undefined);
   if (settings.redisUrl) log.protect(new URL(settings.redisUrl).password || undefined);
-  const bootstrap = loadBootstrap(settings.bootstrapPath);
+  const bootstrap = loadBootstrap(settings.bootstrap);
   const storage = storageConfiguration(env, settings.databaseUrl);
   if (storage && "url" in storage) log.protect(storage.url.password);
   const files = filesConfiguration(env);
@@ -129,6 +129,7 @@ function database(settings: Settings, role: Role, resources: Resources): Db {
   const { db } = openDatabase({
     url: settings.databaseUrl,
     tls: settings.databaseTls,
+    schema: settings.databaseSchema,
     applicationName: `tdas-${role}`,
   });
   return resources.add(db, (d) => d.destroy());
@@ -214,7 +215,9 @@ export async function runMigrate(loaded: Loaded): Promise<void> {
   const { settings, log } = loaded;
   const resources = new Resources();
   try {
-    const applied = await migrate(database(settings, "migrate", resources));
+    const applied = await migrate(database(settings, "migrate", resources), {
+      schema: settings.databaseSchema,
+    });
     log.info("migrations complete", { applied });
   } finally {
     await resources.close();

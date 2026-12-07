@@ -22,7 +22,7 @@ The build compiles the service to `dist/`, including the browser SDK at `dist/sd
 ## Configure
 
 Set the host [configuration](operations.md#configuration); [.env.example](../.env.example) lists every setting.
-Write a bootstrap file:
+Write the bootstrap JSON, as a file or as the `BOOTSTRAP` value itself:
 
 ```json
 {
@@ -37,7 +37,7 @@ Write a bootstrap file:
 
 Deployment IDs are slugs, `tableau-cloud` is the one kind, and pod origins are HTTPS.
 `publicOrigin` may be left out when `PUBLIC_ORIGIN` is set, and `signInLimit` sets the sign-in limit in seconds.
-The bootstrap file holds no secrets.
+The bootstrap JSON holds no secrets.
 Nothing is registered with Tableau in advance; see [Tableau client](identity.md#tableau-client).
 
 ## Run
@@ -53,6 +53,7 @@ Run `migrate` once per release before starting the other roles.
 For an opt-in Storage database, run `node dist/main.js storage-init` before starting the API.
 For existing installations, follow the [Storage upgrade procedure](storage.md#upgrade-an-existing-storage-installation).
 Follow the [Storage deployment instructions](storage.md#deploy) for the required database owner and grants.
+To run on Heroku, use the repository's `Procfile` and follow [Heroku](heroku.md).
 For optional Files, select exactly one S3-compatible, GCS or persistent local backend and prepare its storage before the API starts; [Files configuration](files.md#configuration) lists the settings and deployment limits.
 
 ## Operate
