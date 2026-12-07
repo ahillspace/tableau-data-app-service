@@ -363,6 +363,40 @@ describe("jobs", () => {
     }
   });
 
+  test("worker shutdown drains an outstanding lease renewal", async () => {
+    const renewed = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    // Hold delivery of the renewal after Postgres has returned the cancellation flag.
+    db = db.withPlugin({
+      transformQuery: ({ node }) => node,
+      async transformResult({ result }) {
+        const row = result.rows[0];
+        if (row && Object.keys(row).length === 1 && "cancel_requested" in row) {
+          renewed.resolve();
+          await release.promise;
+        }
+        return result;
+      },
+    });
+    behaviors.set("echo", async () => {
+      await renewed.promise;
+      return { kind: "succeeded", result: null };
+    });
+    const { job } = await submit(a, "echo", null, "drain-renewal");
+    const w = worker(1, 5);
+    w.start();
+    let shutdown: Promise<void> | undefined;
+    try {
+      await within(renewed.promise, 2000);
+      shutdown = w.stop();
+      await assert.rejects(within(shutdown, 100), /Did not settle/);
+    } finally {
+      release.resolve();
+      await (shutdown ?? w.stop(0));
+    }
+    assert.equal((await jobs.get(a, job.id)).state, "succeeded");
+  });
+
   test("a cooperative cancel during asynchronous setup prevents handler entry", async () => {
     let release!: () => void;
     let reached!: () => void;

@@ -28,6 +28,8 @@ try {
     target: "node26",
     external: ["@napi-rs/keyring"],
   });
+  await cp(join(root, "LICENSE"), join(staging, "LICENSE"));
+  await cp(join(root, "THIRD_PARTY_NOTICES.md"), join(staging, "THIRD_PARTY_NOTICES.md"));
   await writeFile(
     join(staging, "package.json"),
     JSON.stringify(
@@ -38,7 +40,8 @@ try {
         type: "module",
         engines: pkg.engines,
         bin: { tdas: "tdas.js" },
-        files: ["tdas.js"],
+        license: pkg.license,
+        files: ["tdas.js", "LICENSE", "THIRD_PARTY_NOTICES.md"],
         dependencies: { "@napi-rs/keyring": pkg.dependencies["@napi-rs/keyring"] },
       },
       null,
