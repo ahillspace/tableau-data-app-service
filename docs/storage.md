@@ -51,10 +51,13 @@ node --env-file=.env dist/main.js storage-init
 node --env-file=.env dist/main.js api
 ```
 
-Each API replica uses up to two control connections plus the configured workspace budget.
-A workspace can use one connection each for its model, reader and editor roles while those roles are active.
+Budget two Storage control connections per API replica, plus the workspace connection budget shared across all workspaces on that replica.
+Each active model, reader or editor login can use one connection from the workspace budget.
+In `supplied` mode, enrolling or refreshing logins and completing workspace creation also require password checks.
+Each of these operations holds a control connection and opens one temporary connection at a time to check the three logins in sequence.
+Allow up to two extra connections per replica for concurrent checks.
+With the default workspace budget of eight, allow 10 Storage connections per API replica in `create` mode and 12 in `supplied` mode.
 The API lazily generates the appropriate GraphQL model and releases idle connections and cached schemas.
-Account for every replica when sizing PostgreSQL.
 Long or blocking SQL can use shared database resources even when workspaces are isolated by authority.
 Monitor connection use, query duration, large tables and lock waiters in PostgreSQL.
 The service applies bounded connection, lock and statement waits.
