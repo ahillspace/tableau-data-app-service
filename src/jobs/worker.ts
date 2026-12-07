@@ -312,7 +312,12 @@ export class JobWorker {
       deadline = setTimeout(scheduleDeadline, Math.min(remaining, 2_147_483_647));
     };
     scheduleDeadline();
-    const renew = setInterval(() => void this.#renew(job, controller), this.#renewMs);
+    let renewing: Promise<void> | undefined;
+    const renew = setInterval(() => {
+      renewing ??= this.#renew(job, controller).finally(() => {
+        renewing = undefined;
+      });
+    }, this.#renewMs);
     let step: JobStepResult | undefined;
     let thrown: unknown;
     let enteredHandler = false;
@@ -361,6 +366,8 @@ export class JobWorker {
       clearTimeout(disposal);
       controller.signal.removeEventListener("abort", aborting);
       clearInterval(renew);
+      // The caller can close the database as soon as this attempt settles.
+      await renewing;
     }
 
     const stop =
