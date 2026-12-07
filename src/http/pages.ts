@@ -43,6 +43,7 @@ body { margin: 0; min-height: 100vh; display: grid; place-items: center; backgro
 main { max-width: 28rem; padding: 2rem; }
 h1 { font-size: 1.25rem; margin: 0 0 0.75rem; }
 p { line-height: 1.5; margin: 0 0 1rem; }
+.filename { overflow-wrap: anywhere; }
 .code { font-family: ui-monospace, monospace; font-size: 0.85rem; opacity: 0.75; }
 form { display: grid; gap: 0.75rem; }
 input[type=password] { font: inherit; padding: 0.5rem; }

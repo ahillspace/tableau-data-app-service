@@ -5,15 +5,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { test } from "node:test";
-import { LocalDownloads, LocalStore } from "../src/files/local.ts";
-import { Sealer } from "../src/sealing/sealer.ts";
-import { testKeys } from "./support/db.ts";
+import { LocalStore } from "../src/files/local.ts";
 
 test("local Files reclaims deleted keys and retains a directory during an upload", async () => {
   const root = await mkdtemp(join(tmpdir(), "files-reclaim-"));
   const store = new LocalStore({
     root,
-    downloads: new LocalDownloads(new Sealer(testKeys()), "https://service.test"),
   });
   try {
     const oldDirectory = join(root, `e.${"a".repeat(64)}`);

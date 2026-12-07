@@ -3,15 +3,12 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { LocalDownloads, LocalStore } from "../src/files/local.ts";
-import { Sealer } from "../src/sealing/sealer.ts";
-import { testKeys } from "./support/db.ts";
+import { LocalStore } from "../src/files/local.ts";
 
 test("local Files replacement preserves creation and does not invent access timestamps", async () => {
   const root = await mkdtemp(join(tmpdir(), "files-times-"));
   const store = new LocalStore({
     root,
-    downloads: new LocalDownloads(new Sealer(testKeys()), "https://service.test"),
   });
   try {
     await store.putObject({ key: "w/a", body: Buffer.from("first") });

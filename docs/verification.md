@@ -124,5 +124,6 @@ These have not yet been run against a deployed installation with a published Tab
 `test/storage-supplied.test.ts` runs a SCRAM PostgreSQL host whose database owner lacks `CREATEROLE` and exercises operator enrollment, password verification, rotation, workspace access and purge.
 `test/storage-toolkit.test.ts` covers viewer CLI handoff, operator login entry, workspace configuration and replay, request contracts, discovery artifacts, and the optional browser helper.
 `test/files.test.ts`, `test/files-gcs.test.ts` and `test/files-local.test.ts` cover the S3-compatible, GCS and persistent local backends, workspace authority and signed URLs.
+`test/files-downloads.test.ts` covers TDAS-origin signed links on a remote backend, the page a browser tab shows before the download, attachment naming, workspace state and path validation; `test/files-s3-pools.test.ts` covers the separate object-stream connection pool.
 These automated journeys use synthetic Tableau identities.
 Live Tableau Cloud and Desktop Storage sign-in and application use remain to be verified.

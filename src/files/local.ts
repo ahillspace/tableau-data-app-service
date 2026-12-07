@@ -16,9 +16,7 @@ import {
 import { join } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import type { SealedJson } from "../persistence/schema.ts";
 import { ServiceError } from "../platform/errors.ts";
-import type { Sealer } from "../sealing/sealer.ts";
 import {
   compareKeys,
   FILES_MARKER_PREFIX,
@@ -28,16 +26,9 @@ import {
   stableId,
 } from "./backend.ts";
 
-export const FILES_DOWNLOAD = "/v1/files/download";
-const DOWNLOAD_PURPOSE = "files-local-download";
 const REF_NAME = "_object.json";
 const PAYLOAD_PATTERN = /^[0-9a-f-]{36}\.bin$/;
-const RECORD_PATTERN = /^[a-f0-9]{32}$/;
 const PHYSICAL_PATTERN = /^e\.[a-f0-9]{64}$/;
-// The grant stays in the query string, so the route parameter limit does not apply. This bound
-// covers the largest HTTP-accepted key after sealing, including JSON escaping of control and
-// non-ASCII path characters, and remains below the configured request-line ceiling.
-const MAX_GRANT_TOKEN_LENGTH = 16384;
 
 type ObjectRef = {
   version: 1;
@@ -98,91 +89,14 @@ function parseRef(raw: string): ObjectRef | undefined {
   }
 }
 
-function readGrant(token: string): SealedJson | undefined {
-  if (token.length === 0 || token.length > MAX_GRANT_TOKEN_LENGTH) return undefined;
-  const bytes = Buffer.from(token, "base64url");
-  if (bytes.toString("base64url") !== token) return undefined;
-  try {
-    const value = JSON.parse(bytes.toString("utf8")) as Partial<SealedJson>;
-    if (
-      typeof value.keyId !== "string" ||
-      typeof value.nonce !== "string" ||
-      typeof value.ciphertext !== "string" ||
-      typeof value.tag !== "string"
-    )
-      return undefined;
-    return value as SealedJson;
-  } catch {
-    return undefined;
-  }
-}
-
-/** Seals a local download grant under the installation's existing sealing key. */
-export class LocalDownloads {
-  readonly #sealer: Sealer;
-  readonly #origin: string;
-
-  constructor(sealer: Sealer, publicOrigin: string) {
-    this.#sealer = sealer;
-    this.#origin = publicOrigin;
-  }
-
-  sign(key: string, expiresIn: number): string {
-    const recordId = stableId(key);
-    const grant = JSON.stringify({ key, exp: Date.now() + expiresIn * 1000 });
-    const sealed = this.#sealer.seal(DOWNLOAD_PURPOSE, recordId, grant);
-    const token = Buffer.from(JSON.stringify(sealed)).toString("base64url");
-    const url = new URL(`${FILES_DOWNLOAD}/${recordId}`, this.#origin);
-    url.searchParams.set("token", token);
-    return url.href;
-  }
-
-  /** The record ID comes from the URL path, so the binding is checked before decryption. */
-  verify(recordId: string, token: string): string {
-    const reject = () =>
-      new ServiceError(
-        403,
-        "files-download-invalid",
-        "The signed download link is invalid or expired",
-      );
-    if (!RECORD_PATTERN.test(recordId)) throw reject();
-    const sealed = readGrant(token);
-    if (!sealed) throw reject();
-    let key: unknown;
-    let exp: unknown;
-    try {
-      const grant = JSON.parse(this.#sealer.open(DOWNLOAD_PURPOSE, recordId, sealed)) as {
-        key?: unknown;
-        exp?: unknown;
-      };
-      key = grant.key;
-      exp = grant.exp;
-    } catch {
-      throw reject();
-    }
-    if (
-      typeof key !== "string" ||
-      typeof exp !== "number" ||
-      !Number.isFinite(exp) ||
-      exp <= Date.now() ||
-      !safeKey(key) ||
-      stableId(key) !== recordId
-    )
-      throw reject();
-    return key;
-  }
-}
-
 /** Ordinary private files under one persistent root; one API instance per root. */
 export class LocalStore implements FilesBackend {
   readonly #root: string;
-  readonly #downloads: LocalDownloads;
   readonly #locks = new Map<string, Promise<void>>();
   readonly #uploads = new Map<string, number>();
 
-  constructor(options: { root: string; downloads: LocalDownloads }) {
+  constructor(options: { root: string }) {
     this.#root = options.root;
-    this.#downloads = options.downloads;
   }
 
   async close(): Promise<void> {}
@@ -403,6 +317,7 @@ export class LocalStore implements FilesBackend {
 
   async getObject(key: string): Promise<{
     body: Readable;
+    size?: number;
     contentType?: string;
     cacheControl?: string;
     etag?: string;
@@ -428,6 +343,7 @@ export class LocalStore implements FilesBackend {
     }
     return {
       body,
+      size: ref.size,
       contentType: ref.contentType,
       ...(ref.cacheControl ? { cacheControl: ref.cacheControl } : {}),
       etag: ref.etag,
@@ -520,9 +436,5 @@ export class LocalStore implements FilesBackend {
     }
     candidates.sort((a, b) => compareKeys(a.sortKey, b.sortKey));
     return candidates.slice(options.offset, options.offset + options.limit).map((c) => c.row);
-  }
-
-  async signedGetUrl(key: string, expiresIn: number): Promise<string> {
-    return this.#downloads.sign(key, expiresIn);
   }
 }

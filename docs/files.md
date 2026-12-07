@@ -46,6 +46,8 @@ Set `FILES_BACKEND=gcs` and the three required variables:
 The HMAC access ID is used exactly as supplied.
 The endpoint is fixed to `https://storage.googleapis.com` and the region is fixed to `auto`.
 GCS uses path-style requests and accepts no endpoint, region, session-token or CA setting.
+GCS requests are signed with Google's `GOOG4-HMAC-SHA256` HMAC scheme and carry only native `x-goog-*` headers.
+Cloud Storage refuses `x-goog-*` headers on `AWS4-HMAC-SHA256` requests and ignores `If-None-Match`, so a create-only write cannot be expressed through AWS signing.
 When no `FILES_BACKEND` is set, any `FILES_GCS_*` setting selects GCS.
 
 ### Local
@@ -72,15 +74,15 @@ The on-disk layout is private to the implementation and has no archive format or
 Buckets are logical names inside a Storage workspace.
 New bucket names cannot be `.` or `..`.
 For existing dot-only buckets, use the reserved HTTP path aliases `~.` and `~..`; the SDK applies these aliases automatically.
-Legacy dot-only buckets reject new uploads and signing; use authenticated downloads for supported existing objects.
-On S3 and GCS, both legacy names support listing, authenticated download and removal of existing objects.
+Legacy dot-only buckets reject new uploads.
+On S3 and GCS, both legacy names support listing, authenticated download, signing and removal of existing objects.
 On Local Files, the `.` bucket supports those same recovery operations; the `..` bucket can be listed, but the original local key validation never supported objects beneath it, and object access remains unsupported.
 TDAS stores objects in the operator-configured private bucket under workspace-scoped keys.
 S3 and GCS uploads validate the complete workspace-prefixed object key against the 1024-byte UTF-8 limit before sending it to the backend.
 Local Files retains its existing logical path limit.
 Objects are not addressable across workspaces through TDAS routes.
 New uploads must not end their object path with a slash or contain a standalone `.` path segment.
-Existing dot-segment objects remain available through authenticated download and remove; the cloud signer rejects any standalone dot segment in the complete workspace-prefixed key because URL consumers normalize it.
+Existing dot-segment objects remain available through authenticated download, signing and remove.
 Existing trailing-slash objects remain readable through authenticated download and removable by their exact path.
 
 Permissions follow the Storage workspace access model:
@@ -92,7 +94,8 @@ Permissions follow the Storage workspace access model:
 Workspace retirement and purge are governed by Storage.
 This v1 slice enforces workspace authority on every Files route and stores objects under workspace-prefixed keys in the private bucket or local root.
 It does not yet delete object bytes during Storage workspace purge/retirement; operators should treat object cleanup as a lifecycle follow-up.
-Signed URLs accept `expiresIn` from 1 through 604800 seconds (seven days) and expire independently; TDAS does not revoke them when workspace state changes.
+Signed URLs accept `expiresIn` from 1 through 604800 seconds (seven days).
+TDAS checks the expiry and the workspace's current state on each signed download.
 
 Listings return `last_accessed_at: null` because Files does not track reads.
 Local replacements preserve the original creation timestamp.
@@ -147,16 +150,33 @@ await bucket.remove(["reports/q1.csv"]);
 
 Supported upload options are `upsert`, `contentType`, and `cacheControl`.
 Default upload rejects an existing object; `upsert: true` replaces it.
-The S3 path sends `If-None-Match: *` and the GCS path sends `x-goog-if-generation-match: 0` for no-upsert uploads.
+The S3 path sends `If-None-Match: *` and the GCS path sends `x-goog-if-generation-match: 0` on a natively signed request for no-upsert uploads and bucket creation.
 S3 and GCS map the provider conflict to TDAS `400 files-already-exists`.
 Local publishes a fully streamed file and its small reference with an atomic link for create-only uploads and an atomic rename for replacements.
 A failed or interrupted local upload never replaces the old object.
 
-S3 and GCS signed URLs are presigned GET URLs on their provider origins.
-Local signed URLs are sealed bearer links on the TDAS public origin.
-A local link carries an object-key-bound record ID and an expiry under a dedicated Files seal purpose, is issued only after workspace authorization, and needs no extra sign-in.
+Signed URLs are sealed bearer links on the TDAS public origin on every backend, and TDAS streams the object from the backend itself.
+A browser context that may reach only the service's origin, such as a Data App and the tabs it opens, can therefore follow them.
+A link carries an object-key-bound record ID and an expiry under a dedicated Files seal purpose, is issued only after workspace authorization, and needs no extra sign-in.
+The object path is sealed inside the link, so it is not visible in the URL and a dot segment is never normalized away.
 The link grants read access to exactly its file until expiry, and the bearer proof is not placed in log fields.
-Local bearer responses are served as non-executable attachments with restrictive headers and `Cache-Control: no-store`.
+An unexpired link returns `409 storage-workspace-inactive` while its workspace is suspended or archived and works again if the workspace returns to active.
+A retired or missing workspace returns `404`.
+An expired link returns `403 files-download-invalid` regardless of workspace state.
+Bearer responses are served as non-executable attachments named after the object's last path segment, with restrictive headers, `Referrer-Policy: no-referrer` and `Cache-Control: no-store`.
+A browser tab that opens a link (`Sec-Fetch-Dest: document`) first gets a service page that names the file and starts the download by adding `download=1` to the same link, so the tab is never blank while the object streams; it reads no object bytes and keeps a link to start the download again.
+A refused link opened in a tab shows the same error as a service page; every other client gets the bytes or the JSON error directly.
+A last segment of `.` or `..`, or an empty one, is named `download`.
+On Local Files a link to an object in the legacy `..` bucket can be issued, but it answers `404` like any other access to that bucket.
+
+Local Files links issued before an upgrade retain their original expiry, and the upgraded API applies the workspace state checks when they are used.
+During an S3 or GCS upgrade, route new TDAS download links to upgraded API replicas until every replica serves the download route.
+Existing provider-signed S3 and GCS URLs still go directly to the provider, which applies its own credential, object and expiry checks.
+Changing workspace state in TDAS cannot revoke those provider URLs.
+
+S3 and GCS stream object bodies on their own bounded connection pool, separate from the pool for bucket checks, listings, uploads and removals, so slow downloads cannot hold back the rest of the API.
+Requests beyond a pool's bound wait for a free connection.
+A connection to the store that is idle for two minutes is closed, which ends a stalled download rather than holding its connection.
 
 ## Deviations
 
@@ -164,7 +184,8 @@ Local bearer responses are served as non-executable attachments with restrictive
 - The SDK is exposed as `workspace(service, workspaceId).files.from(bucket)` from the existing Storage SDK module, keeping Files optional and workspace-scoped.
 - S3 and GCS upload bodies are streamed from the request payload when `Content-Length` is known; unknown-length streaming bodies are not a supported v1 upload mode on those backends.
 - Local uploads and downloads always stream through ordinary files and a small reference file, with no new runtime dependency.
-- Authenticated TDAS download responses use `Cache-Control: no-store` to avoid shared-cache leaks; object `cacheControl` is preserved on the stored object and signed provider URLs.
-- Local bearer downloads also use `Cache-Control: no-store`, because a cached response would outlive its expiry.
+- Authenticated TDAS download responses use `Cache-Control: no-store` to avoid shared-cache leaks; object `cacheControl` is preserved on the stored object.
+- Bearer downloads also use `Cache-Control: no-store`, because a cached response would outlive its expiry.
+- Signed links always download as a non-executable `application/octet-stream` attachment rather than rendering inline with the object's content type, and they do not support `Range` requests.
 - List uses S3 delimiter semantics and includes direct folder rows alongside direct object rows; folder rows are named without a trailing slash.
 - Object IDs in responses are stable workspace/bucket/path-derived IDs; ETag is exposed in metadata when available.

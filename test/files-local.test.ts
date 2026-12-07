@@ -8,7 +8,7 @@ import { Readable } from "node:stream";
 import { test } from "node:test";
 import { MAX_FILE_KEY_LENGTH, MAX_SIGNED_URL_SECONDS, stableId } from "../src/files/backend.ts";
 import { filesConfiguration } from "../src/files/config.ts";
-import { LocalDownloads, LocalStore } from "../src/files/local.ts";
+import { LocalStore } from "../src/files/local.ts";
 import { load, runApi } from "../src/main.ts";
 import { ServiceError } from "../src/platform/errors.ts";
 import { Log } from "../src/platform/log.ts";
@@ -82,11 +82,7 @@ test("Files local configuration selects one persistent root and rejects mixed se
 
 test("Files local commits same-key creation atomically and preserves old bytes on aborted replacement", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "tdas-files-local-store-"));
-  const keys = testKeys();
-  const store = new LocalStore({
-    root,
-    downloads: new LocalDownloads(new Sealer(keys), "https://service.test"),
-  });
+  const store = new LocalStore({ root });
   t.after(async () => {
     await store.close();
     await rm(root, { recursive: true, force: true });
@@ -136,11 +132,7 @@ test("Files local commits same-key creation atomically and preserves old bytes o
 
 test("Files local mapping uses bounded physical names and keeps exact logical keys in metadata", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "tdas-files-local-mapping-"));
-  const keys = testKeys();
-  const store = new LocalStore({
-    root,
-    downloads: new LocalDownloads(new Sealer(keys), "https://service.test"),
-  });
+  const store = new LocalStore({ root });
   t.after(async () => {
     await store.close();
     await rm(root, { recursive: true, force: true });
@@ -198,10 +190,7 @@ test("Files local mapping uses bounded physical names and keeps exact logical ke
 
 test("Files local listBuckets isolates markers by exact workspace prefix", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "tdas-files-local-buckets-"));
-  const store = new LocalStore({
-    root,
-    downloads: new LocalDownloads(new Sealer(testKeys()), "https://service.test"),
-  });
+  const store = new LocalStore({ root });
   t.after(async () => {
     await store.close();
     await rm(root, { recursive: true, force: true });
@@ -221,10 +210,7 @@ test("Files local listBuckets isolates markers by exact workspace prefix", async
 
 test("Files local accepts the longest logical key expanded from the HTTP contract", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "tdas-files-local-max-key-"));
-  const store = new LocalStore({
-    root,
-    downloads: new LocalDownloads(new Sealer(testKeys()), "https://service.test"),
-  });
+  const store = new LocalStore({ root });
   t.after(async () => {
     await store.close();
     await rm(root, { recursive: true, force: true });
@@ -632,7 +618,10 @@ test("Files local service supports the full HTTP and SDK flow against isolated P
   assert.equal(bearer.status, 200);
   assert.equal(await bearer.text(), "replaced");
   assert.equal(bearer.headers.get("content-type"), "application/octet-stream");
-  assert.equal(bearer.headers.get("content-disposition"), 'attachment; filename="download"');
+  assert.equal(
+    bearer.headers.get("content-disposition"),
+    `attachment; filename="q1.csv"; filename*=UTF-8''q1.csv`,
+  );
   assert.equal(bearer.headers.get("x-content-type-options"), "nosniff");
   assert.equal(bearer.headers.get("cache-control"), "no-store");
   assert.match(bearer.headers.get("content-security-policy") ?? "", /sandbox/);
@@ -689,8 +678,23 @@ test("Files local service supports the full HTTP and SDK flow against isolated P
   assert.equal(unsafe.headers.get("content-type"), "application/octet-stream");
   assert.match(unsafe.headers.get("content-security-policy") ?? "", /default-src 'none'/);
 
-  const downloads = new LocalDownloads(new Sealer(keys), origin);
-  const expired = new URL(downloads.sign(`${workspaceId}/files/buckets/assets/${uploadPath}`, -1));
+  // Build the envelope issued by the original Local Files signer, independently of Downloads.
+  const previousLocalLink = (exp: number) => {
+    const key = logicalKey(workspaceId, "assets", uploadPath);
+    const recordId = stableId(key);
+    const sealed = new Sealer(keys).seal(
+      "files-local-download",
+      recordId,
+      JSON.stringify({ key, exp }),
+    );
+    const url = new URL(`/v1/files/download/${recordId}`, origin);
+    url.searchParams.set("token", Buffer.from(JSON.stringify(sealed)).toString("base64url"));
+    return url;
+  };
+  const upgraded = await fetch(previousLocalLink(Date.now() + 60_000));
+  assert.equal(upgraded.status, 200);
+  assert.equal(await upgraded.text(), "replaced");
+  const expired = previousLocalLink(Date.now() - 1);
   const expiredResponse = await fetch(expired);
   assert.equal(expiredResponse.status, 403);
   const forged = new URL(expired);

@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { Readable } from "node:stream";
 import { test } from "node:test";
 import type { FilesBackend } from "../src/files/backend.ts";
-import { S3Store } from "../src/files/s3.ts";
 import { filesHttp } from "./support/files-http.ts";
 
 test("Files refuses dot-only bucket creation and addresses existing buckets through reserved aliases", async (t) => {
@@ -19,12 +18,6 @@ test("Files refuses dot-only bucket creation and addresses existing buckets thro
       headers: { "content-type": "text/plain" },
     });
     assert.equal(upload.statusCode, 400);
-    const signed = await app.inject({
-      method: "POST",
-      url: `${alias}/sign`,
-      payload: { path: "old", expiresIn: 60 },
-    });
-    assert.equal(signed.statusCode, 400);
     if (name === "..") {
       assert.equal(
         (await app.inject({ method: "POST", url: `${base}/~../list`, payload: {} })).statusCode,
@@ -34,6 +27,13 @@ test("Files refuses dot-only bucket creation and addresses existing buckets thro
     }
     await store.putObject({ key: `${id}/files/buckets/${name}/old`, body: Buffer.from(name) });
     assert.equal((await app.inject(`${alias}/objects?path=old`)).body, name);
+    const signed = await app.inject({
+      method: "POST",
+      url: `${alias}/sign`,
+      payload: { path: "old", expiresIn: 60 },
+    });
+    const link = new URL(signed.json().data.signedUrl);
+    assert.equal((await app.inject(`${link.pathname}${link.search}`)).body, name);
     const removed = await app.inject({
       method: "POST",
       url: `${alias}/remove`,
@@ -43,19 +43,8 @@ test("Files refuses dot-only bucket creation and addresses existing buckets thro
   }
 });
 
-test("cloud recovery preserves known dot-bucket objects and refuses normalized signed URLs", async (t) => {
+test("cloud recovery preserves known dot-bucket objects", async (t) => {
   const objects = new Map<string, string>();
-  const signedKeys: string[] = [];
-  const signer = new S3Store({
-    backend: "s3",
-    endpoint: "https://cloud.test",
-    region: "us-east-1",
-    bucket: "fixture",
-    accessKeyId: "fixture",
-    secretAccessKey: "fixture",
-    forcePathStyle: true,
-  });
-  t.after(() => signer.close());
   const backend: FilesBackend = {
     close: async () => {},
     createBucket: async () => {},
@@ -79,11 +68,6 @@ test("cloud recovery preserves known dot-bucket objects and refuses normalized s
           last_accessed_at: null,
           metadata: null,
         })),
-    signedGetUrl: async (key, expiresIn) => {
-      const url = await signer.signedGetUrl(key, expiresIn);
-      signedKeys.push(key);
-      return url;
-    },
   };
   const { app, base, id } = await filesHttp(t, backend);
   for (const name of [".", ".."]) {
@@ -95,44 +79,12 @@ test("cloud recovery preserves known dot-bucket objects and refuses normalized s
     assert.equal(listed.statusCode, 200);
     assert.equal(listed.json().data[0].name, "old");
     assert.equal(
-      (
-        await app.inject({
-          method: "POST",
-          url: `${alias}/sign`,
-          payload: { path: "old", expiresIn: 60 },
-        })
-      ).statusCode,
-      400,
-    );
-    assert.equal(
       (await app.inject({ method: "POST", url: `${alias}/remove`, payload: { paths: ["old"] } }))
         .statusCode,
       200,
     );
     assert.equal(objects.has(key), false);
   }
-  assert.equal(
-    (
-      await app.inject({
-        method: "POST",
-        url: `${base}/assets/sign`,
-        payload: { path: "reports/./old", expiresIn: 60 },
-      })
-    ).statusCode,
-    400,
-  );
-  assert.deepEqual(signedKeys, []);
-  assert.equal(
-    (
-      await app.inject({
-        method: "POST",
-        url: `${base}/assets/sign`,
-        payload: { path: "reports/q.csv", expiresIn: 60 },
-      })
-    ).statusCode,
-    200,
-  );
-  assert.deepEqual(signedKeys, [`${id}/files/buckets/assets/reports/q.csv`]);
 });
 
 test("built Files SDK keeps legacy dot bucket aliases in URL paths", async () => {

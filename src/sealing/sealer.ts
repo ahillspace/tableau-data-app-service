@@ -3,13 +3,15 @@ import type { SealedJson } from "../persistence/schema.ts";
 import { ServiceError } from "../platform/errors.ts";
 import type { SealingKeys } from "../platform/settings.ts";
 
+export type FilesDownloadPurpose = "files-local-download" | "files-download";
+
 export type SealPurpose =
   | "client-secret"
   | "signing-secret"
   | "signing-private-key"
   | "credential"
   | "storage-role"
-  | "files-local-download";
+  | FilesDownloadPurpose;
 
 function additionalData(purpose: SealPurpose, recordId: string, keyId: string): Buffer {
   return Buffer.from(JSON.stringify([1, purpose, recordId, keyId]));

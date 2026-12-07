@@ -74,7 +74,7 @@ Components are listed in dependency order; a component depends only on component
 - **Interface:** `Sealer.seal(purpose, recordId, plaintext)`, `Sealer.open(purpose, recordId, sealed)`, `reseal(db, sealer)`.
 - **Invariants:** a sealed value opens only with the same purpose and record ID; each sealed value names its key ID.
 - **Failure:** a missing or wrong key fails closed and names the key ID, never the value.
-- **Extension:** Key retirement follows the [core, Storage and Local Files inventory](operations.md#sealing-key).
+- **Extension:** Key retirement follows the [core, Storage and Files inventory](operations.md#sealing-key).
 
 ### Identity
 
@@ -190,7 +190,7 @@ Each runtime dependency has one job, where the job is security-sensitive or prot
 | `canonicalize` | Jobs | Canonical JSON for submission key comparison. |
 | `redis` | Events | Publish and subscribe, loaded only when events are on. |
 | `@napi-rs/keyring` | CLI | Stores the operator bearer in the system credential store. |
-| `@aws-sdk/client-s3`, `@aws-sdk/lib-storage` and `@aws-sdk/s3-request-presigner` | Files | S3-compatible and GCS object operations, streamed uploads and presigned GET URLs. |
+| `@aws-sdk/client-s3` and `@aws-sdk/lib-storage` | Files | S3-compatible and GCS object operations and streamed uploads. |
 
 The browser SDK has no runtime dependencies.
 Development uses `typescript`, `esbuild`, `@biomejs/biome`, `@types/node`, `@types/pg` and Node's built-in test runner, with tests running against the developer's installed Postgres and Redis.

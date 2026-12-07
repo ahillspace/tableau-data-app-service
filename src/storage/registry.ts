@@ -446,6 +446,14 @@ export class Registry {
     return workspace;
   }
 
+  async state(id: string): Promise<State | undefined> {
+    const { rows } = await this.#pool.query<{ state: State }>(
+      "select state from storage_control.workspaces where id=$1",
+      [id],
+    );
+    return rows[0]?.state;
+  }
+
   async current(w: Workspace, checkRevision: boolean) {
     const result = await this.#pool.query(
       `select from storage_control.workspaces where id=$1 and credential_version=$2

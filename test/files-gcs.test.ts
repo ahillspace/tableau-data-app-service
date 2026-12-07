@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { createServer, type IncomingHttpHeaders } from "node:http";
+import { createHash } from "node:crypto";
+import { Agent, createServer, type IncomingHttpHeaders } from "node:http";
+import { connect } from "node:net";
 import { Readable } from "node:stream";
 import { test } from "node:test";
 import { filesConfiguration } from "../src/files/config.ts";
@@ -11,7 +13,7 @@ const secretAccessKey = "synthetic-secret-only";
 const gcsBucket = "tdas-gcs-synthetic";
 const s3Bucket = "tdas-s3-synthetic";
 
-type Seen = { method: string; path: string; headers: IncomingHttpHeaders };
+type Seen = { method: string; path: string; headers: IncomingHttpHeaders; body: Buffer };
 
 const headerNames = (headers: IncomingHttpHeaders) =>
   Object.keys(headers).map((name) => name.toLowerCase());
@@ -24,19 +26,45 @@ const collect = async (body: Readable) => {
 
 async function localObjectStore() {
   const seen: Seen[] = [];
-  const server = createServer((request, response) => {
-    seen.push({ method: request.method ?? "", path: request.url ?? "", headers: request.headers });
-    request.resume();
-    if (request.url?.includes("conflict")) {
-      response.writeHead(412, { "content-type": "application/xml" });
+  const objects = new Map<string, Buffer>();
+  const server = createServer(async (request, response) => {
+    // The SDK adjusts its signing clock from the server date.
+    response.setHeader("date", new Date().toUTCString());
+    const url = new URL(request.url ?? "/", "http://local");
+    const chunks: Buffer[] = [];
+    for await (const chunk of request) chunks.push(Buffer.from(chunk));
+    const body = Buffer.concat(chunks);
+    seen.push({
+      method: request.method ?? "",
+      path: request.url ?? "",
+      headers: request.headers,
+      body,
+    });
+    if (request.method === "POST" && url.searchParams.has("delete")) {
+      response.writeHead(200, { "content-type": "application/xml" });
       response.end(
-        '<?xml version="1.0" encoding="UTF-8"?><Error><Code>PreconditionFailed</Code><Message>The resource already exists</Message></Error>',
+        '<?xml version="1.0" encoding="UTF-8"?><DeleteResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Deleted><Key>objects/a.txt</Key></Deleted></DeleteResult>',
       );
       return;
     }
+    if (request.method === "PUT") {
+      // https://cloud.google.com/storage/docs/request-preconditions
+      if (request.headers["x-goog-if-generation-match"] === "0" && objects.has(url.pathname)) {
+        response.writeHead(412, { "content-type": "application/xml" });
+        response.end("<Error><Code>PreconditionFailed</Code></Error>");
+        return;
+      }
+      objects.set(url.pathname, body);
+    }
     if (request.method === "GET") {
-      response.writeHead(200, { "content-type": "text/plain", etag: '"synthetic-etag"' });
-      response.end("synthetic-body");
+      if (url.searchParams.has("list-type")) {
+        response.writeHead(200, { "content-type": "application/xml" });
+        response.end("<ListBucketResult/>");
+        return;
+      }
+      const object = objects.get(url.pathname);
+      response.writeHead(object ? 200 : 404, { "content-type": "text/plain" });
+      response.end(object);
       return;
     }
     response.writeHead(200, { etag: '"synthetic-etag"' });
@@ -47,7 +75,7 @@ async function localObjectStore() {
   if (!address || typeof address === "string") throw new Error("No local object store address");
   return {
     seen,
-    endpoint: `http://127.0.0.1:${address.port}`,
+    port: address.port,
     close: async () =>
       new Promise<void>((resolve, reject) => {
         server.close((error) => (error ? reject(error) : resolve()));
@@ -55,11 +83,45 @@ async function localObjectStore() {
   };
 }
 
-test("Files GCS protocol contract keeps S3 writes and presigning unchanged at the SDK boundary", async (t) => {
+const goog4 = (seen: Seen) => {
+  const authorization = seen.headers.authorization ?? "";
+  assert.match(
+    authorization,
+    new RegExp(
+      `^GOOG4-HMAC-SHA256 Credential=${accessKeyId}/\\d{8}/auto/storage/goog4_request, SignedHeaders=[^,]+, Signature=[0-9a-f]{64}$`,
+    ),
+  );
+  assert.ok(!headerNames(seen.headers).some((name) => name.startsWith("x-amz-")));
+  assert.match(String(seen.headers["x-goog-date"]), /^\d{8}T\d{6}Z$/);
+  assert.ok(seen.headers["x-goog-content-sha256"]);
+  const signedHeaders = (/SignedHeaders=([^,]+)/.exec(authorization)?.[1] ?? "").split(";");
+  for (const name of ["host", "x-goog-date", "x-goog-content-sha256"])
+    assert.ok(signedHeaders.includes(name), `${name} is signed`);
+  return signedHeaders;
+};
+
+// Fixed HMACs computed independently with Python hashlib/hmac using Google's V4 rules:
+// https://cloud.google.com/storage/docs/authentication/canonical-requests
+// https://cloud.google.com/storage/docs/authentication/signatures#signing-process
+function assertKnownSignature(request: Seen, signedHeaders: string, signature: string) {
+  assert.ok(!headerNames(request.headers).some((name) => name.startsWith("x-amz-")));
+  assert.equal(request.headers.host, "storage.example.test");
+  assert.equal(request.headers["x-goog-date"], "20260917T080910Z");
+  assert.equal(
+    request.headers.authorization,
+    `GOOG4-HMAC-SHA256 Credential=${accessKeyId}/20260917/auto/storage/goog4_request, SignedHeaders=${signedHeaders}, Signature=${signature}`,
+  );
+}
+
+test("Files sends signed Google XML requests and preserves create-only objects", async (t) => {
   const store = await localObjectStore();
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-09-17T08:09:10Z") });
+  // Keep the signed Host stable while sending real HTTP through an ephemeral loopback port.
+  t.mock.method(Agent.prototype, "createConnection", () => connect(store.port, "127.0.0.1"));
+  const endpoint = "http://storage.example.test";
   const gcs = new S3Store({
     backend: "gcs",
-    endpoint: store.endpoint,
+    endpoint,
     region: "auto",
     bucket: gcsBucket,
     accessKeyId,
@@ -68,7 +130,7 @@ test("Files GCS protocol contract keeps S3 writes and presigning unchanged at th
   });
   const s3 = new S3Store({
     backend: "s3",
-    endpoint: store.endpoint,
+    endpoint,
     region: "us-east-1",
     bucket: s3Bucket,
     accessKeyId: "SYNTHETICS3ACCESSKEY",
@@ -92,11 +154,17 @@ test("Files GCS protocol contract keeps S3 writes and presigning unchanged at th
   );
   assert.equal(create.headers["x-goog-if-generation-match"], "0");
   assert.ok(!headerNames(create.headers).includes("if-none-match"));
+  assert.ok(goog4(create).includes("x-goog-if-generation-match"));
+  assert.equal(
+    create.headers["x-goog-content-sha256"],
+    createHash("sha256").update(create.body).digest("hex"),
+  );
 
   store.seen.length = 0;
+  const key = "objects/été +%#.txt";
   const createBody = Buffer.from("synthetic-body");
   await gcs.putObject({
-    key: "objects/create-only.txt",
+    key,
     body: Readable.from([createBody]),
     contentLength: createBody.byteLength,
     contentType: "text/plain",
@@ -107,17 +175,74 @@ test("Files GCS protocol contract keeps S3 writes and presigning unchanged at th
   assert.equal(createWrite.method, "PUT");
   assert.equal(createWrite.headers["x-goog-if-generation-match"], "0");
   assert.ok(!headerNames(createWrite.headers).includes("if-none-match"));
-  const authorization = createWrite.headers.authorization ?? "";
-  assert.match(authorization, /^AWS4-HMAC-SHA256 /);
-  assert.match(authorization, new RegExp(`Credential=${accessKeyId}/[^,]*/auto/s3/aws4_request`));
-  assert.match(authorization, /SignedHeaders=[^,]*x-goog-if-generation-match/);
+  assert.equal(
+    createWrite.path,
+    "/tdas-gcs-synthetic/objects/%C3%A9t%C3%A9%20%2B%25%23.txt?x-id=PutObject",
+  );
+  assert.equal(createWrite.headers["content-length"], "14");
+  assert.equal(createWrite.headers["content-type"], "text/plain");
+  assertKnownSignature(
+    createWrite,
+    "content-length;content-type;host;x-goog-content-sha256;x-goog-date;x-goog-if-generation-match",
+    "384e063e249fb90519d110523c16a9e02deac16b1df38d439a05348f33979e1f",
+  );
+  assert.equal(createWrite.headers["x-goog-content-sha256"], "UNSIGNED-PAYLOAD");
+  assert.equal(createWrite.body.toString("utf8"), "synthetic-body");
 
   store.seen.length = 0;
-  await gcs.putObject({ key: "objects/overwrite.txt", body: Buffer.from("replacement") });
+  await assert.rejects(
+    gcs.putObject({
+      key,
+      body: Buffer.from("duplicate"),
+      ifNoneMatch: true,
+    }),
+    (error: unknown) =>
+      error instanceof ServiceError &&
+      error.status === 400 &&
+      error.code === "files-already-exists",
+  );
+  await assert.rejects(
+    gcs.createBucket("workspace-a", "assets"),
+    (error: unknown) =>
+      error instanceof ServiceError &&
+      error.status === 409 &&
+      error.code === "files-bucket-already-exists",
+  );
+  assert.equal(await collect((await gcs.getObject(key)).body), "synthetic-body");
+
+  await gcs.putObject({ key, body: Buffer.from("replacement") });
   const overwrite = store.seen.at(-1);
   assert.ok(overwrite);
   assert.ok(!headerNames(overwrite.headers).includes("x-goog-if-generation-match"));
   assert.ok(!headerNames(overwrite.headers).includes("if-none-match"));
+  goog4(overwrite);
+  assert.equal(await collect((await gcs.getObject(key)).body), "replacement");
+
+  await gcs.listObjects("objects/été +%#/", { limit: 1, offset: 0 });
+  const listing = store.seen.at(-1);
+  assert.ok(listing);
+  assert.equal(listing.method, "GET");
+  assert.equal(
+    listing.path,
+    "/tdas-gcs-synthetic/?delimiter=%2F&list-type=2&max-keys=100&prefix=objects%2F%C3%A9t%C3%A9%20%2B%25%23%2F",
+  );
+  assert.equal(listing.headers["x-goog-content-sha256"], createHash("sha256").digest("hex"));
+  assertKnownSignature(
+    listing,
+    "host;x-goog-content-sha256;x-goog-date",
+    "e2d5b2de6bb1d5f8cb1d6c706a1f221b39ff1df9f0f4a659cec6a0b650d71755",
+  );
+
+  store.seen.length = 0;
+  await gcs.deleteObjects(["objects/a.txt"]);
+  const remove = store.seen.at(-1);
+  assert.ok(remove);
+  assert.equal(remove.method, "POST");
+  assert.ok(goog4(remove).includes("content-md5"));
+  assert.equal(
+    remove.headers["content-md5"],
+    createHash("md5").update(remove.body).digest("base64"),
+  );
 
   store.seen.length = 0;
   await s3.putObject({
@@ -129,44 +254,7 @@ test("Files GCS protocol contract keeps S3 writes and presigning unchanged at th
   assert.ok(s3Write);
   assert.equal(s3Write.headers["if-none-match"], "*");
   assert.ok(!headerNames(s3Write.headers).some((name) => name.startsWith("x-goog-")));
-
-  const signed = new URL(await gcs.signedGetUrl("objects/signed.txt", 60));
-  assert.equal(signed.searchParams.get("X-Amz-Algorithm"), "AWS4-HMAC-SHA256");
-  assert.match(
-    signed.searchParams.get("X-Amz-Credential") ?? "",
-    new RegExp(`^${accessKeyId}/[^/]+/auto/s3/aws4_request$`),
-  );
-  assert.ok(
-    !(signed.searchParams.get("X-Amz-SignedHeaders") ?? "").includes("x-goog-if-generation-match"),
-  );
-  store.seen.length = 0;
-  const response = await fetch(signed);
-  assert.equal(response.status, 200);
-  assert.equal(await response.text(), "synthetic-body");
-  const signedGet = store.seen.at(-1);
-  assert.ok(signedGet);
-  assert.equal(signedGet.method, "GET");
-  assert.ok(!headerNames(signedGet.headers).includes("x-goog-if-generation-match"));
-  assert.ok(!headerNames(signedGet.headers).includes("if-none-match"));
-
-  await assert.rejects(
-    gcs.putObject({
-      key: "objects/conflict.txt",
-      body: Buffer.from("synthetic-body"),
-      ifNoneMatch: true,
-    }),
-    (error: unknown) =>
-      error instanceof ServiceError &&
-      error.status === 400 &&
-      error.code === "files-already-exists",
-  );
-  await assert.rejects(
-    gcs.createBucket("workspace-a", "conflict-bucket"),
-    (error: unknown) =>
-      error instanceof ServiceError &&
-      error.status === 409 &&
-      error.code === "files-bucket-already-exists",
-  );
+  assert.match(s3Write.headers.authorization ?? "", /^AWS4-HMAC-SHA256 /);
 });
 
 test("Files GCS configuration uses fixed Google settings and rejects mixed backends", () => {
@@ -203,7 +291,12 @@ test("Files GCS configuration uses fixed Google settings and rejects mixed backe
 test("Files bucket marker checks use HEAD without stranding later S3 operations", async (t) => {
   const seen: Seen[] = [];
   const server = createServer((request, response) => {
-    seen.push({ method: request.method ?? "", path: request.url ?? "", headers: request.headers });
+    seen.push({
+      method: request.method ?? "",
+      path: request.url ?? "",
+      headers: request.headers,
+      body: Buffer.alloc(0),
+    });
     const path = request.url ?? "";
     request.resume();
     const xml = (code: string) =>
