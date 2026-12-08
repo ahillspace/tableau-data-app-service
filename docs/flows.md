@@ -88,3 +88,42 @@ See [app sign-in](identity.md#app-sign-in).
 2. One transaction replaces the sealed material, advances its authority generation and invalidates derived credentials (Connections).
 3. A concurrent old exchange fails its generation check instead of committing superseded material (Connections).
 4. The next checkout obtains current authority on whichever API replica receives it (Connections).
+
+## Find and call a named provider operation
+
+1. An operator runs `tdas packages search` to search names and descriptions through `GET /v1/admin/provider-operations`, then inspects a match at `GET /v1/admin/packages/{id}/operations/{name}` (Provider packages).
+2. The operator chooses a compatible definition and attaches the operation with `tdas definitions bind`, which sends its options and the definition's current version to `PATCH /v1/admin/definitions/{id}` (Connections).
+3. The signed-in Data App reads `GET /v1/discovery` for its definition, the attached operation's state and typed input contract (HTTP surface, Connections).
+4. For an available operation, the app calls `POST /v1/capabilities/{definitionId}/{name}` and receives the validated result or a service error (Router, Provider packages).
+
+See [named operations](routing.md#capabilities).
+
+## Create a workspace with host-supplied logins
+
+1. An operator enables workspace creation on the author's trusted site with `PUT /v1/admin/storage/sites/{siteId}` (Relational Storage).
+2. The author signs in with `tdas login --viewer` and runs `tdas storage create --name Purchasing`; the CLI saves a creation key, then sends `POST /v1/storage/workspaces` and receives HTTP 202 with a request ID (Relational Storage).
+3. The operator finds the request in `GET /v1/admin/storage`, reads its three required login names from `GET /v1/admin/storage/workspaces/{id}/logins` and provisions them on the database host (Relational Storage, Storage Postgres).
+4. The operator pipes the three PostgreSQL URLs to `tdas storage set-logins <id>`; the CLI extracts the passwords and calls `PUT /v1/admin/storage/workspaces/{id}/logins`, where Storage verifies the logins and seals their passwords (Relational Storage, Sealing).
+5. The author repeats the create command from the same directory with the original key, and Storage rechecks the logins and creates the private workspace (Relational Storage, Storage Postgres).
+6. After the host rotates passwords, the operator uses the same enrollment command on the existing workspace to preserve its data and grants (Relational Storage).
+
+See [host-supplied logins](storage.md#logins-supplied-by-the-database-host).
+
+## Publish a workspace model and share its data
+
+1. The owner submits a migration ID, predecessor revision and SQL to `POST /v1/storage/workspaces/{id}/migrations`, then exports the GraphQL contract from `GET /v1/storage/workspaces/{id}/schema` (Relational Storage, Storage Postgres).
+2. The owner resolves a verified home-site user by name with `GET /v1/storage/workspaces/{id}/identities` and grants read or edit access with `PUT /v1/storage/workspaces/{id}/access` and the current sharing version (Relational Storage).
+3. The viewer signs in to the Data App and opens the workspace; the SDK sends its GraphQL document and variables to `POST /v1/storage/workspaces/{id}/graphql` using the viewer's bearer (SDK, Relational Storage).
+4. Storage runs the operation under the workspace data role with the viewer's identity available to PostgreSQL row policies and returns the result (Relational Storage, Storage Postgres).
+
+See [Relational Storage](storage.md).
+
+## Upload and share a workspace file
+
+1. A workspace owner or editor creates a logical bucket with `POST /v1/storage/workspaces/{id}/files/buckets` and uploads bytes with `POST /v1/storage/workspaces/{id}/files/buckets/{bucket}/objects` (Files, Files backend).
+2. A reader lists the folder with `POST /v1/storage/workspaces/{id}/files/buckets/{bucket}/list` and can download through `GET /v1/storage/workspaces/{id}/files/buckets/{bucket}/objects` with their bearer (Files).
+3. To share the object, the reader submits its path and lifetime to `POST /v1/storage/workspaces/{id}/files/buckets/{bucket}/sign` and passes the returned URL to the recipient (Files).
+4. The recipient opens the link on the TDAS origin. TDAS verifies its expiry and checks the current workspace state (Files, Sealing, Relational Storage).
+5. A browser tab shows the filename and starts the download. TDAS reads the object from the configured backend and streams it as an attachment (Files, Files backend).
+
+See [Files](files.md#http-routes).

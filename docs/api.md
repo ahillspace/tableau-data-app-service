@@ -13,18 +13,21 @@ Pages are top-level service windows that read the sign-in cookie; they are serve
 
 | Method and path | Auth | Owner | Purpose |
 | --- | --- | --- | --- |
-| `GET /v1/discovery` | Optional bearer | HTTP | Discover product versions, installer and SDK links, with installation details authorized by the bearer. |
-| `GET /v1/tools/tdas-cli-{version}.tgz` | None | HTTP | Download the CLI archive identified by discovery. |
-| `GET /v1/tools/sdk/{file}` | None | HTTP | Download the browser SDK or its public declaration file using the discovery links. |
-| `GET /v1/tools/contracts/operator.d.ts` | None | HTTP | Fetch the declaration used by the SDK's credential input type. |
-| `GET /v1/tools/example/index.html` | None | HTTP | Open the browser SDK discovery example. |
-| `GET /v1/tools/specification.html` | None | HTTP | Read the release's product and usage documentation. |
-| `GET /v1/tools/providers/slack.html` | None | HTTP | Browse the Slack capability index, with its `slack-reference.js` and `slack-reference.css`. |
-| `GET /v1/tools/providers/index.json` | None | HTTP | Browse released provider packages, named operations and their connection requirements. |
-| `GET /v1/tools/providers/slack.json` | None | HTTP | Download the release's Slack method and event index with named operation coverage. |
+| `GET /v1/discovery` | Optional bearer | HTTP surface | Discover product versions, installer and SDK links, with installation details authorized by the bearer. |
+| `GET /v1/tools/tdas-cli-{version}.tgz` | None | HTTP surface | Download the CLI archive identified by discovery. |
+| `GET /v1/tools/sdk/index.js` and `GET /v1/tools/sdk/index.d.ts` | None | HTTP surface | Download the base browser SDK and its public types. |
+| `GET /v1/tools/sdk/storage.js` and `GET /v1/tools/sdk/storage.d.ts` | None | HTTP surface | Download the optional Storage module with GraphQL and Files, and its public types. |
+| `GET /v1/tools/sdk/files.d.ts` | None | HTTP surface | Download the Files types imported by the Storage declaration. |
+| `GET /v1/tools/contracts/operator.d.ts` | None | HTTP surface | Fetch the declaration used by the SDK's credential input type. |
+| `GET /v1/tools/example/index.html` | None | HTTP surface | Open the browser SDK discovery example. |
+| `GET /v1/tools/specification.html` | None | HTTP surface | Read the release's product and usage documentation. |
+| `GET /v1/tools/providers/slack.html` | None | HTTP surface | Browse the Slack capability index. |
+| `GET /v1/tools/providers/slack-reference.js` and `GET /v1/tools/providers/slack-reference.css` | None | HTTP surface | Load the script and stylesheet for the optional Slack reference page. |
+| `GET /v1/tools/providers/index.json` | None | HTTP surface | Browse released provider packages, named operations and their connection requirements. |
+| `GET /v1/tools/providers/slack.json` | None | HTTP surface | Download the release's Slack method and event index with named operation coverage. |
 
-An anonymous response contains no installation inventory.
-Its `links` name the SDK and declaration files, `providerCatalog` and `slackCapabilities`, and the HTML pages `sdkExample`, `documentation`, `slackReference`, `viewerSignIn` and `operatorSignIn`; `assetSha256` holds the hash of each served asset.
+Anonymous discovery advertises mounted service entry points in `publicServices`; provider definitions, workspace inventory and caller permissions require sign-in.
+Its `links` name the base and Storage SDKs and their declaration files, including `filesSdkTypes`, `providerCatalog` and `slackCapabilities`, and the HTML pages `sdkExample`, `documentation`, `slackReference`, `viewerSignIn` and `operatorSignIn`; `assetSha256` holds the hash of each served asset.
 With `TOOLS_HTML_ENABLED=false` the three HTML pages and the Slack reference script and style are not served and return 404, and the release may omit their files.
 Discovery then omits the five HTML links and their hashes, omits a service `contractHref` that points into the documentation, and serves the provider catalog without its `guide` and `reference` links.
 A browser app bearer sees visible definitions and native links, caller connection readiness, attached operations with typed contracts and relevant service actions.
@@ -38,8 +41,8 @@ Discovery does not establish a provider connection or check an upstream endpoint
 
 | Method and path | Auth | Owner | Purpose |
 | --- | --- | --- | --- |
-| `POST /v1/app-sign-ins` | None | Identity | Start an app sign-in with app ID, attribution and proof hash. |
-| `GET /sign-in/{transactionId}` | Cookie | Identity | Popup page: Tableau sign-in if needed, then submits itself when it has an opener. |
+| `POST /v1/app-sign-ins` | None | Identity | Start an app sign-in with app ID, attribution and proof hash; the viewer CLI also supplies a loopback destination and state. |
+| `GET /sign-in/{transactionId}` | Cookie | Identity | Sign in with Tableau if needed, then complete through the SDK opener or return a one-time code and state to the viewer CLI loopback. |
 | `POST /sign-in/{transactionId}` | Cookie | Identity | Issues the completion code and posts it to the opener. |
 | `POST /v1/app-sign-ins/{transactionId}/redeem` | Credentialed | Identity | Redeem completion code and proof for a bearer; sets the restore cookie. |
 | `POST /v1/session/restore` | Credentialed, restore cookie | Identity | Restore an app session with no prompt. |
@@ -70,7 +73,7 @@ Discovery does not establish a provider connection or check an upstream endpoint
 | `POST /v1/definitions/{id}/connect` | Bearer | Connections | Start OAuth connect for a personal definition; returns `{kind:"redirect",transactionId,url,expiresAt}`. A shared definition answers `shared-definition` with status 409. |
 | `GET /connect/{transactionId}` | Cookie | Connections | Connect page; requires the transaction's identity and redirects to the provider. |
 | `GET /v1/oauth/callback` | Cookie and `state` | Connections | The one provider OAuth callback; requires a sign-in session for the connecting identity. Not a CORS route. |
-| `PUT /v1/definitions/{id}/credential` | Bearer | Connections | Store a typed personal static/JWT credential or mapped JSON import. |
+| `PUT /v1/definitions/{id}/credential` | Bearer | Connections | Validate and seal a typed personal credential, such as a token, key pair or Tableau PAT, or apply a configured JSON import. |
 | `DELETE /v1/definitions/{id}/connection` | Bearer | Connections | Disconnect the caller's personal connection. |
 
 ## Native routing and capabilities
@@ -85,7 +88,7 @@ Discovery does not establish a provider connection or check an upstream endpoint
 | Method and path | Auth | Owner | Purpose |
 | --- | --- | --- | --- |
 | `POST /v1/jobs` | App bearer | Jobs | Submit with handler, definition ID, input and submission key; 201 when created, 200 when the key already names the Job. |
-| `GET /v1/jobs` | Bearer | Jobs | List the caller's Jobs, filtered by `state` and `limit`. |
+| `GET /v1/jobs` | Bearer | Jobs | List the caller's Jobs with `state` and `limit`; pass the last returned Job ID as `before` for the next page. |
 | `GET /v1/jobs/{id}` | Bearer | Jobs | Read a Job. |
 | `GET /v1/jobs/{id}/result` | Bearer | Jobs | Read a Job's result. |
 | `POST /v1/jobs/{id}/cancel` | Bearer | Jobs | Cancel. |
@@ -104,42 +107,44 @@ With events off, both answer `events-off` with status 404.
 
 Every operator route needs a current operator session, carried as a CLI bearer or the protected same-origin console cookie; app and restored bearers are refused.
 Cookie mutations additionally require exact Origin and X-TDAS-CSRF as described in [console](console.md).
-These are the routes the CLI calls, and any other operator tool can call them the same way.
+The CLI and console share this API with other operator tools.
 
-| Method and path | Purpose |
-| --- | --- |
-| `GET /v1/admin/definitions` | List definitions, including disabled and retired. |
-| `GET /v1/admin/definitions/{id}` | Read one definition. |
-| `POST /v1/admin/definitions` | Create a definition. |
-| `PATCH /v1/admin/definitions/{id}` | Change in place; refuses fields that need a redefinition. |
-| `PUT /v1/admin/definitions/{id}` | Redefine; returns the new generation and the number of connections ended. |
-| `POST /v1/admin/definitions/{id}/retire` | Retire. |
-| `PUT /v1/admin/definitions/{id}/secrets` | Atomically set/clear application secrets or a shared connection credential using expectedVersion; omission preserves a value. |
-| `POST /v1/admin/definitions/{id}/connect` | Connect a shared definition: authorization_code returns `{kind:"redirect",transactionId,url,expiresAt}` for browser setup; client_credentials returns `{kind:"connected",definitionId,connectionId}` after local authorization, with exchange deferred until checkout. A personal definition answers `personal-definition` with status 409. |
-| `GET /v1/admin/connections` | List connections, filtered by `definition` and `status`. |
-| `DELETE /v1/admin/connections/{connectionId}` | Disconnect any connection. |
-| `GET`, `POST`, `PATCH`, `DELETE /v1/admin/sites` | Manage trusted sites; `PATCH` sets `enabled` and `DELETE` takes `id`. |
-| `GET`, `POST`, `DELETE /v1/admin/operators` | Manage operators; `DELETE` takes `id`. |
-| `GET /v1/admin/apps` | App registry. |
-| `POST /v1/admin/identities/{deploymentId:siteId:userId}/revoke-sessions` | End every session for an identity. |
-| `GET /v1/admin/jobs` and `POST /v1/admin/jobs/{id}/cancel` | Every Job. |
-| `GET /v1/admin/audit` | Audit log, paged with limit and before, filtered by action and definition. |
-| `GET /v1/admin/packages` | List installed provider packages and versions. |
-| `GET /v1/admin/packages/{id}/operations?q=terms` | Find compact summaries by name or description. All whitespace-separated search terms must match. Omit the query to list the package. |
-| `GET /v1/admin/packages/{id}/operations/{name}` | Read one fully qualified operation contract from the specified package. |
-| `GET /v1/admin/catalog/{id}` | Fetch the selected connection template and its definition defaults. |
-| `GET /v1/admin/packages/{id}` | Inspect the installed package's operation contracts, examples, options and definition requirements before binding. |
-| `GET /v1/admin/catalog` | Repository data templates for independent definitions. |
-| `GET /v1/admin/session` | Safe operator display, expiry and session-bound CSRF token. |
-| `POST /v1/admin/session/logout` | Revoke the operator session and expire its cookie. |
-| `GET /v1/admin/status` | Safe process/dependency/state observations. |
-| `GET /v1/admin/metrics` | Bounded minute aggregates filtered by from, to and definition. |
+| Method and path | Auth | Owner | Purpose |
+| --- | --- | --- | --- |
+| `GET /v1/admin/definitions` | Operator | Connections | List definitions, including disabled and retired. |
+| `GET /v1/admin/definitions/{id}` | Operator | Connections | Read one definition. |
+| `POST /v1/admin/definitions` | Operator | Connections | Create a definition. |
+| `PATCH /v1/admin/definitions/{id}` | Operator | Connections | Change in place; refuses fields that need a redefinition. |
+| `PUT /v1/admin/definitions/{id}` | Operator | Connections | Redefine; returns the new generation and the number of connections ended. |
+| `POST /v1/admin/definitions/{id}/retire` | Operator | Connections | Retire. |
+| `PUT /v1/admin/definitions/{id}/secrets` | Operator | Connections | Atomically set/clear application secrets or a shared connection credential using expectedVersion; omission preserves a value. |
+| `POST /v1/admin/definitions/{id}/connect` | Operator | Connections | Connect a shared definition: authorization_code returns `{kind:"redirect",transactionId,url,expiresAt}` for browser setup; client_credentials returns `{kind:"connected",definitionId,connectionId}` after local authorization, with exchange deferred until checkout. A personal definition answers `personal-definition` with status 409. |
+| `GET /v1/admin/connections` | Operator | Connections | List connections, filtered by `definition` and `status`. |
+| `DELETE /v1/admin/connections/{connectionId}` | Operator | Connections | Disconnect any connection. |
+| `GET`, `POST`, `PATCH`, `DELETE /v1/admin/sites` | Operator | Identity | Manage trusted sites; `PATCH` sets `enabled` and `DELETE` takes `id`. |
+| `GET`, `POST`, `DELETE /v1/admin/operators` | Operator | Identity | Manage operators; `DELETE` takes `id`. |
+| `GET /v1/admin/apps` | Operator | Identity | App registry. |
+| `POST /v1/admin/identities/{deploymentId:siteId:userId}/revoke-sessions` | Operator | Identity | End every session for an identity. |
+| `GET /v1/admin/jobs` and `POST /v1/admin/jobs/{id}/cancel` | Operator | Jobs | Every Job. |
+| `GET /v1/admin/audit` | Operator | Persistence | Audit log, paged with limit and before, filtered by action and definition. |
+| `GET /v1/admin/packages` | Operator | Provider packages | List installed provider packages and versions. |
+| `GET /v1/admin/provider-operations` | Operator | Provider packages | Search installed operations across packages with `q` and `limit` (default 25, maximum 100), then pass `nextAfter` as `after` for the next page. |
+| `GET /v1/admin/packages/{id}/operations?q=terms` | Operator | Provider packages | Find compact summaries by name or description. All whitespace-separated search terms must match. Omit the query to list the package. |
+| `GET /v1/admin/packages/{id}/operations/{name}` | Operator | Provider packages | Read one fully qualified operation contract from the specified package. |
+| `GET /v1/admin/catalog/{id}` | Operator | Catalog | Fetch the selected connection template and its definition defaults. |
+| `GET /v1/admin/packages/{id}` | Operator | Provider packages | Inspect the installed package's operation contracts, examples, options and definition requirements before binding. |
+| `GET /v1/admin/catalog` | Operator | Catalog | Repository data templates for independent definitions. |
+| `GET /v1/admin/session` | Operator | Identity | Safe operator display, expiry and session-bound CSRF token. |
+| `POST /v1/admin/session/logout` | Operator | Identity | Revoke the operator session and expire its cookie. |
+| `GET /v1/admin/status` | Operator | Operations | Safe process/dependency/state observations. |
+| `GET /v1/admin/metrics` | Operator | Operations | Bounded minute aggregates filtered by from, to and definition. |
 
 ## Console
 
 | Method and path | Auth | Owner | Purpose |
 | --- | --- | --- | --- |
-| `GET /console` | Operator session or sign-in landing | HTTP surface | Optional same-server operator console. |
+| `GET /console` | None for shell | HTTP surface | Load the optional console shell, which checks the operator session before displaying installation data. |
+| `GET /console/` | None | HTTP surface | Redirect to the canonical console URL. |
 | `GET /console/assets/index.js` and `GET /console/assets/index.css` | None | HTTP surface | Fixed locally bundled assets, only when the console is enabled. |
 | `GET /operator-sign-in?mode=console` | Sign-in cookie and operator grant | Identity | Existing Tableau/consent flow with a fixed console return. |
 
@@ -154,17 +159,60 @@ Catalog returns templates, audit returns entries, and status/metrics use the exa
 
 ## Health
 
-| Method and path | Purpose |
-| --- | --- |
-| `GET /health/live` | Process is up. |
-| `GET /health/ready` | The database answers, the schema is current and, with events on, the event bus is connected. |
+| Method and path | Auth | Owner | Purpose |
+| --- | --- | --- | --- |
+| `GET /health/live` | None | HTTP surface | Process is up. |
+| `GET /health/ready` | None | HTTP surface | The database answers, the schema is current and, with events on, the event bus is connected. |
 
 The worker role serves the same two routes on `WORKER_HEALTH_PORT`, where readiness checks the database and that maintenance ran recently; other methods answer 405.
 
-## Files routes
-
-The optional Files service publishes [workspace-scoped file routes](files.md#http-routes) for bucket creation, upload, download, list, remove, and signed URLs.
-
 ## Storage routes
 
-The optional service publishes [its own workspace and operator routes](storage.md#http-reference), including discovery, migrations, sharing and GraphQL.
+Storage uses the verified Tableau identity and the workspace grant.
+The response to a workspace detail request includes the actions available to that caller.
+See [Relational Storage](storage.md#http-reference) for request bodies, response fields and CLI examples.
+
+| Method and path | Auth | Owner | Purpose |
+| --- | --- | --- | --- |
+| `GET /v1/storage/workspaces` | Bearer | Relational Storage | List accessible workspaces. |
+| `POST /v1/storage/workspaces` | Bearer, creation enabled on site | Relational Storage | Create a private workspace with a stable creation key, or return 202 with a request ID while waiting for host-supplied logins. |
+| `GET /v1/storage/workspaces/{id}` | Bearer, workspace access | Relational Storage | Read state, revision and action links, with data role names and sharing details for the owner. |
+| `PATCH /v1/storage/workspaces/{id}` | Bearer, workspace owner | Relational Storage | Rename, archive or reactivate a workspace. |
+| `POST /v1/storage/workspaces/{id}/migrations` | Bearer, workspace owner | Relational Storage | Apply versioned SQL against an expected predecessor revision. |
+| `POST /v1/storage/workspaces/{id}/query` | Bearer, workspace owner | Relational Storage | Explore the model with a read-only SQL statement and optional bound values. |
+| `GET /v1/storage/workspaces/{id}/identities` | Bearer, workspace owner | Relational Storage | Resolve a previously verified home-site user by exact `username`. |
+| `PUT /v1/storage/workspaces/{id}/access` | Bearer, workspace owner | Relational Storage | Replace site and named-user grants with the expected access version. |
+| `GET /v1/storage/workspaces/{id}/schema` | Bearer, workspace access | Relational Storage | Export the caller's GraphQL schema and revision, or use `?view=model` for owner-only model inspection. |
+| `POST /v1/storage/workspaces/{id}/graphql` | Bearer, workspace access | Relational Storage | Execute a GraphQL document using the caller's data role and row policies. |
+
+## Storage administration
+
+The operator guard applies to each route.
+The database provisioning mode determines who creates the three PostgreSQL logins for each workspace.
+
+| Method and path | Auth | Owner | Purpose |
+| --- | --- | --- | --- |
+| `GET /v1/admin/storage` | Operator | Relational Storage | Read readiness, sites enabled for creation, workspace inventory and pending supplied-login requests. |
+| `PUT /v1/admin/storage/sites/{siteId}` | Operator | Relational Storage | Enable or disable workspace creation on a trusted site. |
+| `GET /v1/admin/storage/workspaces/{id}/logins` | Operator, supplied mode | Relational Storage | Get the model, reader and editor login names for an enrollment request or an existing workspace. |
+| `PUT /v1/admin/storage/workspaces/{id}/logins` | Operator, supplied mode | Relational Storage | Enroll or rotate the three host-provisioned passwords in one write-only request. |
+| `PATCH /v1/admin/storage/workspaces/{id}` | Operator | Relational Storage | Transfer ownership within the home site or set the workspace state to active, suspended or retired. |
+| `DELETE /v1/admin/storage/workspaces/{id}` | Operator | Relational Storage | Purge a retired workspace by confirming its ID and report any supplied logins the host still needs to remove. |
+
+## Files routes
+
+Files uses the active Storage workspace's grants for bucket and object operations.
+A reader can list, download and sign, and an editor or owner can also create buckets, upload and remove objects.
+See [Files](files.md#http-routes) for request bodies and upload options.
+
+| Method and path | Auth | Owner | Purpose |
+| --- | --- | --- | --- |
+| `GET /v1/storage/workspaces/{id}/files/buckets` | Bearer, workspace access | Files | List the workspace's logical buckets. |
+| `POST /v1/storage/workspaces/{id}/files/buckets` | Bearer, edit or owner | Files | Create a logical bucket by name. |
+| `POST /v1/storage/workspaces/{id}/files/buckets/{bucket}/objects` | Bearer, edit or owner | Files | Upload bytes to the object named by `path`, optionally replacing an existing object with `upsert=true`. |
+| `GET /v1/storage/workspaces/{id}/files/buckets/{bucket}/objects` | Bearer, workspace access | Files | Stream the object named by `path` through TDAS with its stored media type. |
+| `POST /v1/storage/workspaces/{id}/files/buckets/{bucket}/list` | Bearer, workspace access | Files | List objects and folders by prefix, with search, limit and offset. |
+| `POST /v1/storage/workspaces/{id}/files/buckets/{bucket}/remove` | Bearer, edit or owner | Files | Remove the specified object paths. |
+| `POST /v1/storage/workspaces/{id}/files/buckets/{bucket}/sign` | Bearer, workspace access | Files | Return a bearer URL for one object with a lifetime of 1 through 604800 seconds. |
+| `GET /v1/files/download/{recordId}` | Sealed link in `token` | Files | Verify the grant and workspace state on every backend. Browser navigation opens a download page. Direct reads stream the named attachment. |
+| `GET /v1/admin/files` | Operator | Files | Read the diagnostic when invalid Files settings or unavailable Storage configuration prevents Files workspace routes from mounting. |

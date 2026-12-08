@@ -23,7 +23,9 @@ The runtime connection definition is the source of authority after creation.
 
 ## Inspect the installed catalog
 
-Use the operator CLI to see the available setup templates and installed operation schemas.
+Start at `GET /v1/discovery` and follow `links.providerCatalog` for the built-in package versions, operation descriptions and connection requirements shipped with the release.
+This JSON reference is public even when the installation disables HTML documentation.
+After operator sign-in, use the CLI to inspect available setup templates and the deployed packages' operation schemas.
 
 ```sh
 tdas catalog list
@@ -42,6 +44,9 @@ The last command returns the selected operation’s input, output, example, bind
 The same commands work before the operator creates a connection definition.
 
 ## Templates
+
+Each guide describes provider-specific setup and available operations.
+Use `tdas catalog list` to see the individual template IDs, including separate credential types for the same provider.
 
 | Provider | Data App guide |
 | --- | --- |
@@ -220,10 +225,6 @@ The same commands work before the operator creates a connection definition.
 | Mistral AI | [Chat, structured responses and embeddings](mistral.md) |
 | Hugging Face Hub | [Public model and dataset metadata](huggingface-hub.md) |
 | Confluence Cloud | [Spaces, pages and CQL search](confluence.md) |
-
-The public release catalog lists built-in package versions, operation names, descriptions, contract majors and connection requirements.
-Use `links.providerCatalog` in discovery to examine the bundled reference before choosing credentials.
-Operational availability, bindings and deployment-specific packages remain available through authenticated discovery.
 
 ```sh
 curl -fsS "$SERVICE_ORIGIN/v1/tools/providers/index.json" |

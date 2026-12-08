@@ -82,10 +82,13 @@ def architecture(text):
     components = []
     for name, body in subsections(section(text, 'Components'), 3):
         fields = {k.lower(): plain(v) for k, v in re.findall(r'^- \*\*([^*]+):\*\* (.*?)(?=^- \*\*|\Z)', body, re.M | re.S)}
+        if not fields.get('source'):
+            raise ShapeError(f'component "{name}" needs a Source entry')
         detail = re.search(r'\*\*Detail:\*\* \[[^]]+\]\(([\w-]+)\.md', body)
         components.append({'name': name, 'owns': fields.get('owns', ''), 'interface': fields.get('interface', ''),
                            'invariants': fields.get('invariants', ''), 'failure': fields.get('failure', ''),
-                           'extension': fields.get('extension', ''), 'detail': f'docs/{detail.group(1)}.md' if detail else None})
+                           'extension': fields.get('extension', ''), 'source': fields['source'],
+                           'detail': f'docs/{detail.group(1)}.md' if detail else None})
     if not components:
         raise ShapeError('no components under "Components"')
     trust = [{'boundary': plain(r['Boundary']), 'crosses': plain(r['What crosses it']), 'relies': plain(r['What the service relies on'])}
@@ -114,7 +117,7 @@ def dependency_graph(direction, components):
     A sentence naming components before "depend(s) on" and after it adds those edges; "every
     component" means every component listed above the subject, as the component order defines.
     """
-    names = components + ['Catalog']
+    names = components
     lower = {n.lower(): n for n in names}
     found = lambda part: [lower[k] for k in sorted(lower, key=lambda k: part.lower().find(k))
                           if re.search(rf'\b{re.escape(k)}\b', part.lower())]
@@ -125,7 +128,7 @@ def dependency_graph(direction, components):
         if not match:
             continue
         subjects = found(sentence[:match.start()])
-        rest = sentence[match.end():].split(',')[0]
+        rest = re.split(r'\s+(?:for|through|while|to)\s+', sentence[match.end():], maxsplit=1)[0]
         targets = found(rest)
         if not subjects:
             raise ShapeError(f'"Dependency direction" names no component before "depends on": {sentence}')
@@ -281,15 +284,12 @@ def system_map(layout, model):
             c = components[name]
             node.update(name=name, kind=f'COMPONENT {order.index(name) + 1:02}', category='component', detail=c['detail'],
                         dependsOn=graph[name], calledBy=called_by[name])
-            facts += [('Owns', c['owns']), ('Interface', c['interface']), ('Invariants', c['invariants']),
+            facts += [('Owns', c['owns']), ('Source location', c['source']), ('Interface', c['interface']), ('Invariants', c['invariants']),
                       ('Failure and recovery', c['failure']), ('Extension path', c['extension'])]
-        elif node.get('catalog'):
-            p = model['catalog']
-            node.update(name=node.get('title', 'Catalog'), category='catalog', detail='docs/presets.md',
-                        dependsOn=graph['Catalog'], calledBy=called_by['Catalog'])
-            facts += [('What a template is', ' '.join(p['intro'])),
-                      ('Template fields', '; '.join(f"{h['field']}: {h['does']}" for h in p['fields'])),
-                      ('Catalog entries', ', '.join(i['name'] for i in p['templates']))]
+            if node.get('catalog'):
+                p = model['catalog']
+                facts += [('Template fields', '; '.join(f"{h['field']}: {h['does']}" for h in p['fields'])),
+                          ('Catalog entries', ', '.join(i['name'] for i in p['templates']))]
         elif 'role' in node and 'title' not in node:
             name = node['role']
             if name not in roles:
@@ -374,7 +374,7 @@ def trace_flows(model):
             local = all(nodes[o].get('caller') for o in owners)
             path = []
             add = lambda a, b: (a != b and [a, b] not in path) and path.append([a, b])
-            acting = [o for o in owners if not nodes[o].get('caller') and nodes[o]['category'] in ('component', 'catalog')]
+            acting = [o for o in owners if not nodes[o].get('caller') and nodes[o]['category'] == 'component']
             first = acting[0] if acting else (owners[0] if owners else None)
             if local:
                 for c in callers:

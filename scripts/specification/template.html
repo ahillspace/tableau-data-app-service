@@ -109,8 +109,8 @@
         </section>
 
         <section id="view-modules" class="view" hidden aria-labelledby="modules-title">
-          <div class="view-head"><div><h2 id="modules-title">Each responsibility has one owner.</h2><p class="muted">Components in dependency order; each depends only on components above it.</p></div></div>
-          <div class="toolbar"><input id="module-search" type="search" aria-label="Filter components" placeholder="Filter by component, interface, invariant or failure…" /></div>
+          <div class="view-head"><div><h2 id="modules-title">Each responsibility has one owner.</h2><p class="muted">Inspect source locations, interfaces and dependencies.</p></div></div>
+          <div class="toolbar"><input id="module-search" type="search" aria-label="Filter components" placeholder="Filter by name, source directory or responsibility…" /></div>
           <div class="workspace-grid">
             <div>
               <div id="module-dependencies" class="surface" style="margin-bottom:16px"></div>
@@ -134,6 +134,7 @@
 
         <section id="view-verification" class="view" hidden aria-labelledby="verification-title">
           <div class="view-head"><div><h2 id="verification-title">Verification requirements and evidence.</h2><p class="muted">Baseline checks, current integration gates, live acceptance and known limitations.</p></div></div>
+          <p><a href="#documents/verification/public-preview-verification">Public preview verification and Salesforce release check</a></p>
           <div class="strip verification-strip" id="verification-summary" style="margin:0 0 16px"></div>
           <div class="surface">
             <div class="surface-head"><h3>Baseline behavioral checks</h3><span class="eyebrow" id="check-count"></span></div>

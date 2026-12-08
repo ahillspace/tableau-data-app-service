@@ -6,7 +6,7 @@
       "title": "Documentation index",
       "path": "docs/README.md",
       "kind": "Guide",
-      "description": "What each document covers and how to rebuild the offline view."
+      "description": "Service and provider guides, links to the system map and modules, and offline build instructions."
     },
     {
       "id": "product",
@@ -167,7 +167,7 @@
       "title": "Microsoft Graph",
       "path": "docs/microsoft-graph.md",
       "kind": "Guide",
-      "description": "Read OneDrive files, workbook tables and SharePoint lists with delegated Microsoft access."
+      "description": "Read OneDrive, Excel and SharePoint data or report on Entra users, groups, sign-ins and directory audits."
     },
     {
       "id": "databricks",

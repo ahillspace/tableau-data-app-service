@@ -2,19 +2,30 @@
 
 This document describes retained verification coverage, validation gates and remaining live acceptance gaps.
 The suite exercises the service against synthetic Tableau and provider servers with real Postgres and Redis.
-Passing synthetic checks does not establish that real provider deployments behave identically.
+Some provider guides also record scoped checks against public endpoints, including [World Bank](worldbank.md) and [USGS](usgs.md).
+
+## Public preview verification
+
+| Workflow | Evidence | Release status |
+| --- | --- | --- |
+| Slack | The project owner has verified Slack in live use. The specific methods and ownership mode were not recorded. | Featured example. |
+| Salesforce Platform REST | Automated fixtures cover the connection protocol and provider operations. A published Tableau Data App still needs to complete personal OAuth and a read against the intended org. | Required before public release. Follow the [Salesforce acceptance check](salesforce.md#verify-a-published-data-app). |
+| Other providers | Each guide describes its own fixture coverage and any live checks. | Catalog entries are starting points for app authors. |
+
+A first-time author walkthrough remains open.
+Record whether an author new to TDAS can sign in, complete a Slack read and change the request using the example guide alone.
 
 ## Automated tests
 
 The following checks describe the retained correctness suite and its production-path fixtures.
 Run `npm test` against real Postgres and real Redis where events are involved.
 Tableau and providers are stood in for by local servers.
-Test names carry the check's ID.
+The numbered checks below map to the test files that exercise them.
 V17 measures bytes in flight on each leg rather than process memory, which tells a streaming router from a buffering one regardless of when garbage is collected.
 
 | Check | Shows | Tests |
 | --- | --- | --- |
-| V1 | Bootstrap and settings validation list every failing field with its rule and no secret value. | `test/roles.test.ts` |
+| V1 | Bootstrap and settings validation list every failing field with its rule and no secret value. | `test/platform.test.ts`, `test/roles.test.ts` |
 | V2 | Postgres connections verify the server certificate, and a mismatched CA fails startup. | `test/persistence.test.ts` |
 | V3 | Tableau sign-in validates state, PKCE, nonce, ID token and current session, and the service publishes the client metadata document its client ID names, using a local stand-in for Tableau. | `test/identity.test.ts`, `test/http.test.ts` |
 | V4 | Identity equality uses deployment, site ID and user ID; same username on two sites are two identities. | `test/identity.test.ts` |
@@ -35,13 +46,13 @@ V17 measures bytes in flight on each leg rather than process memory, which tells
 | V18 | Destination checks refuse private and metadata addresses at socket time, including after DNS change. | `test/outbound.test.ts` |
 | V19 | The router never retries and reports whether the provider may have received a request. | `test/outbound.test.ts` |
 | V20 | Job admission is idempotent per submission key and never reports an uncommitted Job. | `test/jobs.test.ts` |
-| V21 | Worker crash marks Jobs interrupted, and an attempt with an unknown outcome is never replayed unless the handler declares replay safe; the record keeps that uncertainty. | `test/jobs.test.ts` |
+| V21 | An expired lease ends the attempt with unknown remote effects, including for a replay-safe handler. The worker exits on unconfirmed lease renewal or when an aborted handler fails to settle. | `test/jobs.test.ts`, `test/job-process.test.ts` |
 | V22 | Waiting Jobs release their slot and resume on a verified callback. | `test/jobs.test.ts`, `test/http.test.ts` |
 | V23 | Job caps and retention windows are enforced; a success committed at or after the runtime deadline is not published, and a cancel recorded before an attempt's commit wins over its outcome, including an attempt that worker shutdown interrupts or lease recovery settles, and a success whose result cannot be stored. | `test/jobs.test.ts` |
 | V24 | With events off, no Redis client is created; with Redis down, everything except events works. | `test/events.test.ts` |
 | V25 | Configured event signatures are verified on original bytes; age checks apply only when the configured protocol supplies timestamps. | `test/slack.test.ts`, `test/events.test.ts` |
-| V26 | No log line or error contains a secret value. | `test/platform.test.ts`, `test/roles.test.ts`, `test/http.test.ts` |
-| V27 | The SDK minifies to under 15 KiB. | `test/sdk.test.ts` |
+| V26 | The tested log, error and startup paths redact the supplied secret values. | `test/platform.test.ts`, `test/roles.test.ts`, `test/http.test.ts` |
+| V27 | The minified base browser SDK stays under 15 KiB. | `test/sdk.test.ts` |
 
 ## Provider intake and console gates
 
@@ -82,19 +93,20 @@ The Slack fixtures exercise the seven named operations and their reference links
 The HTTP API and browser SDK fixtures exercise an explicitly bound operation and native message posting on the same connection.
 The upload example uses synthetic preparation, transfer and completion responses.
 The public Slack Status current and history endpoints have been checked live without Slack credentials.
-Workspace, SCIM, audit and legal hold calls use fixtures and still require acceptance with a suitably authorized installation.
+The owner’s live Slack confirmation does not identify individual methods.
+The automated suites cover workspace, SCIM, audit and legal hold calls with fixtures.
 
 ## Run the checks
 
 Use the supported Node version and local Postgres/Redis setup in [running](running.md).
-Run `npm ci`, `npm run typecheck`, `npm run lint` and `npm test`; the test command builds the application first.
-The lint script covers both shipped examples.
+Run `npm ci`, `npm run typecheck`, `npm run lint` and `npm test`.
+The test command builds the application before starting the test fixtures.
 Complete the manual PTY and browser checks in V28, V31 and V33 separately; automated tests do not replace them.
 Record the revision and environment with any acceptance results.
 
 ## Not verified live
 
-These have not yet been run against a deployed installation with a published Tableau Cloud Data App and real provider accounts:
+Live evidence for the following scenarios is still outstanding.
 
 - First use, then a silent return visit, a new tab and a second Data App on Tableau Cloud.
 - The same journeys from Tableau Desktop.
@@ -107,13 +119,13 @@ These have not yet been run against a deployed installation with a published Tab
 - Provider events reaching a Data App.
 - Verified TLS to a hosted Postgres.
 - Both supported development operating systems on the final integrated revision; prior runs do not prove a changed revision.
-- A live GCS bucket with HMAC credentials has not been exercised.
+- Files object operations against a live GCS bucket with HMAC credentials.
 
 ## Known limitations
 
 - The service does not verify which Tableau site the calling app runs on.
 - Whether Tableau's central sign-in can reuse an existing Tableau Cloud session is unknown.
-- Tableau Server is not supported.
+- Tableau Server is outside the supported Data App hosts. An external Tableau Server reporting connection has a separate [provider contract](tableau.md).
 - The data catalog installs no Job handler; Jobs require an explicit code extension.
 
 ## Relational Storage
@@ -123,7 +135,19 @@ These have not yet been run against a deployed installation with a published Tab
 `test/storage-installation-mode.test.ts` exercises mode selection, upgrades from existing workspace IDs, concurrent initialization and direct API requests to a misconfigured replica.
 `test/storage-supplied.test.ts` runs a SCRAM PostgreSQL host whose database owner lacks `CREATEROLE` and exercises operator enrollment, password verification, rotation, workspace access and purge.
 `test/storage-toolkit.test.ts` covers viewer CLI handoff, operator login entry, workspace configuration and replay, request contracts, discovery artifacts, and the optional browser helper.
-`test/files.test.ts`, `test/files-gcs.test.ts` and `test/files-local.test.ts` cover the S3-compatible, GCS and persistent local backends, workspace authority and signed URLs.
-`test/files-downloads.test.ts` covers TDAS-origin signed links on a remote backend, the page a browser tab shows before the download, attachment naming, workspace state and path validation; `test/files-s3-pools.test.ts` covers the separate object-stream connection pool.
-These automated journeys use synthetic Tableau identities.
+The automated workspace journeys use synthetic Tableau identities.
 Live Tableau Cloud and Desktop Storage sign-in and application use remain to be verified.
+
+## Files
+
+`test/files-local.test.ts` exercises workspace permissions, object operations and signed downloads against a local filesystem.
+`test/files-gcs.test.ts` checks native Google HMAC signatures against fixed vectors and exercises create-only writes on an HTTP fixture.
+`test/files-downloads.test.ts` checks service-origin links, workspace state, browser download pages and attachment names.
+`test/files-s3-pools.test.ts` covers the separate connection pool used for object streams.
+`test/files.test.ts` exercises the service against an actual S3-compatible endpoint when `TDAS_TEST_S3_ENDPOINT` is set.
+It skips that integration when the endpoint is absent.
+Use a dedicated test bucket and test credentials for the S3 run.
+
+## Worker shutdown
+
+`test/jobs.test.ts` holds a lease renewal open while the worker stops and checks that shutdown waits for it.

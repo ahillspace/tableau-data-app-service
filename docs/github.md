@@ -121,7 +121,7 @@ The live event stream can miss deliveries during disconnection. [Webhook deliver
 
 ## Expanded engineering reporting
 
-The GitHub package now has 54 named operations, including 21 additional read operations for CI attempts, artifact inventories, deployment history, check suites and commit comparisons.
+The following operations read CI attempts, artifact inventories, deployment history, check suites and commit comparisons.
 They use the existing exact GitHub.com origin, sealed credentials, `2026-03-10` version header, JSON media type and error/rate-limit handling.
 No workflow dispatch, rerun/cancel, deployment creation, environment mutation, binary download, log retrieval or secret administration is added.
 The existing four issue/comment mutation operations and original native response contracts remain unchanged.

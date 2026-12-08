@@ -7,29 +7,25 @@ Shared types are in [contracts](contracts.md).
 ## Topology
 
 ```text
- Tableau Cloud / Desktop                         Service installation
- ┌──────────────────────────┐        ┌──────────────────────────────────────────────┐
- │ Data App frame           │ bearer │ API role (N replicas)                        │
- │  app code + browser SDK ─┼────────┼─► router, sign-in, operator API, Jobs API,   │
- │                          │        │   event streams, provider callbacks          │
- └──────────┬───────────────┘        │                                              │
-            │ window.open            │ Worker role (N replicas)                     │
- ┌──────────▼───────────────┐        │   Job execution, maintenance                 │
- │ Service popup            │ cookie │                                              │
- │  (service origin)       ─┼────────┼─► sign-in session, provider connect          │
- └──────────────────────────┘        └──────┬───────────────────────┬───────────────┘
-                                            │                       │
- Operator CLI / tools ─── bearer ──► operator API          Postgres (authoritative)
-                                            │                  Redis (events only, optional)
-                                            ▼
-                                  Provider APIs, Tableau sign-in and REST API
+Data App / browser SDK ────┐
+Service sign-in popup ─────┼──► API replicas ──► Tableau Cloud and provider APIs
+Operator CLI / console ────┘       │    │
+                                   │    ├──► Dedicated Storage Postgres (optional)
+                                   │    ├──► Files backend (optional, one per installation)
+                                   │    └──► Redis Pub/Sub (optional events)
+                                   ▼
+                            Core Postgres ◄──── Worker replicas
+                                                │
+                                                └──► Provider APIs for Jobs
 ```
 
 The generated [offline specification](specification.html) includes the current interactive system map.
 Relational Storage uses a dedicated PostgreSQL database, and Files uses one configured S3-compatible, GCS or local directory backend; both are optional and report their state through discovery.
 The API and worker roles are one codebase started with a role argument.
 Both scale to several replicas.
-Postgres is the only authoritative store.
+Core Postgres holds identity, connections, Jobs and installation state.
+Relational Storage keeps workspace control records and application tables in its own database.
+Files keeps bucket metadata and object bytes in its selected backend.
 Redis carries live events only and is absent when events are off.
 
 ## Trust boundaries
@@ -49,11 +45,14 @@ See [identity](identity.md#verify-app-location).
 
 ## Components
 
-Components are listed in dependency order; a component depends only on components above it.
+Each entry gives the source location, public interface and operational responsibilities of a service component.
+The dependency view follows calls between those components.
+The process entry point in `src/main.ts` selects and wires the API, worker and host initialization roles.
 
 ### Platform
 
 - **Owns:** settings and bootstrap loading, structured logging with secret redaction, the clock, structured errors, outbound HTTP with destination checks.
+- **Source:** `src/platform`.
 - **Interface:** `loadSettings()`, `loadBootstrap(path)`, `Log`, `ServiceError`, the `Clock` type, `Outbound`.
 - **Invariants:** a secret value is never written to a log line or an error message; configuration errors name every failing field and its rule.
 - **Failure:** invalid configuration stops startup before the process accepts traffic, with every failing field listed.
@@ -61,16 +60,18 @@ Components are listed in dependency order; a component depends only on component
 
 ### Persistence
 
-- **Owns:** the Postgres pool, initial schema, transactions, installation revision, audit log, bounded metric snapshots and process heartbeats.
+- **Owns:** the core Postgres pool, schema migrations, transactions, installation revision and audit records.
+- **Source:** `src/persistence`.
 - **Interface:** `openDatabase()`, `migrate(db)`, `assertSchemaCurrent(db)`, `transaction(db, fn)`, `bumpRevision(tx)`, `currentRevision(db)`, `writeAudit()`.
 - **Invariants:** connections verify the server certificate; migrations run only in the `migrate` role, and every other role refuses to start when the schema is behind.
 - **Failure:** a lost database connection fails operations in flight; an operation with an unknown outcome is retried only under an explicit idempotency contract, such as a metric snapshot sequence.
-- **Extension:** this undeployed system defines its complete schema in 0001-initial; component owners add only the tables needed for their contracts.
+- **Extension:** add a numbered migration to the migration index and update the typed core schema. Storage maintains its own initializer and upgrade checks.
 - **Detail:** [operations](operations.md), including [metrics](metrics.md).
 
 ### Sealing
 
 - **Owns:** authenticated encryption of every stored secret, and resealing under a new key.
+- **Source:** `src/sealing`.
 - **Interface:** `Sealer.seal(purpose, recordId, plaintext)`, `Sealer.open(purpose, recordId, sealed)`, `reseal(db, sealer)`.
 - **Invariants:** a sealed value opens only with the same purpose and record ID; each sealed value names its key ID.
 - **Failure:** a missing or wrong key fails closed and names the key ID, never the value.
@@ -79,6 +80,7 @@ Components are listed in dependency order; a component depends only on component
 ### Identity
 
 - **Owns:** deployments, the service's Tableau client metadata document, trusted sites, verified Tableau sign-in, operators, sign-in sessions, app sessions and bearers, the app registry and the "verify app location" step.
+- **Source:** `src/identity`.
 - **Interface:** `beginTableauSignIn`, `completeTableauSignIn`, `startAppSignIn`, `issueCompletionCode`, `redeemAppSignIn`, `restore`, `authenticate(bearer)`, `authenticateOperator(bearer)`, `beginOperatorSignIn`, `approveOperatorSignIn`, `redeemOperatorCode`, `revokeSessions`, and the directory of sites and operators.
 - **Invariants:** an identity is a deployment, a site ID and a user ID; operator status comes only from the operators table; the last verified Tableau sign-in time is set only by a Tableau sign-in.
 - **Failure:** a Tableau outage fails new sign-ins and leaves existing bearers working until they expire.
@@ -88,15 +90,47 @@ Components are listed in dependency order; a component depends only on component
 ### Connections
 
 - **Owns:** typed protocol execution, definitions and their versions/generations, application secrets, owner-bound credentials, setup, refresh/exchange, OAuth callback and disconnect.
+- **Source:** `src/connections`.
 - **Interface:** `DefinitionStore` (`create`, `patch`, `redefine`, `retire`) for operators, `listForApp`, `startConnect`, `beginConnect`, `completeConnect`, `setPersonalCredential`, write-only secret mutation, `disconnectOwn`, `disconnectAny`, `checkout(caller, definitionId, signal)` returning a credential lease.
 - **Invariants:** a credential is used only with the definition generation that issued it; a personal checkout never returns a shared connection; credentials are never returned to a caller.
 - **Failure:** a refresh the provider rejects because the grant is gone marks the connection `needs-authorization`; any other refresh failure fails the request and leaves the connection as it was.
 - **Extension:** catalog data describes another supported provider; a new protocol adds one shared implementation, while capabilities and Jobs retain explicit code extensions.
 - **Detail:** [connections](connections.md).
 
+### Catalog
+
+- **Owns:** installation templates for independent connection definitions.
+- **Source:** `src/catalog`.
+- **Interface:** the template list and detail endpoints and the CLI's catalog commands.
+- **Invariants:** copying a template creates a definition with its own ID, configuration and audience.
+- **Failure:** invalid template data fails validation at load time.
+- **Extension:** add a template that conforms to the shared definition schema.
+- **Detail:** [provider catalog](presets.md).
+
+### Provider packages
+
+- **Owns:** the installed provider operations, their typed options and their discovery metadata.
+- **Source:** `src/extensions`.
+- **Interface:** `installedExtensions()` registers built-in packages through the Connections extension registry.
+- **Invariants:** code ships with the service, while bindings and typed options belong to each definition.
+- **Failure:** the router rejects an operation that the current definition does not expose.
+- **Extension:** implement an operation in its provider package and register the package in the built-in list.
+- **Detail:** [provider catalog](presets.md).
+
+### Operations
+
+- **Owns:** process heartbeats, installation status, bounded metric snapshots and their retention.
+- **Source:** `src/operations`.
+- **Interface:** `Metrics` records and flushes measurements and `Operations` reads installation status for the operator API.
+- **Invariants:** snapshots identify the process and sequence so retries preserve counts across replicas.
+- **Failure:** status exposes the age of the last observation when a process stops reporting.
+- **Extension:** add a bounded measurement and expose its aggregation through the operator contract.
+- **Detail:** [metrics](metrics.md).
+
 ### Router
 
 - **Owns:** native request forwarding, named provider operation admission, API host selection and streaming.
+- **Source:** `src/router`.
 - **Interface:** `NativeRouter.forward(request)` returning a streamed response, and `NativeRouter.capability(...)`.
 - **Invariants:** the router sets the credential and removes only hop-by-hop headers and the service's own headers and cookies; requests are never retried.
 - **Failure:** a provider's own error returns its native status and body; a transport failure returns a service error that says whether the request may have reached the provider.
@@ -106,15 +140,18 @@ Components are listed in dependency order; a component depends only on component
 ### Jobs
 
 - **Owns:** Job admission, the durable queue, execution, external task waits, callbacks, results and retention.
+- **Source:** `src/jobs`, `src/worker`.
 - **Interface:** `JobService` (`submit`, `get`, `listOwn`, `list`, `result`, `cancelOwn`, `cancelAny`, `callback`) and `JobWorker`; handlers come from the explicit code extension registry.
-- **Invariants:** the Jobs table is the only queue; a submission key admits at most one Job per owner and handler; an attempt with an unknown outcome is never replayed unless its handler declares replay safe.
-- **Failure:** after a worker crash its leases expire, and each running Job is retried when its handler declares replay safe, and otherwise ends `interrupted`, or `cancelled` when a cancel was recorded.
+- **Invariants:** the Jobs table is the only queue; a submission key admits at most one Job per owner and handler; recovery uses the recorded uncertainty and the handler's replay policy.
+- **Failure:** an expired running lease ends the Job as `interrupted`, or `cancelled` if cancellation was requested.
+  The worker records the uncertain outcome because the original attempt may still be running.
 - **Extension:** a new handler is explicit code registered with Jobs and a narrow applicability contract.
 - **Detail:** [jobs](jobs.md).
 
 ### Events
 
 - **Owns:** event sources, verification of incoming deliveries, Redis fan-out, server-sent event streams.
+- **Source:** `src/events`.
 - **Interface:** `EventService.ingest(definitionId, delivery)`, `EventService.open(principal, definitionIds, sink)`.
 - **Invariants:** with events off no Redis client exists; an event reaches only streams whose identity's site is in the audience of the definition it came from.
 - **Failure:** a Redis outage stops event fan-out and leaves every other component serving.
@@ -124,8 +161,9 @@ Components are listed in dependency order; a component depends only on component
 ### Relational Storage
 
 - **Owns:** a dedicated PostgreSQL database, workspace control records, scoped workspace logins and generated GraphQL models.
+- **Source:** `src/storage`.
 - **Interface:** workspace and operator routes mounted as an independent service, `storage-init` for fresh installation and `tdas storage` for authors and operators.
-- **Invariants:** each workspace is one schema with its own model, reader and editor logins; every transaction sets the verified caller identity, and admissions recheck current grants, site trust and the session.
+- **Invariants:** each workspace has its own schema and model, reader and editor logins, provisioned by TDAS or supplied by the database host; every transaction sets the verified caller identity, and admissions recheck current grants, site trust and the session.
 - **Failure:** an unusable database leaves Storage unavailable while unrelated routes keep serving; a failed migration leaves the previous revision intact, and a failed purge keeps the workspace retired with its data.
 - **Extension:** an app adds SQL tables, views and functions in migrations, and Storage generates the GraphQL surface from that model.
 - **Detail:** [storage](storage.md).
@@ -133,8 +171,9 @@ Components are listed in dependency order; a component depends only on component
 ### Files
 
 - **Owns:** workspace-scoped logical buckets and objects in one selected backend: S3-compatible storage, GCS through its XML API or one persistent local directory.
+- **Source:** `src/files`.
 - **Interface:** workspace-scoped bucket, upload, download, list, remove and sign routes, plus the `files` part of the browser Storage SDK.
-- **Invariants:** Files is available only when Storage is available, every route rechecks workspace authority, and one installation selects exactly one backend.
+- **Invariants:** Files is available only when Storage is available, authenticated routes check workspace authority and a signed download link authorizes a time-limited read, and one installation selects exactly one backend.
 - **Failure:** a bad backend configuration or unavailable object store makes Files unavailable without stopping unrelated routes; a failed or interrupted local upload never replaces the old object.
 - **Extension:** another object store adds one backend implementation behind the existing Files service.
 - **Detail:** [files](files.md).
@@ -142,28 +181,38 @@ Components are listed in dependency order; a component depends only on component
 ### HTTP surface
 
 - **Owns:** Fastify routes, request parsing, error shapes, CORS, cookies and service pages.
+- **Source:** `src/http`, `src/contracts`, `src/reference`.
 - **Interface:** the routes in [API](api.md).
 - **Invariants:** app bearer routes allow any origin; restore/redeem accept app cookies, while console cookies are same-origin admin transport only; pages use no-store, no-referrer and restrictive CSP.
-- **Failure:** every error uses one shape with a stable code.
+- **Failure:** service errors use a stable code and message.
+  Native provider responses retain their status and body.
+- **Extension:** mount a service through the existing route, guard and discovery interfaces.
+- **Detail:** [API](api.md).
 
 ### Browser SDK and CLI
 
 - **Owns:** the Data App SDK, operator CLI tdas, optional console assets and host command tdas-admin.
+- **Source:** `src/sdk`, `src/cli`, `src/console`, `src/admin`.
 - **Interface:** described in [events and SDK](events-sdk.md) and [running](running.md).
-- **Invariants:** the SDK keeps its bearer in memory only and stays small; `tdas` stores its operator bearer in the system credential store.
+- **Invariants:** the browser SDK keeps its bearer in memory. The CLI keeps viewer and operator bearers in separate system credential-store entries.
+- **Failure:** an expired or revoked session requires a fresh bearer before the caller can access protected routes.
+- **Extension:** add a client action alongside its HTTP contract and retain the shared authentication flow.
+- **Detail:** [running](running.md).
 
 ## Dependency direction
 
 Platform and persistence sit at the bottom.
 Sealing depends on platform.
 Identity and connections depend on persistence and sealing.
-Router depends on identity and connections.
+Catalog depends on Connections for definition validation.
+Provider packages depend on the Connections extension contract.
+Operations depends on Persistence and Connections.
+Router depends on Identity, Connections, Provider packages and Operations.
 Jobs and events depend on identity and connections.
-Relational Storage depends on Persistence for core identity records and owns a separate database for workspace data.
+Relational Storage depends on Persistence for core authorization records.
 Files depends on Relational Storage workspace authority and one configured object backend.
-The HTTP surface depends on every component and holds no business rules.
-Catalog depends only on Connections for its finite data schema.
-Browser SDK and CLI depend on HTTP surface through the shared API, including the optional console.
+The HTTP surface depends on every component above it.
+Browser SDK and CLI depend on HTTP surface through the shared API.
 
 ## Roles
 
@@ -186,10 +235,13 @@ Each runtime dependency has one job, where the job is security-sensitive or prot
 | `oauth4webapi` | Identity | Tableau OAuth 2.0, PKCE and OpenID Connect validation. |
 | `undici` | Platform outbound | Outgoing HTTP for the router, connections and protocol requests, with streaming and a socket-time destination check. |
 | `ipaddr.js` | Platform outbound | Address range classification for destination checks. |
-| `zod` | Platform, identity | Validation of settings, bootstrap and Tableau responses, on the server only. |
+| `zod` | Platform, identity, connection definitions and CLI | Validates settings, protocol inputs and shared contracts. |
+| `libpg-query`, `postgraphile` and `postgres-array` | Relational Storage | Parse migrations, build and execute the workspace GraphQL schema and read PostgreSQL array metadata. |
+| `@smithy/core` and `@smithy/signature-v4` | Connections | Sign AWS provider requests using the definition's credentials. |
+| `saxes` | Provider packages | Parse bounded XML responses for Amazon S3 and Azure Blob Storage operations. |
 | `canonicalize` | Jobs | Canonical JSON for submission key comparison. |
 | `redis` | Events | Publish and subscribe, loaded only when events are on. |
-| `@napi-rs/keyring` | CLI | Stores the operator bearer in the system credential store. |
+| `@napi-rs/keyring` | CLI | Stores viewer and operator bearers in the system credential store. |
 | `@aws-sdk/client-s3` and `@aws-sdk/lib-storage` | Files | S3-compatible and GCS object operations and streamed uploads. |
 
 The browser SDK has no runtime dependencies.

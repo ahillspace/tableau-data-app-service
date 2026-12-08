@@ -5,9 +5,10 @@ How to install, configure and operate an installation.
 ## Prerequisites
 
 - Node 26.13 or later within Node 26.
-- Postgres 16 or later, reachable with TLS.
+- A core Postgres 16 or later database, reachable by the API, worker and migration process over verified TLS.
 - Redis 7 or later, only for events.
 - A dedicated PostgreSQL database, only for [Relational Storage](storage.md).
+- An S3-compatible bucket, GCS bucket or persistent directory when [Files](files.md#configuration) is enabled alongside Storage.
 - An HTTPS public origin for the service, reachable from Tableau's sign-in service.
 
 ## Install
@@ -42,6 +43,8 @@ Nothing is registered with Tableau in advance; see [Tableau client](identity.md#
 
 ## Run
 
+On a new installation, run `migrate` once, then start the API and worker as separate long-running processes.
+
 ```sh
 node dist/main.js migrate
 node dist/main.js api
@@ -49,12 +52,13 @@ node dist/main.js worker
 ```
 
 Each role reads the host settings from its environment; `node --env-file=.env dist/main.js api` loads them from a file.
-Run `migrate` once per release before starting the other roles.
+For a core schema upgrade, stop all API and worker replicas, run the new release's `migrate` command once, then start the matching API and worker binaries.
+Both serving roles require the core database's migration history to match the release.
 For an opt-in Storage database, run `node dist/main.js storage-init` before starting the API.
-For existing installations, follow the [Storage upgrade procedure](storage.md#upgrade-an-existing-storage-installation).
-Follow the [Storage deployment instructions](storage.md#deploy) for the required database owner and grants.
-To run on Heroku, use the repository's `Procfile` and follow [Heroku](heroku.md).
-For optional Files, select exactly one S3-compatible, GCS or persistent local backend and prepare its storage before the API starts; [Files configuration](files.md#configuration) lists the settings and deployment limits.
+Follow the [Storage deployment instructions](storage.md#deploy) for a new Storage database or the [Storage upgrade procedure](storage.md#upgrade-an-existing-storage-installation) for an existing one.
+For Files, configure its backend on the API after preparing Storage.
+Deploy a single API instance when the Files backend uses a local directory.
+To run on Heroku, use the included Procfile and follow the [Heroku guide](heroku.md).
 
 ## Operate
 
@@ -174,7 +178,8 @@ They need `openssl`, Postgres (`initdb`, `postgres`, `pg_isready`, found through
 
 Run each worker under an independent host supervisor that confirms process exit before starting its replacement.
 Restart unsuccessful exits, including the worker's fail-stop when a handler ignores abort for ten seconds.
-Every live sibling attempt stops with that process; the replacement marks expired claims interrupted without automatic replay, because a lease is not proof of process exit.
+Every live sibling attempt stops with that process.
+Workers that recover expired claims mark them interrupted, or cancelled if cancellation was recorded, without automatic replay.
 Operators must investigate repeated failures and decide whether to submit new work.
 The worker's in-process timers cannot detect or stop a blocked JavaScript event loop.
 The supervisor must probe the worker's `/health/live` endpoint with a finite request timeout and forcibly terminate a nonresponsive process within its configured recovery budget.

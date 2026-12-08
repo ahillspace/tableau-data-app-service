@@ -79,6 +79,8 @@ Implementation and live acceptance remain separate from prototype feedback.
 
 Open a definition's properties and select **Manage operations**.
 Choose an installed provider package, then search its operation names and descriptions.
+To search across packages before choosing a definition, use `tdas packages search <terms>` or `GET /v1/admin/provider-operations`.
+The cross-package response includes each qualified name and contract major and a `nextAfter` cursor for the next page.
 Select an operation to see its current binding and edit its nonsecret options as JSON.
 Expand **Operation contract** for its input, output, example and requirements.
 **Enable operation** adds that capability to the definition, **Save options** updates the selection, and **Remove binding** detaches it.

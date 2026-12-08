@@ -1,14 +1,13 @@
 # Connections
 
-An OAuth connection records scopes returned by the provider, or the scopes saved with its original authorization request when the provider omits them.
-The saved request scopes are read from the finalized authorization URL using the configured scope parameter and separator, including literal authorization parameters or endpoint query values.
-Changing definition scopes during consent never changes that recorded grant metadata.
-The requested-scope migration invalidates started pending setups from older binaries because their original scope snapshot is unavailable; those setups must restart.
-
 The connections component owns definitions, application secrets, owner-bound connection credentials, setup, refresh, exchange and disconnect.
 Its operator interface creates, patches, redefines and retires definitions, sets write-only secrets and connects shared definitions.
 Its app interface lists usable definitions, connects a personal account, sets an owner-bound credential and returns one request-scoped credential lease.
 Shared types are in [contracts](contracts.md) and the finite protocol schema is in [provider protocol data](provider-protocol.md).
+
+To choose a provider, start with the release's machine-readable catalog at `GET /v1/tools/providers/index.json` or the [provider guides](presets.md#templates).
+An operator can inspect a template with `tdas catalog show <id>`, search installed operations with `tdas packages search <terms>` and read one contract with `tdas packages operation <qualified-name>`.
+The Data App uses authenticated discovery to see which of those operations are attached to its definitions and whether a shared setup or personal connection is required.
 
 ## Credential methods
 
@@ -147,6 +146,11 @@ Under the definition lock, it rechecks these conditions and atomically replaces 
 The synchronous connected result confirms local setup only; Connect makes no provider request and token exchange remains lazy at checkout.
 Connect moves the authorization time but does not change the configured reauthorization interval, and later automatic exchange never renews that authorization time.
 None needs no connection.
+
+An OAuth connection records scopes returned by the provider, or the scopes saved with its original authorization request when the provider omits them.
+The saved request scopes are read from the finalized authorization URL using the configured scope parameter and separator, including literal authorization parameters or endpoint query values.
+Changing definition scopes during consent never changes that recorded grant metadata.
+The requested-scope migration invalidates started pending setups from older binaries because their original scope snapshot is unavailable; those setups must restart.
 
 ## Refresh and exchange
 

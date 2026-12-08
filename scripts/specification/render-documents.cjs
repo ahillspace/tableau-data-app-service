@@ -14,8 +14,7 @@ const repo = path.resolve(__dirname, '../..');
 // A Markdown document under docs/ must be listed in specification.json.
 const allowedNonSpec = p => {
   const resolved = path.resolve(repo, p);
-  return p === 'docs/specification.html' ||
-    (resolved.startsWith(repo + path.sep) && fs.existsSync(resolved) && !(p.startsWith('docs/') && p.endsWith('.md')));
+  return (resolved.startsWith(repo + path.sep) && fs.existsSync(resolved) && !(p.startsWith('docs/') && p.endsWith('.md')));
 };
 for (const source of sources) {
   if (!source.path.startsWith('docs/') || source.path.includes('..')) throw new Error('Only current docs sources may be embedded');
@@ -41,6 +40,9 @@ for (const source of sources) {
       if (/^[a-z][a-z0-9+.-]*:/i.test(href)) throw new Error(`${source.path}: unsupported link protocol ${href}`);
       const [file, fragment=''] = href.split('#');
       const destPath = file ? path.posix.normalize(path.posix.join(path.posix.dirname(source.path), decodeURIComponent(file))) : source.path;
+      if (destPath === 'docs/specification.html') {
+        return `<a href="#${escape(fragment || 'overview')}">${label}</a>`;
+      }
       const dest = byPath.get(destPath);
       if (!dest) {
         if (allowedNonSpec(destPath)) return `<span class="muted" title="Repository file, not part of this view: ${escape(destPath)}">${label}</span>`;

@@ -1,8 +1,8 @@
 # Microsoft Graph for Data Apps
 
 The `microsoft-graph` template connects a delegated work/school account through a single Microsoft Entra tenant.
-The `microsoft-graph` package provides seven read operations for OneDrive metadata, Excel tables/rows and SharePoint lists/items.
-Each invocation sends one GET request and contains no permission, directory or workbook-write operation.
+The package provides delegated reads for OneDrive metadata, Excel tables and rows, and SharePoint lists and items.
+It also provides [Entra identity governance reporting](#microsoft-entra-identity-governance-reporting) for users, groups, sign-ins and audit events.
 Graph documents that `/me/drive` can automatically provision a licensed user's missing OneDrive; account for this provider-side behavior when offering default-drive discovery.
 The current connection's upstream access token remains the authority for each page.
 

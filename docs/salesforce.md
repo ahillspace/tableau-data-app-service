@@ -2,8 +2,71 @@
 
 The `salesforce` template uses an External Client App and OAuth web server flow with S256 PKCE.
 The `salesforce` package adds 13 named operations for versions, sObject metadata, SOQL, individual records and the Bulk API 2.0 query lifecycle.
-This integration targets Salesforce Platform REST, not Marketing Cloud, Data Cloud, SOAP, Bulk API or an Agentforce agent.
+This guide covers Salesforce Platform REST and Bulk API 2.0 Query.
+Marketing Cloud and Data 360 have separate connection guides.
 Each operation makes one upstream request without automatic retries.
+
+## Verify a published Data App
+
+Public release requires a live read from a published Tableau Cloud Data App against the intended Salesforce org.
+Use an approved sandbox or developer org, a personal connection, and an existing test Account visible to the Salesforce user.
+The read checks below leave Salesforce records unchanged.
+
+1. The operator creates a definition from the `salesforce` template, sets its audience to the test Tableau site and replaces every `tenant.invalid` URL with the org’s exact My Domain origin.
+   Register `{TDAS origin}/v1/oauth/callback` on the External Client App, configure its client ID and seal its client secret in TDAS.
+   Grant the External Client App the `api` and `refresh_token` scopes and give the test user API access and read access to the test Account.
+   See [connection setup](#external-client-app-and-connection-setup).
+2. Open the **published** Data App as a viewer on that site with a fresh personal Salesforce connection.
+   Use the installation’s browser SDK and its deployed definition ID throughout.
+   Start `service.signIn()` from a Tableau sign-in button, then start `service.connect(definitionId)` from a separate button click.
+   Complete consent on the intended Salesforce My Domain, return to the Data App and check that the personal definition shows **connected**.
+3. In that Data App, run the following function with the signed-in SDK instance, the installed definition ID, and the 18-character ID of the approved test Account.
+   Use a REST API version available in the org.
+   The example defaults to `68.0`.
+   Display the returned message only after both requests succeed.
+
+```js
+async function verifySalesforceRead(service, definitionId, testAccountId, apiVersion = "68.0") {
+  if (!/^001[a-zA-Z0-9]{15}$/.test(testAccountId)) {
+    throw new Error("Enter the 18-character ID of the test Account");
+  }
+  if (!/^\d+\.0$/.test(apiVersion)) throw new Error("Enter a Salesforce API version");
+  const definition = await service.definition(definitionId);
+  if (definition?.ownership !== "personal" || definition.status !== "connected") {
+    throw new Error("Connect the personal Salesforce definition first");
+  }
+
+  async function read(path) {
+    const response = await service.fetch(definitionId, `/services/data/v${apiVersion}/${path}`, {
+      headers: { Accept: "application/json" },
+    });
+    if (response.status !== 200) throw new Error(`Salesforce returned HTTP ${response.status}`);
+    return response.json();
+  }
+
+  const account = await read("sobjects/Account/describe/");
+  if (account.name !== "Account" || !Array.isArray(account.fields) || !account.fields.some(field => field.name === "Id")) {
+    throw new Error("The expected Account metadata was missing");
+  }
+  const query = new URLSearchParams({ q: `SELECT Id FROM Account WHERE Id = '${testAccountId}' LIMIT 1` });
+  const page = await read(`query?${query}`);
+  if (page.done !== true || page.totalSize !== 1 || page.records?.length !== 1 ||
+      page.records[0].Id !== testAccountId) {
+    throw new Error("The connected user could not read the expected test Account");
+  }
+  return "Account metadata and test Account read passed";
+}
+```
+
+**Pass** when the published app completes personal OAuth and displays that success message.
+Record the UTC date, deployed TDAS revision, test environment label, ownership, API version and pass or failure for sign-in, connection, describe and query.
+Keep the Account ID, org identifiers, credentials and raw responses out of the release record.
+If the read fails, keep the gate open and record the failing step and HTTP status or safe SDK error code.
+For an expired session, follow the [refresh limitation](#refresh-limitation) before repeating the check.
+
+This result covers personal OAuth and native Platform reads on the tested installation.
+Track shared connections, named operations, writes, Bulk jobs and unattended refresh separately if claiming live coverage for them.
+Salesforce documents the expected responses for [sObject Describe](https://developer.salesforce.com/docs/platform/api-rest/guide/resources-sobject-describe.html) and [Query](https://developer.salesforce.com/docs/platform/api-rest/guide/resources-query.html).
 
 ## Bind the tenant before connecting
 
