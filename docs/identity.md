@@ -173,7 +173,8 @@ It is the only path that changes operators without an operator session, and it w
 
 ## Bootstrap
 
-The bootstrap configuration holds:
+The API accepts bootstrap JSON inline in `BOOTSTRAP` or reads it from the file named by that setting.
+The configuration contains the following fields.
 
 - deployments: ID, kind and pod origin;
 - the first trusted site: deployment ID and content URL;

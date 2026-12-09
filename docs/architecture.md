@@ -22,9 +22,12 @@ Operator CLI / console ────┘       │    │
 The generated [offline specification](specification.html) includes the current interactive system map.
 Relational Storage uses a dedicated PostgreSQL database, and Files uses one configured S3-compatible, GCS or local directory backend; both are optional and report their state through discovery.
 The API and worker roles are one codebase started with a role argument.
-Both scale to several replicas.
+API and worker replicas scale independently.
+Deploy one API replica when Files uses a local directory.
 Core Postgres holds identity, connections, Jobs and installation state.
-Relational Storage keeps workspace control records and application tables in its own database.
+An installation that shares its core database can set `DATABASE_SCHEMA` to keep those tables and their migration history together.
+Relational Storage keeps workspace control records and application tables in a separate database selected by `STORAGE_DATABASE_URL`.
+It can run on a different host from TDAS and the core database.
 Files keeps bucket metadata and object bytes in its selected backend.
 Redis carries live events only and is absent when events are off.
 
@@ -53,7 +56,7 @@ The process entry point in `src/main.ts` selects and wires the API, worker and h
 
 - **Owns:** settings and bootstrap loading, structured logging with secret redaction, the clock, structured errors, outbound HTTP with destination checks.
 - **Source:** `src/platform`.
-- **Interface:** `loadSettings()`, `loadBootstrap(path)`, `Log`, `ServiceError`, the `Clock` type, `Outbound`.
+- **Interface:** `loadSettings()`, `loadBootstrap(value)` for inline JSON or a file path, `Log`, `ServiceError`, the `Clock` type, `Outbound`.
 - **Invariants:** a secret value is never written to a log line or an error message; configuration errors name every failing field and its rule.
 - **Failure:** invalid configuration stops startup before the process accepts traffic, with every failing field listed.
 - **Extension:** a new setting or bootstrap field is added to one schema.
@@ -62,8 +65,10 @@ The process entry point in `src/main.ts` selects and wires the API, worker and h
 
 - **Owns:** the core Postgres pool, schema migrations, transactions, installation revision and audit records.
 - **Source:** `src/persistence`.
-- **Interface:** `openDatabase()`, `migrate(db)`, `assertSchemaCurrent(db)`, `transaction(db, fn)`, `bumpRevision(tx)`, `currentRevision(db)`, `writeAudit()`.
-- **Invariants:** connections verify the server certificate; migrations run only in the `migrate` role, and every other role refuses to start when the schema is behind.
+- **Interface:** `openDatabase()`, `migrate(db, { schema })`, `assertSchemaCurrent(db)`, `transaction(db, fn)`, `bumpRevision(tx)`, `currentRevision(db)`, `writeAudit()`.
+- **Invariants:** core connections verify the server certificate and use the configured schema when set.
+  The `migrate` command applies core migrations.
+  The API, worker and host admin commands require a migration history that matches the running release.
 - **Failure:** a lost database connection fails operations in flight; an operation with an unknown outcome is retried only under an explicit idempotency contract, such as a metric snapshot sequence.
 - **Extension:** add a numbered migration to the migration index and update the typed core schema. Storage maintains its own initializer and upgrade checks.
 - **Detail:** [operations](operations.md), including [metrics](metrics.md).
@@ -162,7 +167,7 @@ The process entry point in `src/main.ts` selects and wires the API, worker and h
 
 - **Owns:** a dedicated PostgreSQL database, workspace control records, scoped workspace logins and generated GraphQL models.
 - **Source:** `src/storage`.
-- **Interface:** workspace and operator routes mounted as an independent service, `storage-init` for fresh installation and `tdas storage` for authors and operators.
+- **Interface:** workspace and operator routes mounted as an independent service, `storage-init` for installation and upgrades and `tdas storage` for authors and operators.
 - **Invariants:** each workspace has its own schema and model, reader and editor logins, provisioned by TDAS or supplied by the database host; every transaction sets the verified caller identity, and admissions recheck current grants, site trust and the session.
 - **Failure:** an unusable database leaves Storage unavailable while unrelated routes keep serving; a failed migration leaves the previous revision intact, and a failed purge keeps the workspace retired with its data.
 - **Extension:** an app adds SQL tables, views and functions in migrations, and Storage generates the GraphQL surface from that model.
@@ -174,7 +179,9 @@ The process entry point in `src/main.ts` selects and wires the API, worker and h
 - **Source:** `src/files`.
 - **Interface:** workspace-scoped bucket, upload, download, list, remove and sign routes, plus the `files` part of the browser Storage SDK.
 - **Invariants:** Files is available only when Storage is available, authenticated routes check workspace authority and a signed download link authorizes a time-limited read, and one installation selects exactly one backend.
-- **Failure:** a bad backend configuration or unavailable object store makes Files unavailable without stopping unrelated routes; a failed or interrupted local upload never replaces the old object.
+- **Failure:** discovery reports Files unavailable if configuration or workspace authorization lookup fails.
+  An object-store outage surfaces when an operation accesses the backend.
+  An interrupted local upload preserves the previous object.
 - **Extension:** another object store adds one backend implementation behind the existing Files service.
 - **Detail:** [files](files.md).
 
@@ -218,10 +225,10 @@ Browser SDK and CLI depend on HTTP surface through the shared API.
 
 | Role | Runs | Scales |
 | --- | --- | --- |
-| `api` | HTTP surface, router, sign-in, shared operator API, optional console, optional Storage and Files services, metric flushes, heartbeats, event ingest and streams. | Horizontally; no affinity is required except local Files runs against one local root. |
+| `api` | HTTP surface, router, sign-in, shared operator API, optional console, optional Storage and Files services, metric flushes, heartbeats, event ingest and streams. | Multiple replicas with a remote Files backend or Files disabled. One replica with local Files. |
 | `worker` | Job execution, lease recovery, retention cleanup including telemetry, expired session cleanup, heartbeats and its own health routes. | Horizontally; claims rows with `FOR UPDATE SKIP LOCKED`. |
 | `migrate` | Migrations, then exits. | Once per release. |
-| `storage-init` | Host-local initialization of the dedicated Storage database, then exits. | Once per Storage installation. |
+| `storage-init` | Initializes or upgrades the dedicated Storage database, then exits. | At setup and when a Storage upgrade requires it. |
 | `tdas-admin` | Host-local commands: operator recovery and resealing. A separate command, not a role of the service process. | On demand. |
 
 ## Dependencies

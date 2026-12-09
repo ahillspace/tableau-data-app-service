@@ -33,7 +33,8 @@ It does not secure Data Apps, and it does not impose practices on how an app is 
 - Operators run the installation with the `tdas` command-line tool, which calls the operator API.
   The optional console uses the same API and operator grant through a same-origin protected cookie.
   Other tools can use an operator bearer from the existing sign-in flow.
-- The bootstrap file names the Tableau Cloud pods, the first trusted site and the first operator, and may set the public origin and the sign-in limit.
+- The bootstrap configuration names the Tableau Cloud pods, the first trusted site and the first operator, and may set the public origin and the sign-in limit.
+  Supply the JSON directly in `BOOTSTRAP` or set it to the path of a JSON file.
   Host settings select database connections, optional services and runtime limits.
 
 ### Connections
@@ -77,7 +78,7 @@ It does not secure Data Apps, and it does not impose practices on how an app is 
   There are no operator groups and no operator scopes per app or per site.
 - Operators sign in through Tableau.
   The command-line tool signs in through a browser handoff to a loopback address, in the style of `gh auth login`.
-- The bootstrap file names the first operator by site content URL and Tableau username.
+- The bootstrap configuration names the first operator by site content URL and Tableau username.
   On that operator's first verified sign-in, the record binds to the site and user IDs Tableau returns, and the name is never matched again.
 - The `tdas-admin operators add` command, run on the service host, restores access when every operator is locked out.
   It needs host access and no sign-in.

@@ -1,13 +1,14 @@
 # Heroku
 
 How to run an installation on Heroku with the repository's `Procfile`.
-Everything here is ordinary [configuration](operations.md#configuration); Heroku needs no code of its own.
-Read [running](running.md) first; this page covers only what differs on Heroku.
+Use the standard TDAS configuration with Heroku process types and config vars.
+See the [installation guide](running.md) and [configuration reference](operations.md#configuration).
 `<app>` stands for the Heroku app name throughout.
 
 ## Build and process types
 
-The Node.js buildpack installs the dependencies, runs `npm run build` and starts the process types in the `Procfile`:
+The Node.js buildpack installs the dependencies and runs `npm run build`.
+The `Procfile` defines these processes.
 
 | Process type | Command | Role |
 | --- | --- | --- |
@@ -20,47 +21,46 @@ The Node.js buildpack installs the dependencies, runs `npm run build` and starts
 ```sh
 heroku create <app>
 heroku buildpacks:set heroku/nodejs -a <app>
-git push heroku main
-heroku ps:scale web=1 worker=1 -a <app>
 ```
 
 ## Configure
 
-Heroku has no files to mount, so every setting is a config var.
-`BOOTSTRAP` takes the bootstrap JSON itself as well as a path (see [Configure](running.md#configure)):
+Before the first push, configure the app’s public origin, sealing keys, bootstrap JSON and core database.
+The release process reads these settings before it can migrate the database.
 
-```sh
-heroku config:set -a <app> \
-  PUBLIC_ORIGIN=https://<app-origin> \
-  SEALING_KEYS="{\"current\":\"k1\",\"keys\":{\"k1\":\"$(openssl rand -base64 32)\"}}" \
-  BOOTSTRAP="$(cat bootstrap.json)"
-```
-
-`PUBLIC_ORIGIN` is the app's `herokuapp.com` origin or its custom domain.
-The bootstrap JSON holds no secrets; the sealing keys do, so keep them out of shell history and back them up outside Heroku.
-`TOOLS_HTML_ENABLED=false` serves no HTML documentation pages from the API.
+- Set `PUBLIC_ORIGIN` to the HTTPS origin viewers will use.
+- Set `BOOTSTRAP` to the bootstrap JSON described in [Configure](running.md#configure).
+- Set `SEALING_KEYS` through the app’s Config Vars settings using the key format in [Sealing key](operations.md#sealing-key).
+  Keep a protected backup of the key so later releases can open existing credentials.
+- Set up the database connection below.
 
 ## Postgres
 
-A Heroku Postgres add-on sets `DATABASE_URL`, and Heroku updates it when the credentials rotate.
-The service always uses TLS and always verifies the server certificate.
-Heroku Postgres certificates are not issued by a public CA and name the database's internal host, so pin the certificate and the name it is issued to:
+Provision a core PostgreSQL database before the first release.
+A Heroku Postgres add-on supplies and rotates `DATABASE_URL`.
+An external PostgreSQL host also works when the dynos can reach it and verify its certificate.
 
-```sh
-url=$(heroku config:get DATABASE_URL -a <app>)
-hostport=$(node -e 'const u=new URL(process.argv[1]);process.stdout.write(`${u.hostname}:${u.port||5432}`)' "$url")
-cert=$(echo | openssl s_client -starttls postgres -connect "$hostport" -showcerts 2>/dev/null | awk '/BEGIN CERT/,/END CERT/')
-name=$(printf '%s\n' "$cert" | openssl x509 -noout -ext subjectAltName | sed -n 's/.*DNS:\([^,]*\).*/\1/p')
-heroku config:set -a <app> DATABASE_CA_CERT="$cert" DATABASE_TLS_SERVER_NAME="$name"
-unset url cert
-```
-
-Inspect the fetched certificate before trusting it.
-If Heroku replaces the database server, connections fail certificate verification until the new certificate is pinned the same way.
-See [Postgres TLS](operations.md#postgres-tls).
+TDAS verifies both the certificate chain and the database hostname.
+For Heroku Essential and Advanced databases on a Heroku buildpack stack, set `DATABASE_CA_CERT` to the stack CA bundle at `/usr/lib/ssl/certs/ca-certificates.crt`.
+For other plans or hosts, obtain the appropriate CA or certificate pin from a trusted administrative source.
+Set `DATABASE_TLS_SERVER_NAME` only if that source specifies a certificate hostname that differs from the URL host.
+TDAS takes its TLS settings from these variables and removes SSL parameters from the connection URL.
+See [Heroku Postgres connections](https://devcenter.heroku.com/articles/connecting-heroku-postgres) and [TDAS Postgres TLS](operations.md#postgres-tls).
 
 To share one database with other applications, set `DATABASE_SCHEMA` to a schema of the service's own, such as `tdas`.
 Every connection then resolves names only in that schema, and the `release` process creates it on the first migration.
+
+## First release
+
+Once the core settings are in place, deploy the application and scale the web and worker processes.
+
+```sh
+git push heroku main
+heroku ps:scale web=1 worker=1 -a <app>
+```
+
+Check that `GET /health/ready` returns HTTP 200 on the public origin and that `/v1/discovery` lists the expected installation resources.
+The release log records the migration result. [Heroku release phase](https://devcenter.heroku.com/articles/release-phase)
 
 ## Releases and migrations
 
@@ -81,26 +81,30 @@ A rollback across a migration needs a compatible database backup (`heroku pg:bac
 
 ## Relational Storage
 
-Storage needs its own PostgreSQL database, from a second Heroku Postgres add-on attached as `STORAGE_DATABASE` so that Heroku sets `STORAGE_DATABASE_URL` and keeps it current.
-Heroku Postgres does not let the database owner create roles, so use `STORAGE_ROLE_PROVISIONING=supplied` and a plan that supports [custom credentials](https://devcenter.heroku.com/articles/heroku-postgresql-credentials).
-Stop the roles first, since the API must not start against a Storage database that `storage-init` has not prepared:
+Point `STORAGE_DATABASE_URL` at a separate PostgreSQL database reachable from the web dynos and the one-off initialization dyno.
+The Storage host determines how workspace logins are created.
+
+| Storage host | Provisioning | Who creates workspace logins |
+| --- | --- | --- |
+| External PostgreSQL with a Storage database owner that can create roles | `create` (default) | TDAS creates the workspace logins when an authorized author requests a workspace. |
+| Heroku Postgres with custom credentials | `supplied` | An operator with database management access creates the three named credentials and enrolls them in TDAS. The author needs only a Tableau identity with workspace creation access. |
+
+For a Heroku-hosted Storage database, choose a plan with custom credentials.
+Essential provides only the default credential.
+Attach the separate database as `STORAGE_DATABASE` so Heroku maintains `STORAGE_DATABASE_URL`.
+See [Heroku Postgres credentials](https://devcenter.heroku.com/articles/heroku-postgresql-credentials).
+
+For initial setup on an existing TDAS installation, record the current web dyno count and scale web to zero.
+Set the chosen Storage URL and mode and configure the Storage host’s verified TLS settings with `STORAGE_DATABASE_CA_CERT` and, if needed, `STORAGE_DATABASE_TLS_SERVER_NAME`.
+Run the initializer against that database, then restore the previous web dyno count.
+Workers use the core database and can keep running during a Storage-only change.
 
 ```sh
-heroku ps:scale web=0 worker=0 -a <app>
-heroku addons:create heroku-postgresql:<plan> --as STORAGE_DATABASE -a <app>
-heroku pg:wait -a <app>
-```
-
-Fetch `cert` and `name` as for the core database, from `STORAGE_DATABASE_URL`, then pin them, run `storage-init` once as a one-off dyno and start the roles again:
-
-```sh
-heroku config:set -a <app> STORAGE_ROLE_PROVISIONING=supplied \
-  STORAGE_DATABASE_CA_CERT="$cert" STORAGE_DATABASE_TLS_SERVER_NAME="$name"
 heroku run -a <app> -- node dist/main.js storage-init
-heroku ps:scale web=1 worker=1 -a <app>
 ```
 
-The operator creates each workspace's logins with `heroku pg:credentials:create`, as the [Storage deployment instructions](storage.md#deploy) describe.
+For an existing Storage database, follow the [upgrade procedure](storage.md#upgrade-an-existing-storage-installation).
+The [Storage guide](storage.md#deploy) covers the host grants, workspace requests and operator login enrollment.
 
 ## Files
 
@@ -115,7 +119,7 @@ The service verifies the Redis server certificate, and Heroku's own key-value ad
 ## Limits on Heroku
 
 - The router ends a request that sends no response within 30 seconds.
-  Run long provider calls as [Jobs](jobs.md) on the worker instead of native requests.
+  For long-running work, the deployment can register a [Job handler](jobs.md) that the worker executes after the HTTP request completes.
 - A long-lived response must send data at least every 55 seconds; the event stream's 25-second heartbeat keeps it open.
 - Heroku restarts a crashed dyno, but it does not probe the worker's `/health/live` endpoint.
   A worker whose event loop is blocked is not stopped, so Heroku does not give the bounded recovery that [worker supervision](running.md#worker-supervision) asks for.
