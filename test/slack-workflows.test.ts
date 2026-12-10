@@ -1,7 +1,7 @@
-import botDefinition from "../examples/slack/definitions/slack-bot.json" with { type: "json" };
-import userDefinition from "../examples/slack/definitions/slack-user.json" with { type: "json" };
 import assert from "node:assert/strict";
 import test from "node:test";
+import botDefinition from "../examples/slack/definitions/slack-bot.json" with { type: "json" };
+import userDefinition from "../examples/slack/definitions/slack-user.json" with { type: "json" };
 import { SlackUploadError, uploadSlackFile } from "../examples/slack/workflows.ts";
 import { ServiceError } from "../src/sdk/index.ts";
 
@@ -94,7 +94,7 @@ for (const [phase, responses] of [
 test("Slack upload passes cancellation to every phase and keeps private completion minimal", async () => {
   const signal = new AbortController().signal;
   const bodies: BodyInit[] = [];
-  const responses = [prepared(), new Response("OK"), json({ ok: true, files: [] })];
+  const responses = [prepared(), new Response("OK"), json({ ok: true, files: [{ id: "F123" }] })];
   await uploadSlackFile(
     {
       fetch: async (_id, _path, init = {}) => {
@@ -191,3 +191,20 @@ test("shipped Slack identities request the upload scope", () => {
   for (const definition of [botDefinition, userDefinition])
     assert.ok(definition.scopes.includes("files:write"));
 });
+
+for (const files of [[], [{ id: "OTHER" }]]) {
+  test("Slack upload requires confirmation of the allocated file", async () => {
+    const responses = [prepared(), new Response("OK"), json({ ok: true, files })];
+    let calls = 0;
+    await assert.rejects(
+      uploadSlackFile({ fetch: async () => responses[calls++]! }, "slack-bot", input),
+      (error: unknown) => {
+        assert.ok(error instanceof SlackUploadError);
+        assert.equal(error.phase, "complete");
+        assert.equal(error.fileId, "F123");
+        return true;
+      },
+    );
+    assert.equal(calls, 3);
+  });
+}
