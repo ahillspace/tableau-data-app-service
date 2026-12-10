@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { ServiceError } from "../../platform/errors.ts";
 import { readProviderJson } from "../http-json.ts";
+import { numericContinuation } from "../numeric-continuation.ts";
 import { API_MAJOR, defineOperation, type ProviderPackage } from "../provider.ts";
 
 export const searchConsoleHost = "https://searchconsole.googleapis.com";
@@ -54,6 +55,7 @@ const filter = z.strictObject({
   ]),
   expression: z.string().max(4096),
 });
+const startRowRange = z.number().int().min(0).max(1000000);
 const analytics = z
   .strictObject({
     siteUrl: site,
@@ -67,7 +69,7 @@ const analytics = z
     aggregationType: z.enum(["AUTO", "BY_PROPERTY", "BY_PAGE"]).default("AUTO"),
     filters: z.array(filter).max(20).default([]),
     rowLimit: z.number().int().min(1).max(25000).default(1000),
-    startRow: z.number().int().min(0).max(1000000).default(0),
+    startRow: startRowRange.default(0),
   })
   .refine(
     (v) =>
@@ -137,6 +139,7 @@ function read<I extends z.ZodType, O extends z.ZodType>(
       httpStatus: z.number().int(),
       result,
       nextStartRow: z.number().int().nullable(),
+      limitReached: z.boolean(),
     }),
     example,
     async run({ upstream, input, options }) {
@@ -178,16 +181,20 @@ function read<I extends z.ZodType, O extends z.ZodType>(
           "Search Console exceeded its requested page bound",
           { upstream: "may-have-been-sent" },
         );
-      return {
-        httpStatus: response.status,
-        result: parsed.data as z.input<O>,
-        nextStartRow:
-          rows &&
+      const continuation = numericContinuation(
+        rows &&
           paging.rowLimit !== undefined &&
           paging.startRow !== undefined &&
           rows.length === paging.rowLimit
-            ? paging.startRow + rows.length
-            : null,
+          ? paging.startRow + rows.length
+          : null,
+        startRowRange,
+      );
+      return {
+        httpStatus: response.status,
+        result: parsed.data as z.input<O>,
+        nextStartRow: continuation.cursor,
+        limitReached: continuation.limitReached,
       };
     },
   });

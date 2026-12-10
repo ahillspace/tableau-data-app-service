@@ -107,3 +107,6 @@ The shared reader bounds JSON at 8 MiB and never retries automatically.
 It checks current service routes, complete property/sitemap segment encoding, canonical request enums, AND filters, date/hour/aggregation conflicts, property allowlisting, URL membership, native row/incomplete metadata, page candidates, OAuth scope/Bearer custody, destination enforcement and safe single-attempt 403/429/malformed failures.
 Run `node --test test/search-console.test.ts` and `npm run typecheck`.
 No live property, OAuth account, sitemap fetch, URL crawl, inspection quota or private search data was used.
+
+A full page whose continuation exceeds the local offset bound returns `limitReached: true` and `nextStartRow: null`.
+This indicates local truncation rather than confirmed upstream completion.
