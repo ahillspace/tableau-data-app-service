@@ -365,19 +365,37 @@ export class NativeRouter {
         signal: scopedSignal,
         upstream: {
           request: async (request) => {
-            scopedSignal.throwIfAborted();
-            const lease = await this.#connections.checkout(
-              principal,
-              definitionId,
-              scopedSignal,
-              request.host,
-              definition.generation,
-            );
-            const { response } = await this.#send(lease, request, scopedSignal, observe);
-            responses.add(response.body);
-            response.body.on("error", () => {});
-            response.body.once("close", () => responses.delete(response.body));
-            return response;
+            try {
+              scopedSignal.throwIfAborted();
+              const lease = await this.#connections.checkout(
+                principal,
+                definitionId,
+                scopedSignal,
+                request.host,
+                definition.generation,
+              );
+              const { response } = await this.#send(lease, request, scopedSignal, observe);
+              responses.add(response.body);
+              response.body.on("error", () => {});
+              response.body.once("close", () => responses.delete(response.body));
+              return response;
+            } catch (error) {
+              if (error instanceof ServiceError)
+                throw new ServiceError(error.status, error.code, error.message, {
+                  ...(error.fields ? { fields: error.fields } : {}),
+                  upstream: mayHaveSent || sendsInProgress > 0 ? "may-have-been-sent" : "not-sent",
+                  ...(error.upstreamStatus !== undefined
+                    ? { upstreamStatus: error.upstreamStatus }
+                    : {}),
+                  ...(error.retryAfterSeconds !== undefined
+                    ? { retryAfterSeconds: error.retryAfterSeconds }
+                    : {}),
+                  ...(error.confirmedResource
+                    ? { confirmedResource: error.confirmedResource }
+                    : {}),
+                });
+              throw error;
+            }
           },
         },
       });

@@ -6,6 +6,7 @@ import { Extensions } from "../src/connections/extensions.ts";
 import type { ConnectionDefinition } from "../src/connections/types.ts";
 import { validateDefinition } from "../src/connections/validation.ts";
 import { salesforceProvider } from "../src/extensions/salesforce/operations.ts";
+import { ServiceError } from "../src/platform/errors.ts";
 import { destination } from "../src/router/router.ts";
 
 const template = JSON.parse(
@@ -246,4 +247,22 @@ test("CSV scalar text is never coerced and non-JSON HTTP errors remain confirmed
   assert.equal((failed as { httpStatus: number }).httpStatus, 503);
   assert.equal((failed as { jobId: string }).jobId, jobId);
   assert.equal(JSON.stringify(failed).includes("private"), false);
+});
+
+test("Bulk preserves a classified pre-dispatch rejection", async () => {
+  const o = op("create");
+  const failure = new ServiceError(409, "definition-changed", "Changed", { upstream: "not-sent" });
+  await assert.rejects(
+    o.run({
+      input: o.input.parse(o.example),
+      options: o.options.parse(options),
+      signal: AbortSignal.timeout(1000),
+      upstream: {
+        request: async () => {
+          throw failure;
+        },
+      },
+    }),
+    (error) => error === failure,
+  );
 });
