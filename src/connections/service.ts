@@ -808,29 +808,37 @@ export class ConnectionService {
           },
         };
       });
-      const response = await tokenRequest(
-        this.#outbound,
-        d,
-        secrets,
-        {
-          grant_type: "authorization_code",
-          code,
-          redirect_uri: auth.ebayRuName ?? this.callbackUri,
-          ...(auth.pkce === "S256" ? { code_verifier: tx.pkce_verifier } : {}),
-        },
-        false,
-        this.#clock.now(),
-        input.signal ?? AbortSignal.timeout(TOKEN_TIMEOUT_MS),
-      );
-      const reading = readTokens(auth.response, response, this.#clock.now());
-      if (reading.kind === "error")
-        throw new ServiceError(
-          502,
-          reading.definitive ? "exchange-failed" : "exchange-uncertain",
-          reading.definitive
-            ? "The provider refused the token request"
-            : "The token request outcome is unknown",
-        );
+      const reading = await (async () => {
+        try {
+          const response = await tokenRequest(
+            this.#outbound,
+            d,
+            secrets,
+            {
+              grant_type: "authorization_code",
+              code,
+              redirect_uri: auth.ebayRuName ?? this.callbackUri,
+              ...(auth.pkce === "S256" ? { code_verifier: tx.pkce_verifier } : {}),
+            },
+            false,
+            this.#clock.now(),
+            input.signal ?? AbortSignal.timeout(TOKEN_TIMEOUT_MS),
+          );
+          const reading = readTokens(auth.response, response, this.#clock.now());
+          if (reading.kind === "error")
+            throw new ServiceError(
+              502,
+              reading.definitive ? "exchange-failed" : "exchange-uncertain",
+              reading.definitive
+                ? "The provider refused the token request"
+                : "The token request outcome is unknown",
+            );
+          return reading;
+        } catch (error) {
+          this.#failure(tx.definition_id, "exchange");
+          throw error;
+        }
+      })();
       const connectionId = await transaction(this.#db, async (t) => {
         const siteId = !tx.shared
           ? await this.#lockPersonalSite(t, input.session as SignInSession)
@@ -888,7 +896,6 @@ export class ConnectionService {
       if (!reading.account) await this.#lookup(d, connectionId);
       return { transactionId: tx.id, definitionId: d.id };
     } catch (error) {
-      this.#failure(tx.definition_id, "exchange");
       await this.#db
         .updateTable("connect_transactions")
         .set({
