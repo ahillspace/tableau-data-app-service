@@ -264,6 +264,8 @@ export class Service {
   #restoring: Promise<boolean> | undefined;
   #authenticationRevision = 0;
   #signOutRevision = 0;
+  #signInPopup: Window | undefined;
+  #redemption: Promise<void> | undefined;
 
   constructor(options: ServiceOptions) {
     const configured = new URL(options.origin);
@@ -307,6 +309,8 @@ export class Service {
 
   /** Forgets the bearer in memory. The restore cookie is kept, so a later restore still works. */
   signOut(): void {
+    this.#signInPopup?.close();
+    this.#signInPopup = undefined;
     this.#signOutRevision++;
     this.#authenticationRevision++;
     this.#restoring = undefined;
@@ -323,6 +327,8 @@ export class Service {
     const revision = this.#authenticationRevision;
     const attempt = Promise.resolve().then(async () => {
       try {
+        if (this.#redemption) await this.#redemption;
+        if (revision !== this.#authenticationRevision) return false;
         const response = await this.#fetch(`${this.origin}/v1/session/restore`, {
           method: "POST",
           credentials: "include",
@@ -379,6 +385,8 @@ export class Service {
    */
   signIn(): Promise<Session> {
     const popup = this.#openPopup();
+    this.#signInPopup?.close();
+    this.#signInPopup = popup;
     const revision = ++this.#authenticationRevision;
     this.#restoring = undefined;
     return (async () => {
@@ -395,23 +403,37 @@ export class Service {
             anonymous: true,
           },
         );
+        if (revision !== this.#authenticationRevision)
+          throw new ServiceError("sign-in-cancelled", "This sign-in was superseded or signed out");
         popup.location.href = started.url;
         const message = await this.#awaitPopup(
           popup,
           "tableau-service:sign-in",
           started.transactionId,
         );
-        const response = await this.#fetch(
-          `${this.origin}/v1/app-sign-ins/${encodeURIComponent(started.transactionId)}/redeem`,
-          {
-            method: "POST",
-            credentials: "include",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({ code: message.code, proof }),
-          },
+        const redemption = (this.#redemption ?? Promise.resolve()).then(async () => {
+          if (revision !== this.#authenticationRevision)
+            throw new ServiceError(
+              "sign-in-cancelled",
+              "This sign-in was superseded or signed out",
+            );
+          const response = await this.#fetch(
+            `${this.origin}/v1/app-sign-ins/${encodeURIComponent(started.transactionId)}/redeem`,
+            {
+              method: "POST",
+              credentials: "include",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ code: message.code, proof }),
+            },
+          );
+          if (!response.ok) throw await errorFrom(response);
+          return response.json();
+        });
+        this.#redemption = redemption.then(
+          () => {},
+          () => {},
         );
-        if (!response.ok) throw await errorFrom(response);
-        const body = await response.json();
+        const body = await redemption;
         if (revision !== this.#authenticationRevision)
           throw new ServiceError("sign-in-cancelled", "This sign-in was superseded or signed out");
         // Successful interactive consent supersedes restores that started while the popup was open.
@@ -419,6 +441,7 @@ export class Service {
         this.#restoring = undefined;
         return this.#accept(body);
       } finally {
+        if (this.#signInPopup === popup) this.#signInPopup = undefined;
         if (!popup.closed) popup.close();
       }
     })();

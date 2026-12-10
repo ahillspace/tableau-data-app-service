@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { createServer as createHttpServer, request as httpRequest } from "node:http";
 import { createServer } from "node:net";
+import { PassThrough } from "node:stream";
 import { after, before, describe, test } from "node:test";
 import { ServiceError } from "../src/platform/errors.ts";
 import { classifyAddress, Outbound, type Resolver } from "../src/platform/outbound.ts";
@@ -527,5 +529,105 @@ test("protocol fetch reads stateful body inputs only during native normalization
   } finally {
     await outbound.close();
     await server.close();
+  }
+});
+
+test("connector tries another approved address before sending once", async () => {
+  let hits = 0;
+  const server = await standIn((_req, res) => {
+    hits++;
+    res.end("ok");
+  });
+  const outbound = new Outbound({
+    ...timeouts,
+    extraCa: [testCa()],
+    resolver: async () => [
+      { address: "::1", family: 6 },
+      { address: "127.0.0.1", family: 4 },
+    ],
+  });
+  try {
+    const response = await outbound.request(new URL(server.origin), {
+      method: "POST",
+      headers: [],
+      privateHosts: true,
+    });
+    assert.equal(await drain(response.body), "ok");
+    assert.equal(hits, 1);
+  } finally {
+    await outbound.close();
+    await server.close();
+  }
+});
+
+test("stalled uploads leave caller-owned input alive for its HTTP error response", async () => {
+  const server = await standIn((_req, _res) => {});
+  const outbound = new Outbound({
+    ...timeouts,
+    idleTimeoutMs: 50,
+    extraCa: [testCa()],
+    resolver: loopback,
+  });
+  const source = new PassThrough();
+  try {
+    const error = await refusal(
+      outbound.request(new URL(server.origin), {
+        method: "POST",
+        headers: [],
+        body: source,
+        privateHosts: true,
+      }),
+    );
+    assert.equal(error.code, "upstream-timeout");
+    assert.equal(source.destroyed, false);
+    assert.equal(source.listenerCount("data"), 0);
+  } finally {
+    source.destroy();
+    await outbound.close();
+    await server.close();
+  }
+});
+
+test("a stalled IncomingMessage still receives the timeout response", async () => {
+  const upstream = await standIn((_req, _res) => {});
+  const outbound = new Outbound({
+    ...timeouts,
+    idleTimeoutMs: 50,
+    extraCa: [testCa()],
+    resolver: loopback,
+  });
+  const service = createHttpServer(async (req, res) => {
+    const error = await refusal(
+      outbound.request(new URL(upstream.origin), {
+        method: "POST",
+        headers: [],
+        body: req,
+        privateHosts: true,
+      }),
+    );
+    res.setHeader("connection", "close");
+    res.writeHead(error.status);
+    res.end(JSON.stringify(error.toBody()));
+  });
+  await new Promise<void>((resolve) => service.listen(0, "127.0.0.1", resolve));
+  const port = (service.address() as { port: number }).port;
+  try {
+    const response = await new Promise<{ status: number; body: string }>((resolve, reject) => {
+      const request = httpRequest(
+        { hostname: "127.0.0.1", port, method: "POST", headers: { "content-length": "100" } },
+        async (reply) => {
+          resolve({ status: reply.statusCode!, body: await drain(reply) });
+        },
+      );
+      request.on("error", reject);
+      request.write("partial");
+    });
+    assert.equal(response.status, 504);
+    assert.equal(JSON.parse(response.body).error.code, "upstream-timeout");
+  } finally {
+    service.closeAllConnections();
+    await new Promise<void>((resolve) => service.close(() => resolve()));
+    await outbound.close();
+    await upstream.close();
   }
 });

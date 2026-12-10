@@ -1080,6 +1080,37 @@ describe("connections", () => {
     await c.connections.checkout(a.principal, "crm");
   });
 
+  test("consent denial and sign-in mismatch do not count a token exchange failure", async () => {
+    const op = await person(operatorUser, true);
+    const a = await person(alice);
+    const b = await person(bob);
+    await c.definitions.create("test", oauthDefinition());
+    await setClientSecret(op, "crm");
+    const failures: string[] = [];
+    const observed = connectionsHarness(db, {
+      keys,
+      outbound: h.outbound,
+      clock: h.clock,
+      metrics: { recordCredentialFailure: (id, operation) => failures.push(`${id}:${operation}`) },
+    });
+    for (const mismatch of [false, true]) {
+      const started = await observed.connections.startConnect(a.principal, "crm", "personal");
+      const url = await observed.connections.beginConnect(started.transactionId, a.session);
+      const query = provider.authorize(url);
+      query.set("error", "access_denied");
+      assert.equal(
+        await code(
+          observed.connections.completeConnect({
+            query,
+            session: mismatch ? b.session : a.session,
+          }),
+        ),
+        mismatch ? "identity-mismatch" : "authorization-denied",
+      );
+    }
+    assert.deepEqual(failures, []);
+  });
+
   test("V15 a connect page refuses a sign-in cookie whose identity does not match the transaction", async () => {
     const op = await person(operatorUser, true);
     const a = await person(alice);

@@ -808,29 +808,37 @@ export class ConnectionService {
           },
         };
       });
-      const response = await tokenRequest(
-        this.#outbound,
-        d,
-        secrets,
-        {
-          grant_type: "authorization_code",
-          code,
-          redirect_uri: auth.ebayRuName ?? this.callbackUri,
-          ...(auth.pkce === "S256" ? { code_verifier: tx.pkce_verifier } : {}),
-        },
-        false,
-        this.#clock.now(),
-        input.signal ?? AbortSignal.timeout(TOKEN_TIMEOUT_MS),
-      );
-      const reading = readTokens(auth.response, response, this.#clock.now());
-      if (reading.kind === "error")
-        throw new ServiceError(
-          502,
-          reading.definitive ? "exchange-failed" : "exchange-uncertain",
-          reading.definitive
-            ? "The provider refused the token request"
-            : "The token request outcome is unknown",
-        );
+      const reading = await (async () => {
+        try {
+          const response = await tokenRequest(
+            this.#outbound,
+            d,
+            secrets,
+            {
+              grant_type: "authorization_code",
+              code,
+              redirect_uri: auth.ebayRuName ?? this.callbackUri,
+              ...(auth.pkce === "S256" ? { code_verifier: tx.pkce_verifier } : {}),
+            },
+            false,
+            this.#clock.now(),
+            input.signal ?? AbortSignal.timeout(TOKEN_TIMEOUT_MS),
+          );
+          const reading = readTokens(auth.response, response, this.#clock.now());
+          if (reading.kind === "error")
+            throw new ServiceError(
+              502,
+              reading.definitive ? "exchange-failed" : "exchange-uncertain",
+              reading.definitive
+                ? "The provider refused the token request"
+                : "The token request outcome is unknown",
+            );
+          return reading;
+        } catch (error) {
+          this.#failure(tx.definition_id, "exchange");
+          throw error;
+        }
+      })();
       const connectionId = await transaction(this.#db, async (t) => {
         const siteId = !tx.shared
           ? await this.#lockPersonalSite(t, input.session as SignInSession)
@@ -888,7 +896,6 @@ export class ConnectionService {
       if (!reading.account) await this.#lookup(d, connectionId);
       return { transactionId: tx.id, definitionId: d.id };
     } catch (error) {
-      this.#failure(tx.definition_id, "exchange");
       await this.#db
         .updateTable("connect_transactions")
         .set({
@@ -1195,21 +1202,52 @@ export class ConnectionService {
     )
       throw invalid([{ path: "status", rule: "connection-status" }]);
     let query = this.#db
-      .selectFrom("connections")
-      .selectAll()
-      .orderBy("created_at", "desc")
-      .limit(Math.min(filter.limit ?? 100, 1000));
-    if (filter.definitionId) query = query.where("definition_id", "=", filter.definitionId);
-    if (filter.status)
-      query = query.where("status", "=", filter.status as ConnectionRecord["status"]);
-    return (await query.execute()).map((r) => ({
+      .selectFrom("connections as c")
+      .innerJoin("definitions as d", "d.id", "c.definition_id")
+      .select([
+        "c.id",
+        "c.definition_id",
+        "c.generation",
+        "c.credential_generation",
+        "c.credential_set_at",
+        "c.owner_identity_id",
+        "c.status",
+        "c.account",
+        "c.account_name",
+        "c.scopes",
+        "c.authorized_at",
+        "c.credential_expires_at",
+        "c.disconnected_at",
+        "c.disconnect_reason",
+        "d.configuration",
+        sql<boolean>`c.sealed is not null`.as("credential_set"),
+      ])
+      .orderBy("c.created_at", "desc")
+      .orderBy("c.id", "desc");
+    if (filter.definitionId) query = query.where("c.definition_id", "=", filter.definitionId);
+    const now = this.#clock.now();
+    const limit = Math.min(filter.limit ?? 100, 1000);
+    const rows: Awaited<ReturnType<typeof query.execute>> = [];
+    // Bound each read and retain the shared authorization rule without retrieving credentials.
+    for (let offset = 0; rows.length < limit; offset += 1000) {
+      const batch = await query.offset(offset).limit(1000).execute();
+      for (const row of batch) {
+        const status = connectionNeedsAuthorization(row.configuration, row, now)
+          ? ("needs-authorization" as const)
+          : row.status;
+        if (!filter.status || status === filter.status) rows.push({ ...row, status });
+        if (rows.length === limit) break;
+      }
+      if (batch.length < 1000) break;
+    }
+    return rows.map((r) => ({
       id: r.id,
       definitionId: r.definition_id,
       generation: r.generation,
       credentialGeneration: r.credential_generation,
       credential: {
-        set: r.sealed !== null,
-        setAt: r.sealed ? r.credential_set_at.toISOString() : null,
+        set: r.credential_set,
+        setAt: r.credential_set ? r.credential_set_at.toISOString() : null,
       },
       owner: r.owner_identity_id,
       status: r.status,

@@ -41,7 +41,8 @@ export async function listAudit(
     .orderBy("id", "desc")
     .limit(Math.min(Math.max(filter.limit ?? 100, 1), 200));
   if (filter.before !== undefined) {
-    if (!/^\d{1,19}$/.test(filter.before)) throw invalid([{ path: "before", rule: "audit-id" }]);
+    if (!/^\d{1,19}$/.test(filter.before) || BigInt(filter.before) > 9223372036854775807n)
+      throw invalid([{ path: "before", rule: "audit-id" }]);
     query = query.where("id", "<", filter.before);
   }
   if (filter.action !== undefined) {

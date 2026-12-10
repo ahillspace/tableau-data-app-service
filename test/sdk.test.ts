@@ -628,3 +628,86 @@ test("successful popup redemption supersedes earlier restore success or denial",
     assert.equal(service.signedIn, true);
   }
 });
+
+test("superseded popups cannot issue late redemptions or replace a newer restore cookie", async () => {
+  const { createService } = await import("../src/sdk/index.ts");
+  for (const inFlight of [false, true]) {
+    const listeners = new Set<(event: MessageEvent) => void>();
+    const popups: { closed: boolean; location: { href: string }; close(): void }[] = [];
+    const oldReply = Promise.withResolvers<void>();
+    const oldSent = Promise.withResolvers<void>();
+    const calls: string[] = [];
+    let cookie = "initial";
+    let started = 0;
+    const service = createService({
+      origin: "https://service.test",
+      appId: "a",
+      attribution: {},
+      window: {
+        open: () => {
+          const popup = {
+            closed: false,
+            location: { href: "" },
+            close() {
+              this.closed = true;
+            },
+          };
+          popups.push(popup);
+          return popup;
+        },
+        addEventListener: (_name: string, listener: (event: MessageEvent) => void) =>
+          listeners.add(listener),
+        removeEventListener: (_name: string, listener: (event: MessageEvent) => void) =>
+          listeners.delete(listener),
+      } as unknown as Window,
+      fetch: (async (input) => {
+        const path = new URL(String(input)).pathname;
+        if (path.endsWith("/restore"))
+          return Response.json({ bearer: cookie, session: { userName: cookie } });
+        if (path.endsWith("/redeem")) {
+          const id = path.split("/").at(-2)!;
+          calls.push(id);
+          if (id === "old") {
+            oldSent.resolve();
+            await oldReply.promise;
+          }
+          cookie = id;
+          return Response.json({ bearer: id, session: { userName: id } });
+        }
+        const id = started++ === 0 ? "old" : "new";
+        return Response.json({ transactionId: id, url: `https://service.test/sign-in/${id}` });
+      }) as typeof fetch,
+    });
+    const tick = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    };
+    const complete = (index: number, id: string) => {
+      for (const listener of [...listeners])
+        listener({
+          origin: "https://service.test",
+          source: popups[index],
+          data: { type: "tableau-service:sign-in", transactionId: id, code: id },
+        } as unknown as MessageEvent);
+    };
+    const old = service.signIn().catch((error: unknown) => error);
+    await tick();
+    if (inFlight) {
+      complete(0, "old");
+      await oldSent.promise;
+    }
+    const current = service.signIn();
+    await tick();
+    assert.equal(popups[0]?.closed, true);
+    complete(1, "new");
+    await tick();
+    if (inFlight) assert.deepEqual(calls, ["old"]);
+    oldReply.resolve();
+    assert.equal((await current).userName, "new");
+    complete(0, "old");
+    assert.equal(((await old) as { code: string }).code, "sign-in-cancelled");
+    assert.deepEqual(calls, inFlight ? ["old", "new"] : ["new"]);
+    service.signOut();
+    assert.equal(await service.restore(), true);
+    assert.equal(service.session?.userName, "new");
+  }
+});

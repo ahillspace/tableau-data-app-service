@@ -21,6 +21,7 @@ export function connectionsHarness(
   db: Db,
   options: {
     keys: SealingKeys;
+    metrics?: { recordCredentialFailure(id: string, operation: "refresh" | "exchange"): void };
     outbound: Outbound;
     clock: MovableClock;
     jobHandlers?: JobHandlerDefinition[];
@@ -44,6 +45,7 @@ export function connectionsHarness(
     publicOrigin: options.publicOrigin ?? "https://service.test",
     clock: options.clock,
     log,
+    ...(options.metrics ? { metrics: options.metrics } : {}),
   });
   return { connections, definitions, sealer, lines };
 }
