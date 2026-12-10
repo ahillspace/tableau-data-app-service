@@ -80,6 +80,7 @@ function operation<I extends z.ZodType, O extends z.ZodType>(config: {
   path(input: z.output<I>, version: string): string;
   body?(input: z.output<I>): unknown;
   noContent?: boolean;
+  validate?(value: z.output<O>, version: string): boolean;
 }) {
   const output = z.strictObject({
     outcome: z.enum(["success", "error"]),
@@ -128,7 +129,12 @@ function operation<I extends z.ZodType, O extends z.ZodType>(config: {
           ? (response.body.destroy(),
             { id: (context.input as { recordId: string }).recordId, success: true })
           : await readProviderJson(response);
-      if (!config.output.safeParse(value).success) throw invalid();
+      const parsed = config.output.safeParse(value);
+      if (
+        !parsed.success ||
+        (config.validate && !config.validate(parsed.data, context.options.apiVersion))
+      )
+        throw invalid();
       return {
         outcome: "success" as const,
         httpStatus: response.status,
@@ -137,6 +143,14 @@ function operation<I extends z.ZodType, O extends z.ZodType>(config: {
       };
     },
   });
+}
+function queryLocator(value: string | undefined, version: string) {
+  const prefix = `${base(version)}/query/`;
+  return (
+    value !== undefined &&
+    value.startsWith(prefix) &&
+    /^[A-Za-z0-9_-]+$/.test(value.slice(prefix.length))
+  );
 }
 const base = (version: string) => `/services/data/v${version}`;
 export const salesforceProvider: ProviderPackage = {
@@ -185,6 +199,7 @@ export const salesforceProvider: ProviderPackage = {
       description: "Execute one SOQL query page without following continuation URLs",
       input: z.strictObject({ soql: z.string().min(1).max(100000) }),
       output: queryResult,
+      validate: (value, version) => value.done || queryLocator(value.nextRecordsUrl, version),
       example: { soql: "SELECT Id, Name FROM Account LIMIT 25" },
       path: (input, version) => `${base(version)}/query?${new URLSearchParams({ q: input.soql })}`,
     }),
@@ -194,13 +209,10 @@ export const salesforceProvider: ProviderPackage = {
         "Read one page from a relative query locator on the same tenant and pinned API version",
       input: z.strictObject({ nextRecordsUrl: z.string().max(4096) }),
       output: queryResult,
+      validate: (value, version) => value.done || queryLocator(value.nextRecordsUrl, version),
       example: { nextRecordsUrl: "/services/data/v68.0/query/01g000000000001AAA-2000" },
       path: (input, version) => {
-        const prefix = `${base(version)}/query/`;
-        if (
-          !input.nextRecordsUrl.startsWith(prefix) ||
-          !/^[A-Za-z0-9_-]+$/.test(input.nextRecordsUrl.slice(prefix.length))
-        )
+        if (!queryLocator(input.nextRecordsUrl, version))
           throw new ServiceError(
             400,
             "invalid-input",

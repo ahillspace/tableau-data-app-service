@@ -305,3 +305,24 @@ test("Salesforce deletion targets one exact record and retains confirmed identit
   });
   assert.equal(calls, 1);
 });
+
+test("incomplete Salesforce pages must issue a consumable pinned-version locator", async () => {
+  for (const nextRecordsUrl of [
+    undefined,
+    "/services/data/v67.0/query/locator",
+    "https://example.com/locator",
+  ]) {
+    const operation = op("salesforce.query");
+    await assert.rejects(
+      operation.run({
+        input: operation.input.parse(operation.example),
+        options,
+        signal: AbortSignal.timeout(1000),
+        upstream: {
+          request: async () => response({ totalSize: 1, done: false, records: [], nextRecordsUrl }),
+        },
+      }),
+      (error: ServiceError) => error.code === "provider-invalid-response",
+    );
+  }
+});
