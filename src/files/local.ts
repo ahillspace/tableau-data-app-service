@@ -329,7 +329,7 @@ export class LocalStore implements FilesBackend {
   }> {
     const dir = this.#dirForKey(key);
     const { ref, handle } = await this.#withKey(key, async () => {
-      const found = await this.#readRefPath(join(dir, REF_NAME));
+      const found = await this.#readRefPath(join(dir, REF_NAME), true);
       if (!found) throw new ServiceError(404, "files-not-found", "Object not found");
       try {
         return { ref: found, handle: await open(join(dir, found.payload), "r") };

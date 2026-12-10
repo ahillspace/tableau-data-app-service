@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chmod, mkdir, mkdtemp, readdir, rm, stat } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, rename, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -67,4 +67,32 @@ test("Files HTTP distinguishes a missing bucket from a lost local root", async (
   const unavailable = await app.inject({ method: "POST", url: `${bucket}/list`, payload: {} });
   assert.equal(unavailable.statusCode, 502);
   assert.equal(unavailable.json().error.code, "files-backend-error");
+});
+
+test("a signed local download reports root outage and recovers the same bytes", async (t) => {
+  const { app, root, bucket, store, id } = await filesHttp(t);
+  await store.putObject({
+    key: `${id}/files/buckets/assets/existing`,
+    body: Buffer.from("preserved"),
+  });
+  const signed = await app.inject({
+    method: "POST",
+    url: `${bucket}/sign`,
+    payload: { path: "existing", expiresIn: 60 },
+  });
+  assert.equal(signed.statusCode, 200, signed.body);
+  const url = new URL(signed.json().data.signedUrl);
+  const download = () => app.inject(`${url.pathname}${url.search}`);
+  const moved = `${root}-outage`;
+  await rename(root, moved);
+  try {
+    const unavailable = await download();
+    assert.equal(unavailable.statusCode, 502, unavailable.body);
+    assert.equal(unavailable.json().error.code, "files-backend-error");
+  } finally {
+    await rename(moved, root);
+  }
+  const restored = await download();
+  assert.equal(restored.statusCode, 200, restored.body);
+  assert.equal(restored.body, "preserved");
 });
