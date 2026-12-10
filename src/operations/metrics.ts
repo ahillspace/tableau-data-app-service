@@ -196,6 +196,12 @@ export class Metrics {
     return this.#flushing;
   }
 
+  /** Called after recording producers stop, so a final snapshot follows any interval write. */
+  async drain(): Promise<void> {
+    await this.#flushing;
+    await this.flush();
+  }
+
   async #flush(): Promise<void> {
     try {
       const now = this.#clock.now().getTime();

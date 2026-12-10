@@ -418,3 +418,18 @@ test("retention cleanup between metric reads preserves the accepted window's sna
   assert.equal(during.mayBeIncomplete, false);
   assert.equal((await db.selectFrom("metric_snapshots").selectAll().execute()).length, 0);
 });
+
+test("drain saves increments recorded after an interval snapshot", async () => {
+  const paused = pauseMetricRead(db);
+  const a = metrics(paused.db);
+  const interval = range();
+  a.recordNative({ definitionId: "chat", status: 200 });
+  const flushing = a.flush();
+  await paused.read;
+  a.recordNative({ definitionId: "chat", status: 200 });
+  const draining = a.drain();
+  paused.release();
+  await Promise.all([flushing, draining]);
+  now += minute;
+  assert.equal((await metrics(replica).view(interval)).totals.requests, 2);
+});
