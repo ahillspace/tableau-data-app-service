@@ -3,11 +3,15 @@ import { readFileSync } from "node:fs";
 import { Readable } from "node:stream";
 import test from "node:test";
 import { Extensions } from "../src/connections/extensions.ts";
+import type { ConnectionService } from "../src/connections/service.ts";
 import type { ConnectionDefinition } from "../src/connections/types.ts";
 import { validateDefinition } from "../src/connections/validation.ts";
 import { salesforceProvider } from "../src/extensions/salesforce/operations.ts";
+import type { Principal } from "../src/identity/types.ts";
 import { ServiceError } from "../src/platform/errors.ts";
-import { destination } from "../src/router/router.ts";
+import { Log } from "../src/platform/log.ts";
+import type { Outbound } from "../src/platform/outbound.ts";
+import { destination, NativeRouter } from "../src/router/router.ts";
 
 const template = JSON.parse(
   readFileSync(new URL("../src/catalog/templates/salesforce.json", import.meta.url), "utf8"),
@@ -265,4 +269,97 @@ test("Bulk preserves a classified pre-dispatch rejection", async () => {
     }),
     (error) => error === failure,
   );
+});
+
+test("router-to-Bulk classifies checkout cancellation and failures before any outbound request", async () => {
+  for (const failure of ["cancel", "database", "sign-in", "generation"] as const) {
+    const controller = new AbortController();
+    let outboundCalls = 0;
+    let checkoutCalls = 0;
+    const name = "salesforce.bulk.query.create";
+    const bound = {
+      ...definition,
+      operations: { [name]: { contractMajor: 1, enabled: true, options } },
+    };
+    const connections = {
+      definitions: { extensions: registry },
+      appDefinitions: async () => [{ definition: bound, view: { status: "connected" } }],
+      checkout: async (_principal: unknown, _id: string, signal: AbortSignal) => {
+        checkoutCalls++;
+        if (failure === "cancel") {
+          controller.abort(new Error("private cancellation detail"));
+          signal.throwIfAborted();
+        }
+        if (failure === "sign-in")
+          throw new ServiceError(401, "sign-in-required", "private sign-in detail");
+        if (failure === "generation") throw new ServiceError(409, "definition-changed", "Changed");
+        throw new Error("private database detail");
+      },
+    } as unknown as ConnectionService;
+    const router = new NativeRouter({
+      connections,
+      log: new Log(() => {}),
+      outbound: {
+        request: async () => {
+          outboundCalls++;
+          throw new Error("unexpected send");
+        },
+      } as unknown as Outbound,
+    });
+    await assert.rejects(
+      router.capability(
+        {} as Principal,
+        bound.id,
+        name,
+        { soql: "SELECT Id FROM Account" },
+        controller.signal,
+      ),
+      (error: unknown) => {
+        assert.ok(error instanceof ServiceError);
+        assert.equal(error.upstream, "not-sent");
+        assert.equal(
+          error.code,
+          failure === "generation" ? "definition-changed" : "capability-failed",
+        );
+        assert.doesNotMatch(error.message, /private/);
+        return true;
+      },
+    );
+    assert.equal(checkoutCalls, 1);
+    assert.equal(outboundCalls, 0);
+  }
+});
+
+test("router-to-Bulk retains uncertain create after an outbound send failure", async () => {
+  const name = "salesforce.bulk.query.create";
+  const bound = {
+    ...definition,
+    operations: { [name]: { contractMajor: 1, enabled: true, options } },
+  };
+  let outboundCalls = 0;
+  const connections = {
+    definitions: { extensions: registry },
+    appDefinitions: async () => [{ definition: bound, view: { status: "connected" } }],
+    checkout: async () => ({ definition: bound, connectionId: null, apply: () => {} }),
+  } as unknown as ConnectionService;
+  const router = new NativeRouter({
+    connections,
+    log: new Log(() => {}),
+    outbound: {
+      request: async () => {
+        outboundCalls++;
+        throw new Error("interrupted send");
+      },
+    } as unknown as Outbound,
+  });
+  const result = (await router.capability(
+    {} as Principal,
+    bound.id,
+    name,
+    { soql: "SELECT Id FROM Account" },
+    new AbortController().signal,
+  )) as { outcome: string; upstream: string };
+  assert.equal(outboundCalls, 1);
+  assert.equal(result.outcome, "unknown");
+  assert.equal(result.upstream, "may-have-been-sent");
 });
