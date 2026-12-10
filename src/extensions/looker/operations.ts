@@ -194,10 +194,18 @@ export const lookerProvider: ProviderPackage = {
         ...(i.sorts === undefined ? {} : { sorts: i.sorts }),
         ...(i.timezone === undefined ? {} : { query_timezone: i.timezone }),
       }),
-      project: (v, i) =>
-        Array.isArray(v)
-          ? { rows: v, requestedLimit: i.limit, limitReached: v.length >= i.limit }
-          : v,
+      project: (v, i) => {
+        if (Array.isArray(v) && v.length > i.limit)
+          throw new ServiceError(
+            502,
+            "provider-invalid-response",
+            "Looker exceeded the requested row limit",
+            { upstream: "may-have-been-sent" },
+          );
+        return Array.isArray(v)
+          ? { rows: v, requestedLimit: i.limit, limitReached: v.length === i.limit }
+          : v;
+      },
     }),
   ],
 };

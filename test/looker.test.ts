@@ -245,3 +245,14 @@ test("Looker OAuth exchanges and refreshes JSON without a client secret", async 
   }
   assert.equal(calls, 2);
 });
+
+test("Looker rejects a response exceeding the requested inline query limit", async () => {
+  await assert.rejects(
+    invoke(
+      "looker.queries.run",
+      { model: "sales", explore: "orders", fields: ["orders.count"], limit: 1 },
+      [{ "orders.count": 1 }, { "orders.count": 2 }],
+    ),
+    { code: "provider-invalid-response" },
+  );
+});
