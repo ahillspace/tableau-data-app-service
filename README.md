@@ -1,36 +1,60 @@
 # Tableau Data App Service
 
-An authenticated router between Tableau Data Apps and the external APIs they use.
-An operator installs it once and adds connection definitions at runtime.
-Viewers sign in with Tableau, and Data Apps reach each connected provider's native API through the service.
-Durable Jobs, optional live events, and optional Relational Storage and Files workspaces are included.
+Tableau Data App Service (TDAS) lets a Data App call an external API after its viewer signs in with Tableau.
+An operator sets up the connection and TDAS keeps the provider credentials on the server.
+The app chooses the API path, fields and filters and decides what to show the viewer.
 
-Built with TypeScript on Node 26, Fastify, Kysely and Postgres, with Redis only for events.
+## Build your first Data App
 
-## Status
+Start with the [Slack Data App walkthrough](examples/slack/README.md#make-your-first-request).
+With a connected Slack definition, you can identify the connected account, then change the request to list public channels.
+For a second example, the [GitHub Data App](examples/github/README.md) shows pull requests and checks for a selected repository.
 
-The automated suite exercises synthetic Tableau/provider servers with real Postgres and Redis.
-The optional same-server operator console is disabled by default; set CONSOLE_ENABLED=true to enable its Providers and Status & analytics tabs.
-The release's HTML documentation pages under /v1/tools are served by default; set TOOLS_HTML_ENABLED=false to serve none of them.
-[Verification](docs/verification.md) records the integrated checks and separates synthetic evidence from live acceptance.
-The service has not yet been run against a live Tableau Cloud site or real provider accounts; [verification](docs/verification.md#known-limitations) lists what that leaves unproven.
+The [provider catalog](docs/presets.md) contains editable templates for configuring a connection.
+Optional packages add named operations you can bind to a definition.
+You can call a provider’s native API through the same definition when you need different data.
 
-## Quick start
+## Public preview readiness
+
+Slack has been verified in live use by the project owner.
+Salesforce Platform REST still needs a successful read from a published Tableau Data App before public release.
+The [Salesforce acceptance check](docs/salesforce.md#verify-a-published-data-app) gives the exact steps and pass criteria.
+Other catalog entries have the coverage listed in their individual guides.
+See [verification](docs/verification.md#public-preview-verification) for the scope of the evidence.
+
+## Explore the service
+
+Open the [architecture guide](docs/architecture.md) for the running roles, component responsibilities and dependencies.
+Download and open [the interactive guide](docs/specification.html) in a browser, or open `/v1/tools/specification.html` on an installation that serves HTML documentation.
+Choose [System map](docs/specification.html#system) to trace a request through the deployment or [Modules](docs/specification.html#modules) to see what each component owns.
+
+From an installation, open `/v1/discovery` to find the matching CLI, browser SDK and public provider catalog.
+Authenticated discovery shows which connections, operations and services the caller can use.
+See the [documentation index](docs/README.md) for provider guides, API contracts and end-to-end flows.
+
+## Run your own installation
+
+Use Node 26.13 or later within Node 26 and the [installation prerequisites](docs/running.md#prerequisites).
 
 ```sh
 npm ci
 npm run build
-npm test
 ```
 
-Copy [.env.example](.env.example) and write a bootstrap file as [running](docs/running.md) describes, then run the `migrate`, `api` and `worker` roles.
-From an API installation, open `/v1/discovery` to get the matching CLI, browser SDK and sign-in guidance.
-The browser SDK is built to `dist/sdk/index.js`, and [examples](examples/) holds Data Apps that use it.
+Configure the environment using [.env.example](.env.example) and supply the bootstrap JSON as a file or environment value as described in [Running](docs/running.md).
+Run the `migrate` role before starting `api` and `worker`.
+To enable the same-server operator console, set `CONSOLE_ENABLED=true` and open `/console`.
+The service serves HTML guides by default and omits them when `TOOLS_HTML_ENABLED=false`.
 
-## Documentation
+The API and worker use Node 26, Fastify, Kysely and Postgres.
+Deployments can register durable Jobs, enable provider events with Redis, or offer relational Storage and Files workspaces.
 
-Start with [docs](docs/README.md).
-[specification.json](specification.json) lists the documentation sources, and [docs/specification.html](docs/specification.html) is the offline view generated from them.
+## Verification
+
+Run `npm test` with local Postgres and Redis installed.
+The suite builds the service and exercises the API against synthetic Tableau and provider servers.
+The [verification guide](docs/verification.md#not-verified-live) lists outstanding Tableau Cloud, Desktop and real-account acceptance checks.
+[specification.json](specification.json) lists the sources used to build the offline guide.
 
 This project is open source, is not affiliated with Tableau or Salesforce, and has no monetization plans.
 

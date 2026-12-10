@@ -54,3 +54,40 @@ test("enabled Events refuses an over-budget declared delivery before collecting 
     await f.close();
   }
 });
+
+test("a client disconnecting during stream admission closes the admitted subscription", async () => {
+  const { eventRoutes } = await import("../src/http/routes/events.ts");
+  const { default: Fastify } = await import("fastify");
+  const app = Fastify();
+  const admitted = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const closed = Promise.withResolvers<void>();
+  let responseClosed: Promise<void> | undefined;
+  app.addHook("onRequest", async (_request, reply) => {
+    responseClosed = new Promise((resolve) => reply.raw.once("close", resolve));
+  });
+  eventRoutes(app, {
+    identity: { authenticate: async () => ({ identityId: "viewer" }) },
+    events: {
+      open: async () => {
+        admitted.resolve();
+        await release.promise;
+        return { close: () => closed.resolve() };
+      },
+    },
+  } as never);
+  try {
+    const origin = await app.listen({ host: "127.0.0.1", port: 0 });
+    const req = request(`${origin}/v1/events/stream?definitions=fixture`);
+    req.on("error", () => {});
+    req.end();
+    await admitted.promise;
+    req.destroy();
+    await responseClosed;
+    release.resolve();
+    await closed.promise;
+  } finally {
+    release.resolve();
+    await app.close();
+  }
+});

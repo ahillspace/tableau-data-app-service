@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { AddressInfo } from "node:net";
+import type { KyselyPlugin } from "kysely";
 import type { ProviderPackage } from "../../src/extensions/provider.ts";
 import { createApi } from "../../src/http/app.ts";
 import { JobService } from "../../src/jobs/service.ts";
@@ -7,6 +8,7 @@ import { Metrics } from "../../src/operations/metrics.ts";
 import { Operations } from "../../src/operations/status.ts";
 import { openDatabase } from "../../src/persistence/database.ts";
 import { Log } from "../../src/platform/log.ts";
+import type { Outbound } from "../../src/platform/outbound.ts";
 import { NativeRouter } from "../../src/router/router.ts";
 import { connectionsHarness } from "./connections.ts";
 import { caCert, freshDatabase, testKeys } from "./db.ts";
@@ -14,21 +16,25 @@ import { appSignIn, identityHarness, operatorSignIn, tableauSignIn } from "./ide
 import { TableauStandIn } from "./tableau.ts";
 
 /** Actual listening API replicas, independent pools, shared schema and synthetic signed identity. */
-export async function intakeFixture(consoleEnabled = false, providerPackages?: ProviderPackage[]) {
+export async function intakeFixture(
+  consoleEnabled = false,
+  providerPackages?: ProviderPackage[],
+  connectionDbPlugin?: KyselyPlugin,
+) {
   const database = await freshDatabase(),
     tableau = await new TableauStandIn().start();
   const keys = testKeys(),
     lines: string[] = [],
     log = new Log((line) => lines.push(line));
   const opened: { stop(): Promise<void> }[] = [];
-  const replica = async () => {
+  const replica = async (nativeOutbound?: Outbound) => {
     const { db } = openDatabase({
       url: database.url,
       tls: { ca: caCert() },
       applicationName: "tdas-intake-replica",
     });
     const h = await identityHarness(db, tableau);
-    const c = connectionsHarness(db, {
+    const c = connectionsHarness(connectionDbPlugin ? db.withPlugin(connectionDbPlugin) : db, {
       keys,
       outbound: h.outbound,
       clock: h.clock,
@@ -67,7 +73,12 @@ export async function intakeFixture(consoleEnabled = false, providerPackages?: P
       publicOrigin: "https://service.test",
       identity: h.identity,
       connections: c.connections,
-      router: new NativeRouter({ connections: c.connections, outbound: h.outbound, log, metrics }),
+      router: new NativeRouter({
+        connections: c.connections,
+        outbound: nativeOutbound ?? h.outbound,
+        log,
+        metrics,
+      }),
       jobs,
       events: undefined,
       log,

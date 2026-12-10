@@ -8,7 +8,7 @@ import { ServiceError, type ServiceErrorBody } from "../platform/errors.ts";
 import type { Log } from "../platform/log.ts";
 import { hashToken, randomToken } from "../platform/secrets.ts";
 import { canonicalJson, type JobService, limitsFor, ownerCaller } from "./service.ts";
-import type { JobLimits, JobState } from "./types.ts";
+import { type JobLimits, type JobState, outstandingTask } from "./types.ts";
 
 export type WorkerOptions = {
   db: Db;
@@ -44,6 +44,7 @@ type Claimed = {
   deadline_at: Date;
   /** The external task an earlier attempt started, if any. */
   external_task_id: string | null;
+  external_task_settled: boolean;
 };
 
 /** What a claim's row says once this worker holds its lock, with the time read after the lock. */
@@ -227,7 +228,7 @@ export class JobWorker {
       returning jobs.id, jobs.lease_owner as lease, jobs.handler, jobs.definition_id,
         jobs.owner_identity_id, jobs.input, jobs.resuming as resumed,
         (jobs.resuming is not null) as has_resume, jobs.attempt, jobs.deadline_at,
-        jobs.external_task_id
+        jobs.external_task_id, jobs.external_task_settled
     `.execute(this.#db);
     const row = result.rows[0];
     if (!row) return undefined;
@@ -345,6 +346,13 @@ export class JobWorker {
         });
         return;
       }
+      await this.#connections.checkout(
+        caller,
+        definitionId,
+        controller.signal,
+        undefined,
+        definition.generation,
+      );
       const fetch = this.#connections.extensionContext(definition, controller.signal).fetch;
       controller.signal.throwIfAborted();
       enteredHandler = true;
@@ -353,7 +361,14 @@ export class JobWorker {
         input: job.input,
         resume: job.has_resume ? job.resumed : undefined,
         attempt: job.attempt,
-        checkout: () => this.#connections.checkout(caller, definitionId, controller.signal),
+        checkout: () =>
+          this.#connections.checkout(
+            caller,
+            definitionId,
+            controller.signal,
+            undefined,
+            definition.generation,
+          ),
         fetch,
         progress: (value) => this.#progress(job, value),
         callback: () => this.#issueCallback(job),
@@ -383,6 +398,7 @@ export class JobWorker {
         job,
         handler,
         step?.kind === "wait" ? step.externalTaskId : job.external_task_id,
+        step?.kind === "wait",
       );
       return;
     }
@@ -410,10 +426,9 @@ export class JobWorker {
             }
           : { code: "handler-failed", message: "The Job's handler failed" };
       if (!(thrown instanceof ServiceError)) log.warn("job handler threw", { error: thrown });
-      // A throw means the handler did not finish its attempt. Whatever the error says about its last
-      // request, an earlier operation in the same attempt may have reached the provider, so the outcome
-      // is uncertain. A handler reports a settled failure by returning one.
-      await this.#fail(job, handler, error, "uncertain");
+      // Once entered, a handler may have performed an earlier operation before throwing.
+      // Admission failures have no effects from this attempt and can use settled retry rules.
+      await this.#fail(job, handler, error, enteredHandler ? "uncertain" : "admission");
       return;
     }
     switch (step.kind) {
@@ -558,6 +573,7 @@ export class JobWorker {
           : runtimeExceeded(true);
         return this.#writeEnding(tx, job, ending, locked, {
           external_task_id: externalTaskId,
+          external_task_settled: false,
           ...(deadlineAborted ? { earlier_effects_unknown: true } : {}),
         });
       }
@@ -569,6 +585,7 @@ export class JobWorker {
           state,
           run_after: state === "queued" ? locked.now : due,
           external_task_id: externalTaskId,
+          external_task_settled: false,
           lease_owner: null,
           lease_expires_at: null,
           resuming: null,
@@ -595,7 +612,8 @@ export class JobWorker {
   }
 
   /**
-   * Ends an attempt that failed. A settled failure is retried when the handler declares retries. An
+   * Admission failures and handler-confirmed settled failures use declared retries. Admission
+   * does not settle an existing remote task; a returned failure does. An
    * uncertain outcome, where the provider may have acted, is retried only when the handler also
    * declares replay safe; the uncertainty is kept for whatever the Job ends as. Nothing is retried
    * once the deadline has passed, and nothing is retried or failed once a cancel is recorded: the Job
@@ -605,7 +623,7 @@ export class JobWorker {
     job: Claimed,
     handler: JobHandlerDefinition,
     error: ServiceErrorBody["error"],
-    outcome: "settled" | "uncertain",
+    outcome: "admission" | "settled" | "uncertain",
   ): Promise<void> {
     const uncertain = outcome === "uncertain";
     const retries = handler.retries;
@@ -639,6 +657,7 @@ export class JobWorker {
               lease_expires_at: null,
               ...REQUEUE_RESUME,
               error: JSON.stringify(error),
+              ...(outcome === "settled" ? { external_task_settled: true } : {}),
               ...(uncertain ? { earlier_effects_unknown: true } : {}),
             })
             .where("id", "=", job.id)
@@ -646,8 +665,19 @@ export class JobWorker {
           return "retry" as const;
         }
       }
-      const ending: Ending = { state: "failed", error, remoteEffectsUnknown: uncertain };
-      return this.#writeEnding(tx, job, ending, locked);
+      const ending: Ending = {
+        state: "failed",
+        error,
+        remoteEffectsUnknown:
+          uncertain || (outcome === "admission" && outstandingTask(job) !== null),
+      };
+      return this.#writeEnding(
+        tx,
+        job,
+        ending,
+        locked,
+        outcome === "settled" ? { external_task_settled: true } : {},
+      );
     });
     if (result === "retry")
       this.#log.info("job will retry", {
@@ -684,7 +714,7 @@ export class JobWorker {
       if (succeeded && locked.pastDeadline) final = runtimeExceeded(true);
       else if (outcome.state === "unpublishable")
         final = { state: "failed", error: outcome.error, remoteEffectsUnknown: false };
-      else if (outcome.state === "failed" && job.external_task_id !== null)
+      else if (outcome.state === "failed" && outstandingTask(job) !== null)
         final = { ...outcome, remoteEffectsUnknown: true };
       else final = outcome;
       return this.#writeEnding(tx, job, final, locked);
@@ -702,9 +732,13 @@ export class JobWorker {
     job: Claimed,
     ending: Ending,
     locked: Locked,
-    extra: { external_task_id?: string; earlier_effects_unknown?: boolean } = {},
+    extra: {
+      external_task_id?: string;
+      external_task_settled?: boolean;
+      earlier_effects_unknown?: boolean;
+    } = {},
   ): Promise<CommittedEnding> {
-    const externalTaskId = extra.external_task_id ?? job.external_task_id;
+    const externalTaskId = outstandingTask({ ...job, ...extra });
     const own =
       ending.state === "interrupted"
         ? true
@@ -779,8 +813,15 @@ export class JobWorker {
     job: Claimed,
     handler: JobHandlerDefinition,
     externalTaskId: string | null,
+    newTask = false,
   ): Promise<void> {
-    const task = externalTaskId === null ? {} : { external_task_id: externalTaskId };
+    const task =
+      externalTaskId === null
+        ? {}
+        : {
+            external_task_id: externalTaskId,
+            ...(newTask ? { external_task_settled: false } : {}),
+          };
     const written = await this.#commit(job, async (tx, locked) => {
       if (locked.cancelRequested) {
         const ending: Ending = { state: "cancelled", remoteEffectsUnknown: true };
@@ -829,26 +870,39 @@ export class JobWorker {
     // A cancel that arrived while an attempt was being queued again ends the Job here; claims skip it.
     const cancelled = await this.#db
       .updateTable("jobs")
-      .set({ state: "cancelled", remote_effects_unknown: true, ...this.#finished(now) })
+      .set({
+        state: "cancelled",
+        remote_effects_unknown: sql<boolean>`earlier_effects_unknown or (external_task_id is not null and not external_task_settled)`,
+        ...this.#finished(now),
+      })
       .where("state", "in", ["queued", "waiting"])
       .where("cancel_requested", "=", true)
-      .returning(["id", "handler", "external_task_id", "owner_identity_id", "definition_id"])
+      .returning([
+        "id",
+        "handler",
+        "external_task_id",
+        "external_task_settled",
+        "owner_identity_id",
+        "definition_id",
+      ])
       .execute();
-    for (const job of cancelled)
-      if (job.external_task_id && job.definition_id)
+    for (const job of cancelled) {
+      const task = outstandingTask(job);
+      if (task && job.definition_id)
         await this.#jobs.cancelExternalTask(job.id, {
           handler: job.handler,
-          externalTaskId: job.external_task_id,
+          externalTaskId: task,
           owner: job.owner_identity_id,
           definitionId: job.definition_id,
         });
+    }
 
     // Waiting Jobs whose check time arrived run again; past the deadline they fail.
     await this.#db
       .updateTable("jobs")
       .set({
         state: "failed",
-        remote_effects_unknown: true,
+        remote_effects_unknown: sql<boolean>`earlier_effects_unknown or (external_task_id is not null and not external_task_settled)`,
         ...this.#finished(now),
         error: JSON.stringify({
           code: "runtime-exceeded",

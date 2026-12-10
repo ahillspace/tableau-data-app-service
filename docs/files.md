@@ -37,7 +37,7 @@ GCS uses a Google Cloud Storage bucket as the object store, and the TDAS install
 The bucket must already exist before Files is configured.
 Create an HMAC key for a service account with read, write, list and delete grants on objects in that bucket.
 
-Set `FILES_BACKEND=gcs` and the three required variables:
+Set `FILES_BACKEND=gcs` and supply the following three variables.
 
 - `FILES_GCS_BUCKET`
 - `FILES_GCS_ACCESS_KEY_ID`
@@ -65,6 +65,8 @@ Mount the persistent volume before the TDAS process starts.
 Keep the directory owned by the service account and do not grant access to other users.
 Back up the root with the volume's normal snapshot or file backup mechanism so payload files and their small reference files are restored together.
 Empty per-object directories are reclaimed after deletion or an interrupted upload, while active uploads retain their staging directory.
+Before admitting its first write, a Local Files instance removes unreferenced payloads and temporary references left by an earlier process.
+Later per-key reclamation also removes unreferenced payloads after interrupted removal, while preserving the committed reference and in-flight uploads.
 Listings only read references and do not require permission to reclaim empty directories.
 Already empty legacy object directories can remain until a write or delete touches their key.
 The on-disk layout is private to the implementation and has no archive format or user-serviceable files.
@@ -92,7 +94,7 @@ Permissions follow the Storage workspace access model:
 - reader: download, list, sign
 
 Workspace retirement and purge are governed by Storage.
-This v1 slice enforces workspace authority on every Files route and stores objects under workspace-prefixed keys in the private bucket or local root.
+Files enforces workspace authority on each bucket and object route and stores objects under workspace-prefixed keys in the private bucket or local root.
 It does not yet delete object bytes during Storage workspace purge/retirement; operators should treat object cleanup as a lifecycle follow-up.
 Signed URLs accept `expiresIn` from 1 through 604800 seconds (seven days).
 TDAS checks the expiry and the workspace's current state on each signed download.
@@ -108,7 +110,7 @@ Semicolon-separated parameter segments may be empty, as RFC 9110 permits.
 Each nonempty parameter requires a name and a token or properly closed quoted value; malformed parameters fail instead of being silently discarded.
 Upload options are validated together; `upsert` accepts only `true` or `false`, and malformed or repeated scalar options return field errors.
 
-All routes require `tableau-service-authorization: Bearer <session>`.
+The workspace routes below require `Tableau-Service-Authorization: Bearer <session>`.
 
 - `POST /v1/storage/workspaces/:id/files/buckets` body `{ "name": "assets" }`
 - `GET /v1/storage/workspaces/:id/files/buckets`
@@ -117,6 +119,13 @@ All routes require `tableau-service-authorization: Bearer <session>`.
 - `POST /v1/storage/workspaces/:id/files/buckets/:bucket/list` body `{ "prefix": "", "limit": 100, "offset": 0, "search": "" }`
 - `POST /v1/storage/workspaces/:id/files/buckets/:bucket/remove` body `{ "paths": ["a.txt"] }`
 - `POST /v1/storage/workspaces/:id/files/buckets/:bucket/sign` body `{ "path": "a.txt", "expiresIn": 60 }`
+
+On every backend, `GET /v1/files/download/{recordId}?token=<sealed-grant>` redeems a link on the TDAS origin without a session.
+TDAS checks expiry and workspace state before streaming the file as an attachment.
+Browser navigation opens the download page, which starts the transfer and provides a retry link.
+
+If Files cannot mount its workspace routes because its configuration or Storage authority is unavailable, operators can read the reason at `GET /v1/admin/files`.
+For a mounted service, check `GET /v1/discovery` with a bearer for the Files state and available actions.
 
 SDK Files results return the base SDK's `ServiceError` on failure, and preserve the original instance for service errors.
 Serve the optional Storage module alongside its matched base SDK module; it imports that module by the relative `./index.js` URL.

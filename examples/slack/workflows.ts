@@ -76,7 +76,12 @@ export async function uploadSlackFile(
     });
     if (!completed.ok) throw new Error();
     const final = (await completed.json()) as Record<string, unknown>;
-    if (final.ok !== true || !Array.isArray(final.files)) throw new Error();
+    if (
+      final.ok !== true ||
+      !Array.isArray(final.files) ||
+      !final.files.some((file) => file && typeof file === "object" && file.id === fileId)
+    )
+      throw new Error();
     return { fileId, files: final.files };
   } catch (error) {
     // Provider errors, network errors and URLs may contain secrets; keep only recovery facts.

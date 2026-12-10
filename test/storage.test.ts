@@ -450,7 +450,7 @@ test("opt-in relational Storage serves two Tableau identities and workspace role
   assert.deepEqual(targets, [
     { identityId: second.principal.identityId, username: "editor@example.com" },
   ]);
-  const grants = [{ identityId: second.principal.identityId, access: "edit" }];
+  const grants = [{ identityId: second.principal.identityId.toUpperCase(), access: "edit" }];
   await app(`${w}/access`, author.bearer, "PUT", { version: 0, site: "read", grants });
   await app(`${w}/access`, author.bearer, "PUT", { version: 0, site: null, grants }, 409);
   assert.equal((await app(w, second.bearer)).workspace.access, "edit");
@@ -544,6 +544,43 @@ test("opt-in relational Storage serves two Tableau identities and workspace role
   await request(replica, w, reader.bearer, "GET", undefined, 404);
   await request(replica, w, second.bearer, "GET", undefined, 404);
   assert.equal(await reg.state(one.id), "active");
+  // Model admission must use the current owner after waiting for a model lock.
+  const ownerBarrier = await databaseAdmin.connect();
+  try {
+    for (const inspect of [false, true]) {
+      await ownerBarrier.query(
+        "select pg_advisory_lock(hashtextextended($1, 7147460391271::bigint))",
+        [main.namespace],
+      );
+      const pending = inspect
+        ? app(`${w}/schema?view=model`, author.bearer, "GET", undefined, 403)
+        : app(`${w}/query`, author.bearer, "POST", { sql: "select 1 as value" }, 403);
+      const until = Date.now() + 5000;
+      while (
+        !(
+          await revisionObserver.query(
+            "select exists(select from pg_stat_activity where usename=$1 and wait_event='advisory') as waiting",
+            [main.model],
+          )
+        ).rows[0].waiting
+      ) {
+        assert.ok(Date.now() < until, "model request reaches its admission wait");
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+      await app(`${ADMIN}/workspaces/${one.id}`, op.bearer, "PATCH", {
+        ownerId: second.principal.identityId,
+      });
+      await ownerBarrier.query("select pg_advisory_unlock_all()");
+      const refused = await pending;
+      assert.equal(refused.error.code, "storage-owner-required");
+      await app(`${ADMIN}/workspaces/${one.id}`, op.bearer, "PATCH", {
+        ownerId: author.principal.identityId,
+      });
+    }
+  } finally {
+    await ownerBarrier.query("select pg_advisory_unlock_all()");
+    ownerBarrier.release();
+  }
   await app(`${ADMIN}/workspaces/${one.id}`, op.bearer, "PATCH", { state: "suspended" });
   assert.equal(await reg.state(one.id), "suspended");
   assert.equal(await reg.state("00000000-0000-4000-8000-000000000000"), undefined);

@@ -26,7 +26,9 @@ const modelInfo = z
 const candidate = z
   .object({
     index: z.int().optional(),
-    content: z.object({ role: z.string().optional(), parts: z.array(object) }).optional(),
+    content: z
+      .object({ role: z.string().optional(), parts: z.array(object).default([]) })
+      .optional(),
     finishReason: z.string().optional(),
     safetyRatings: z.array(object).optional(),
   })

@@ -9,8 +9,8 @@ Credentials come from [connections](connections.md).
 A Data App calls `/v1/native/{definitionId}/{path}`, or `/v1/native/{definitionId}` with no path, with any HTTP method, query, headers and body.
 The router joins path and query to the first exact API host, or to the concrete host selected with Tableau-Service-Host when it matches a configured exact or constrained-pattern base URL.
 If all hosts are patterns, a concrete selection is required; a wildcard literal is never an outbound destination.
-The path is forwarded byte for byte as the app sent it.
-The joined URL must stay on the chosen API host and under its base path; that is the only path rule.
+For ordinary header and query credentials, the router preserves the raw path and joins it under the selected base path.
+Some credential placements also bind the outbound request to a specific path, method or body, as described below.
 A selected host must preserve scheme, effective port and base-path segment boundaries.
 A wildcard occurs only inside the leftmost DNS label and cannot cross labels.
 A nonmatching host or escaping path fails before sending credentials; see [host patterns](provider-protocol.md#host-patterns).
@@ -22,7 +22,7 @@ On the request, the router:
 - removes every `Tableau-Service-*` header, including the service bearer, which the SDK always sends as `Tableau-Service-Authorization`;
 - removes the service's own cookies from `Cookie`, keeping every other cookie the app sends;
 - removes hop-by-hop headers (`Connection` and the headers it names, `Keep-Alive`, `Proxy-*`, `TE`, `Trailer`, `Transfer-Encoding`, `Upgrade`, `Expect`) and `Host`, which the outgoing connection sets;
-- places the credential the definition calls for, setting that one header or query parameter and leaving every other app header, including `Authorization` when the placement is elsewhere, as sent.
+- applies the definition's credential placement to the outbound request, replacing the fields that placement owns.
 
 On the response, the router removes hop-by-hop headers, `Proxy-*` headers, the provider's own `Access-Control-*` headers and any `Tableau-Service-*` header, and adds CORS headers that expose every response header to the app.
 The `Tableau-Service-` namespace belongs to the service, so a provider response can never pass for a service error.
@@ -70,6 +70,16 @@ The router protects the credentials it holds and the network it runs in.
 | `header` | A named header with an optional prefix. |
 | `query` | A named query parameter. |
 | `basic` | HTTP Basic from a structured username/password credential. |
+| `basic-api-key` | HTTP Basic with the token as username and an empty password. |
+| `header-pair` | Place the two halves of a credential pair in the configured headers. |
+| `bearer-client-id` | Send the access token as a bearer and the configured OAuth client ID in a second header. |
+| `meta-app-secret-proof` | Send the token as a bearer and the derived proof in the query string. |
+| `webhook-url` | Send a POST on the definition root to the sealed webhook path on its configured host. |
+| `plaid-item` | Set the Plaid application headers and insert the connected owner's item token in the supported JSON reporting requests. |
+| `aws-sigv4`, `aws-s3-read`, `aws-bedrock-model` | Sign the permitted request for the configured AWS service, S3 bucket or Bedrock model and region. |
+
+The placement determines which fields the service sets and any method, endpoint and body restrictions needed to use that credential.
+The [provider protocol](provider-protocol.md) details those limits.
 
 ## Capabilities
 

@@ -214,6 +214,7 @@ function operation<I extends z.ZodType>(
           ...(state === "Failed" ? { errorCode: "BULK_JOB_FAILED" } : {}),
         };
       } catch (error) {
+        if (error instanceof ServiceError && error.upstream === "not-sent") throw error;
         return {
           outcome: "unknown" as const,
           ...known(),

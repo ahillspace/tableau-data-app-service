@@ -165,6 +165,12 @@ describe("roles", () => {
     const lines: string[] = [];
     const io = { out: (l: string) => lines.push(l), err: (l: string) => lines.push(l) };
     assert.equal(
+      await admin(["operators", "add", "--deployment", "cloud-test", "--user", "x"], {}, io),
+      2,
+    );
+    assert.match(lines.join("\n"), /Missing required --site/);
+    lines.length = 0;
+    assert.equal(
       await admin(
         [
           "operators",

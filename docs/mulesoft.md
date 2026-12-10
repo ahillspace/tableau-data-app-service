@@ -112,7 +112,7 @@ Do not forward the control-plane Bearer token to a Mule application endpoint mer
 
 ## Verification
 
-`node --test test/mulesoft.test.ts` verifies all seven operations through the installed package and validated templates using synthetic upstream responses.
+`test/mulesoft.test.ts` checks US control-plane operations through the installed package and validated templates using synthetic upstream responses.
 It covers the native grant form, raw token mapping with optional expiry, Bearer placement, filters, explicit paging, environment headers, response projections, Graph failure/partial outcomes, safe HTTP errors and rejection of arbitrary host/path inputs.
 The request contracts were inspected against the official sources linked above; no live control-plane or private workspace calls were used.
 
@@ -232,9 +232,7 @@ Explicit list filters/paging, private-space/network configuration and mutable ru
 An operator can define an independently scoped native integration once its destination, permission and query contract are verified for the intended deployment.
 Existing Exchange asset/version reads remain metadata discovery; neither Exchange Graph nor API Manager inventory is relabeled as operational traffic analytics.
 
-`test/mulesoft.test.ts` now exercises all thirteen package operations through their validated real templates.
 `test/mulesoft-monitoring.test.ts` adds AMQL scope/time/measurement/granularity checks, safe next-offset extraction, unknown completeness, untrusted link/HTTP/malformed failures, no replay and existing-template destination isolation.
-Together `node --test test/mulesoft.test.ts test/mulesoft-monitoring.test.ts` passes 26 synthetic tests.
 No live tenant, metric row, runtime application, scheduler, API instance, deployment or credential was accessed or changed.
 
 
@@ -313,5 +311,5 @@ The broker owns Anypoint credential custody and exact API destination checks; th
 The app's business-group/environment selectors must remain within its intended audience and upstream connected-app permissions; the existing helpers do not turn selector values into independent grants.
 This is a focused integration recipe, not a deployed or visually tested Tableau example.
 
-`test/mulesoft-regions.test.ts` adds 23 synthetic registry/wire checks over all twenty new operation variants, exact regional templates, deployment/policy/contract/alert projections, US/EU/template isolation, EU monitoring continuation and bounds/errors.
-Together with the preserved US and Monitoring suites, 49 synthetic tests pass; no live EU/US tenant, credentials, runtime replica or API contract was accessed.
+`test/mulesoft-regions.test.ts` checks regional templates, report fields, US and EU destination isolation, monitoring continuation and error handling against fixtures.
+Live tenant credentials, runtime replicas and API contracts have not been exercised in this suite.

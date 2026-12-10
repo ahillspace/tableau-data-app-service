@@ -136,7 +136,12 @@ function project(e: z.output<typeof event>, o: z.output<typeof options>, singleS
   const pending: { value: unknown; depth: number }[] = [{ value: fields, depth: 0 }];
   while (pending.length) {
     const entry = pending.pop()!;
-    if (entry.depth > 32 || (typeof entry.value === "number" && !Number.isFinite(entry.value))) {
+    if (
+      entry.depth > 32 ||
+      (typeof entry.value === "number" &&
+        (!Number.isFinite(entry.value) ||
+          (Number.isInteger(entry.value) && !Number.isSafeInteger(entry.value))))
+    ) {
       fields = {};
       projectionStatus = "invalid-json";
       break;

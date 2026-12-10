@@ -221,3 +221,30 @@ test("OAuth scope is read-only and bearer remains service-custodied at a fixed o
     destination(definition, "/v1/urlInspection/index:inspect", "https://untrusted.invalid"),
   );
 });
+
+test("Search Console reports local truncation instead of an unusable offset", async () => {
+  const operation = op("analytics.query");
+  const input = operation.input.parse({
+    ...(operation.example as object),
+    startRow: 1000000,
+    rowLimit: 1,
+  });
+  const result = (await operation.run({
+    input,
+    options,
+    signal: AbortSignal.timeout(1000),
+    upstream: {
+      request: async () => ({
+        status: 200,
+        headers: [],
+        body: Readable.from([JSON.stringify({ rows: [row] })]),
+      }),
+    },
+  })) as { nextStartRow: unknown; limitReached: boolean };
+  assert.equal(result.nextStartRow, null);
+  assert.equal(result.limitReached, true);
+  assert.equal(
+    operation.input.safeParse({ ...(input as object), startRow: 1000001 }).success,
+    false,
+  );
+});

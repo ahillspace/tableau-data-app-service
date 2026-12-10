@@ -30,35 +30,9 @@ const asset = z.object({
   status: z.string().optional(),
   otherVersions: z.array(z.object({ version: z.string() })).optional(),
 });
-const graphWire = z
-  .object({
-    data: z
-      .object({ assets: z.array(asset).optional(), asset: asset.nullable().optional() })
-      .nullable()
-      .optional(),
-    errors: z
-      .array(
-        z
-          .object({
-            message: z.string(),
-            path: z.array(z.union([z.string(), z.number().int()])).optional(),
-          })
-          .catchall(z.json()),
-      )
-      .min(1)
-      .optional(),
-  })
-  .refine((value) => value.data != null || value.errors !== undefined);
-const graphOutput = z.object({
-  outcome: z.enum(["success", "partial", "error"]),
-  httpStatus: z.number().int(),
-  data: graphWire.shape.data,
-  errors: z.array(
-    z.object({
-      message: z.string(),
-      path: z.array(z.union([z.string(), z.number().int()])).optional(),
-    }),
-  ),
+const graphError = z.object({
+  message: z.string(),
+  path: z.array(z.union([z.string(), z.number().int()])).optional(),
 });
 const errors = [
   "mulesoft-http-error",
@@ -69,11 +43,33 @@ const errors = [
 
 function graph<I extends z.ZodType>(
   name: string,
+  field: "assets" | "asset",
   input: I,
   query: string,
   example: z.JSONType,
   description: string,
 ) {
+  const dataSchema = (
+    field === "assets"
+      ? z.object({ assets: z.array(asset).nullable() })
+      : z.object({ asset: asset.nullable() })
+  ).nullable();
+  const wire = z
+    .object({
+      data: dataSchema.optional(),
+      errors: z.array(graphError.catchall(z.json())).min(1).optional(),
+    })
+    .refine(
+      (value) =>
+        value.errors !== undefined ||
+        (value.data != null && ("asset" in value.data || value.data.assets !== null)),
+    );
+  const output = z.object({
+    outcome: z.enum(["success", "partial", "error"]),
+    httpStatus: z.number().int(),
+    data: dataSchema,
+    errors: z.array(graphError),
+  });
   return defineOperation({
     name: `mulesoft.exchange.${name}`,
     contractMajor: 1,
@@ -81,7 +77,7 @@ function graph<I extends z.ZodType>(
     requirements: { apiHosts: [graphHost], connection: true },
     options: empty,
     input,
-    output: graphOutput,
+    output,
     example,
     errors,
     async run({ upstream, input: variables }) {
@@ -99,7 +95,7 @@ function graph<I extends z.ZodType>(
         response.status === 400
           ? await readProviderJsonBody(response, "MuleSoft")
           : await readProviderJson(response, "MuleSoft");
-      const parsed = graphWire.safeParse(body);
+      const parsed = wire.safeParse(body);
       if (!parsed.success || (response.status === 400 && !parsed.data.errors))
         throw invalidResponse();
       const data = parsed.data.data ?? null;
@@ -109,7 +105,7 @@ function graph<I extends z.ZodType>(
       }));
       return {
         outcome: failures.length
-          ? data
+          ? data && ("assets" in data ? data.assets : data.asset) != null
             ? ("partial" as const)
             : ("error" as const)
           : ("success" as const),
@@ -274,6 +270,7 @@ const originalOperations = [
 
   graph(
     "assets.search",
+    "assets",
     z.strictObject({
       ...paging,
       searchTerm: text.optional(),
@@ -291,6 +288,7 @@ const originalOperations = [
   ),
   graph(
     "assets.get",
+    "asset",
     z.strictObject({ groupId: segment, assetId: segment, version: segment }),
     "query TdasExchangeAsset($groupId: String!, $assetId: String!, $version: String!) { asset(groupId: $groupId, assetId: $assetId, version: $version) { groupId assetId version name description type status } }",
     { groupId: "group-id", assetId: "asset-id", version: "1.0.0" },
@@ -298,6 +296,7 @@ const originalOperations = [
   ),
   graph(
     "assets.versions",
+    "asset",
     z.strictObject({ groupId: segment, assetId: segment }),
     "query TdasExchangeVersions($groupId: String!, $assetId: String!) { asset(groupId: $groupId, assetId: $assetId) { groupId assetId otherVersions { version } } }",
     { groupId: "group-id", assetId: "asset-id" },

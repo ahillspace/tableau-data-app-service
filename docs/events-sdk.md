@@ -80,9 +80,9 @@ Native requests, Jobs, sign-in and the operator API do not depend on Redis.
 
 ## Browser SDK
 
-The SDK is one ES module with no runtime dependencies, built to `dist/sdk/index.js` and loaded by the Data App.
+The base SDK is an ES module with no runtime dependencies, served at `/v1/tools/sdk/index.js`.
 It holds the bearer in memory and never stores it.
-The build fails if the minified module reaches 15 KiB.
+The build fails if the minified base module reaches 15 KiB.
 
 ```ts
 const service = createService({ origin: "https://service.example", appId: "sales-notes" });
@@ -108,11 +108,12 @@ const sub = service.events.subscribe(["chat"], onEvent, { onLoss, onEnd });
 | `session`, `signedIn` | The current session and whether one is held. |
 | `attribution()` | The site content URL, workbook and view the SDK declares. |
 | `signOut()` | Discards the bearer in this page and invalidates pending sign-ins, restores and automatic retries. A new explicit restore can still use the server cookie. |
+| `request(path, init?)` | Call a rooted route on the service origin with the current bearer and receive a `Response`. |
 | `fetch(definitionId, path, init)` | A native request; `path` starts with `/`. |
 | `capability(definitionId, name, input)` | Calls a named operation attached to the definition. |
 | `definitions()`, `definition(id)` | Definitions the viewer's site may use, with ownership, setup options, connection status and account. |
 | `connect(definitionId)` | Runs the OAuth connect popup for a personal definition; call from a user gesture. |
-| `setCredential(definitionId, credential)` | Stores a typed personal static/JWT credential or catalog JSON import. |
+| `setCredential(definitionId, credential)` | Stores a typed personal credential, including a token, signing credential, Tableau PAT or supported catalog JSON import. |
 | `disconnect(definitionId)` | Disconnects the viewer's own connection. |
 | `jobs.submit(handler, input, { definition, key? })` | Admits a Job; a random UUID key is used when `key` is omitted. |
 | `jobs.list({ state?, limit?, before? })` | Lists owned Jobs; pass the last returned Job ID as `before` for the next page. |
@@ -140,11 +141,31 @@ The SDK validates only what it needs to talk to the service.
 
 ### Discover an installation
 
-From the service URL, fetch `/v1/discovery` for the built browser SDK, its types, a working example and Tableau sign-in guidance.
+From the service URL, fetch `/v1/discovery` for the built browser SDK and its types.
+Installations serving HTML tools also link a working example and Tableau sign-in guidance.
 After app sign-in, `service.request("/v1/discovery")` returns the viewer's current service actions, provider definitions, connection readiness and attached operation contracts.
 Use the returned definition ID, qualified operation name and input contract to call `service.capability(definitionId, name, input)`.
 
 An exception from `onEvent` or `onLoss` ends the subscription with `onEnd("event-callback-failed", error)` after disposing its reader; callback failures never trigger transport reconnection.
+
+### Work with a Storage workspace
+
+Read `links.storageSdk`, `links.storageSdkTypes` and `links.filesSdkTypes` in discovery for the matching optional module and its declarations.
+After sign-in, use the same service instance and the workspace ID supplied by the author.
+
+```ts
+import { workspace } from "/v1/tools/sdk/storage.js";
+
+const project = workspace(service, workspaceId);
+const data = await project.graphql(query, variables);
+const { data: entries, error } = await project.files.from("assets").list();
+if (error) throw error;
+```
+
+GraphQL execution errors raise `StorageGraphQLError` with `errors` and any partial `data`.
+Files methods return `{ data, error }`.
+The workspace's grants determine which operations the viewer may perform.
+See [Relational Storage](storage.md) and [Files](files.md#http-routes).
 
 ### Native browser carrier
 

@@ -221,14 +221,12 @@ Software issue reports fix fields to summary, status, type, project, priority, c
 They do not request full comment, worklog, description or arbitrary custom-field payloads.
 Use the existing explicitly selected issue/native interfaces for a broader reporting contract.
 
-`test/jira-resources.test.ts` provides twenty synthetic registry/wire tests covering all fifteen resource operations, exact gateway routes, Software replacement/token paging, state-list serialization, projection, invalid inputs, millisecond ranges, malformed success/403/429 errors and no replay.
-Together with existing Jira tests, `node --test test/jira.test.ts test/jira-resources.test.ts` passes seventeen tests.
+`test/jira-resources.test.ts` covers gateway routes, Software paging, state-list serialization, fields returned to the app, invalid inputs, millisecond ranges and error handling against synthetic responses.
 No live Jira account, Software entitlement, OAuth consent, issue history, comment, worklog, board or transition was accessed or changed.
 
 
 ## Current auth/search audit and additional reporting reads
 
-The named Jira package now contains 24 operations and keeps the existing jiraProvider export and IDs compatible.
 The platform and Software reads accept both static and authorization_code connections; only sites.list is OAuth-only.
 For static scoped tokens, the account email/token Basic placement at api.atlassian.com is documented by [Atlassian account-token guidance](https://support.atlassian.com/atlassian-account/docs/manage-api-tokens-for-your-atlassian-account/).
 For OAuth, the existing confidential JSON code/rotating-refresh flow and public gateway remain unchanged.
@@ -269,7 +267,7 @@ These facts come from the current [Software Board reference](https://developer.a
 The enhanced Software routes replace deprecated agile issue/backlog routes; existing sprint and board issue helpers keep their enhanced routes.
 Software token-page inputs now also accept reconcileIssues for explicit read-after-write reconciliation requests, without executing any issue change.
 
-Twenty-four local Jira tests pass across the existing workflow suite and extended resources, including all new wires, Software OAuth binding, bulk body/token constraints, terminal tokens, aggregate history bounds and safe errors.
+The resource fixtures also check Software OAuth binding, bulk request and token constraints, terminal tokens and aggregate history bounds.
 No production Jira tenant, scoped token, OAuth consent or Software entitlement was exercised.
 
 ## Receive signed Jira admin webhooks

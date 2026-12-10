@@ -140,3 +140,43 @@ test("Cloud Monitoring service-account and delegated presets validate and resolv
       );
   }
 });
+
+test("malformed Monitoring int64 strings return classified provider errors", async () => {
+  for (const point of [
+    { int64Value: "invalid" },
+    { distributionValue: { count: "invalid" } },
+    { distributionValue: { count: "1", bucketCounts: ["invalid"] } },
+  ])
+    await assert.rejects(
+      run(true, {
+        timeSeries: [series("distributionValue" in point ? "DISTRIBUTION" : "INT64", point)],
+      }),
+      { code: "google-cloud-monitoring-invalid-response" },
+    );
+});
+
+test("Monitoring preserves signed int64 and nonnegative count boundaries as strings", async () => {
+  for (const int64Value of ["-9223372036854775808", "9223372036854775807"]) {
+    const result = await run(true, { timeSeries: [series("INT64", { int64Value })] });
+    assert.equal(result.result.timeSeries[0].points[0].value.int64Value, int64Value);
+  }
+  for (const count of ["0", "9223372036854775807"]) {
+    const result = await run(true, {
+      timeSeries: [series("DISTRIBUTION", { distributionValue: { count, bucketCounts: [count] } })],
+    });
+    assert.equal(result.result.timeSeries[0].points[0].value.distributionValue.count, count);
+  }
+  for (const point of [
+    { int64Value: "-9223372036854775809" },
+    { int64Value: "9223372036854775808" },
+    { distributionValue: { count: "-1" } },
+    { distributionValue: { count: "9223372036854775808" } },
+    { distributionValue: { count: "0", bucketCounts: ["-1"] } },
+  ])
+    await assert.rejects(
+      run(true, {
+        timeSeries: [series("distributionValue" in point ? "DISTRIBUTION" : "INT64", point)],
+      }),
+      { code: "google-cloud-monitoring-invalid-response" },
+    );
+});

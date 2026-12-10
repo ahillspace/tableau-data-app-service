@@ -32,6 +32,15 @@ const field = z
     "Invalid field",
   );
 const scalar = z.union([z.string().max(4096), z.number().finite(), z.boolean(), z.null()]);
+const cursorScalar = z.union([
+  z.string().max(4096),
+  z
+    .number()
+    .finite()
+    .refine((value) => !Number.isInteger(value) || Number.isSafeInteger(value)),
+  z.boolean(),
+  z.null(),
+]);
 const filter = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("term"), field, value: scalar }),
   z.strictObject({ kind: z.literal("terms"), field, values: z.array(scalar).min(1).max(100) }),
@@ -66,7 +75,7 @@ const searchInput = z
     size: z.number().int().min(1).max(500).default(100),
     fields: z.array(field).max(30).default([]),
     sort: sort.optional(),
-    searchAfter: z.array(scalar).min(1).max(5).optional(),
+    searchAfter: z.array(cursorScalar).min(1).max(5).optional(),
     trackTotalHits: z.union([z.boolean(), z.number().int().min(1).max(100000)]).default(10000),
   })
   .refine(
@@ -145,7 +154,7 @@ const hit = z.object({
   _id: z.string(),
   _score: z.number().finite().nullable().optional(),
   fields: z.record(z.string(), z.json()).optional(),
-  sort: z.array(scalar).optional(),
+  sort: z.array(cursorScalar).optional(),
 });
 const searchEnvelope = z.object({
   took: z.number().nonnegative(),
@@ -225,7 +234,7 @@ export function createIndexReportingProvider(
         httpStatus: z.number().int(),
         outcome: z.enum(["success", "partial"]),
         result: searchEnvelope,
-        nextSearchAfter: z.array(scalar).nullable(),
+        nextSearchAfter: z.array(cursorScalar).nullable(),
       }),
       example: aggregate
         ? { metrics: [{ name: "amount_total", kind: "sum", field: "amount" }], filters: [] }

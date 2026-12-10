@@ -252,3 +252,24 @@ test("throttles, permissions and malformed envelopes do not replay or leak messa
     code: "aws-cloudwatch-logs-invalid-response",
   });
 });
+
+test("CloudWatch rejects unsafe selected integers including nested values while preserving peers", async () => {
+  const result = (await run("filter", window, {
+    events: [
+      { timestamp: 1100, logStreamName: "reporting", message: '{"duration":9007199254740993}' },
+      {
+        timestamp: 1200,
+        logStreamName: "reporting",
+        message: '{"duration":{"nested":[9007199254740993]}}',
+      },
+      { timestamp: 1300, logStreamName: "reporting", message: '{"duration":12.5}' },
+    ],
+  })) as { events: { fields: unknown; projectionStatus: string }[]; partial: boolean };
+  assert.equal(result.partial, true);
+  for (const event of result.events.slice(0, 2)) {
+    assert.equal(event.projectionStatus, "invalid-json");
+    assert.deepEqual(event.fields, {});
+  }
+  assert.equal(result.events[2]!.projectionStatus, "projected");
+  assert.deepEqual(result.events[2]!.fields, { duration: 12.5 });
+});

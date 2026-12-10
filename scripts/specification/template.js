@@ -16,13 +16,8 @@ for (const n of SYSTEM.nodes) for (const name of [n.name, ...(n.aliases || [])])
 const SOURCES = new Map(MODEL.sources.map((s) => [s.id, s]));
 const SOURCE_BY_PATH = new Map(MODEL.sources.map((s) => [s.path, s]));
 const ROUTES = MODEL.api.routes;
-const CATEGORY = { component: "Component", catalog: "Catalog data", role: "Role", external: "Outside the service", optional: "Optional store" };
-const MODULE_ORDER = (() => {
-  const names = MODEL.architecture.components.map((c) => c.name);
-  const at = names.indexOf("Connections");
-  if (BY_NAME.has("Catalog")) names.splice(at + 1, 0, "Catalog");
-  return names.map((name) => BY_NAME.get(name)).filter(Boolean);
-})();
+const CATEGORY = { component: "Component", role: "Role", external: "Outside the service", optional: "Optional store" };
+const MODULE_ORDER = MODEL.architecture.components.map((component) => BY_NAME.get(component.name));
 
 let currentView = "overview",
   selectedComponent = SYSTEM.gateway,
@@ -206,7 +201,7 @@ function diagramSvg(uid, { selected = null, active = null, path = [] } = {}) {
       const tall = n.h >= 66;
       const [ky, ny, sy] = tall ? [20, 42, 60] : [17, 34, 48];
       const classes = ["component", n.category, on ? "selected" : "", dim ? "dimmed" : ""].filter(Boolean).join(" ");
-      const dot = n.category === "component" || n.category === "catalog" || n.category === "role" ? "accent" : "dim";
+      const dot = n.category === "component" || n.category === "role" ? "accent" : "dim";
       return `<g class="${classes}" data-component="${esc(n.id)}" role="button" tabindex="0" aria-label="Inspect ${esc(n.name)}"><rect class="component-box" x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" rx="4"/><text x="${n.x + 13}" y="${n.y + ky}" font-size="8" fill="var(--dim)" letter-spacing="1">${esc(n.kind)}</text><text x="${n.x + 13}" y="${n.y + ny}" font-size="12" fill="var(--fg)" font-weight="600">${esc(n.name)}</text><text x="${n.x + 13}" y="${n.y + sy}" font-size="9" fill="var(--muted)">${esc(n.subtitle)}</text><circle cx="${n.x + n.w - 13}" cy="${n.y + 15}" r="3" fill="var(--${dot})"/></g>`;
     })
     .join("");
@@ -227,7 +222,7 @@ function renderInspector(id, target) {
   const n = NODES.get(id);
   if (!n) return;
   const deps = n.dependsOn ? `<div class="detail"><div class="eyebrow">Depends on</div>${nodeLinks(n.dependsOn)}</div><div class="detail"><div class="eyebrow">Called by</div>${nodeLinks(n.calledBy)}</div>` : "";
-  $(target).innerHTML = `<div class="inspector-head"><div class="eyebrow">${esc(n.category === "component" ? n.kind : `${CATEGORY[n.category]} / ${n.kind}`)}</div><h3>${esc(n.name)}</h3>${n.subtitle ? `<p class="muted" style="font-size:11px;margin-top:6px">${esc(n.subtitle)}</p>` : ""}</div><div class="inspector-body">${n.facts.map((f) => detail(f.label, capital(f.text))).join("")}${deps}<div class="detail"><div class="eyebrow">Read more</div><div class="linkrow">${nodeDocs(n)}</div></div></div>`;
+  $(target).innerHTML = `<div class="inspector-head"><div class="eyebrow">${esc(n.category === "component" ? n.kind : `${CATEGORY[n.category]} / ${n.kind}`)}</div><h3>${esc(n.name)}</h3>${n.subtitle ? `<p class="muted" style="font-size:11px;margin-top:6px">${esc(n.subtitle)}</p>` : ""}</div><div class="inspector-body">${n.facts.map((f) => detail(f.label, f.label === "Source location" ? f.text : capital(f.text))).join("")}${deps}<div class="detail"><div class="eyebrow">Read more</div><div class="linkrow">${nodeDocs(n)}</div></div></div>`;
 }
 function selectComponent(id) {
   if (!NODES.has(id)) return;
@@ -249,9 +244,9 @@ function renderSystem() {
   const arch = MODEL.architecture;
   $("#system-caption").textContent = `${arch.notes.join(" ")} Solid lines are interactions; dashed lines and cards are optional.`;
   $("#direction-summary").textContent = arch.direction.join(" ");
-  const roles = SYSTEM.nodes.filter((n) => n.category === "role");
+  const roles = MODEL.architecture.roles;
   $("#system-summary").innerHTML = `<div class="strip">${roles
-    .map((n) => `<div><div class="eyebrow">Role</div><strong>${esc(n.name)}</strong><p>${esc(n.facts.map((f) => f.text).join(" "))}</p></div>`)
+    .map((r) => `<div><div class="eyebrow">Role</div><strong>${esc(r.role)}</strong><p>${esc(r.runs)} ${esc(r.scales)}</p></div>`)
     .join("")}</div>`;
   $("#trust-lens").innerHTML = `<div class="table-wrap"><table><thead><tr><th>Boundary</th><th>What crosses it</th><th>What the service relies on</th></tr></thead><tbody>${arch.trust
     .map((t) => `<tr><td>${esc(t.boundary)}</td><td>${esc(t.crosses)}</td><td>${esc(capital(t.relies))}</td></tr>`)

@@ -12,12 +12,12 @@ import type { Principal } from "../src/identity/types.ts";
 import { JobService } from "../src/jobs/service.ts";
 import type { JobLimits } from "../src/jobs/types.ts";
 import { JobWorker } from "../src/jobs/worker.ts";
-import type { Db } from "../src/persistence/database.ts";
+import { type Db, migrate, openDatabase } from "../src/persistence/database.ts";
 import { ServiceError } from "../src/platform/errors.ts";
 import { Log } from "../src/platform/log.ts";
 import { hashToken } from "../src/platform/secrets.ts";
 import { type ConnectionsHarness, connectionsHarness } from "./support/connections.ts";
-import { freshDatabase, testKeys } from "./support/db.ts";
+import { caCert, freshDatabase, testKeys } from "./support/db.ts";
 import { readBody, type StandIn, standIn } from "./support/https.ts";
 import {
   appSignIn,
@@ -59,12 +59,26 @@ function handler(name: string, extra: Partial<JobHandlerDefinition> = {}): JobHa
 
 const jobHandlers: JobHandlerDefinition[] = [
   handler("echo"),
-  handler("requires-read", { appliesTo: (definition) => definition.scopes.includes("read") }),
+  handler("requires-read", {
+    appliesTo: (definition) => definition.scopes.includes("read"),
+    cancel: async (ctx) => {
+      cancels.push(ctx.externalTaskId);
+      await ctx.checkout();
+      return { kind: "confirmed-stopped" };
+    },
+  }),
   handler("incompatible", {
     appliesTo: (definition) => definition.authentication.method === "authorization_code",
   }),
   handler("safe", { retrySafe: true }),
   handler("flaky", { retries: { attempts: 2, backoffSeconds: 0 } }),
+  handler("settlement", {
+    retries: { attempts: 2, backoffSeconds: 0 },
+    cancel: async (ctx) => {
+      cancels.push(ctx.externalTaskId);
+      return { kind: "confirmed-stopped" };
+    },
+  }),
   handler("replayable", { retrySafe: true, retries: { attempts: 1, backoffSeconds: 0 } }),
   handler("small", { limits: { inputBytes: 64, resultBytes: 64, runtimeSeconds: 60 } }),
   handler("acknowledged", { cancel: async () => ({ kind: "requested" }) }),
@@ -295,6 +309,23 @@ describe("jobs", () => {
       assert.equal(runs, resume ? 1 : 0);
       assert.equal(ended.remoteEffectsUnknown, resume);
     }
+  });
+
+  test("remote cancellation preserves uncertainty when the current definition no longer applies", async () => {
+    await c.definitions.patch("test", "work", {
+      expectedVersion: (await c.definitions.viewForOperators("work")).version,
+      scopes: ["read"],
+    });
+    behaviors.set("requires-read", async () => ({ kind: "wait", externalTaskId: "changed-task" }));
+    const { job } = await submit(a, "requires-read", 1, "cancel-definition-edit");
+    await step(worker());
+    await c.definitions.patch("test", "work", {
+      expectedVersion: (await c.definitions.viewForOperators("work")).version,
+      scopes: [],
+    });
+    const ended = await jobs.cancelOwn(a, job.id);
+    assert.equal(ended.remoteEffectsUnknown, true);
+    assert.equal(cancels.includes("changed-task"), false);
   });
 
   test("a deadline during setup skips handler entry and preserves only existing uncertainty", async () => {
@@ -888,6 +919,11 @@ describe("jobs", () => {
     assert.deepEqual(await jobs.result(a, job.id), { input: "hello", auth: "Bearer alice-key" });
 
     // A queued Job whose owner disconnected fails with not-connected when it runs.
+    let entered = false;
+    behaviors.set("echo", async () => {
+      entered = true;
+      return { kind: "succeeded", result: "must not execute" };
+    });
     await c.connections.setPersonalCredential(a, "work", { kind: "token", value: "alice-key" });
     const second = await submit(a, "echo", "again", "run-2");
     await c.connections.disconnectOwn(a, "work");
@@ -895,7 +931,276 @@ describe("jobs", () => {
     const failed = await jobs.get(a, second.job.id);
     assert.equal(failed.state, "failed");
     assert.equal(failed.error?.code, "not-connected");
+    assert.equal(failed.remoteEffectsUnknown, false);
+    assert.equal(entered, false);
     assert.equal(await code(jobs.result(a, second.job.id)), "job-has-no-result");
+  });
+
+  test("pre-entry authority failures retain earlier uncertainty and allow settled retries", async () => {
+    const prior = await submit(a, "echo", 1, "prior-authority-failure");
+    await db
+      .updateTable("jobs")
+      .set({ earlier_effects_unknown: true })
+      .where("id", "=", prior.job.id)
+      .execute();
+    await c.connections.disconnectOwn(a, "work");
+    await step(worker());
+    assert.equal((await jobs.get(a, prior.job.id)).remoteEffectsUnknown, true);
+
+    await c.connections.setPersonalCredential(a, "work", { kind: "token", value: "alice-key" });
+    const retry = await submit(a, "flaky", 1, "retry-authority-failure");
+    let entered = 0;
+    behaviors.set("flaky", async () => {
+      entered++;
+      return { kind: "succeeded", result: "completed" };
+    });
+    await c.connections.disconnectOwn(a, "work");
+    const w = worker();
+    await step(w);
+    assert.equal((await jobs.get(a, retry.job.id)).state, "queued");
+    assert.equal(entered, 0);
+    await c.connections.setPersonalCredential(a, "work", { kind: "token", value: "alice-key" });
+    await step(w);
+    assert.equal((await jobs.get(a, retry.job.id)).state, "succeeded");
+    assert.equal(entered, 1);
+  });
+
+  test("a disconnected resumed Job retains uncertainty about its outstanding remote task", async () => {
+    let entered = 0;
+    behaviors.set("echo", async () => {
+      entered++;
+      return { kind: "wait", externalTaskId: "outstanding-task", checkAt: h.clock.now() };
+    });
+    const { job } = await submit(a, "echo", 1, "disconnected-resume");
+    const w = worker();
+    await step(w);
+    assert.equal((await jobs.get(a, job.id)).state, "waiting");
+    await c.connections.disconnectOwn(a, "work");
+    await w.sweep();
+    await step(w);
+    const failed = await jobs.get(a, job.id);
+    assert.equal(failed.state, "failed");
+    assert.equal(failed.error?.code, "not-connected");
+    assert.equal(failed.remoteEffectsUnknown, true);
+    assert.equal(entered, 1);
+  });
+
+  test("failure outcomes distinguish admission, settlement and uncertainty for new and resumed attempts", async () => {
+    for (const resumed of [false, true]) {
+      for (const outcome of ["admission", "settled", "uncertain"] as const) {
+        for (const prior of [false, true]) {
+          for (const name of ["echo", "flaky"]) {
+            const scenario = `${resumed}-${outcome}-${prior}-${name}`;
+            const w = worker();
+            behaviors.set(name, async () => ({
+              kind: "wait",
+              externalTaskId: scenario,
+              checkAt: h.clock.now(),
+            }));
+            const { job } = await submit(a, name, 1, `outcome-${scenario}`);
+            if (resumed) {
+              await step(w);
+              await w.sweep();
+            }
+            await db
+              .updateTable("jobs")
+              .set({ earlier_effects_unknown: prior })
+              .where("id", "=", job.id)
+              .execute();
+            let entered = 0;
+            behaviors.set(name, async (context) => {
+              entered++;
+              assert.equal(context.externalTaskId, resumed ? scenario : undefined);
+              if (outcome === "uncertain") throw new Error("Provider result unknown");
+              return {
+                kind: "failed",
+                code: "provider-failed",
+                message: "Provider confirmed failure",
+              };
+            });
+            if (outcome === "admission") await c.connections.disconnectOwn(a, "work");
+            await step(w);
+            const result = await jobs.get(a, job.id);
+            const retries = name === "flaky" && outcome !== "uncertain";
+            assert.equal(result.state, retries ? "queued" : "failed", scenario);
+            assert.equal(entered, outcome === "admission" ? 0 : 1, scenario);
+            if (!retries)
+              assert.equal(
+                result.remoteEffectsUnknown,
+                prior || outcome === "uncertain" || (outcome === "admission" && resumed),
+                scenario,
+              );
+            if (outcome === "admission")
+              await c.connections.setPersonalCredential(a, "work", {
+                kind: "token",
+                value: "alice-key",
+              });
+            if (retries) {
+              // Once a later handler confirms settlement, the old task ID is historical.
+              behaviors.set(name, async () => ({
+                kind: "failed",
+                code: "provider-failed",
+                message: "Provider confirmed failure",
+              }));
+              while (await step(w)) {}
+              const terminal = await jobs.get(a, job.id);
+              assert.equal(terminal.state, "failed", scenario);
+              assert.equal(terminal.remoteEffectsUnknown, prior, scenario);
+            }
+          }
+        }
+      }
+    }
+  });
+
+  test("settled task retries preserve resume context across reopening without reviving remote work", async () => {
+    const location = new URL(process.env.TDAS_TEST_PG as string);
+    location.pathname = `/${(await sql<{ name: string }>`select current_database() as name`.execute(db)).rows[0]!.name}`;
+    const openWorker = () => {
+      const opened = openDatabase({
+        url: location.href,
+        tls: { ca: caCert() },
+        applicationName: "reopened-job-worker",
+      });
+      return {
+        db: opened.db,
+        worker: new JobWorker({
+          db: opened.db,
+          connections: c.connections,
+          jobs,
+          clock: h.clock,
+          log: new Log(() => {}),
+          concurrency: 1,
+        }),
+      };
+    };
+    for (const prior of [false, true]) {
+      for (const action of [
+        "deny",
+        "cancel",
+        "cancel-running",
+        "sweep-cancel",
+        "deadline",
+        "lease-expiry",
+        "wait-again",
+      ] as const) {
+        const key = `settled-reopen-${prior}-${action}`;
+        let callback: Awaited<ReturnType<JobRunContext["callback"]>> | undefined;
+        behaviors.set("settlement", async (ctx) => {
+          callback = await ctx.callback();
+          return { kind: "wait", externalTaskId: key };
+        });
+        const { job } = await submit(a, "settlement", 1, key);
+        let current = openWorker();
+        try {
+          await step(current.worker);
+          assert.ok(callback);
+          await jobs.callback(job.id, callback.verifier, { known: key });
+          await db
+            .updateTable("jobs")
+            .set({ earlier_effects_unknown: prior })
+            .where("id", "=", job.id)
+            .execute();
+          behaviors.set("settlement", async (ctx) => {
+            assert.equal(ctx.externalTaskId, key);
+            assert.deepEqual(ctx.resume, { known: key });
+            return { kind: "failed", code: "provider-failed", message: "Task definitively failed" };
+          });
+          await step(current.worker);
+          assert.equal((await jobs.get(a, job.id)).state, "queued");
+          await current.db.destroy();
+          current = openWorker();
+          const before = cancels.length;
+          if (action === "deny") {
+            await c.connections.disconnectOwn(a, "work");
+            await step(current.worker);
+            await c.connections.setPersonalCredential(a, "work", {
+              kind: "token",
+              value: "alice-key",
+            });
+          } else if (action === "cancel") {
+            await jobs.cancelOwn(a, job.id);
+          } else if (action === "cancel-running") {
+            const claimed = await current.worker.claim();
+            assert.ok(claimed);
+            await jobs.cancelOwn(a, job.id);
+            await c.connections.disconnectOwn(a, "work");
+            await current.worker.execute(claimed);
+            await c.connections.setPersonalCredential(a, "work", {
+              kind: "token",
+              value: "alice-key",
+            });
+          } else if (action === "deadline") {
+            await db
+              .updateTable("jobs")
+              .set({ deadline_at: new Date(h.clock.now().getTime() - 1) })
+              .where("id", "=", job.id)
+              .execute();
+            await current.worker.sweep();
+          } else if (action === "lease-expiry") {
+            assert.ok(await current.worker.claim());
+            await db
+              .updateTable("jobs")
+              .set({ lease_expires_at: sql<Date>`clock_timestamp() - interval '1 second'` })
+              .where("id", "=", job.id)
+              .execute();
+            await current.worker.sweep();
+          } else if (action === "sweep-cancel") {
+            await db
+              .updateTable("jobs")
+              .set({ cancel_requested: true })
+              .where("id", "=", job.id)
+              .execute();
+            await current.worker.sweep();
+          } else {
+            behaviors.set("settlement", async (ctx) => {
+              assert.equal(ctx.externalTaskId, key);
+              assert.deepEqual(ctx.resume, { known: key });
+              return { kind: "wait", externalTaskId: `${key}-new` };
+            });
+            await step(current.worker);
+            await jobs.cancelOwn(a, job.id);
+          }
+          const terminal = await jobs.get(a, job.id);
+          assert.equal(terminal.remoteEffectsUnknown, prior || action === "lease-expiry", key);
+          assert.equal(
+            terminal.state,
+            action === "deny" || action === "deadline"
+              ? "failed"
+              : action === "lease-expiry"
+                ? "interrupted"
+                : "cancelled",
+            key,
+          );
+          assert.deepEqual(
+            cancels.slice(before),
+            action === "wait-again" ? [`${key}-new`] : [],
+            key,
+          );
+        } finally {
+          await current.db.destroy();
+        }
+      }
+    }
+  });
+
+  test("the task settlement migration conservatively retains preexisting task identities", async () => {
+    const { job } = await submit(a, "echo", 1, "legacy-task-settlement");
+    await db
+      .updateTable("jobs")
+      .set({ state: "waiting", external_task_id: "legacy-task" })
+      .where("id", "=", job.id)
+      .execute();
+    // Restore the released schema layout around a real admitted Job before applying the upgrade.
+    await sql`alter table jobs drop column external_task_settled`.execute(db);
+    await sql`delete from schema_migrations where name='0004-job-task-settlement'`.execute(db);
+    assert.deepEqual(await migrate(db), ["0004-job-task-settlement"]);
+    const row = await db
+      .selectFrom("jobs")
+      .select(["external_task_id", "external_task_settled"])
+      .where("id", "=", job.id)
+      .executeTakeFirstOrThrow();
+    assert.deepEqual(row, { external_task_id: "legacy-task", external_task_settled: false });
   });
 
   test("V21 an expired claim is interrupted without replay even when its handler declares replay safe", async () => {
@@ -1085,7 +1390,7 @@ describe("jobs", () => {
     const shortDeadline = async () => {
       const claimed = await w.claim();
       assert.ok(claimed);
-      claimed.deadline_at = new Date(h.clock.now().getTime() + 50);
+      claimed.deadline_at = new Date(h.clock.now().getTime() + 60_000);
       await db
         .updateTable("jobs")
         .set({ deadline_at: claimed.deadline_at })
@@ -1104,10 +1409,9 @@ describe("jobs", () => {
       return ended;
     };
 
-    // Synchronous work holds the event loop past the deadline, so the deadline timer never fires.
+    // The handler crosses the deadline before the pending timer can dispatch.
     behaviors.set("echo", async () => {
-      const until = Date.now() + 200;
-      while (Date.now() < until) {}
+      h.clock.offsetMs += 61_000;
       return { kind: "succeeded", result: "late" };
     });
     const blocked = await submit(a, "echo", 1, "late-1");
@@ -1134,7 +1438,7 @@ describe("jobs", () => {
         await new Promise((r) => setTimeout(r, 20));
       }
       // The handler returned in time; the deadline passes while its commit waits.
-      await new Promise((r) => setTimeout(r, 100));
+      h.clock.offsetMs += 61_000;
       released = h.clock.now();
     });
     await running;
@@ -1143,16 +1447,14 @@ describe("jobs", () => {
 
     // A late success is not published even when its result could not have been stored anyway.
     behaviors.set("small", async () => {
-      const until = Date.now() + 200;
-      while (Date.now() < until) {}
+      h.clock.offsetMs += 61_000;
       return { kind: "succeeded", result: "y".repeat(100) };
     });
     const oversized = await submit(a, "small", 1, "late-3");
     await w.execute(await shortDeadline());
     await unpublished(oversized.job.id);
     behaviors.set("small", async () => {
-      const until = Date.now() + 200;
-      while (Date.now() < until) {}
+      h.clock.offsetMs += 61_000;
       return { kind: "succeeded", result: 1n };
     });
     const invalid = await submit(a, "small", 1, "late-4");

@@ -20,6 +20,18 @@ For CLI setup without the console, copy the `definition` object from [the catalo
 Run `tdas definitions create PATH` on that file.
 See [Connections](../../docs/connections.md) for operator and definition setup.
 
+## Browse pull requests
+
+Start the [example server](#run-it) and sign in with Tableau using the site where the operator made the GitHub definition available.
+Once connected, choose a repository and pick **Open**, **Closed and merged** or **All** under **Pull requests**.
+Select a pull request to see its head commit’s checks and statuses.
+A repository with no matching pull requests returns an empty list.
+
+To change the first page of results, edit the `pulls` request in [github.ts](github.ts).
+For example, append `&base=main` to its initial query to show pull requests targeting `main`.
+Use the repository’s actual branch name and keep the existing next-page link handling.
+Restart the example server to rebuild the browser bundle, then reopen the same repository and compare the list.
+
 ## REST endpoints and permissions
 
 Paths below use `/repos/{owner}/{repo}` where shown as `/repos/…`.

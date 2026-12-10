@@ -75,7 +75,9 @@ for (const operation of mulesoftProvider.operations.filter(
             const body = JSON.parse(String(request.body));
             assert.deepEqual(body.variables, installed.input.parse(installed.example));
             assert.match(body.query, /^query TdasExchange/);
-            return response({ data: { assets: [] } });
+            return response({
+              data: operation.name.endsWith(".search") ? { assets: [] } : { asset: null },
+            });
           }
           const extended: Record<string, { path: string; host: string; body: unknown }> = {
             "mulesoft.monitoring.metrics.list": {
@@ -348,4 +350,67 @@ test("MuleSoft package rejects arbitrary destinations, invalid paths and unbound
     op("mulesoft.exchange.assets.search").input.safeParse({ limit: 101 }).success,
     false,
   );
+});
+
+test("Exchange validates the selected Graph field and null lookup errors", async () => {
+  for (const [name, body, expected] of [
+    ["assets.search", { data: {} }, "invalid"],
+    ["assets.search", { data: { asset: null } }, "invalid"],
+    ["assets.search", { data: { assets: [] } }, "success"],
+    ["assets.search", { data: { assets: null } }, "invalid"],
+    ["assets.search", { data: { assets: null }, errors: [{ message: "denied" }] }, "error"],
+    ["assets.get", { data: { asset: null } }, "success"],
+    ["assets.get", { data: { asset: null }, errors: [{ message: "denied" }] }, "error"],
+  ] as const) {
+    const operation = op(`mulesoft.exchange.${name}`);
+    const result = operation.run({
+      input: operation.input.parse(operation.example),
+      options: {},
+      signal: AbortSignal.timeout(1000),
+      upstream: { request: async () => response(body) },
+    });
+    if (expected === "invalid")
+      await assert.rejects(
+        result,
+        (error: ServiceError) => error.code === "mulesoft-invalid-response",
+      );
+    else assert.equal(((await result) as { outcome: string }).outcome, expected);
+  }
+});
+
+test("Exchange published contracts require the query-selected root field", () => {
+  for (const name of ["assets.search", "assets.get", "assets.versions"]) {
+    const operation = op(`mulesoft.exchange.${name}`);
+    for (const data of [{}, name === "assets.search" ? { asset: null } : { assets: [] }])
+      assert.equal(
+        operation.output.safeParse({ outcome: "success", httpStatus: 200, data, errors: [] })
+          .success,
+        false,
+      );
+  }
+});
+
+test("Exchange preserves errors-only and HTTP 400 Graph distinctions", async () => {
+  const operation = op("mulesoft.exchange.assets.search");
+  for (const [status, body, expected] of [
+    [200, { errors: [{ message: "private" }] }, "error"],
+    [400, { errors: [{ message: "private" }] }, "error"],
+    [400, { data: { assets: [] } }, "invalid"],
+    [200, {}, "invalid"],
+  ] as const) {
+    const pending = operation.run({
+      input: operation.input.parse(operation.example),
+      options: {},
+      signal: AbortSignal.timeout(1000),
+      upstream: { request: async () => response(body, status) },
+    });
+    if (expected === "invalid")
+      await assert.rejects(pending, { code: "mulesoft-invalid-response" });
+    else {
+      const result = await pending;
+      assert.ok(operation.output.safeParse(result).success);
+      assert.equal((result as { outcome: string }).outcome, expected);
+      assert.doesNotMatch(JSON.stringify(result), /private/);
+    }
+  }
 });

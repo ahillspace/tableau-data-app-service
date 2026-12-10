@@ -105,7 +105,7 @@ export async function onScopedConnection<T>(
   readOnly: boolean,
   actor: string | undefined,
   work: (client: pg.PoolClient) => Promise<T>,
-  validRevision?: () => Promise<boolean>,
+  validRevision?: (client: pg.PoolClient) => Promise<boolean>,
   migrating = false,
 ): Promise<T> {
   const client = await pool.connect();
@@ -130,7 +130,7 @@ export async function onScopedConnection<T>(
         `select pg_catalog.pg_advisory_xact_lock${migrating ? "" : "_shared"}(pg_catalog.hashtextextended($1, 7147460391271::bigint))`,
         [schema],
       );
-      if (validRevision && !(await validRevision()))
+      if (validRevision && !(await validRevision(client)))
         throw new ServiceError(
           409,
           "storage-model-changed",
@@ -244,7 +244,7 @@ export function workspacePgService(
   pool: pg.Pool,
   schema: string,
   readOnly: boolean,
-  validRevision?: () => Promise<boolean>,
+  validRevision?: (client: pg.PoolClient) => Promise<boolean>,
 ) {
   const adaptorSettings: WithPgClient<PgClient> = (settings, work) =>
     onScopedConnection(

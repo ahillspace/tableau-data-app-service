@@ -39,14 +39,19 @@ const options = z.strictObject({
   metricLabels: z.array(label).max(20).default([]),
   resourceLabels: z.array(label).max(20).default(["project_id", "zone"]),
 });
+function integerString(minimum: bigint) {
+  return z.string().refine((value) => {
+    if (!/^-?\d{1,40}$/.test(value)) return false;
+    const parsed = BigInt(value);
+    return parsed >= minimum && parsed < 1n << 63n;
+  });
+}
 const cursor = z.string().min(1).max(8192),
-  integer = z
-    .string()
-    .regex(/^-?\d{1,40}$/)
-    .refine((v) => BigInt(v) >= -(1n << 63n) && BigInt(v) < 1n << 63n),
+  integer = integerString(-(1n << 63n)),
+  count = integerString(0n),
   numeric = z.number().finite();
 const distribution = z.object({
-  count: integer.refine((v) => BigInt(v) >= 0n),
+  count,
   mean: numeric.optional(),
   sumOfSquaredDeviation: numeric.optional(),
   range: z.object({ min: numeric, max: numeric }).optional(),
@@ -61,10 +66,7 @@ const distribution = z.object({
       explicitBuckets: z.object({ bounds: z.array(numeric).max(200) }).optional(),
     })
     .optional(),
-  bucketCounts: z
-    .array(integer.refine((v) => BigInt(v) >= 0n))
-    .max(202)
-    .optional(),
+  bucketCounts: z.array(count).max(202).optional(),
 });
 const value = z.union([
   z.strictObject({ boolValue: z.boolean() }),

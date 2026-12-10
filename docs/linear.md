@@ -197,8 +197,7 @@ No live Linear action, credentials or data was used.
 
 ## Portfolio, project updates and directional relations
 
-The package now exposes 29 named operations while preserving linearProvider, the existing read helpers and mutation IDs.
-Eight additional queries add visible initiatives, initiative projects, project updates, one milestone and directional issue relations.
+These queries report on visible initiatives, their projects, project updates, individual milestones and directional issue relations.
 The current official SDK schema was fetched publicly and all 29 GraphQL documents validated offline against [commit 2ca00918e3ae699a0aa1a6b07330b433397cd201](https://github.com/linear/linear/blob/2ca00918e3ae699a0aa1a6b07330b433397cd201/packages/sdk/src/schema.graphql).
 This proves field/argument compatibility with that published schema, not a workspace's entitlement, feature availability or returned data.
 

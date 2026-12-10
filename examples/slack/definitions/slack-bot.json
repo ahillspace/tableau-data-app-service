@@ -126,7 +126,7 @@
     }
   },
   "audience": ["TRUSTED_SITE_ID"],
-  "scopes": ["chat:write", "channels:read", "channels:history", "files:read"],
+  "scopes": ["chat:write", "channels:read", "channels:history", "files:read", "files:write"],
   "privateHosts": false,
   "enabled": true,
   "accountLookup": {

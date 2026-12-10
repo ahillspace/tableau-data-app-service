@@ -245,3 +245,36 @@ test("Looker OAuth exchanges and refreshes JSON without a client secret", async 
   }
   assert.equal(calls, 2);
 });
+
+test("Looker rejects a response exceeding the requested inline query limit", async () => {
+  await assert.rejects(
+    invoke(
+      "looker.queries.run",
+      { model: "sales", explore: "orders", fields: ["orders.count"], limit: 1 },
+      [{ "orders.count": 1 }, { "orders.count": 2 }],
+    ),
+    { code: "provider-invalid-response" },
+  );
+});
+
+test("Looker rejects public-result-shaped native objects and owns query metadata", async () => {
+  const input = { model: "sales", explore: "orders", fields: ["orders.count"], limit: 1 };
+  await assert.rejects(
+    invoke("looker.queries.run", input, {
+      rows: [{ "orders.count": 1 }, { "orders.count": 2 }],
+      requestedLimit: 100,
+      limitReached: false,
+    }),
+    { code: "provider-invalid-response" },
+  );
+  assert.deepEqual(await invoke("looker.queries.run", input, []), {
+    rows: [],
+    requestedLimit: 1,
+    limitReached: false,
+  });
+  assert.deepEqual(await invoke("looker.queries.run", input, [{ "orders.count": 1 }]), {
+    rows: [{ "orders.count": 1 }],
+    requestedLimit: 1,
+    limitReached: true,
+  });
+});

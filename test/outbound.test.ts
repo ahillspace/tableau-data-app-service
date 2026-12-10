@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:net";
+import { PassThrough } from "node:stream";
 import { after, before, describe, test } from "node:test";
 import { ServiceError } from "../src/platform/errors.ts";
 import { classifyAddress, Outbound, type Resolver } from "../src/platform/outbound.ts";
@@ -525,6 +526,62 @@ test("protocol fetch reads stateful body inputs only during native normalization
     assert.equal(serializations, 1);
     assert.equal(seen[1], `value=${"a".repeat(1000)}`);
   } finally {
+    await outbound.close();
+    await server.close();
+  }
+});
+
+test("connector tries another approved address before sending once", async () => {
+  let hits = 0;
+  const server = await standIn((_req, res) => {
+    hits++;
+    res.end("ok");
+  });
+  const outbound = new Outbound({
+    ...timeouts,
+    extraCa: [testCa()],
+    resolver: async () => [
+      { address: "::1", family: 6 },
+      { address: "127.0.0.1", family: 4 },
+    ],
+  });
+  try {
+    const response = await outbound.request(new URL(server.origin), {
+      method: "POST",
+      headers: [],
+      privateHosts: true,
+    });
+    assert.equal(await drain(response.body), "ok");
+    assert.equal(hits, 1);
+  } finally {
+    await outbound.close();
+    await server.close();
+  }
+});
+
+test("stalled uploads leave caller-owned input alive for its HTTP error response", async () => {
+  const server = await standIn((_req, _res) => {});
+  const outbound = new Outbound({
+    ...timeouts,
+    idleTimeoutMs: 50,
+    extraCa: [testCa()],
+    resolver: loopback,
+  });
+  const source = new PassThrough();
+  try {
+    const error = await refusal(
+      outbound.request(new URL(server.origin), {
+        method: "POST",
+        headers: [],
+        body: source,
+        privateHosts: true,
+      }),
+    );
+    assert.equal(error.code, "upstream-timeout");
+    assert.equal(source.destroyed, false);
+    assert.equal(source.listenerCount("data"), 0);
+  } finally {
+    source.destroy();
     await outbound.close();
     await server.close();
   }

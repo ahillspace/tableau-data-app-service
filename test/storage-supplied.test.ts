@@ -14,8 +14,10 @@ import { test } from "node:test";
 import pg from "pg";
 import { load, runApi } from "../src/main.ts";
 import { Log } from "../src/platform/log.ts";
+import { Sealer } from "../src/sealing/sealer.ts";
 import { installStorage } from "../src/storage/install.ts";
 import { identifier, literal, storagePool } from "../src/storage/postgres.ts";
+import { Registry } from "../src/storage/registry.ts";
 import { ADMIN, WORKSPACES } from "../src/storage/service.ts";
 import { freshDatabase, sealingKeysEnv, testKeys } from "./support/db.ts";
 import {
@@ -202,7 +204,7 @@ test("supplied Storage logins are verified, provisioned and released without CRE
   const other = await begin(otherAuthor.bearer);
   assert.notEqual(other.id, pending.id);
   await request(WORKSPACES, author.bearer, "POST", { ...offer, label: "Changed" }, 409);
-  const endpoint = `${ADMIN}/workspaces/${pending.id}/logins`;
+  const endpoint = `${ADMIN}/workspaces/${pending.id.toUpperCase()}/logins`;
   await request(endpoint, author.bearer, "GET", undefined, 403);
   const { logins } = (await request(endpoint, op.bearer)).json;
   const status = (await request(ADMIN, op.bearer)).json;
@@ -283,6 +285,19 @@ test("supplied Storage logins are verified, provisioned and released without CRE
   await request(`${ADMIN}/sites/${site.id}`, op.bearer, "PUT", { enabled: true });
   assert.deepEqual(await begin(), pending);
   await request(endpoint, op.bearer, "PUT", { passwords });
+  // A predecessor accepted mixed-case IDs and sealed pending credentials against that spelling.
+  const legacySealer = new Sealer(keys);
+  const legacyCredentials = Object.fromEntries(
+    Object.entries(passwords).map(([role, value]) => [
+      role,
+      legacySealer.seal("storage-role", `${pending.id.toUpperCase()}:${role}`, value),
+    ]),
+  );
+  await control.query("update storage_control.login_requests set credentials=$2 where id=$1", [
+    pending.id,
+    legacyCredentials,
+  ]);
+  await request(endpoint, op.bearer, "PUT", { passwords });
   assert.equal((await request(endpoint, op.bearer)).json.state, "enrolled");
   const [first, second] = await Promise.all([
     request(WORKSPACES, author.bearer, "POST", offer, 200, origin),
@@ -353,6 +368,86 @@ test("supplied Storage logins are verified, provisioned and released without CRE
   const allBackends = async () => (await Promise.all([origin, replica].map(backends))).flat();
   const before = await allBackends();
   assert.equal(new Set(before).size, 6);
+  // Two refreshes may occupy the control budget while admitted work checks its revision.
+  const admission = Promise.withResolvers<void>();
+  const releaseAdmission = Promise.withResolvers<void>();
+  const current = Registry.prototype.current;
+  let held = false;
+  const check = t.mock.method(
+    Registry.prototype,
+    "current",
+    async function (this: Registry, ...args: Parameters<typeof current>) {
+      if (args[2] && !held) {
+        held = true;
+        admission.resolve();
+        await releaseAdmission.promise;
+      }
+      return current.apply(this, args);
+    },
+  );
+  let execution: ReturnType<typeof request> | undefined;
+  let refreshes: Promise<unknown> | undefined;
+  try {
+    execution = request(`${w}/graphql`, author.bearer, "POST", { query: "{ backendPid }" });
+    await admission.promise;
+    refreshes = Promise.all(
+      Array.from({ length: 2 }, () => request(endpoint, op.bearer, "PUT", { passwords })),
+    );
+    const deadline = Date.now() + 5000;
+    while (
+      (
+        await hostStorage.query(
+          "select count(*)::int as waiting from pg_stat_activity where datname='storage' and wait_event='advisory' and query like '%workspace_lock_key%'",
+        )
+      ).rows[0].waiting < 2
+    ) {
+      assert.ok(
+        Date.now() < deadline,
+        "both refreshes wait for the admitted workspace transaction",
+      );
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    releaseAdmission.resolve();
+    const completed = await execution;
+    assert.equal(typeof completed.json.data.backendPid, "number");
+    await refreshes;
+  } finally {
+    releaseAdmission.resolve();
+    await Promise.allSettled([execution, refreshes]);
+    check.mock.restore();
+  }
+  // Supplied-mode model admission checks owner and credential generation together after waits.
+  const ownerBarrier = await hostStorage.connect();
+  try {
+    await ownerBarrier.query(
+      "select pg_advisory_lock(hashtextextended($1, 7147460391271::bigint))",
+      [namespace],
+    );
+    const pending = request(`${w}/query`, author.bearer, "POST", { sql: "select 1 as value" }, 403);
+    const deadline = Date.now() + 5000;
+    while (
+      !(
+        await host.query(
+          "select exists(select from pg_stat_activity where datname='storage' and usename=$1 and wait_event='advisory') as waiting",
+          [logins.model],
+        )
+      ).rows[0].waiting
+    ) {
+      assert.ok(Date.now() < deadline, "supplied model admission reaches its resource wait");
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    await request(`${ADMIN}/workspaces/${created.id}`, op.bearer, "PATCH", {
+      ownerId: otherAuthor.principal.identityId,
+    });
+    await ownerBarrier.query("select pg_advisory_unlock_all()");
+    assert.equal((await pending).json.error.code, "storage-owner-required");
+    await request(`${ADMIN}/workspaces/${created.id}`, op.bearer, "PATCH", {
+      ownerId: author.principal.identityId,
+    });
+  } finally {
+    await ownerBarrier.query("select pg_advisory_unlock_all()");
+    ownerBarrier.release();
+  }
   const rotated = { model: secret(), reader: secret(), editor: secret() };
   for (const kind of ["model", "reader", "editor"] as const)
     await host.query(`alter role ${identifier(logins[kind])} password ${literal(rotated[kind])}`);

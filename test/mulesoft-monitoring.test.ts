@@ -154,3 +154,25 @@ test("existing platform template does not silently acquire monitoring authority"
   );
   assert.equal(result.ready, false);
 });
+
+test("Monitoring marks a provider continuation beyond the local offset range", async () => {
+  const result = (await op.run({
+    input: op.input.parse({ ...(op.example as object), offset: 1000000 }),
+    options: {},
+    signal: AbortSignal.timeout(1000),
+    upstream: {
+      request: async () =>
+        reply({
+          data: [],
+          metadata: {
+            pagination: {
+              next: "https://anypoint.mulesoft.com/observability/api/v1/metrics:search?offset=1000001",
+            },
+          },
+        }),
+    },
+  })) as { nextOffset: unknown; limitReached: boolean; hasMore: boolean };
+  assert.equal(result.nextOffset, null);
+  assert.equal(result.limitReached, true);
+  assert.equal(result.hasMore, true);
+});

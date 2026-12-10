@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
-import { chmod, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -67,6 +67,113 @@ test("local Files reclaims deleted keys and retains a directory during an upload
     }
   } finally {
     await store.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("existing corrupt local references fail reads, lists and removal without losing evidence", async () => {
+  const root = await mkdtemp(join(tmpdir(), "files-corrupt-"));
+  const store = new LocalStore({ root });
+  try {
+    const key = "w/file";
+    await store.putObject({ key, body: Buffer.from("preserved") });
+    const dir = join(root, `e.${createHash("sha256").update(key).digest("hex")}`);
+    const path = join(dir, "_object.json");
+    const original = await readFile(path, "utf8");
+    for (const invalid of ["{", JSON.stringify({ ...JSON.parse(original), size: -1 })]) {
+      await writeFile(path, invalid);
+      const before = await readdir(dir);
+      await assert.rejects(store.getObject(key), { code: "files-backend-error" });
+      await assert.rejects(store.listObjects("w/", { limit: 10, offset: 0 }), {
+        code: "files-backend-error",
+      });
+      await assert.rejects(store.deleteObjects([key]), { code: "files-backend-error" });
+      assert.equal(await readFile(path, "utf8"), invalid);
+      assert.deepEqual(await readdir(dir), before);
+    }
+    await writeFile(path, original);
+    assert.equal(
+      await (await store.getObject(key)).body
+        .toArray()
+        .then((parts) => Buffer.concat(parts).toString()),
+      "preserved",
+    );
+  } finally {
+    await store.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("a new local writer recovers abandoned payloads without changing committed objects", async () => {
+  const root = await mkdtemp(join(tmpdir(), "files-recovery-"));
+  const first = new LocalStore({ root });
+  try {
+    await first.putObject({ key: "w/committed", body: Buffer.from("kept") });
+    await first.close();
+    const dir = join(root, `e.${createHash("sha256").update("w/committed").digest("hex")}`);
+    const committed = await readdir(dir);
+    await writeFile(join(dir, `${randomUUID()}.bin`), "abandoned");
+    await writeFile(join(dir, `.${randomUUID()}.ref`), "staged");
+    const orphan = join(root, `e.${"b".repeat(64)}`);
+    await mkdir(orphan);
+    await writeFile(join(orphan, `${randomUUID()}.bin`), "removed-reference");
+    const next = new LocalStore({ root });
+    try {
+      // A read-only use does not require filesystem write access or reclaim evidence.
+      assert.equal((await next.listObjects("w/", { limit: 10, offset: 0 })).length, 1);
+      assert.equal((await readdir(dir)).length, committed.length + 2);
+      await next.putObject({ key: "w/new", body: Buffer.from("new") });
+      assert.deepEqual(await readdir(dir), committed);
+      await assert.rejects(readdir(orphan), { code: "ENOENT" });
+      assert.equal(
+        await (await next.getObject("w/committed")).body
+          .toArray()
+          .then((parts) => Buffer.concat(parts).toString()),
+        "kept",
+      );
+      // A retry after reference deletion also reclaims the remaining payload.
+      await writeFile(join(dir, `${randomUUID()}.bin`), "partial-removal");
+      await rm(join(dir, "_object.json"));
+      await next.deleteObjects(["w/committed"]);
+      await assert.rejects(readdir(dir), { code: "ENOENT" });
+    } finally {
+      await next.close();
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("restart recovery preserves a damaged key while unrelated writes and deletes succeed", async () => {
+  const root = await mkdtemp(join(tmpdir(), "files-recovery-corrupt-"));
+  const first = new LocalStore({ root });
+  const damaged = "w/damaged";
+  const healthy = "w/healthy";
+  const dir = join(root, `e.${createHash("sha256").update(damaged).digest("hex")}`);
+  try {
+    await first.putObject({ key: damaged, body: Buffer.from("preserved") });
+    await first.putObject({ key: healthy, body: Buffer.from("old") });
+    await first.close();
+    await writeFile(join(dir, "_object.json"), "{");
+    const before = await readdir(dir);
+    const bytes = await Promise.all(before.map((name) => readFile(join(dir, name))));
+    const next = new LocalStore({ root });
+    try {
+      await next.putObject({ key: "w/new", body: Buffer.from("new") });
+      await next.deleteObjects([healthy]);
+      await assert.rejects(next.getObject(healthy), { code: "files-not-found" });
+      await assert.rejects(next.getObject(damaged), { code: "files-backend-error" });
+      await assert.rejects(next.deleteObjects([damaged]), { code: "files-backend-error" });
+      await assert.rejects(
+        next.putObject({ key: damaged, body: Buffer.from("replacement"), ifNoneMatch: true }),
+        { code: "files-already-exists" },
+      );
+      assert.deepEqual(await readdir(dir), before);
+      assert.deepEqual(await Promise.all(before.map((name) => readFile(join(dir, name)))), bytes);
+    } finally {
+      await next.close();
+    }
+  } finally {
     await rm(root, { recursive: true, force: true });
   }
 });

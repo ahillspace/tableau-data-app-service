@@ -357,6 +357,20 @@ export class NativeRouter {
         mayHaveSent ||= sent;
       },
     };
+    const classifyFailure = (error: unknown) => {
+      const upstream = mayHaveSent || sendsInProgress > 0 ? "may-have-been-sent" : "not-sent";
+      if (error instanceof ServiceError && error.code !== "sign-in-required")
+        return new ServiceError(error.status, error.code, error.message, {
+          ...(error.fields ? { fields: error.fields } : {}),
+          ...(error.confirmedResource ? { confirmedResource: error.confirmedResource } : {}),
+          ...(error.upstreamStatus !== undefined ? { upstreamStatus: error.upstreamStatus } : {}),
+          ...(error.retryAfterSeconds !== undefined
+            ? { retryAfterSeconds: error.retryAfterSeconds }
+            : {}),
+          upstream,
+        });
+      return new ServiceError(502, "capability-failed", "The operation failed", { upstream });
+    };
     try {
       scopedSignal.throwIfAborted();
       const result = await operation.run({
@@ -365,19 +379,23 @@ export class NativeRouter {
         signal: scopedSignal,
         upstream: {
           request: async (request) => {
-            scopedSignal.throwIfAborted();
-            const lease = await this.#connections.checkout(
-              principal,
-              definitionId,
-              scopedSignal,
-              request.host,
-              definition.generation,
-            );
-            const { response } = await this.#send(lease, request, scopedSignal, observe);
-            responses.add(response.body);
-            response.body.on("error", () => {});
-            response.body.once("close", () => responses.delete(response.body));
-            return response;
+            try {
+              scopedSignal.throwIfAborted();
+              const lease = await this.#connections.checkout(
+                principal,
+                definitionId,
+                scopedSignal,
+                request.host,
+                definition.generation,
+              );
+              const { response } = await this.#send(lease, request, scopedSignal, observe);
+              responses.add(response.body);
+              response.body.on("error", () => {});
+              response.body.once("close", () => responses.delete(response.body));
+              return response;
+            } catch (error) {
+              throw classifyFailure(error);
+            }
           },
         },
       });
@@ -390,18 +408,7 @@ export class NativeRouter {
         );
       return output.data;
     } catch (error) {
-      const upstream = mayHaveSent || sendsInProgress > 0 ? "may-have-been-sent" : "not-sent";
-      if (error instanceof ServiceError && error.code !== "sign-in-required")
-        throw new ServiceError(error.status, error.code, error.message, {
-          ...(error.fields ? { fields: error.fields } : {}),
-          ...(error.confirmedResource ? { confirmedResource: error.confirmedResource } : {}),
-          ...(error.upstreamStatus !== undefined ? { upstreamStatus: error.upstreamStatus } : {}),
-          ...(error.retryAfterSeconds !== undefined
-            ? { retryAfterSeconds: error.retryAfterSeconds }
-            : {}),
-          upstream,
-        });
-      throw new ServiceError(502, "capability-failed", "The operation failed", { upstream });
+      throw classifyFailure(error);
     } finally {
       for (const body of responses) body.destroy();
       controller.abort();

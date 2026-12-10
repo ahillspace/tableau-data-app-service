@@ -6,11 +6,15 @@ This document covers the data the service keeps, how it is stored, and how an in
 
 | Store | Holds | Required |
 | --- | --- | --- |
-| Postgres | Everything durable. | Yes. |
+| Postgres | Core identities, sessions, connection definitions and sealed credentials, Jobs and results, audit records and operational metrics. | Yes. |
+| Storage Postgres | Workspace data and schemas, access grants, sealed role credentials, migration journals and Storage control records. | When relational Storage is enabled, including for Files. |
+| Files backend | File contents, object metadata and logical bucket markers in one S3-compatible bucket, GCS bucket or persistent local directory. | When Files is enabled. |
 | Redis | Event fan-out only. | Only with events on. |
 | Host secret | The sealing key. | Yes. |
 
 ## Tables
+
+These tables belong to the core database.
 
 | Table | Owner | Holds |
 | --- | --- | --- |
@@ -24,7 +28,7 @@ This document covers the data the service keeps, how it is stored, and how an in
 | `restore_tokens` | Identity | Restore cookie hash, sign-in session, expiry. |
 | `app_sign_ins` | Identity | App sign-in transaction, proof hash, completion code hash, expiry. |
 | `app_sessions` | Identity | Bearer hash, kind (`app` or `operator`), identity, app ID, attribution, location, expiry. |
-| `operator_sign_ins` | Identity | Operator sign-in transaction in loopback or popup mode, PKCE challenge, consent and code hashes. |
+| `operator_sign_ins` | Identity | Operator sign-in transactions for the CLI loopback, browser popup and console, with proof and consent fields. |
 | `apps` | Identity | App registry. |
 | `definitions` | Connections | Connection definitions. |
 | `definition_secrets` | Connections | Sealed application client secrets, signing keys and inbound verification secrets with authority generations. |
@@ -33,13 +37,13 @@ This document covers the data the service keeps, how it is stored, and how an in
 | `jobs` | Jobs | Jobs and inputs. |
 | `job_results` | Jobs | Results, deleted on expiry. |
 | `audit` | Persistence | Operator and recovery actions, with no secret values. |
-| `metric_buckets` | Operations | Bounded cumulative minute snapshots keyed by process restart identity and finite dimensions. |
+| `metric_snapshots` | Operations | Bounded cumulative minute snapshots keyed by process restart identity and finite dimensions. |
 | `process_heartbeats` | Operations | API/worker start identity, last heartbeat and safe process observations. |
 | `schema_migrations`, `schema_migrations_lock` | Persistence | Applied migrations and the migration lock. |
 
 ## Migrations
 
-The ordered migration registry in `src/persistence/migrations/index.ts` is the schema source of truth.
+The ordered migration registry in `src/persistence/migrations/index.ts` owns the core schema.
 It includes the initial schema, app sign-in loopback delivery and connection requested-scope snapshots.
 The `migrate` role runs pending migrations and exits; API and worker roles require the exact known migration history and refuse schemas behind or ahead of their binary.
 Schema changes use a stopped rollout: stop every API and worker process, run the new release's migrate role once, then start only that matching release.
@@ -48,14 +52,19 @@ Previously released binaries cannot be retroactively made to reject a newer sche
 Started pending provider setups lacking a requested-scope snapshot are invalidated by migration and must be restarted.
 A binary rollback after schema migration requires restoring a compatible database backup; starting an older binary against the migrated database is unsupported.
 
+For relational Storage, `storage-init` initializes or upgrades the dedicated database's control schema and checks its role provisioning mode.
+Workspace owners apply their own SQL migrations separately through the Storage API or CLI.
+See the [Storage upgrade procedure](storage.md#upgrade-an-existing-storage-installation) and [workspace migration rules](storage.md#roles-and-revisions).
+
 ## Postgres TLS
 
-The service connects to Postgres with TLS and verifies the server certificate.
+The core and Storage databases each use TLS with server certificate verification.
 The CA certificate is given through the `DATABASE_CA_CERT` setting, as inline PEM or a file path, when the server's certificate is not signed by a public CA.
 A self-signed server certificate can be pinned the same way.
 When the certificate is issued to a host name other than the one in `DATABASE_URL`, as on hosts that present an internal name behind a public endpoint, set `DATABASE_TLS_SERVER_NAME` to the name the certificate is issued to.
 The certificate is then checked against that name instead of the URL host; the chain is still verified.
 There is no setting that turns verification off.
+The dedicated Storage database has its own `STORAGE_DATABASE_CA_CERT` and `STORAGE_DATABASE_TLS_SERVER_NAME` settings.
 
 ## Sealing key
 
@@ -104,13 +113,16 @@ Job inputs, results and progress are app data and are stored as ordinary rows, c
 
 ## Maintenance
 
-Every 60 seconds the worker recovers expired Job leases and deletes expired transactions, sessions, Job results and Job records in batches of 500.
+The worker checks for expired Job leases before claiming due work in each polling cycle.
+Its separate maintenance pass runs at startup and every 60 seconds, deleting expired transactions, sessions, Job results and Job records in batches of 500.
 
 ## Health
 
 `GET /health/live` reports the process is up.
 `GET /health/ready` reports the database is reachable, the schema is current and, with events on, the event bus is connected; any failing check answers 503.
 The worker role serves the same two routes on its own port, `WORKER_HEALTH_PORT`, and reports ready when the database is reachable and maintenance has run within the last three intervals plus 30 seconds.
+For optional services, use `tdas storage status` to check Storage readiness and signed-in discovery to check Files availability.
+Files checks workspace access during discovery and reports backend errors when a caller performs an object operation.
 
 ## Telemetry maintenance
 
@@ -123,8 +135,11 @@ No native request waits for a synchronous metric write.
 
 ## Backup
 
-Ordinary Postgres backups apply.
-Restoring an older backup loses the interval since the backup; sessions issued in that interval stop working and users sign in again.
+Back up the core database and retain the sealing keys needed to read it.
+Restoring an older backup loses changes made after it, including newly issued sessions whose users must sign in again.
+For Storage, coordinate the core identity records, dedicated database and PostgreSQL roles at a common recovery point.
+For Files, also back up the configured bucket or local root, including its metadata, at a compatible recovery point.
+See [Storage recovery](storage.md#operations-and-recovery) and [Files configuration](files.md#configuration).
 
 ## Configuration
 
@@ -156,7 +171,8 @@ An empty value counts as unset.
 | `UPSTREAM_HEADERS_TIMEOUT` | 120000 | Milliseconds to wait for upstream response headers. |
 | `UPSTREAM_IDLE_TIMEOUT` | 120000 | Milliseconds a stream may make no progress. |
 
-Every setting is validated at startup, and a failure lists every bad field with its rule and no value.
+Invalid core settings stop startup and identify the fields and rules without logging their values.
+Settings for [Storage](storage.md#deploy) and [Files](files.md#configuration) are validated separately so a misconfigured optional service can report itself unavailable while other routes serve.
 
 ### API shutdown
 

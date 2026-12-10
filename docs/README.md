@@ -1,8 +1,18 @@
 # Documentation
 
-These documents specify the current service contract.
-[Verification](verification.md) describes retained automated coverage, validation commands and remaining live acceptance checks.
-[specification.json](../specification.json) lists them, and [specification.html](specification.html) is an offline view generated from them.
+Start with [Product](product.md) for the viewer and operator journeys, or [Architecture](architecture.md) for the service's running roles, dependencies and trust boundaries.
+Use the [system map](specification.html#system) to follow calls between components and the [module guide](specification.html#modules) to inspect a component's responsibilities and failure handling.
+Both views work offline when you download and open `docs/specification.html` in a browser.
+
+On a running installation, open `/v1/discovery`.
+Follow `links.documentation` for that release's interactive guide when HTML is enabled, or `links.providerCatalog` for its public package index.
+For a first Data App, follow the Slack example in the repository and adapt the [Slack request recipes](slack-recipes.md) to your view.
+The [provider catalog](presets.md) describes editable connection templates and optional named operations.
+See [public preview verification](verification.md#public-preview-verification) for live provider coverage.
+For an installation, start with [Running](running.md) and [Verification](verification.md).
+[specification.json](../specification.json) lists the documents embedded in the interactive guide.
+
+## Service guides
 
 | Document | Owns |
 | --- | --- |
@@ -13,6 +23,24 @@ These documents specify the current service contract.
 | [Connections](connections.md) | Definition, application-secret and owner-credential boundaries, setup and generations. |
 | [Provider protocol data](provider-protocol.md) | Typed acquisition, client authentication, response mapping, import, hosts and inbound verification. |
 | [Provider catalog](presets.md) | Independent templates, provider recipes and code extension boundaries. |
+| [Operator console](console.md) | Optional two-tab UI, shared operator transport and failure states. |
+| [Metrics](metrics.md) | Minute counts, merged histograms, freshness, boundedness and loss semantics. |
+| [Routing](routing.md) | Native request forwarding, streaming and destination checks. |
+| [Relational Storage](storage.md) | Opt-in PostgreSQL workspaces, SQL authoring, GraphQL data access and sharing. |
+| [Files](files.md) | Optional workspace-scoped file objects backed by an S3-compatible bucket, GCS or one persistent local directory. |
+| [Jobs](jobs.md) | Durable work. |
+| [Events and SDK](events-sdk.md) | Live events and the browser SDK. |
+| [Persistence and operations](operations.md) | Tables, TLS, sealing keys, configuration and health. |
+| [API](api.md) | HTTP routes, authentication and purpose. |
+| [Flows](flows.md) | End-to-end sequences. |
+| [Verification](verification.md) | What the automated tests cover, what is not verified live, and known limitations. |
+| [Running](running.md) | Install, configure, run and operate. |
+| [Heroku](heroku.md) | Run TDAS on Heroku using the included Procfile. |
+
+## Provider guides
+
+| Provider | Guide covers |
+| --- | --- |
 | [Slack capability index](slack-capabilities.md) | Method and event discovery, named operations and attachment. |
 | [Slack workflows](slack-workflows.md) | File uploads, interactive surfaces and signed callback delivery. |
 | [Slack recipes](slack-recipes.md) | Native SDK examples for reporting and collaboration. |
@@ -27,7 +55,7 @@ These documents specify the current service contract.
 | [Airtable records and metadata](airtable.md) | Find bases and tables, page through records and submit bounded record changes. |
 | [Notion workspaces](notion.md) | Search shared content, query data sources and edit pages and blocks. |
 | [Google Workspace, Analytics and BigQuery](google.md) | Work with spreadsheets, SQL, Drive inventory, Calendar availability and GA4 reports. |
-| [Microsoft Graph](microsoft-graph.md) | Read OneDrive files, workbook tables and SharePoint lists with delegated Microsoft access. |
+| [Microsoft Graph](microsoft-graph.md) | Read OneDrive, Excel and SharePoint data or report on Entra users, groups, sign-ins and directory audits. |
 | [Databricks SQL and Unity Catalog](databricks.md) | Browse warehouses and catalog tables, execute SQL statements and read inline results. |
 | [Snowflake SQL API](snowflake.md) | Run and inspect SQL statements and read compressed result partitions. |
 | [HubSpot CRM](hubspot.md) | Search CRM objects, inspect properties and associations and submit record changes. |
@@ -184,24 +212,13 @@ These documents specify the current service contract.
 | [Dynamics 365 Business Central](dynamics365-business-central.md) | Read account, ledger and inventory metrics scoped to a tenant, environment and company. |
 | [App Store Connect](app-store-connect.md) | Read existing app versions, analytics report requests and report instance metadata. |
 | [eBay Sell](ebay-sell.md) | Read seller-bound inventory and daily marketplace traffic using a verified user token. |
+| [DataHub](datahub.md) | Find datasets and read their schema and immediate lineage. |
+| [OpenMetadata](openmetadata.md) | List tables and read column definitions for an approved schema. |
 | [Collibra](collibra.md) | Inspect scoped governance assets, domains, types and one-hop relations. |
 | [Atlan](atlan.md) | Read governed asset and glossary metadata and bounded one-hop lineage. |
 | [STAC imagery catalogs](stac.md) | Browse satellite scene metadata and safely page through location and date searches. |
 | [Google Merchant API](google-merchant.md) | Read product status, diagnostics and daily commerce performance with a fixed merchant account. |
 | [Google Play Developer Reporting](google-play-reporting.md) | Read freshness and daily Android vitals crash and ANR metrics for a selected application. |
-| [Operator console](console.md) | Optional two-tab UI, shared operator transport and failure states. |
-| [Metrics](metrics.md) | Minute counts, merged histograms, freshness, boundedness and loss semantics. |
-| [Routing](routing.md) | Native request forwarding, streaming and destination checks. |
-| [Relational Storage](storage.md) | Opt-in PostgreSQL workspaces, SQL authoring, GraphQL data access and sharing. |
-| [Files](files.md) | Optional workspace-scoped file objects backed by an S3-compatible bucket, GCS or one persistent local directory. |
-| [Jobs](jobs.md) | Durable work. |
-| [Events and SDK](events-sdk.md) | Live events and the browser SDK. |
-| [Persistence and operations](operations.md) | Tables, TLS, sealing keys, configuration and health. |
-| [API](api.md) | Every route. |
-| [Flows](flows.md) | End-to-end sequences. |
-| [Verification](verification.md) | What the automated tests cover, what is not verified live, and known limitations. |
-| [Running](running.md) | Install, configure, run and operate. |
-| [Heroku](heroku.md) | Run an installation on Heroku with the repository's `Procfile`. |
 
 ## Rebuild the offline view
 

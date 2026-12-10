@@ -324,3 +324,24 @@ test("Gemini malformed, HTTP and rate-limit responses fail once without model fa
     assert.equal(calls, 1);
   }
 });
+
+test("Gemini retains role-only MAX_TOKENS content and usage", async () => {
+  const result = (await invoke(
+    "gemini.content.generate",
+    { model, contents, maxOutputTokens: 100 },
+    {
+      candidates: [{ content: { role: "model" }, finishReason: "MAX_TOKENS" }],
+      usageMetadata: { totalTokenCount: 100 },
+    },
+  )) as {
+    outcome: string;
+    response: {
+      candidates: { content: { parts: unknown[] }; finishReason: string }[];
+      usageMetadata: unknown;
+    };
+  };
+  assert.equal(result.outcome, "incomplete");
+  assert.equal(result.response.candidates[0]!.finishReason, "MAX_TOKENS");
+  assert.deepEqual(result.response.candidates[0]!.content.parts, []);
+  assert.deepEqual(result.response.usageMetadata, { totalTokenCount: 100 });
+});

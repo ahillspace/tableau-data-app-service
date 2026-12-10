@@ -305,3 +305,65 @@ test("Salesforce deletion targets one exact record and retains confirmed identit
   });
   assert.equal(calls, 1);
 });
+
+test("incomplete Salesforce pages must issue a consumable pinned-version locator", async () => {
+  for (const nextRecordsUrl of [
+    undefined,
+    "/services/data/v67.0/query/locator",
+    "https://example.com/locator",
+  ]) {
+    const operation = op("salesforce.query");
+    await assert.rejects(
+      operation.run({
+        input: operation.input.parse(operation.example),
+        options,
+        signal: AbortSignal.timeout(1000),
+        upstream: {
+          request: async () => response({ totalSize: 1, done: false, records: [], nextRecordsUrl }),
+        },
+      }),
+      (error: ServiceError) => error.code === "provider-invalid-response",
+    );
+  }
+});
+
+test("both Salesforce query page producers enforce the consumer locator length boundary", async () => {
+  const prefix = "/services/data/v68.0/query/";
+  for (const name of ["salesforce.query", "salesforce.query-more"]) {
+    const operation = op(name);
+    for (const length of [4096, 4097]) {
+      const nextRecordsUrl = prefix + "a".repeat(length - prefix.length);
+      const result = operation.run({
+        input: operation.input.parse(operation.example),
+        options,
+        signal: AbortSignal.timeout(1000),
+        upstream: {
+          request: async () => response({ totalSize: 1, done: false, records: [], nextRecordsUrl }),
+        },
+      });
+      if (length === 4097) await assert.rejects(result, { code: "provider-invalid-response" });
+      else {
+        const page = (await result) as { data: { nextRecordsUrl: string } };
+        assert.equal(
+          op("salesforce.query-more").input.safeParse({ nextRecordsUrl: page.data.nextRecordsUrl })
+            .success,
+          true,
+        );
+        let target = "";
+        const more = op("salesforce.query-more");
+        await more.run({
+          input: more.input.parse({ nextRecordsUrl: page.data.nextRecordsUrl }),
+          options,
+          signal: AbortSignal.timeout(1000),
+          upstream: {
+            request: async (request) => {
+              target = request.path;
+              return response({ totalSize: 0, done: true, records: [] });
+            },
+          },
+        });
+        assert.equal(target, nextRecordsUrl);
+      }
+    }
+  }
+});

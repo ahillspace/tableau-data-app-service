@@ -20,6 +20,23 @@ type Options = {
   version: string;
 };
 
+function processStatus(
+  process: Omit<StatusView["processes"][number], "state" | "uptimeSeconds">,
+  now: Date,
+  observed: boolean,
+): StatusView["processes"][number] {
+  const heartbeat = Date.parse(process.lastHeartbeatAt);
+  const stale = !observed || now.getTime() - heartbeat > HEARTBEAT_FRESH_MS;
+  return {
+    ...process,
+    state: stale ? "stale" : "ok",
+    uptimeSeconds: Math.max(
+      0,
+      Math.floor(((stale ? heartbeat : now.getTime()) - Date.parse(process.startedAt)) / 1000),
+    ),
+  };
+}
+
 /** Observations remain independent: a failed count does not turn an old count into a healthy one. */
 export class Operations {
   readonly #options: Options;
@@ -162,16 +179,20 @@ export class Operations {
         .orderBy("role")
         .orderBy("started_at")
         .execute();
-      this.#processes = rows.map((row) => ({
-        instanceId: row.instance_id,
-        role: row.role,
-        startedAt: row.started_at.toISOString(),
-        lastHeartbeatAt: row.heartbeat_at.toISOString(),
-        state: now.getTime() - row.heartbeat_at.getTime() > HEARTBEAT_FRESH_MS ? "stale" : "ok",
-        uptimeSeconds: Math.max(0, Math.floor((now.getTime() - row.started_at.getTime()) / 1000)),
-      }));
+      this.#processes = rows.map((row) =>
+        processStatus(
+          {
+            instanceId: row.instance_id,
+            role: row.role,
+            startedAt: row.started_at.toISOString(),
+            lastHeartbeatAt: row.heartbeat_at.toISOString(),
+          },
+          now,
+          true,
+        ),
+      );
     } catch {
-      this.#processes = this.#processes.map((p) => ({ ...p, state: "stale" }));
+      this.#processes = this.#processes.map((process) => processStatus(process, now, false));
     }
     return {
       observedAt: now.toISOString(),

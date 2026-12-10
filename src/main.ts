@@ -233,7 +233,7 @@ function startTelemetry(metrics: Metrics, operations: Operations, resources: Res
   resources.add({ flush, heartbeat }, async (timers) => {
     clearInterval(timers.flush);
     clearInterval(timers.heartbeat);
-    await metrics.flush();
+    await metrics.drain();
     await operations.heartbeat();
   });
 }

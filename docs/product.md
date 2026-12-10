@@ -4,7 +4,8 @@ Tableau Data App Service is an authenticated router between Tableau Data Apps an
 An operator installs it once.
 From then on, operators add connection definitions at runtime, and Data App viewers sign in with Tableau and reach each connected provider's native API through the service.
 The Data App owns its behavior.
-The service owns identity, credential custody, routing, durable Jobs, optional relational Storage and optional live events.
+The service owns identity, credential custody, routing and durable Jobs.
+Installations can also enable live events, relational Storage workspaces and workspace-scoped Files.
 The service secures what it holds and what it verifies.
 It does not secure Data Apps, and it does not impose practices on how an app is built or what it does with the access it is given.
 
@@ -32,8 +33,9 @@ It does not secure Data Apps, and it does not impose practices on how an app is 
 - Operators run the installation with the `tdas` command-line tool, which calls the operator API.
   The optional console uses the same API and operator grant through a same-origin protected cookie.
   Other tools can use an operator bearer from the existing sign-in flow.
-- The bootstrap file names the Tableau Cloud pods, the first trusted site and the first operator, and may set the public origin and the sign-in limit.
-  Everything else is runtime data.
+- The bootstrap configuration names the Tableau Cloud pods, the first trusted site and the first operator, and may set the public origin and the sign-in limit.
+  Supply the JSON directly in `BOOTSTRAP` or set it to the path of a JSON file.
+  Host settings select database connections, optional services and runtime limits.
 
 ### Connections
 
@@ -76,7 +78,7 @@ It does not secure Data Apps, and it does not impose practices on how an app is 
   There are no operator groups and no operator scopes per app or per site.
 - Operators sign in through Tableau.
   The command-line tool signs in through a browser handoff to a loopback address, in the style of `gh auth login`.
-- The bootstrap file names the first operator by site content URL and Tableau username.
+- The bootstrap configuration names the first operator by site content URL and Tableau username.
   On that operator's first verified sign-in, the record binds to the site and user IDs Tableau returns, and the name is never matched again.
 - The `tdas-admin operators add` command, run on the service host, restores access when every operator is locked out.
   It needs host access and no sign-in.
@@ -109,21 +111,21 @@ It does not secure Data Apps, and it does not impose practices on how an app is 
 
 ### Hosts
 
-- Tableau Cloud is supported.
-- Tableau Desktop is supported.
-  Desktop runs Data Apps in an embedded Chromium browser, so it uses the same sign-in and request paths as Cloud.
+- The supported Data App hosts are Tableau Cloud and Tableau Desktop.
+  Both use the Cloud identity adapter and the same service request paths.
+  Live sign-in and return visits on both hosts remain [acceptance checks](verification.md#not-verified-live).
 - Tableau Server is not a supported Data App host.
   An operator may configure an external Tableau Server reporting connection.
 
 ### Native routing
 
-- Requests and responses pass through as the provider and the app send them: any method, path, query, headers, body, status, errors and pagination.
-- The service removes only its own headers and cookies and hop-by-hop headers, and sets the credential the definition calls for.
-  It sets no request or response size limit, header limit or content-type rule on native traffic.
-- No provider endpoint is blocked, including endpoints that create or return provider credentials.
+- A Data App sends the provider’s native method, path, query and body to an allowed destination and reads its status, errors and pagination.
+  The router applies the definition’s credential placement, including any method or path restrictions, and filters [request and response headers](routing.md#what-the-router-changes).
+- Native routing can reach credential-management endpoints if the definition and the upstream credential permit them.
 - Authenticated native responses use `Cache-Control: private, no-store` so caches do not reuse provider data across viewers or selected hosts.
 - Bodies stream in both directions with backpressure.
-- Neither the service nor the SDK retries a business request.
+- The router sends each business request once.
+  If TDAS rejects an expired bearer before forwarding, the SDK can restore the same identity and resubmit a replayable request once.
 - Each definition names the HTTPS base URLs it may reach, including constrained patterns within the leftmost DNS label.
   A selected host is always concrete; the global host and regional wildcard are separate entries.
   Destinations are checked when each connection opens against private, loopback and metadata addresses, TLS is always verified, and redirects are returned to the app rather than followed.
@@ -145,14 +147,23 @@ It does not secure Data Apps, and it does not impose practices on how an app is 
 - Data access follows the verified Tableau identity, workspace grants and the author's PostgreSQL policies.
 - Start with [Relational Storage](storage.md) to deploy the service, build a model and export its API contract.
 
+### Files
+
+- An installation with Relational Storage can enable workspace file objects on one S3-compatible bucket, Google Cloud Storage bucket or persistent local directory.
+- Workspace readers can list, download and request expiring download links.
+  Editors and owners can also create logical buckets, upload and remove objects.
+- See [Files](files.md) for backend settings, SDK examples and download-link behavior.
+
 ### Jobs
 
-- A Job is durable, long-running work that continues after the page closes.
+- A Job is durable work that can continue after the page closes.
+  The deployment must register a [Job handler](jobs.md#handlers) before an app can submit one.
 - Job input and saved results are each capped at 100 MiB, and a Job's total runtime at 24 hours.
   Results are kept for seven days and finished-Job records for thirty days.
   Every cap and window is configurable.
 - The Postgres Jobs table is the only queue.
-- A caller admits a Job with a submission key, so a repeated submission returns the existing Job.
+- A caller supplies a submission key scoped to its owner identity and handler.
+  Repeating the key with the same definition and input returns the existing record while it is retained.
 - Jobs that wait on an external task store its ID and release their execution slot while waiting.
   Verified callbacks advance them.
 - A finished-Job record outlives its result, so a repeated submission with the same key still returns the original Job, and a late reader learns the result expired instead of getting not-found.
@@ -181,8 +192,9 @@ It does not secure Data Apps, and it does not impose practices on how an app is 
 - One TypeScript codebase on Node with Fastify, Kysely and Postgres runs as API and worker roles that each scale to several replicas.
 - A rejected configuration or definition names every field that failed and why, without printing any secret value.
 - Database connections use TLS with a verified certificate.
-- The test suite runs on macOS and Linux against locally installed Postgres and Redis.
-- The browser SDK minifies to under 15 KiB.
+- The test harness starts local Postgres and Redis processes.
+  The repository CI runs the suite on Linux.
+- The build enforces a 15 KiB limit on the minified base browser SDK and builds the optional Storage module separately.
 
 ## Viewer and operator journeys
 
@@ -199,7 +211,7 @@ It does not secure Data Apps, and it does not impose practices on how an app is 
 | Long-running work | A Data App admits a Job, the viewer closes the page, and the viewer later reads the result from any Data App. |
 | Live events | A Data App subscribes to a provider's events and is told when it may have missed some. |
 | Operator recovery | Every operator is locked out, and someone on the service host restores an operator with one command. |
-| Desktop | A builder tests a Data App in Tableau Desktop and every journey above behaves as it does on Cloud. |
+| Desktop | A builder uses the same SDK and Cloud identity flow in Desktop. |
 
 ## Not included
 

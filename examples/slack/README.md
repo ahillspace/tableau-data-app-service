@@ -5,12 +5,37 @@ A shared definition in bot mode calls Slack as the workspace's bot, with a token
 A personal definition in user mode calls Slack as the signed-in user, with the token that user connected for themselves.
 The app code is the same for both; only the definition ID changes whose credential the service uses.
 
+## Make your first request
+
+Ask your operator for the TDAS origin and a Slack definition available to your Tableau site.
+A connected shared bot definition is sufficient for this walkthrough.
+If you are setting up Slack for the first time, follow [Set up the service](#set-up-the-service) first.
+
+1. From a checkout with dependencies installed, start the example with the service origin and the operator’s shared definition ID.
+
+   ```sh
+   SERVICE_ORIGIN=https://service.example BOT_DEFINITION=slack-bot npm run example
+   ```
+
+2. Open the printed loopback URL, select **Sign in with Tableau** if prompted, and select the connected definition under **Native request**.
+   If you are using a personal definition instead, set `USER_DEFINITION` when starting the example and select **Connect** to authorize your Slack account.
+3. Select **POST**, enter `/auth.test` as the path and `{}` as the body, and choose **Send request**.
+   Look for `"ok": true` and the expected Slack workspace and identity in the JSON response.
+4. Change the method to **GET** and the path to `/conversations.list?types=public_channel&exclude_archived=true&limit=5`.
+   With the `channels:read` scope, a successful response contains a `channels` array with up to five public channels.
+   An empty array is valid.
+   If Slack returns `"ok": false`, read its `error` field even when the HTTP status is 200.
+
+The request form passes the selected definition and path to `service.fetch` in [app.ts](app.ts).
+Use the same call in your app and select the fields your view needs, such as each channel’s `name`.
+For the method contracts, see [auth.test](https://docs.slack.dev/reference/methods/auth.test/) and [conversations.list](https://docs.slack.dev/reference/methods/conversations.list/).
+
 ## What it shows
 
 - Restoring an existing session on load with no prompt, and signing in with Tableau from a click when there is none.
 - Listing both definitions with their ownership and this user's connection status.
 - Connecting, reconnecting and disconnecting the personal definition through the service's OAuth popup, with a static definition offering write-only token entry instead when configured that way.
-- Sending any native Slack request, such as `GET /auth.test` or `POST /chat.postMessage`, and showing Slack's own response with its status and headers.
+- Sending any native Slack request, such as `POST /auth.test` or `POST /chat.postMessage`, and showing Slack's own response with its status and headers.
 - Listening for live Slack events for both definitions, and noting when events may have been missed.
 
 ## Set up the service
