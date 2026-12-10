@@ -237,29 +237,6 @@ test("v2 upgrade installs model admission for existing scoped logins", async (t)
     );
   assert.equal(
     (await db.query("select version from storage_control.installation")).rows[0].version,
-    4,
-  );
-});
-
-test("v3 upgrade preserves model admission and grants scoped revision checks", async (t) => {
-  const { db } = await storageDatabase(t);
-  await installStorage(db);
-  await db.query(
-    "drop function storage_control.workspace_current(int,int); update storage_control.installation set version=3",
-  );
-  await assert.rejects(assertStorageReady(db), /version/);
-  await installStorage(db);
-  await assertStorageReady(db);
-  assert.equal(
-    (await db.query("select version from storage_control.installation")).rows[0].version,
-    4,
-  );
-  assert.equal(
-    (
-      await db.query(
-        "select exists(select from pg_proc p, aclexplode(p.proacl) a where p.oid='storage_control.workspace_current(int,int)'::regprocedure and a.grantee=0 and a.privilege_type='EXECUTE') as allowed",
-      )
-    ).rows[0].allowed,
-    false,
+    3,
   );
 });

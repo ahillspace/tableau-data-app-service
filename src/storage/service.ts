@@ -218,8 +218,8 @@ class Storage {
           actor,
           run,
           async (client) => {
-            const { rows } = await client.query<{ owner: boolean }>(
-              "select storage_control.model_owner($1) as owner",
+            const { rows } = await client.query<{ owner: boolean; credential_version: number }>(
+              "select * from storage_control.model_owner($1)",
               [actor],
             );
             if (!rows[0]?.owner)
@@ -229,7 +229,8 @@ class Storage {
                 "Workspace owner access is required",
               );
             return (
-              this.#registry.provisioning !== "supplied" || this.#registry.current(w, false, client)
+              this.#registry.provisioning !== "supplied" ||
+              rows[0].credential_version === w.credential_version
             );
           },
           !readOnly,

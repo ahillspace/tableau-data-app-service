@@ -169,33 +169,30 @@ end $$;
 revoke execute on all functions in schema storage_control, tdas from public;
 `;
 
-const installModelAdmission = `
-create function storage_control.model_owner(actor uuid) returns boolean
+/** Upgrade the last released schema (v2) with scoped admission on the same connection. */
+const installScopedAdmission = `
+create function storage_control.model_owner(actor uuid)
+returns table(owner boolean, credential_version int)
 language sql stable security definer set search_path = pg_catalog
-as $$ select exists (select from storage_control.workspaces w
-  where w.model = session_user and w.owner_id = actor and w.state = 'active') $$;
-revoke execute on function storage_control.model_owner(uuid) from public;
-do $$ declare workspace record; begin
-  for workspace in select w.model from storage_control.workspaces w
-    join pg_roles r on r.rolname = w.model where w.purged_at is null
-  loop execute format('grant execute on function storage_control.model_owner(uuid) to %I', workspace.model); end loop;
-end $$;
-update storage_control.installation set version = 3;
-`;
-
-const installScopedRevision = `
+as $$ select w.owner_id = actor and w.state = 'active', w.credential_version
+  from storage_control.workspaces w where w.model = session_user $$;
 create function storage_control.workspace_current(credential int, revision_number int) returns boolean
 language sql stable security definer set search_path = pg_catalog
 as $$ select exists (select from storage_control.workspaces w
   where session_user in (w.model, w.reader, w.editor) and w.credential_version = credential
     and (revision_number is null or w.revision = revision_number)) $$;
-revoke execute on function storage_control.workspace_current(int,int) from public;
+revoke execute on function storage_control.model_owner(uuid), storage_control.workspace_current(int,int) from public;
 do $$ declare login record; begin
-  for login in select r.rolname from storage_control.workspaces w
+  for login in select r.rolname, r.rolname = w.model as model from storage_control.workspaces w
     join pg_roles r on r.rolname in (w.model, w.reader, w.editor) where w.purged_at is null
-  loop execute format('grant execute on function storage_control.workspace_current(int,int) to %I', login.rolname); end loop;
+  loop
+    execute format('grant execute on function storage_control.workspace_current(int,int) to %I', login.rolname);
+    if login.model then
+      execute format('grant execute on function storage_control.model_owner(uuid) to %I', login.rolname);
+    end if;
+  end loop;
 end $$;
-update storage_control.installation set version = 4;
+update storage_control.installation set version = 3;
 `;
 
 type Queryer = Pick<pg.PoolClient, "query">;
@@ -208,7 +205,7 @@ export async function installedProvisioning(
     "select version, role_provisioning from storage_control.installation",
   );
   const installed = rows[0]?.role_provisioning;
-  if (rows.length !== 1 || rows[0]?.version !== 4 || installed !== expected)
+  if (rows.length !== 1 || rows[0]?.version !== 3 || installed !== expected)
     throw new ServiceError(
       503,
       "storage-unavailable",
@@ -307,9 +304,7 @@ export async function installStorage(
       const { rows: installed } = await client.query<{ version: number }>(
         "select version from storage_control.installation",
       );
-      if (installed[0]?.version === 2) await client.query(installModelAdmission);
-      if (installed[0]?.version === 2 || installed[0]?.version === 3)
-        await client.query(installScopedRevision);
+      if (installed[0]?.version === 2) await client.query(installScopedAdmission);
       await assertStorageReady(client, provisioning);
       await client.query("commit");
     } catch (error) {
