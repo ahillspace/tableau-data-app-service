@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { chmod, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -65,6 +65,39 @@ test("local Files reclaims deleted keys and retains a directory during an upload
         await chmod(deniedDirectory, 0o700);
       }
     }
+  } finally {
+    await store.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("existing corrupt local references fail reads, lists and removal without losing evidence", async () => {
+  const root = await mkdtemp(join(tmpdir(), "files-corrupt-"));
+  const store = new LocalStore({ root });
+  try {
+    const key = "w/file";
+    await store.putObject({ key, body: Buffer.from("preserved") });
+    const dir = join(root, `e.${createHash("sha256").update(key).digest("hex")}`);
+    const path = join(dir, "_object.json");
+    const original = await readFile(path, "utf8");
+    for (const invalid of ["{", JSON.stringify({ ...JSON.parse(original), size: -1 })]) {
+      await writeFile(path, invalid);
+      const before = await readdir(dir);
+      await assert.rejects(store.getObject(key), { code: "files-backend-error" });
+      await assert.rejects(store.listObjects("w/", { limit: 10, offset: 0 }), {
+        code: "files-backend-error",
+      });
+      await assert.rejects(store.deleteObjects([key]), { code: "files-backend-error" });
+      assert.equal(await readFile(path, "utf8"), invalid);
+      assert.deepEqual(await readdir(dir), before);
+    }
+    await writeFile(path, original);
+    assert.equal(
+      await (await store.getObject(key)).body
+        .toArray()
+        .then((parts) => Buffer.concat(parts).toString()),
+      "preserved",
+    );
   } finally {
     await store.close();
     await rm(root, { recursive: true, force: true });

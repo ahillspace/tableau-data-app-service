@@ -137,7 +137,10 @@ export class LocalStore implements FilesBackend {
 
   async #readRefPath(path: string, verifyRootOnMissing = false): Promise<ObjectRef | undefined> {
     try {
-      return parseRef(await readFile(path, "utf8"));
+      const ref = parseRef(await readFile(path, "utf8"));
+      if (!ref)
+        throw Object.assign(new Error("Invalid local object reference"), { code: "EINVAL" });
+      return ref;
     } catch (error) {
       if (isCode(error, "ENOENT") || isCode(error, "ENOTDIR")) {
         if (verifyRootOnMissing) {
