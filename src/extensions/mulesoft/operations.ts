@@ -33,7 +33,7 @@ const asset = z.object({
 const graphWire = z
   .object({
     data: z
-      .object({ assets: z.array(asset).optional(), asset: asset.nullable().optional() })
+      .object({ assets: z.array(asset).nullable().optional(), asset: asset.nullable().optional() })
       .nullable()
       .optional(),
     errors: z
@@ -99,8 +99,27 @@ function graph<I extends z.ZodType>(
         response.status === 400
           ? await readProviderJsonBody(response, "MuleSoft")
           : await readProviderJson(response, "MuleSoft");
-      const parsed = graphWire.safeParse(body);
-      if (!parsed.success || (response.status === 400 && !parsed.data.errors))
+      const field = name === "assets.search" ? "assets" : "asset";
+      const wire = z.object({
+        ...graphWire.shape,
+        data: (field === "assets"
+          ? z.object({ assets: z.array(asset).nullable() })
+          : z.object({ asset: asset.nullable() })
+        )
+          .nullable()
+          .optional(),
+      });
+      const parsed = wire.safeParse(body);
+      if (
+        !parsed.success ||
+        (!parsed.data.data && !parsed.data.errors) ||
+        (field === "assets" &&
+          parsed.data.data &&
+          "assets" in parsed.data.data &&
+          parsed.data.data.assets === null &&
+          !parsed.data.errors) ||
+        (response.status === 400 && !parsed.data.errors)
+      )
         throw invalidResponse();
       const data = parsed.data.data ?? null;
       const failures = (parsed.data.errors ?? []).map((error) => ({
@@ -109,7 +128,7 @@ function graph<I extends z.ZodType>(
       }));
       return {
         outcome: failures.length
-          ? data
+          ? data && ("assets" in data ? data.assets : data.asset) != null
             ? ("partial" as const)
             : ("error" as const)
           : ("success" as const),
