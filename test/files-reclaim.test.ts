@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -100,6 +100,46 @@ test("existing corrupt local references fail reads, lists and removal without lo
     );
   } finally {
     await store.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("a new local writer recovers abandoned payloads without changing committed objects", async () => {
+  const root = await mkdtemp(join(tmpdir(), "files-recovery-"));
+  const first = new LocalStore({ root });
+  try {
+    await first.putObject({ key: "w/committed", body: Buffer.from("kept") });
+    await first.close();
+    const dir = join(root, `e.${createHash("sha256").update("w/committed").digest("hex")}`);
+    const committed = await readdir(dir);
+    await writeFile(join(dir, `${randomUUID()}.bin`), "abandoned");
+    await writeFile(join(dir, `.${randomUUID()}.ref`), "staged");
+    const orphan = join(root, `e.${"b".repeat(64)}`);
+    await mkdir(orphan);
+    await writeFile(join(orphan, `${randomUUID()}.bin`), "removed-reference");
+    const next = new LocalStore({ root });
+    try {
+      // A read-only use does not require filesystem write access or reclaim evidence.
+      assert.equal((await next.listObjects("w/", { limit: 10, offset: 0 })).length, 1);
+      assert.equal((await readdir(dir)).length, committed.length + 2);
+      await next.putObject({ key: "w/new", body: Buffer.from("new") });
+      assert.deepEqual(await readdir(dir), committed);
+      await assert.rejects(readdir(orphan), { code: "ENOENT" });
+      assert.equal(
+        await (await next.getObject("w/committed")).body
+          .toArray()
+          .then((parts) => Buffer.concat(parts).toString()),
+        "kept",
+      );
+      // A retry after reference deletion also reclaims the remaining payload.
+      await writeFile(join(dir, `${randomUUID()}.bin`), "partial-removal");
+      await rm(join(dir, "_object.json"));
+      await next.deleteObjects(["w/committed"]);
+      await assert.rejects(readdir(dir), { code: "ENOENT" });
+    } finally {
+      await next.close();
+    }
+  } finally {
     await rm(root, { recursive: true, force: true });
   }
 });

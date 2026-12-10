@@ -65,6 +65,8 @@ Mount the persistent volume before the TDAS process starts.
 Keep the directory owned by the service account and do not grant access to other users.
 Back up the root with the volume's normal snapshot or file backup mechanism so payload files and their small reference files are restored together.
 Empty per-object directories are reclaimed after deletion or an interrupted upload, while active uploads retain their staging directory.
+Before admitting its first write, a Local Files instance removes unreferenced payloads and temporary references left by an earlier process.
+Later per-key reclamation also removes unreferenced payloads after interrupted removal, while preserving the committed reference and in-flight uploads.
 Listings only read references and do not require permission to reclaim empty directories.
 Already empty legacy object directories can remain until a write or delete touches their key.
 The on-disk layout is private to the implementation and has no archive format or user-serviceable files.
