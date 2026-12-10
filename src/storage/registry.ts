@@ -365,8 +365,9 @@ export class Registry {
       await this.#proveLogins(names, passwords);
       if ((await verify()).identityId !== operator.identityId)
         throw new ServiceError(403, "operator-required", "Operator access is required");
-      const prior = pending?.credentials ?? workspace?.credentials;
+      const prior = workspace?.credentials;
       if (
+        pending ||
         !prior ||
         ROLES.some(
           (kind) =>

@@ -14,6 +14,7 @@ import { test } from "node:test";
 import pg from "pg";
 import { load, runApi } from "../src/main.ts";
 import { Log } from "../src/platform/log.ts";
+import { Sealer } from "../src/sealing/sealer.ts";
 import { installStorage } from "../src/storage/install.ts";
 import { identifier, literal, storagePool } from "../src/storage/postgres.ts";
 import { Registry } from "../src/storage/registry.ts";
@@ -283,6 +284,19 @@ test("supplied Storage logins are verified, provisioned and released without CRE
   await request(WORKSPACES, author.bearer, "POST", offer, 403);
   await request(`${ADMIN}/sites/${site.id}`, op.bearer, "PUT", { enabled: true });
   assert.deepEqual(await begin(), pending);
+  await request(endpoint, op.bearer, "PUT", { passwords });
+  // A predecessor accepted mixed-case IDs and sealed pending credentials against that spelling.
+  const legacySealer = new Sealer(keys);
+  const legacyCredentials = Object.fromEntries(
+    Object.entries(passwords).map(([role, value]) => [
+      role,
+      legacySealer.seal("storage-role", `${pending.id.toUpperCase()}:${role}`, value),
+    ]),
+  );
+  await control.query("update storage_control.login_requests set credentials=$2 where id=$1", [
+    pending.id,
+    legacyCredentials,
+  ]);
   await request(endpoint, op.bearer, "PUT", { passwords });
   assert.equal((await request(endpoint, op.bearer)).json.state, "enrolled");
   const [first, second] = await Promise.all([
