@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chmod, mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -17,6 +17,8 @@ test("local Files reports a lost root as a backend error rather than an empty li
   await assert.rejects(store.listObjects("w/", { limit: 10, offset: 0 }), {
     code: "files-backend-error",
   });
+  await assert.rejects(store.createBucket("w", "new"), { code: "files-backend-error" });
+  await assert.rejects(stat(root), { code: "ENOENT" });
   await store.close();
 });
 

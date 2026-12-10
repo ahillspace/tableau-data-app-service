@@ -165,7 +165,9 @@ export class LocalStore implements FilesBackend {
     const payload = `${randomUUID()}.bin`;
     const payloadPath = join(dir, payload);
     const handle = await this.#withKey(key, async () => {
-      await mkdir(dir, { recursive: true, mode: 0o700 });
+      await mkdir(dir, { mode: 0o700 }).catch((error: unknown) => {
+        if (!isCode(error, "EEXIST")) throw error;
+      });
       return open(payloadPath, "wx", 0o600);
     }).catch((error: unknown) => {
       throw backendError(error, "upload");
