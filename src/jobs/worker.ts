@@ -659,7 +659,12 @@ export class JobWorker {
           return "retry" as const;
         }
       }
-      const ending: Ending = { state: "failed", error, remoteEffectsUnknown: uncertain };
+      // A settled admission failure does not settle a task recorded by an earlier step.
+      const ending: Ending = {
+        state: "failed",
+        error,
+        remoteEffectsUnknown: uncertain || job.external_task_id !== null,
+      };
       return this.#writeEnding(tx, job, ending, locked);
     });
     if (result === "retry")

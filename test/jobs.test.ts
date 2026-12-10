@@ -958,6 +958,26 @@ describe("jobs", () => {
     assert.equal(entered, 1);
   });
 
+  test("a disconnected resumed Job retains uncertainty about its outstanding remote task", async () => {
+    let entered = 0;
+    behaviors.set("echo", async () => {
+      entered++;
+      return { kind: "wait", externalTaskId: "outstanding-task", checkAt: h.clock.now() };
+    });
+    const { job } = await submit(a, "echo", 1, "disconnected-resume");
+    const w = worker();
+    await step(w);
+    assert.equal((await jobs.get(a, job.id)).state, "waiting");
+    await c.connections.disconnectOwn(a, "work");
+    await w.sweep();
+    await step(w);
+    const failed = await jobs.get(a, job.id);
+    assert.equal(failed.state, "failed");
+    assert.equal(failed.error?.code, "not-connected");
+    assert.equal(failed.remoteEffectsUnknown, true);
+    assert.equal(entered, 1);
+  });
+
   test("V21 an expired claim is interrupted without replay even when its handler declares replay safe", async () => {
     const unsafe = await submit(a, "echo", 1, "crash-1");
     const safe = await submit(a, "safe", 1, "crash-2");
