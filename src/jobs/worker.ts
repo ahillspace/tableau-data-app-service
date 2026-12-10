@@ -345,6 +345,13 @@ export class JobWorker {
         });
         return;
       }
+      await this.#connections.checkout(
+        caller,
+        definitionId,
+        controller.signal,
+        undefined,
+        definition.generation,
+      );
       const fetch = this.#connections.extensionContext(definition, controller.signal).fetch;
       controller.signal.throwIfAborted();
       enteredHandler = true;
@@ -353,7 +360,14 @@ export class JobWorker {
         input: job.input,
         resume: job.has_resume ? job.resumed : undefined,
         attempt: job.attempt,
-        checkout: () => this.#connections.checkout(caller, definitionId, controller.signal),
+        checkout: () =>
+          this.#connections.checkout(
+            caller,
+            definitionId,
+            controller.signal,
+            undefined,
+            definition.generation,
+          ),
         fetch,
         progress: (value) => this.#progress(job, value),
         callback: () => this.#issueCallback(job),

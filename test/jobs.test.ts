@@ -888,6 +888,11 @@ describe("jobs", () => {
     assert.deepEqual(await jobs.result(a, job.id), { input: "hello", auth: "Bearer alice-key" });
 
     // A queued Job whose owner disconnected fails with not-connected when it runs.
+    let entered = false;
+    behaviors.set("echo", async () => {
+      entered = true;
+      return { kind: "succeeded", result: "must not execute" };
+    });
     await c.connections.setPersonalCredential(a, "work", { kind: "token", value: "alice-key" });
     const second = await submit(a, "echo", "again", "run-2");
     await c.connections.disconnectOwn(a, "work");
@@ -895,6 +900,7 @@ describe("jobs", () => {
     const failed = await jobs.get(a, second.job.id);
     assert.equal(failed.state, "failed");
     assert.equal(failed.error?.code, "not-connected");
+    assert.equal(entered, false);
     assert.equal(await code(jobs.result(a, second.job.id)), "job-has-no-result");
   });
 
