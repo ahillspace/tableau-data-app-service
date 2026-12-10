@@ -93,3 +93,16 @@ test("CLI operator consent denial completes promptly only with its own loopback 
   assert.equal(opened, true);
   assert.match(err.join("\n"), /denied/);
 });
+
+test("CLI operator add preserves explicit default-site content URL and rejects omission", async () => {
+  let sent: unknown;
+  const { deps, err } = dependencies((async (_url, init) => {
+    sent = JSON.parse(String(init?.body));
+    return Response.json({ operator: {} });
+  }) as typeof fetch);
+  assert.equal(await tdas(["operators", "add", "server", "", "viewer"], deps), 0, err.join("\n"));
+  assert.deepEqual(sent, { deploymentId: "server", siteContentUrl: "", username: "viewer" });
+  sent = undefined;
+  assert.equal(await tdas(["operators", "add", "server"], deps), 2);
+  assert.equal(sent, undefined);
+});

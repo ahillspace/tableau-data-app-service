@@ -515,7 +515,7 @@ async function run(argv: string[], deps: CliDeps): Promise<void> {
       return print(
         await client.call("POST", "/v1/admin/operators", {
           deploymentId: need(first, "deployment ID"),
-          siteContentUrl: need(second, "site content URL"),
+          siteContentUrl: second ?? need(undefined, "site content URL"),
           username: need(third, "username"),
         }),
       );
