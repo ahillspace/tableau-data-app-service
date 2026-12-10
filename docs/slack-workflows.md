@@ -64,7 +64,8 @@ This example does not install a durable Job handler.
 | Modals | `views.open` is routable, but a valid short-lived `trigger_id` must come from a Slack interaction. A Tableau button cannot manufacture one. |
 | Events API | Configure the Slack app's Request URL and signing secret as described in the example. The catalog verifies signed JSON and handles URL verification; SSE subscribers receive normalized events. Events are lossy and are not a durable work queue. |
 | Slash commands and Block Kit actions | The `slack-commands` and `slack-actions` templates acknowledge signed forms and publish selected fields through Events. |
-| Shortcuts, option suggestions and modal submissions | Supply an application backend for these callback types and their synchronous responses. |
+| Shortcuts and modal lifecycle events | Use `slack-interactivity` for signed callbacks with empty acknowledgments. |
+| Option suggestions and modal validation | Use `slack-interactive-reports` for fixed suggestions and bounded validation. Dynamic remote-data suggestions and responses that open another modal require a callback backend. |
 | Incoming webhooks | Use the `slack-incoming-webhook` template and its fixed-channel message operation below. |
 | Interaction `response_url` | Keep these short-lived callback URLs in the receiving backend. The signed forms projected to viewers exclude them. |
 | Socket Mode | Requires a persistent WebSocket connection and app-level token. Native HTTP routing and SSE are not Socket Mode; no Socket Mode client is provided. |
