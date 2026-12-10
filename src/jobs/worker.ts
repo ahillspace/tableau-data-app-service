@@ -345,6 +345,13 @@ export class JobWorker {
         });
         return;
       }
+      await this.#connections.checkout(
+        caller,
+        definitionId,
+        controller.signal,
+        undefined,
+        definition.generation,
+      );
       const fetch = this.#connections.extensionContext(definition, controller.signal).fetch;
       controller.signal.throwIfAborted();
       enteredHandler = true;
@@ -353,7 +360,14 @@ export class JobWorker {
         input: job.input,
         resume: job.has_resume ? job.resumed : undefined,
         attempt: job.attempt,
-        checkout: () => this.#connections.checkout(caller, definitionId, controller.signal),
+        checkout: () =>
+          this.#connections.checkout(
+            caller,
+            definitionId,
+            controller.signal,
+            undefined,
+            definition.generation,
+          ),
         fetch,
         progress: (value) => this.#progress(job, value),
         callback: () => this.#issueCallback(job),
@@ -410,10 +424,9 @@ export class JobWorker {
             }
           : { code: "handler-failed", message: "The Job's handler failed" };
       if (!(thrown instanceof ServiceError)) log.warn("job handler threw", { error: thrown });
-      // A throw means the handler did not finish its attempt. Whatever the error says about its last
-      // request, an earlier operation in the same attempt may have reached the provider, so the outcome
-      // is uncertain. A handler reports a settled failure by returning one.
-      await this.#fail(job, handler, error, "uncertain");
+      // Once entered, a handler may have performed an earlier operation before throwing.
+      // Admission failures have no effects from this attempt and can use settled retry rules.
+      await this.#fail(job, handler, error, enteredHandler ? "uncertain" : "settled");
       return;
     }
     switch (step.kind) {

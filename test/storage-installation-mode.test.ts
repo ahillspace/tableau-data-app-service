@@ -102,6 +102,8 @@ test("a Storage installation keeps its first provisioning mode across replicas a
 async function legacyWorkspace(db: pg.Pool, id: string) {
   await installStorage(db, "create");
   await db.query(`drop table storage_control.login_requests;
+    drop function storage_control.model_owner(uuid);
+    drop function storage_control.workspace_current(int,int);
     alter table storage_control.workspaces drop column credential_version;
     alter table storage_control.installation drop column role_provisioning;
     update storage_control.installation set version = 1`);
@@ -190,4 +192,74 @@ test("concurrent initializers agree on one installed mode", async (t) => {
     if (attempts[i]?.status === "fulfilled") await assertStorageReady(db, mode);
     else await assert.rejects(assertStorageReady(db, mode), /role provisioning/);
   }
+});
+
+test("v2 upgrade installs model admission for existing scoped logins", async (t) => {
+  const { db } = await storageDatabase(t);
+  await installStorage(db);
+  const model = `model_${randomUUID().replaceAll("-", "")}`;
+  const workspace = randomUUID();
+  const owner = randomUUID();
+  await db.query(`create role ${identifier(model)} login;
+    create role ${identifier(`${model}_r`)} login;
+    create role ${identifier(`${model}_e`)} login`);
+  await db.query(
+    `insert into storage_control.workspaces
+    (id, namespace, model, reader, editor, credentials, journal_proof, home_deployment, home_site,
+      owner_id, creator_id, creation_key, creation_digest, label)
+    values ($1,$2,$3,$4,$5,'{}','','d','s',$6,$6,'existing','digest','Existing')`,
+    [workspace, `w_${workspace.replaceAll("-", "")}`, model, `${model}_r`, `${model}_e`, owner],
+  );
+  await db.query(
+    `drop function storage_control.model_owner(uuid);
+    drop function storage_control.workspace_current(int,int); update storage_control.installation set version=2`,
+  );
+  await assert.rejects(assertStorageReady(db), /version/);
+  await installStorage(db);
+  assert.equal(
+    (
+      await db.query(
+        "select has_function_privilege($1, 'storage_control.model_owner(uuid)', 'execute') as allowed",
+        [model],
+      )
+    ).rows[0].allowed,
+    true,
+  );
+  for (const role of [model, `${model}_r`, `${model}_e`])
+    assert.equal(
+      (
+        await db.query(
+          "select has_function_privilege($1, 'storage_control.workspace_current(int,int)', 'execute') as allowed",
+          [role],
+        )
+      ).rows[0].allowed,
+      true,
+    );
+  assert.equal(
+    (await db.query("select version from storage_control.installation")).rows[0].version,
+    4,
+  );
+});
+
+test("v3 upgrade preserves model admission and grants scoped revision checks", async (t) => {
+  const { db } = await storageDatabase(t);
+  await installStorage(db);
+  await db.query(
+    "drop function storage_control.workspace_current(int,int); update storage_control.installation set version=3",
+  );
+  await assert.rejects(assertStorageReady(db), /version/);
+  await installStorage(db);
+  await assertStorageReady(db);
+  assert.equal(
+    (await db.query("select version from storage_control.installation")).rows[0].version,
+    4,
+  );
+  assert.equal(
+    (
+      await db.query(
+        "select exists(select from pg_proc p, aclexplode(p.proacl) a where p.oid='storage_control.workspace_current(int,int)'::regprocedure and a.grantee=0 and a.privilege_type='EXECUTE') as allowed",
+      )
+    ).rows[0].allowed,
+    false,
+  );
 });

@@ -432,3 +432,49 @@ test("Files listing merges multi-page keys and folders in one stable byte order"
     assert.ok(Number(url.searchParams.get("max-keys")) <= 1000);
   }
 });
+
+test("remote listings reject missing and repeated continuation for objects and buckets", async (t) => {
+  let token: string | undefined;
+  let truncated = true;
+  let calls = 0;
+  const server = createServer((request, response) => {
+    request.resume();
+    calls++;
+    response.writeHead(200, { "content-type": "application/xml" });
+    response.end(
+      `<?xml version="1.0"?><ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><IsTruncated>${truncated}</IsTruncated>${token ? `<NextContinuationToken>${token}</NextContinuationToken>` : ""}</ListBucketResult>`,
+    );
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const store = new S3Store({
+    backend: "s3",
+    endpoint: `http://127.0.0.1:${address.port}`,
+    region: "us-east-1",
+    bucket: "listing-bucket",
+    accessKeyId,
+    secretAccessKey,
+    forcePathStyle: true,
+  });
+  t.after(async () => {
+    await store.close();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
+  for (const list of [
+    () => store.listBuckets("ws"),
+    () => store.listObjects("ws/", { limit: 10, offset: 0 }),
+  ]) {
+    token = undefined;
+    calls = 0;
+    await assert.rejects(list(), { code: "files-backend-error", status: 502 });
+    assert.equal(calls, 1);
+    token = "repeated";
+    calls = 0;
+    await assert.rejects(list(), { code: "files-backend-error", status: 502 });
+    assert.equal(calls, 2);
+    truncated = false;
+    assert.deepEqual(await list(), []);
+    truncated = true;
+  }
+});

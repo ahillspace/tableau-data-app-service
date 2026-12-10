@@ -36,7 +36,7 @@ import {
 export const WORKSPACES = "/v1/storage/workspaces";
 export const ADMIN = "/v1/admin/storage";
 const CONTRACT = "/v1/tools/specification.html#documents/storage";
-const uuid = z.uuid();
+const uuid = z.uuid().transform((value) => value.toLowerCase());
 const id = (value: unknown) => {
   const parsed = uuid.safeParse(value);
   if (!parsed.success) throw workspaceNotFound();
@@ -217,9 +217,21 @@ class Storage {
           readOnly,
           actor,
           run,
-          this.#registry.provisioning === "supplied"
-            ? () => this.#registry.current(w, false)
-            : undefined,
+          async (client) => {
+            const { rows } = await client.query<{ owner: boolean }>(
+              "select storage_control.model_owner($1) as owner",
+              [actor],
+            );
+            if (!rows[0]?.owner)
+              throw new ServiceError(
+                403,
+                "storage-owner-required",
+                "Workspace owner access is required",
+              );
+            return (
+              this.#registry.provisioning !== "supplied" || this.#registry.current(w, false, client)
+            );
+          },
           !readOnly,
         ),
       w.credential_version,
@@ -301,7 +313,7 @@ class Storage {
         w.namespace,
         w.revision,
         role === "reader",
-        () => this.#registry.current(w, true),
+        (client) => this.#registry.current(w, true, client),
         (built) => run(w, built),
         w.credential_version,
       );

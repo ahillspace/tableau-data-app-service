@@ -115,7 +115,7 @@ export class WorkspaceScopes {
     namespace: string,
     revision: number,
     readOnly: boolean,
-    validRevision: () => Promise<boolean>,
+    validRevision: (client?: pg.PoolClient) => Promise<boolean>,
     work: (schema: WorkspaceSchema) => Promise<T>,
     credentialVersion: number,
   ): Promise<T | typeof STALE_SCHEMA> {

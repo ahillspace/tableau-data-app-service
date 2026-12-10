@@ -28,6 +28,7 @@ import {
 
 const REF_NAME = "_object.json";
 const PAYLOAD_PATTERN = /^[0-9a-f-]{36}\.bin$/;
+const STAGING_REF_PATTERN = /^\.[0-9a-f-]{36}\.ref$/;
 const PHYSICAL_PATTERN = /^e\.[a-f0-9]{64}$/;
 
 type ObjectRef = {
@@ -94,12 +95,29 @@ export class LocalStore implements FilesBackend {
   readonly #root: string;
   readonly #locks = new Map<string, Promise<void>>();
   readonly #uploads = new Map<string, number>();
+  #recovery: Promise<void> | undefined;
 
   constructor(options: { root: string }) {
     this.#root = options.root;
   }
 
   async close(): Promise<void> {}
+
+  /** Recover before admitting this instance's first writer; reads remain read-only. */
+  #recover(): Promise<void> {
+    this.#recovery ??= (async () => {
+      try {
+        for (const entry of await readdir(this.#root, { withFileTypes: true })) {
+          if (entry.isDirectory() && PHYSICAL_PATTERN.test(entry.name))
+            await this.#reclaim(join(this.#root, entry.name));
+        }
+      } catch (error) {
+        this.#recovery = undefined;
+        throw backendError(error, "reclaim");
+      }
+    })();
+    return this.#recovery;
+  }
 
   /** One fixed-length directory per logical key keeps physical names bounded. */
   #dirForKey(key: string): string {
@@ -137,7 +155,10 @@ export class LocalStore implements FilesBackend {
 
   async #readRefPath(path: string, verifyRootOnMissing = false): Promise<ObjectRef | undefined> {
     try {
-      return parseRef(await readFile(path, "utf8"));
+      const ref = parseRef(await readFile(path, "utf8"));
+      if (!ref)
+        throw Object.assign(new Error("Invalid local object reference"), { code: "EINVAL" });
+      return ref;
     } catch (error) {
       if (isCode(error, "ENOENT") || isCode(error, "ENOTDIR")) {
         if (verifyRootOnMissing) {
@@ -165,7 +186,9 @@ export class LocalStore implements FilesBackend {
     const payload = `${randomUUID()}.bin`;
     const payloadPath = join(dir, payload);
     const handle = await this.#withKey(key, async () => {
-      await mkdir(dir, { recursive: true, mode: 0o700 });
+      await mkdir(dir, { mode: 0o700 }).catch((error: unknown) => {
+        if (!isCode(error, "EEXIST")) throw error;
+      });
       return open(payloadPath, "wx", 0o600);
     }).catch((error: unknown) => {
       throw backendError(error, "upload");
@@ -251,6 +274,7 @@ export class LocalStore implements FilesBackend {
     cacheControl?: string | undefined;
     ifNoneMatch?: boolean;
   }): Promise<{ etag?: string | undefined }> {
+    await this.#recover();
     const dir = this.#dirForKey(input.key);
     this.#uploads.set(dir, (this.#uploads.get(dir) ?? 0) + 1);
     try {
@@ -268,6 +292,14 @@ export class LocalStore implements FilesBackend {
   async #reclaim(dir: string): Promise<void> {
     if (this.#uploads.has(dir)) return;
     try {
+      const ref = await this.#readRefPath(join(dir, REF_NAME));
+      for (const entry of await readdir(dir)) {
+        if (
+          (PAYLOAD_PATTERN.test(entry) && entry !== ref?.payload) ||
+          STAGING_REF_PATTERN.test(entry)
+        )
+          await unlink(join(dir, entry));
+      }
       await rmdir(dir);
     } catch (error) {
       if (!isCode(error, "ENOENT") && !isCode(error, "ENOTEMPTY") && !isCode(error, "EEXIST"))
@@ -324,7 +356,7 @@ export class LocalStore implements FilesBackend {
   }> {
     const dir = this.#dirForKey(key);
     const { ref, handle } = await this.#withKey(key, async () => {
-      const found = await this.#readRefPath(join(dir, REF_NAME));
+      const found = await this.#readRefPath(join(dir, REF_NAME), true);
       if (!found) throw new ServiceError(404, "files-not-found", "Object not found");
       try {
         return { ref: found, handle: await open(join(dir, found.payload), "r") };
@@ -351,6 +383,7 @@ export class LocalStore implements FilesBackend {
   }
 
   async deleteObjects(keys: string[]): Promise<void> {
+    await this.#recover();
     for (const key of keys) {
       const dir = this.#dirForKey(key);
       await this.#withKey(key, async () => {

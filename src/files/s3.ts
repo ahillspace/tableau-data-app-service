@@ -59,6 +59,23 @@ function asServiceError(error: unknown, op: string): ServiceError {
   });
 }
 
+/** A truncated listing must advance, including across token cycles. */
+function nextPage(
+  response: { IsTruncated?: boolean | undefined; NextContinuationToken?: string | undefined },
+  seen: Set<string>,
+): string | undefined {
+  if (!response.IsTruncated) return undefined;
+  const next = response.NextContinuationToken;
+  if (!next || seen.has(next))
+    throw new ServiceError(
+      502,
+      "files-backend-error",
+      "Files listing returned invalid continuation",
+    );
+  seen.add(next);
+  return next;
+}
+
 export class S3Store implements FilesBackend {
   readonly #client: S3Client;
   readonly #streams: S3Client;
@@ -142,6 +159,7 @@ export class S3Store implements FilesBackend {
     const prefix = `${workspaceId}/files/_meta/buckets/`;
     const buckets: { name: string }[] = [];
     let continuationToken: string | undefined;
+    const seenTokens = new Set<string>();
     do {
       const response = await this.#client.send(
         new ListObjectsV2Command({
@@ -157,7 +175,7 @@ export class S3Store implements FilesBackend {
           buckets.push({ name: key.slice(prefix.length, -5) });
         }
       }
-      continuationToken = response.IsTruncated ? response.NextContinuationToken : undefined;
+      continuationToken = nextPage(response, seenTokens);
     } while (continuationToken);
     buckets.sort((a, b) => compareKeys(a.name, b.name));
     return buckets;
@@ -254,6 +272,7 @@ export class S3Store implements FilesBackend {
       const candidates: ListCandidate[] = [];
       const search = options.search?.toLowerCase();
       let continuationToken: string | undefined;
+      const seenTokens = new Set<string>();
       while (candidates.length < wanted) {
         const response = await this.#client.send(
           new ListObjectsV2Command({
@@ -304,8 +323,8 @@ export class S3Store implements FilesBackend {
             },
           });
         }
-        if (!response.IsTruncated || !response.NextContinuationToken) break;
-        continuationToken = response.NextContinuationToken;
+        continuationToken = nextPage(response, seenTokens);
+        if (!continuationToken) break;
       }
       candidates.sort((a, b) => compareKeys(a.sortKey, b.sortKey));
       return candidates.slice(options.offset, options.offset + options.limit).map((c) => c.row);

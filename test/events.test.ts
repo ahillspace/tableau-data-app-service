@@ -288,6 +288,23 @@ describe("events", () => {
     );
   });
 
+  test("event IDs retain JSON identity without adding SSE framing lines", async () => {
+    const r = await replica();
+    await until(() => r.service.ready, "redis");
+    const sink = new Sink();
+    await r.service.open(a, ["slack-bot"], sink);
+    for (const id of ["plain-id", "line\nbreak", "carriage\rreturn", "null\0byte"]) {
+      const delivery = await r.service.ingest("slack-bot", signedDelivery(message(id)));
+      await delivery.publish();
+      await until(() => sink.frames().some((frame) => frame.data.id === id), "delivery");
+      const chunk = sink.chunks.find((chunk) => chunk.includes(JSON.stringify(id)));
+      assert.ok(chunk);
+      assert.equal(chunk.split("\n\n").filter(Boolean).length, 1);
+      assert.equal(chunk.startsWith("id: "), id === "plain-id");
+      assert.equal(sink.frames().filter((frame) => frame.data.id === id).length, 1);
+    }
+  });
+
   test("an event fans out across replicas to every subscribed stream whose site is in the audience", async () => {
     const receiving = await replica();
     const other = await replica();
