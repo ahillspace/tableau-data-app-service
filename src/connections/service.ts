@@ -1197,37 +1197,59 @@ export class ConnectionService {
     let query = this.#db
       .selectFrom("connections as c")
       .innerJoin("definitions as d", "d.id", "c.definition_id")
-      .selectAll("c")
-      .select("d.configuration")
-      .orderBy("c.created_at", "desc");
+      .select([
+        "c.id",
+        "c.definition_id",
+        "c.generation",
+        "c.credential_generation",
+        "c.credential_set_at",
+        "c.owner_identity_id",
+        "c.status",
+        "c.account",
+        "c.account_name",
+        "c.scopes",
+        "c.authorized_at",
+        "c.credential_expires_at",
+        "c.disconnected_at",
+        "c.disconnect_reason",
+        "d.configuration",
+        sql<boolean>`c.sealed is not null`.as("credential_set"),
+      ])
+      .orderBy("c.created_at", "desc")
+      .orderBy("c.id", "desc");
     if (filter.definitionId) query = query.where("c.definition_id", "=", filter.definitionId);
     const now = this.#clock.now();
-    const rows = (await query.execute()).map((r) => ({
-      ...r,
-      status: connectionNeedsAuthorization(r.configuration, r, now)
-        ? ("needs-authorization" as const)
-        : r.status,
+    const limit = Math.min(filter.limit ?? 100, 1000);
+    const rows: Awaited<ReturnType<typeof query.execute>> = [];
+    // Bound each read and retain the shared authorization rule without retrieving credentials.
+    for (let offset = 0; rows.length < limit; offset += 1000) {
+      const batch = await query.offset(offset).limit(1000).execute();
+      for (const row of batch) {
+        const status = connectionNeedsAuthorization(row.configuration, row, now)
+          ? ("needs-authorization" as const)
+          : row.status;
+        if (!filter.status || status === filter.status) rows.push({ ...row, status });
+        if (rows.length === limit) break;
+      }
+      if (batch.length < 1000) break;
+    }
+    return rows.map((r) => ({
+      id: r.id,
+      definitionId: r.definition_id,
+      generation: r.generation,
+      credentialGeneration: r.credential_generation,
+      credential: {
+        set: r.credential_set,
+        setAt: r.credential_set ? r.credential_set_at.toISOString() : null,
+      },
+      owner: r.owner_identity_id,
+      status: r.status,
+      account: r.account ? { id: r.account, name: r.account_name } : null,
+      scopes: r.scopes,
+      authorizedAt: r.authorized_at.toISOString(),
+      credentialExpiresAt: r.credential_expires_at?.toISOString() ?? null,
+      disconnectedAt: r.disconnected_at?.toISOString() ?? null,
+      disconnectReason: r.disconnect_reason,
     }));
-    return rows
-      .filter((r) => !filter.status || r.status === filter.status)
-      .slice(0, Math.min(filter.limit ?? 100, 1000))
-      .map((r) => ({
-        id: r.id,
-        definitionId: r.definition_id,
-        generation: r.generation,
-        credentialGeneration: r.credential_generation,
-        credential: {
-          set: r.sealed !== null,
-          setAt: r.sealed ? r.credential_set_at.toISOString() : null,
-        },
-        owner: r.owner_identity_id,
-        status: r.status,
-        account: r.account ? { id: r.account, name: r.account_name } : null,
-        scopes: r.scopes,
-        authorizedAt: r.authorized_at.toISOString(),
-        credentialExpiresAt: r.credential_expires_at?.toISOString() ?? null,
-        disconnectedAt: r.disconnected_at?.toISOString() ?? null,
-        disconnectReason: r.disconnect_reason,
-      }));
   }
 }
