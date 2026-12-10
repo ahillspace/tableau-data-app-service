@@ -153,6 +153,7 @@ async function createLogins(
 
 const commonFunctions = ["tdas.actor_id()", "storage_control.enter_workspace()"];
 const modelFunctions = [
+  "storage_control.model_owner(uuid)",
   "storage_control.migration_check(uuid,uuid,text,text,int,text)",
   "storage_control.migration_record(uuid,uuid,text,text,int,text)",
 ];

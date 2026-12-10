@@ -217,9 +217,19 @@ class Storage {
           readOnly,
           actor,
           run,
-          this.#registry.provisioning === "supplied"
-            ? () => this.#registry.current(w, false)
-            : undefined,
+          async (client) => {
+            const { rows } = await client.query<{ owner: boolean }>(
+              "select storage_control.model_owner($1) as owner",
+              [actor],
+            );
+            if (!rows[0]?.owner)
+              throw new ServiceError(
+                403,
+                "storage-owner-required",
+                "Workspace owner access is required",
+              );
+            return this.#registry.provisioning !== "supplied" || this.#registry.current(w, false);
+          },
           !readOnly,
         ),
       w.credential_version,

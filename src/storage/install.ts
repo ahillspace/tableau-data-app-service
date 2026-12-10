@@ -169,6 +169,20 @@ end $$;
 revoke execute on all functions in schema storage_control, tdas from public;
 `;
 
+const installModelAdmission = `
+create function storage_control.model_owner(actor uuid) returns boolean
+language sql stable security definer set search_path = pg_catalog
+as $$ select exists (select from storage_control.workspaces w
+  where w.model = session_user and w.owner_id = actor and w.state = 'active') $$;
+revoke execute on function storage_control.model_owner(uuid) from public;
+do $$ declare workspace record; begin
+  for workspace in select w.model from storage_control.workspaces w
+    join pg_roles r on r.rolname = w.model where w.purged_at is null
+  loop execute format('grant execute on function storage_control.model_owner(uuid) to %I', workspace.model); end loop;
+end $$;
+update storage_control.installation set version = 3;
+`;
+
 type Queryer = Pick<pg.PoolClient, "query">;
 
 export async function installedProvisioning(
@@ -179,7 +193,7 @@ export async function installedProvisioning(
     "select version, role_provisioning from storage_control.installation",
   );
   const installed = rows[0]?.role_provisioning;
-  if (rows.length !== 1 || rows[0]?.version !== 2 || installed !== expected)
+  if (rows.length !== 1 || rows[0]?.version !== 3 || installed !== expected)
     throw new ServiceError(
       503,
       "storage-unavailable",
@@ -275,6 +289,10 @@ export async function installStorage(
           "alter table storage_control.installation alter column role_provisioning set not null",
         );
       }
+      const { rows: installed } = await client.query<{ version: number }>(
+        "select version from storage_control.installation",
+      );
+      if (installed[0]?.version === 2) await client.query(installModelAdmission);
       await assertStorageReady(client, provisioning);
       await client.query("commit");
     } catch (error) {

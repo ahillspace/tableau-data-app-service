@@ -102,6 +102,7 @@ test("a Storage installation keeps its first provisioning mode across replicas a
 async function legacyWorkspace(db: pg.Pool, id: string) {
   await installStorage(db, "create");
   await db.query(`drop table storage_control.login_requests;
+    drop function storage_control.model_owner(uuid);
     alter table storage_control.workspaces drop column credential_version;
     alter table storage_control.installation drop column role_provisioning;
     update storage_control.installation set version = 1`);
@@ -190,4 +191,38 @@ test("concurrent initializers agree on one installed mode", async (t) => {
     if (attempts[i]?.status === "fulfilled") await assertStorageReady(db, mode);
     else await assert.rejects(assertStorageReady(db, mode), /role provisioning/);
   }
+});
+
+test("v2 upgrade installs model admission for existing scoped logins", async (t) => {
+  const { db } = await storageDatabase(t);
+  await installStorage(db);
+  const model = `model_${randomUUID().replaceAll("-", "")}`;
+  const workspace = randomUUID();
+  const owner = randomUUID();
+  await db.query(`create role ${identifier(model)} login`);
+  await db.query(
+    `insert into storage_control.workspaces
+    (id, namespace, model, reader, editor, credentials, journal_proof, home_deployment, home_site,
+      owner_id, creator_id, creation_key, creation_digest, label)
+    values ($1,$2,$3,$4,$5,'{}','','d','s',$6,$6,'existing','digest','Existing')`,
+    [workspace, `w_${workspace.replaceAll("-", "")}`, model, `${model}_r`, `${model}_e`, owner],
+  );
+  await db.query(
+    "drop function storage_control.model_owner(uuid); update storage_control.installation set version=2",
+  );
+  await assert.rejects(assertStorageReady(db), /version/);
+  await installStorage(db);
+  assert.equal(
+    (
+      await db.query(
+        "select has_function_privilege($1, 'storage_control.model_owner(uuid)', 'execute') as allowed",
+        [model],
+      )
+    ).rows[0].allowed,
+    true,
+  );
+  assert.equal(
+    (await db.query("select version from storage_control.installation")).rows[0].version,
+    3,
+  );
 });
