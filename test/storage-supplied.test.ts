@@ -402,6 +402,38 @@ test("supplied Storage logins are verified, provisioned and released without CRE
     await Promise.allSettled([execution, refreshes]);
     check.mock.restore();
   }
+  // Supplied-mode model admission checks owner and credential generation together after waits.
+  const ownerBarrier = await hostStorage.connect();
+  try {
+    await ownerBarrier.query(
+      "select pg_advisory_lock(hashtextextended($1, 7147460391271::bigint))",
+      [namespace],
+    );
+    const pending = request(`${w}/query`, author.bearer, "POST", { sql: "select 1 as value" }, 403);
+    const deadline = Date.now() + 5000;
+    while (
+      !(
+        await host.query(
+          "select exists(select from pg_stat_activity where datname='storage' and usename=$1 and wait_event='advisory') as waiting",
+          [logins.model],
+        )
+      ).rows[0].waiting
+    ) {
+      assert.ok(Date.now() < deadline, "supplied model admission reaches its resource wait");
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    await request(`${ADMIN}/workspaces/${created.id}`, op.bearer, "PATCH", {
+      ownerId: otherAuthor.principal.identityId,
+    });
+    await ownerBarrier.query("select pg_advisory_unlock_all()");
+    assert.equal((await pending).json.error.code, "storage-owner-required");
+    await request(`${ADMIN}/workspaces/${created.id}`, op.bearer, "PATCH", {
+      ownerId: author.principal.identityId,
+    });
+  } finally {
+    await ownerBarrier.query("select pg_advisory_unlock_all()");
+    ownerBarrier.release();
+  }
   const rotated = { model: secret(), reader: secret(), editor: secret() };
   for (const kind of ["model", "reader", "editor"] as const)
     await host.query(`alter role ${identifier(logins[kind])} password ${literal(rotated[kind])}`);
