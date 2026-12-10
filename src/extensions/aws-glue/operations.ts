@@ -448,6 +448,7 @@ export const awsglueProvider: ProviderPackage = {
         );
         if (p.ResultId !== c.input.resultId) scope();
         checkSource(p.DataSource, c.options);
+        if (p.DataSource.GlueTable.CatalogId !== c.options.catalogId) scope();
         return p;
       },
     }),

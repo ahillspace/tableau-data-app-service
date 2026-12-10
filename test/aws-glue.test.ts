@@ -178,3 +178,20 @@ test("Glue scope and repeated cursor checks reject rather than returning unrelat
     code: "invalid-input",
   });
 });
+
+test("Glue by-ID detail requires confirmed catalog identity", async () => {
+  for (const CatalogId of [undefined, "999999999999"])
+    await assert.rejects(
+      call(
+        6,
+        {
+          ResultId: "dq_fixture",
+          DataSource: {
+            GlueTable: { CatalogId, DatabaseName: "analytics", TableName: "reporting" },
+          },
+        },
+        { resultId: "dq_fixture" },
+      ),
+      { code: "aws-glue-scope-mismatch" },
+    );
+});
