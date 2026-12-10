@@ -754,6 +754,7 @@ export class ConnectionService {
     )
       throw connectInvalid();
     const requestedScopes = tx.requested_scopes;
+    const pkceVerifier = tx.pkce_verifier;
     try {
       if (!input.session || input.session.identityId !== tx.identity_id) throw mismatch();
       if (input.query.has("error"))
@@ -818,7 +819,7 @@ export class ConnectionService {
               grant_type: "authorization_code",
               code,
               redirect_uri: auth.ebayRuName ?? this.callbackUri,
-              ...(auth.pkce === "S256" ? { code_verifier: tx.pkce_verifier } : {}),
+              ...(auth.pkce === "S256" ? { code_verifier: pkceVerifier } : {}),
             },
             false,
             this.#clock.now(),

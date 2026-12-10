@@ -1109,6 +1109,11 @@ describe("connections", () => {
       );
     }
     assert.deepEqual(failures, []);
+    assert.equal(provider.tokenRequests.length, 0);
+    provider.faults.status = 500;
+    await assert.rejects(connect(a, "crm", "personal", observed));
+    assert.deepEqual(failures, ["crm:exchange"]);
+    assert.equal(provider.tokenRequests.length, 1);
   });
 
   test("V15 a connect page refuses a sign-in cookie whose identity does not match the transaction", async () => {
