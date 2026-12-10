@@ -64,7 +64,7 @@ export function browserLaunch(url: string, platform: NodeJS.Platform = process.p
   return {
     command: command as string,
     args: args as string[],
-    env: { ...process.env, TDAS_BROWSER_URL: url },
+    env: platform === "win32" ? { ...process.env, TDAS_BROWSER_URL: url } : process.env,
   };
 }
 
