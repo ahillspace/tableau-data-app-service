@@ -201,6 +201,16 @@ test("heartbeats distinguish process restarts and age each replica independently
   const view = await a.status();
   assert.equal(view.processes.length, 2);
   assert.deepEqual(view.processes.map((p) => p.state).sort(), ["ok", "stale"]);
+  assert.equal(view.processes.find((p) => p.state === "stale")?.uptimeSeconds, 0);
+  assert.equal(view.processes.find((p) => p.state === "ok")?.uptimeSeconds, 46);
+  now += 60_000;
+  const later = await a.status();
+  assert.equal(
+    later.processes.find(
+      (p) => p.instanceId === view.processes.find((p) => p.uptimeSeconds === 0)?.instanceId,
+    )?.uptimeSeconds,
+    0,
+  );
   assert.equal(view.events.state, "disabled");
   assert.equal(view.events.value, null);
   assert.equal(view.database.state, "ok");

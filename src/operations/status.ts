@@ -168,7 +168,16 @@ export class Operations {
         startedAt: row.started_at.toISOString(),
         lastHeartbeatAt: row.heartbeat_at.toISOString(),
         state: now.getTime() - row.heartbeat_at.getTime() > HEARTBEAT_FRESH_MS ? "stale" : "ok",
-        uptimeSeconds: Math.max(0, Math.floor((now.getTime() - row.started_at.getTime()) / 1000)),
+        uptimeSeconds: Math.max(
+          0,
+          Math.floor(
+            ((now.getTime() - row.heartbeat_at.getTime() > HEARTBEAT_FRESH_MS
+              ? row.heartbeat_at.getTime()
+              : now.getTime()) -
+              row.started_at.getTime()) /
+              1000,
+          ),
+        ),
       }));
     } catch {
       this.#processes = this.#processes.map((p) => ({ ...p, state: "stale" }));
