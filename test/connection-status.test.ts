@@ -29,6 +29,13 @@ test("status counts elapsed connection authorization consistently without requir
       "needs-authorization": 1,
       disconnected: 0,
     });
+    const expired = await f.c.connections.listConnections({
+      status: "needs-authorization",
+      limit: 1,
+    });
+    assert.equal(expired.length, 1);
+    assert.equal(expired[0]?.status, "needs-authorization");
+    assert.equal((await f.c.connections.listConnections({ status: "connected" })).length, 0);
     assert.equal(
       (await f.db.selectFrom("connections").select("status").executeTakeFirstOrThrow()).status,
       "connected",

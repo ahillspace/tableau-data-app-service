@@ -1195,30 +1195,39 @@ export class ConnectionService {
     )
       throw invalid([{ path: "status", rule: "connection-status" }]);
     let query = this.#db
-      .selectFrom("connections")
-      .selectAll()
-      .orderBy("created_at", "desc")
-      .limit(Math.min(filter.limit ?? 100, 1000));
-    if (filter.definitionId) query = query.where("definition_id", "=", filter.definitionId);
-    if (filter.status)
-      query = query.where("status", "=", filter.status as ConnectionRecord["status"]);
-    return (await query.execute()).map((r) => ({
-      id: r.id,
-      definitionId: r.definition_id,
-      generation: r.generation,
-      credentialGeneration: r.credential_generation,
-      credential: {
-        set: r.sealed !== null,
-        setAt: r.sealed ? r.credential_set_at.toISOString() : null,
-      },
-      owner: r.owner_identity_id,
-      status: r.status,
-      account: r.account ? { id: r.account, name: r.account_name } : null,
-      scopes: r.scopes,
-      authorizedAt: r.authorized_at.toISOString(),
-      credentialExpiresAt: r.credential_expires_at?.toISOString() ?? null,
-      disconnectedAt: r.disconnected_at?.toISOString() ?? null,
-      disconnectReason: r.disconnect_reason,
+      .selectFrom("connections as c")
+      .innerJoin("definitions as d", "d.id", "c.definition_id")
+      .selectAll("c")
+      .select("d.configuration")
+      .orderBy("c.created_at", "desc");
+    if (filter.definitionId) query = query.where("c.definition_id", "=", filter.definitionId);
+    const now = this.#clock.now();
+    const rows = (await query.execute()).map((r) => ({
+      ...r,
+      status: connectionNeedsAuthorization(r.configuration, r, now)
+        ? ("needs-authorization" as const)
+        : r.status,
     }));
+    return rows
+      .filter((r) => !filter.status || r.status === filter.status)
+      .slice(0, Math.min(filter.limit ?? 100, 1000))
+      .map((r) => ({
+        id: r.id,
+        definitionId: r.definition_id,
+        generation: r.generation,
+        credentialGeneration: r.credential_generation,
+        credential: {
+          set: r.sealed !== null,
+          setAt: r.sealed ? r.credential_set_at.toISOString() : null,
+        },
+        owner: r.owner_identity_id,
+        status: r.status,
+        account: r.account ? { id: r.account, name: r.account_name } : null,
+        scopes: r.scopes,
+        authorizedAt: r.authorized_at.toISOString(),
+        credentialExpiresAt: r.credential_expires_at?.toISOString() ?? null,
+        disconnectedAt: r.disconnected_at?.toISOString() ?? null,
+        disconnectReason: r.disconnect_reason,
+      }));
   }
 }
