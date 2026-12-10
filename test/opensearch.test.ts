@@ -317,3 +317,17 @@ test("search-after rejects integer tuples that cannot round-trip exactly", async
     );
   }
 });
+
+test("search and aggregation retain existing numeric term filter inputs", () => {
+  for (const name of ["search", "aggregations.query"]) {
+    const operation = op(name);
+    const parsed = operation.input.safeParse({
+      ...(operation.example as object),
+      filters: [
+        { kind: "term", field: "identifier", value: 9007199254740992 },
+        { kind: "terms", field: "identifier", values: [9007199254740992] },
+      ],
+    });
+    assert.equal(parsed.success, true);
+  }
+});
