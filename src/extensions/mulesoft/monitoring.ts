@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { ServiceError } from "../../platform/errors.ts";
 import { readProviderJson } from "../http-json.ts";
+import { numericContinuation } from "../numeric-continuation.ts";
 import { defineOperation } from "../provider.ts";
 
 export const mulesoftMonitoringHost = "https://anypoint.mulesoft.com/observability/api/v1";
@@ -15,6 +16,7 @@ const descriptor = shape.extend({
   attributes: z.array(shape.extend({ data_type: z.string().optional() })),
   measurements: z.array(shape.extend({ data_type: z.string().optional() })),
 });
+const offsetRange = z.number().int().min(0).max(1000000);
 const input = z
   .strictObject({
     organizationId: segment,
@@ -43,7 +45,7 @@ const input = z
     endTime: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
     interval: z.enum(["PT1M", "PT5M", "PT1H", "P1D"]).default("PT5M"),
     limit: z.number().int().min(1).max(2000).default(500),
-    offset: z.number().int().min(0).max(1000000).default(0),
+    offset: offsetRange.default(0),
   })
   .refine(
     (v) =>
@@ -189,6 +191,7 @@ export function mulesoftMetricsOperations(
         data: searchWire.shape.data,
         nextOffset: z.number().int().nullable(),
         hasMore: z.boolean().nullable(),
+        limitReached: z.boolean(),
       }),
       example: {
         organizationId: "business-group-id",
@@ -215,11 +218,13 @@ export function mulesoftMetricsOperations(
         if (!parsed.success || parsed.data.data.length > input.limit) throw invalid();
         const next = continuation(parsed.data.metadata?.pagination?.next, baseHost);
         if (next !== null && next <= input.offset) throw invalid();
+        const continuationResult = numericContinuation(next, offsetRange);
         return {
           httpStatus: response.status,
           query,
           data: parsed.data.data,
-          nextOffset: next,
+          nextOffset: continuationResult.cursor,
+          limitReached: continuationResult.limitReached,
           hasMore: parsed.data.metadata?.pagination ? next !== null : null,
         };
       },
