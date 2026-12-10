@@ -23,7 +23,7 @@ export type StreamSink = {
 };
 
 function frame(name: string, data: unknown, id?: string): string {
-  return `${id ? `id: ${id}\n` : ""}event: ${name}\ndata: ${JSON.stringify(data)}\n\n`;
+  return `${id && !/[\r\n\0]/.test(id) ? `id: ${id}\n` : ""}event: ${name}\ndata: ${JSON.stringify(data)}\n\n`;
 }
 
 class Stream {
