@@ -36,7 +36,9 @@ Each attempt has at most one lease renewal in progress.
 Shutdown waits for any outstanding renewal before the database pool closes.
 
 A handler receives its input, the callback body when it resumes (`resume`), the attempt number, the durable external task ID from an earlier wait (`externalTaskId`), a checkout function for its definition bound to the owner's identity, a protocol fetch, a progress reporter, a callback issuer and an abort signal.
-The Job's owner identity is fixed at admission; the Job runs with that identity's current connection, and fails with `not-connected` if it has been disconnected.
+The Job's owner identity is fixed at admission; the worker checks that identity's current connection before entering the handler, and fails with `not-connected` if it has been disconnected.
+A denied entry makes no new provider effects and follows the handler's declared failure retry policy.
+It does not settle an outstanding external task from an earlier wait.
 
 The runtime cap, 24 hours by default, runs from first start and includes waits and retries; nothing resets it.
 Retry backoff is the handler's `backoffSeconds` doubled for each further attempt.
@@ -68,8 +70,15 @@ It is uncertain when the handler throws, when its worker stops or loses its leas
 - An uncertain attempt is replayed only when the handler declares replay safe (`retrySafe`); otherwise the Job ends `failed` or `interrupted`.
   A thrown failure is replayed when the handler declares both retries and replay safe; an attempt whose handler settled after a local shutdown abort can be replayed when it declares replay safe.
   Lease recovery marks the Job `interrupted`, or `cancelled` if a cancellation was recorded, and never replays the attempt.
+- A handler-confirmed failure that commits as a failure or retry settles the earlier external task.
+  Its durable `externalTaskId` and callback `resume` input remain available to the next attempt, but the settled task is no longer cancelled remotely or reported as outstanding if a later entry is denied.
+  Admission-only retries retain the outstanding task; a new wait establishes outstanding work again.
 - Once any attempt was uncertain, the Job's `remoteEffectsUnknown` stays true for every ending except `succeeded`, so a later settled attempt never hides an earlier one.
   A remote cancel that the handler confirms clears only the uncertainty of the external task it stopped.
+
+For this upgrade, stop API replicas and workers, run the normal `migrate` role, then restart the matching binaries.
+The migration records task settlement separately from the durable task ID.
+Existing rows have no recorded settlement evidence, so their task IDs remain conservatively outstanding until a handler confirms settlement.
 
 A Job's next state is committed under a lock on its row, and the time, the deadline, the claim and any cancel are read after that lock is held.
 At that commit a recorded cancel comes first, then the deadline, then the attempt's own outcome.

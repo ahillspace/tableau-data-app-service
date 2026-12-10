@@ -21,6 +21,7 @@ import {
   type Job,
   type JobLimits,
   type JobState,
+  outstandingTask,
   type Submission,
 } from "./types.ts";
 
@@ -449,6 +450,7 @@ export class JobService {
           "state",
           "handler",
           "external_task_id",
+          "external_task_settled",
           "owner_identity_id",
           "definition_id",
           "earlier_effects_unknown",
@@ -473,7 +475,7 @@ export class JobService {
       if (row.state !== "queued" && row.state !== "waiting") return undefined;
       // A Job that has started an external task (waiting on it, or queued to check it) may still
       // have that task running.
-      const remote = row.state === "waiting" || row.external_task_id !== null;
+      const remote = outstandingTask(row) !== null;
       await tx
         .updateTable("jobs")
         .set({

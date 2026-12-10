@@ -47,3 +47,11 @@ export type Submission = {
   input: unknown;
   submissionKey: string;
 };
+
+/** The durable ID remains resume context after settlement, but no longer names active work. */
+export function outstandingTask(job: {
+  external_task_id: string | null;
+  external_task_settled: boolean;
+}): string | null {
+  return job.external_task_settled ? null : job.external_task_id;
+}

@@ -194,6 +194,7 @@ export interface Database {
     run_after: Timestamp;
     deadline_at: Timestamp | null;
     external_task_id: string | null;
+    external_task_settled: Generated<boolean>;
     callback_verifier_hash: string | null;
     /** A callback body waiting for the Job's next attempt. */
     resume: Json | null;
