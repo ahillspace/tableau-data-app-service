@@ -54,6 +54,10 @@ export async function admin(
     io.err(`${(error as Error).message}\n${USAGE}`);
     return 2;
   }
+  if (command === "operators add" && flags.site === undefined) {
+    io.err(`Missing required --site flag\n${USAGE}`);
+    return 2;
+  }
   try {
     const settings = loadSettings(env);
     const { db } = openDatabase({
