@@ -426,7 +426,7 @@ export class JobWorker {
       if (!(thrown instanceof ServiceError)) log.warn("job handler threw", { error: thrown });
       // Once entered, a handler may have performed an earlier operation before throwing.
       // Admission failures have no effects from this attempt and can use settled retry rules.
-      await this.#fail(job, handler, error, enteredHandler ? "uncertain" : "settled");
+      await this.#fail(job, handler, error, enteredHandler ? "uncertain" : "admission");
       return;
     }
     switch (step.kind) {
@@ -608,7 +608,8 @@ export class JobWorker {
   }
 
   /**
-   * Ends an attempt that failed. A settled failure is retried when the handler declares retries. An
+   * Admission failures and handler-confirmed settled failures use declared retries. Admission
+   * does not settle an existing remote task; a returned failure does. An
    * uncertain outcome, where the provider may have acted, is retried only when the handler also
    * declares replay safe; the uncertainty is kept for whatever the Job ends as. Nothing is retried
    * once the deadline has passed, and nothing is retried or failed once a cancel is recorded: the Job
@@ -618,7 +619,7 @@ export class JobWorker {
     job: Claimed,
     handler: JobHandlerDefinition,
     error: ServiceErrorBody["error"],
-    outcome: "settled" | "uncertain",
+    outcome: "admission" | "settled" | "uncertain",
   ): Promise<void> {
     const uncertain = outcome === "uncertain";
     const retries = handler.retries;
@@ -659,11 +660,11 @@ export class JobWorker {
           return "retry" as const;
         }
       }
-      // A settled admission failure does not settle a task recorded by an earlier step.
       const ending: Ending = {
         state: "failed",
         error,
-        remoteEffectsUnknown: uncertain || job.external_task_id !== null,
+        remoteEffectsUnknown:
+          uncertain || (outcome === "admission" && job.external_task_id !== null),
       };
       return this.#writeEnding(tx, job, ending, locked);
     });

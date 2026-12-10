@@ -978,6 +978,74 @@ describe("jobs", () => {
     assert.equal(entered, 1);
   });
 
+  test("failure outcomes distinguish admission, settlement and uncertainty for new and resumed attempts", async () => {
+    for (const resumed of [false, true]) {
+      for (const outcome of ["admission", "settled", "uncertain"] as const) {
+        for (const prior of [false, true]) {
+          for (const name of ["echo", "flaky"]) {
+            const scenario = `${resumed}-${outcome}-${prior}-${name}`;
+            const w = worker();
+            behaviors.set(name, async () => ({
+              kind: "wait",
+              externalTaskId: scenario,
+              checkAt: h.clock.now(),
+            }));
+            const { job } = await submit(a, name, 1, `outcome-${scenario}`);
+            if (resumed) {
+              await step(w);
+              await w.sweep();
+            }
+            await db
+              .updateTable("jobs")
+              .set({ earlier_effects_unknown: prior })
+              .where("id", "=", job.id)
+              .execute();
+            let entered = 0;
+            behaviors.set(name, async (context) => {
+              entered++;
+              assert.equal(context.externalTaskId, resumed ? scenario : undefined);
+              if (outcome === "uncertain") throw new Error("Provider result unknown");
+              return {
+                kind: "failed",
+                code: "provider-failed",
+                message: "Provider confirmed failure",
+              };
+            });
+            if (outcome === "admission") await c.connections.disconnectOwn(a, "work");
+            await step(w);
+            const result = await jobs.get(a, job.id);
+            const retries = name === "flaky" && outcome !== "uncertain";
+            assert.equal(result.state, retries ? "queued" : "failed", scenario);
+            assert.equal(entered, outcome === "admission" ? 0 : 1, scenario);
+            if (!retries)
+              assert.equal(
+                result.remoteEffectsUnknown,
+                prior || outcome === "uncertain" || (outcome === "admission" && resumed),
+                scenario,
+              );
+            if (outcome === "admission")
+              await c.connections.setPersonalCredential(a, "work", {
+                kind: "token",
+                value: "alice-key",
+              });
+            if (retries) {
+              // Once a later handler confirms settlement, the old task ID is historical.
+              behaviors.set(name, async () => ({
+                kind: "failed",
+                code: "provider-failed",
+                message: "Provider confirmed failure",
+              }));
+              while (await step(w)) {}
+              const terminal = await jobs.get(a, job.id);
+              assert.equal(terminal.state, "failed", scenario);
+              assert.equal(terminal.remoteEffectsUnknown, prior, scenario);
+            }
+          }
+        }
+      }
+    }
+  });
+
   test("V21 an expired claim is interrupted without replay even when its handler declares replay safe", async () => {
     const unsafe = await submit(a, "echo", 1, "crash-1");
     const safe = await submit(a, "safe", 1, "crash-2");
