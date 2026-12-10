@@ -61,7 +61,7 @@ function asServiceError(error: unknown, op: string): ServiceError {
 
 /** A truncated listing must advance, including across token cycles. */
 function nextPage(
-  response: { IsTruncated?: boolean; NextContinuationToken?: string },
+  response: { IsTruncated?: boolean | undefined; NextContinuationToken?: string | undefined },
   seen: Set<string>,
 ): string | undefined {
   if (!response.IsTruncated) return undefined;
