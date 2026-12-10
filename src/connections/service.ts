@@ -1222,6 +1222,7 @@ export class ConnectionService {
         "c.disconnect_reason",
         "d.configuration",
         sql<boolean>`c.sealed is not null`.as("credential_set"),
+        sql<string>`c.created_at::text`.as("created_cursor"),
       ])
       .orderBy("c.created_at", "desc")
       .orderBy("c.id", "desc");
@@ -1230,8 +1231,15 @@ export class ConnectionService {
     const limit = Math.min(filter.limit ?? 100, 1000);
     const rows: Awaited<ReturnType<typeof query.execute>> = [];
     // Bound each read and retain the shared authorization rule without retrieving credentials.
-    for (let offset = 0; rows.length < limit; offset += 1000) {
-      const batch = await query.offset(offset).limit(1000).execute();
+    let cursor: { created_cursor: string; id: string } | undefined;
+    while (rows.length < limit) {
+      // Keep PostgreSQL's timestamp precision: converting through Date can repeat a boundary row.
+      const page = cursor
+        ? query.where(
+            sql<boolean>`(c.created_at, c.id) < (${cursor.created_cursor}::timestamptz, ${cursor.id}::uuid)`,
+          )
+        : query;
+      const batch = await page.limit(1000).execute();
       for (const row of batch) {
         const status = connectionNeedsAuthorization(row.configuration, row, now)
           ? ("needs-authorization" as const)
@@ -1240,6 +1248,7 @@ export class ConnectionService {
         if (rows.length === limit) break;
       }
       if (batch.length < 1000) break;
+      cursor = batch[batch.length - 1]!;
     }
     return rows.map((r) => ({
       id: r.id,
