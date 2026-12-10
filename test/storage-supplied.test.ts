@@ -202,7 +202,7 @@ test("supplied Storage logins are verified, provisioned and released without CRE
   const other = await begin(otherAuthor.bearer);
   assert.notEqual(other.id, pending.id);
   await request(WORKSPACES, author.bearer, "POST", { ...offer, label: "Changed" }, 409);
-  const endpoint = `${ADMIN}/workspaces/${pending.id}/logins`;
+  const endpoint = `${ADMIN}/workspaces/${pending.id.toUpperCase()}/logins`;
   await request(endpoint, author.bearer, "GET", undefined, 403);
   const { logins } = (await request(endpoint, op.bearer)).json;
   const status = (await request(ADMIN, op.bearer)).json;

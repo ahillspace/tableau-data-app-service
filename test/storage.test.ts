@@ -450,7 +450,7 @@ test("opt-in relational Storage serves two Tableau identities and workspace role
   assert.deepEqual(targets, [
     { identityId: second.principal.identityId, username: "editor@example.com" },
   ]);
-  const grants = [{ identityId: second.principal.identityId, access: "edit" }];
+  const grants = [{ identityId: second.principal.identityId.toUpperCase(), access: "edit" }];
   await app(`${w}/access`, author.bearer, "PUT", { version: 0, site: "read", grants });
   await app(`${w}/access`, author.bearer, "PUT", { version: 0, site: null, grants }, 409);
   assert.equal((await app(w, second.bearer)).workspace.access, "edit");

@@ -36,7 +36,7 @@ import {
 export const WORKSPACES = "/v1/storage/workspaces";
 export const ADMIN = "/v1/admin/storage";
 const CONTRACT = "/v1/tools/specification.html#documents/storage";
-const uuid = z.uuid();
+const uuid = z.uuid().transform((value) => value.toLowerCase());
 const id = (value: unknown) => {
   const parsed = uuid.safeParse(value);
   if (!parsed.success) throw workspaceNotFound();
