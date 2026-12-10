@@ -270,10 +270,12 @@ export class Outbound {
       let last = performance.now();
       const idle = this.#options.idleTimeoutMs;
       // Activity is read from the source; a listener on the pass-through would drain it.
-      source.on("data", () => {
+      const activity = () => {
         last = performance.now();
-      });
-      source.once("error", (error) => pass.destroy(error));
+      };
+      const sourceError = (error: Error) => pass.destroy(error);
+      source.on("data", activity);
+      source.once("error", sourceError);
       source.pipe(pass);
       stall = setInterval(
         () => {
@@ -281,13 +283,20 @@ export class Outbound {
           if (performance.now() - last >= idle) {
             const error = Object.assign(new Error("upload stalled"), { code: "TDAS_STALLED" });
             pass.destroy(error);
-            source.destroy(error);
+            source.unpipe(pass);
+            source.pause();
           }
         },
         Math.max(10, Math.min(1000, Math.floor(idle / 4))),
       );
       stall.unref();
-      pass.once("close", () => clearInterval(stall));
+      pass.once("close", () => {
+        clearInterval(stall);
+        source.unpipe(pass);
+        source.pause();
+        source.removeListener("data", activity);
+        source.removeListener("error", sourceError);
+      });
       body = pass;
     } else if (init.body !== null && init.body !== undefined) {
       body = init.body as Buffer | string;
