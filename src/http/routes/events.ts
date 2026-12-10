@@ -42,6 +42,10 @@ export function eventRoutes(app: FastifyInstance, services: Services): void {
       },
     };
     const stream = await events.open(principal, definitions, sink);
+    if (res.destroyed) {
+      stream.close();
+      return;
+    }
     reply.hijack();
     res.writeHead(200, {
       "content-type": "text/event-stream; charset=utf-8",
