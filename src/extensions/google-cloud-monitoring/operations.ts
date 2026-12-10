@@ -39,14 +39,21 @@ const options = z.strictObject({
   metricLabels: z.array(label).max(20).default([]),
   resourceLabels: z.array(label).max(20).default(["project_id", "zone"]),
 });
+function validInteger(value: string, nonnegative = false) {
+  return (
+    /^-?\d{1,40}$/.test(value) &&
+    BigInt(value) >= (nonnegative ? 0n : -(1n << 63n)) &&
+    BigInt(value) < 1n << 63n
+  );
+}
 const cursor = z.string().min(1).max(8192),
   integer = z
     .string()
     .regex(/^-?\d{1,40}$/)
-    .refine((v) => BigInt(v) >= -(1n << 63n) && BigInt(v) < 1n << 63n),
+    .refine((v) => validInteger(v)),
   numeric = z.number().finite();
 const distribution = z.object({
-  count: integer.refine((v) => BigInt(v) >= 0n),
+  count: integer.refine((v) => validInteger(v, true)),
   mean: numeric.optional(),
   sumOfSquaredDeviation: numeric.optional(),
   range: z.object({ min: numeric, max: numeric }).optional(),
@@ -62,7 +69,7 @@ const distribution = z.object({
     })
     .optional(),
   bucketCounts: z
-    .array(integer.refine((v) => BigInt(v) >= 0n))
+    .array(integer.refine((v) => validInteger(v, true)))
     .max(202)
     .optional(),
 });

@@ -140,3 +140,17 @@ test("Cloud Monitoring service-account and delegated presets validate and resolv
       );
   }
 });
+
+test("malformed Monitoring int64 strings return classified provider errors", async () => {
+  for (const point of [
+    { int64Value: "invalid" },
+    { distributionValue: { count: "invalid" } },
+    { distributionValue: { count: "1", bucketCounts: ["invalid"] } },
+  ])
+    await assert.rejects(
+      run(true, {
+        timeSeries: [series("distributionValue" in point ? "DISTRIBUTION" : "INT64", point)],
+      }),
+      { code: "google-cloud-monitoring-invalid-response" },
+    );
+});
