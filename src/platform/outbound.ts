@@ -207,7 +207,7 @@ export class Outbound {
       timeout: this.#options.connectTimeoutMs,
       rejectUnauthorized: true,
       ca: this.#ca,
-      autoSelectFamily: false,
+      autoSelectFamily: true,
       lookup: (hostname, _opts, callback) => {
         resolver(hostname).then(
           (addresses) => {
@@ -217,9 +217,10 @@ export class Outbound {
               return;
             }
             if ((_opts as { all?: boolean }).all)
-              (callback as unknown as (e: null, a: unknown[]) => void)(null, [
-                { address: first.address, family: first.family },
-              ]);
+              (callback as unknown as (e: null, a: unknown[]) => void)(
+                null,
+                addresses.map(({ address, family }) => ({ address, family })),
+              );
             else callback(null, first.address, first.family);
           },
           (error: unknown) => callback(error as NodeJS.ErrnoException, "", 4),

@@ -529,3 +529,31 @@ test("protocol fetch reads stateful body inputs only during native normalization
     await server.close();
   }
 });
+
+test("connector tries another approved address before sending once", async () => {
+  let hits = 0;
+  const server = await standIn((_req, res) => {
+    hits++;
+    res.end("ok");
+  });
+  const outbound = new Outbound({
+    ...timeouts,
+    extraCa: [testCa()],
+    resolver: async () => [
+      { address: "::1", family: 6 },
+      { address: "127.0.0.1", family: 4 },
+    ],
+  });
+  try {
+    const response = await outbound.request(new URL(server.origin), {
+      method: "POST",
+      headers: [],
+      privateHosts: true,
+    });
+    assert.equal(await drain(response.body), "ok");
+    assert.equal(hits, 1);
+  } finally {
+    await outbound.close();
+    await server.close();
+  }
+});
