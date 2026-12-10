@@ -183,6 +183,21 @@ end $$;
 update storage_control.installation set version = 3;
 `;
 
+const installScopedRevision = `
+create function storage_control.workspace_current(credential int, revision_number int) returns boolean
+language sql stable security definer set search_path = pg_catalog
+as $$ select exists (select from storage_control.workspaces w
+  where session_user in (w.model, w.reader, w.editor) and w.credential_version = credential
+    and (revision_number is null or w.revision = revision_number)) $$;
+revoke execute on function storage_control.workspace_current(int,int) from public;
+do $$ declare login record; begin
+  for login in select r.rolname from storage_control.workspaces w
+    join pg_roles r on r.rolname in (w.model, w.reader, w.editor) where w.purged_at is null
+  loop execute format('grant execute on function storage_control.workspace_current(int,int) to %I', login.rolname); end loop;
+end $$;
+update storage_control.installation set version = 4;
+`;
+
 type Queryer = Pick<pg.PoolClient, "query">;
 
 export async function installedProvisioning(
@@ -193,7 +208,7 @@ export async function installedProvisioning(
     "select version, role_provisioning from storage_control.installation",
   );
   const installed = rows[0]?.role_provisioning;
-  if (rows.length !== 1 || rows[0]?.version !== 3 || installed !== expected)
+  if (rows.length !== 1 || rows[0]?.version !== 4 || installed !== expected)
     throw new ServiceError(
       503,
       "storage-unavailable",
@@ -293,6 +308,8 @@ export async function installStorage(
         "select version from storage_control.installation",
       );
       if (installed[0]?.version === 2) await client.query(installModelAdmission);
+      if (installed[0]?.version === 2 || installed[0]?.version === 3)
+        await client.query(installScopedRevision);
       await assertStorageReady(client, provisioning);
       await client.query("commit");
     } catch (error) {

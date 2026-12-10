@@ -151,7 +151,11 @@ async function createLogins(
   await db.query(`grant ${ident(workspace.model)} to current_user with inherit false, set true`);
 }
 
-const commonFunctions = ["tdas.actor_id()", "storage_control.enter_workspace()"];
+const commonFunctions = [
+  "tdas.actor_id()",
+  "storage_control.enter_workspace()",
+  "storage_control.workspace_current(int,int)",
+];
 const modelFunctions = [
   "storage_control.model_owner(uuid)",
   "storage_control.migration_check(uuid,uuid,text,text,int,text)",
@@ -455,7 +459,14 @@ export class Registry {
     return rows[0]?.state;
   }
 
-  async current(w: Workspace, checkRevision: boolean) {
+  async current(w: Workspace, checkRevision: boolean, scoped?: Queryer) {
+    if (scoped) {
+      const { rows } = await scoped.query<{ current: boolean }>(
+        "select storage_control.workspace_current($1,$2) as current",
+        [w.credential_version, checkRevision ? w.revision : null],
+      );
+      return rows[0]?.current === true;
+    }
     const result = await this.#pool.query(
       `select from storage_control.workspaces where id=$1 and credential_version=$2
        and ($3::int is null or revision=$3)`,

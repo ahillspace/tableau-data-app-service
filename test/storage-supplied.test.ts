@@ -16,6 +16,7 @@ import { load, runApi } from "../src/main.ts";
 import { Log } from "../src/platform/log.ts";
 import { installStorage } from "../src/storage/install.ts";
 import { identifier, literal, storagePool } from "../src/storage/postgres.ts";
+import { Registry } from "../src/storage/registry.ts";
 import { ADMIN, WORKSPACES } from "../src/storage/service.ts";
 import { freshDatabase, sealingKeysEnv, testKeys } from "./support/db.ts";
 import {
@@ -353,6 +354,54 @@ test("supplied Storage logins are verified, provisioned and released without CRE
   const allBackends = async () => (await Promise.all([origin, replica].map(backends))).flat();
   const before = await allBackends();
   assert.equal(new Set(before).size, 6);
+  // Two refreshes may occupy the control budget while admitted work checks its revision.
+  const admission = Promise.withResolvers<void>();
+  const releaseAdmission = Promise.withResolvers<void>();
+  const current = Registry.prototype.current;
+  let held = false;
+  const check = t.mock.method(
+    Registry.prototype,
+    "current",
+    async function (this: Registry, ...args: Parameters<typeof current>) {
+      if (args[2] && !held) {
+        held = true;
+        admission.resolve();
+        await releaseAdmission.promise;
+      }
+      return current.apply(this, args);
+    },
+  );
+  let execution: ReturnType<typeof request> | undefined;
+  let refreshes: Promise<unknown> | undefined;
+  try {
+    execution = request(`${w}/graphql`, author.bearer, "POST", { query: "{ backendPid }" });
+    await admission.promise;
+    refreshes = Promise.all(
+      Array.from({ length: 2 }, () => request(endpoint, op.bearer, "PUT", { passwords })),
+    );
+    const deadline = Date.now() + 5000;
+    while (
+      (
+        await hostStorage.query(
+          "select count(*)::int as waiting from pg_stat_activity where datname='storage' and wait_event='advisory' and query like '%workspace_lock_key%'",
+        )
+      ).rows[0].waiting < 2
+    ) {
+      assert.ok(
+        Date.now() < deadline,
+        "both refreshes wait for the admitted workspace transaction",
+      );
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    releaseAdmission.resolve();
+    const completed = await execution;
+    assert.equal(typeof completed.json.data.backendPid, "number");
+    await refreshes;
+  } finally {
+    releaseAdmission.resolve();
+    await Promise.allSettled([execution, refreshes]);
+    check.mock.restore();
+  }
   const rotated = { model: secret(), reader: secret(), editor: secret() };
   for (const kind of ["model", "reader", "editor"] as const)
     await host.query(`alter role ${identifier(logins[kind])} password ${literal(rotated[kind])}`);

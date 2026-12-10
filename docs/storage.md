@@ -70,12 +70,14 @@ If enabled settings are unusable, the operator readiness endpoint describes what
 ### Upgrade an existing Storage installation
 
 Stop all API replicas before running the new `storage-init`, then restart them with the same provisioning mode.
-The upgrade installs login-bound model owner admission and grants it to existing model logins.
+The upgrade installs login-bound model owner admission and revision checks, and grants them to existing scoped logins.
+Scoped transactions check their credential and model revision on their admitted connection, so draining credential refreshes do not require them to obtain another control connection.
 Owner exploration and physical inspection recheck the verified owner after connection and model-lock waits.
 Operations that already passed that admission may finish across an ownership transfer.
-An empty installation can adopt either mode.
-An installation containing only the older, randomly generated version 4 workspace IDs upgrades automatically in `create` mode.
-For installations with any newer, deterministic workspace IDs, verify who provisioned the roles for every workspace, including retired workspaces.
+An existing version 2 or 3 installation retains its recorded provisioning mode during this upgrade.
+An empty version 1 installation can adopt either mode.
+A version 1 installation containing only the older, randomly generated version 4 workspace IDs upgrades automatically in `create` mode.
+For version 1 installations with any newer, deterministic workspace IDs, verify who provisioned the roles for every workspace, including retired workspaces.
 Then run `storage-init --confirm-existing-role-provisioning create` or `storage-init --confirm-existing-role-provisioning supplied` with the matching environment setting.
 Version 4 workspaces require `create` mode.
 If ownership is mixed or unknown, keep the installation stopped until each workspace's role ownership has been reconciled.

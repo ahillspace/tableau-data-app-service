@@ -228,7 +228,9 @@ class Storage {
                 "storage-owner-required",
                 "Workspace owner access is required",
               );
-            return this.#registry.provisioning !== "supplied" || this.#registry.current(w, false);
+            return (
+              this.#registry.provisioning !== "supplied" || this.#registry.current(w, false, client)
+            );
           },
           !readOnly,
         ),
@@ -311,7 +313,7 @@ class Storage {
         w.namespace,
         w.revision,
         role === "reader",
-        () => this.#registry.current(w, true),
+        (client) => this.#registry.current(w, true, client),
         (built) => run(w, built),
         w.credential_version,
       );
