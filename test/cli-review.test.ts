@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { Client } from "../src/cli/auth.ts";
-import { type CliDeps, tdas } from "../src/cli/tdas.ts";
+import { browserLaunch, type CliDeps, tdas } from "../src/cli/tdas.ts";
 
 function dependencies(fetch: typeof globalThis.fetch) {
   const out: string[] = [],
@@ -105,4 +105,14 @@ test("CLI operator add preserves explicit default-site content URL and rejects o
   sent = undefined;
   assert.equal(await tdas(["operators", "add", "server"], deps), 2);
   assert.equal(sent, undefined);
+});
+
+test("Windows browser launch carries the complete operator URL as environment data", () => {
+  const url =
+    "https://service.test/operator?redirect_uri=http%3A%2F%2Flocalhost&state=state&code_challenge=proof";
+  const launch = browserLaunch(url, "win32");
+  assert.equal(launch.command, "powershell.exe");
+  assert.equal(launch.env.TDAS_BROWSER_URL, url);
+  assert.ok(!launch.args.some((arg) => arg.includes(url)));
+  assert.equal(launch.args.at(-1), "Start-Process -FilePath $env:TDAS_BROWSER_URL");
 });

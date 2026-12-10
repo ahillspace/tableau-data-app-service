@@ -46,15 +46,32 @@ export function keyringStore(): CredentialStore {
   };
 }
 
-export function openInBrowser(url: string): Promise<void> {
+export function browserLaunch(url: string, platform: NodeJS.Platform = process.platform) {
   const [command, args] =
-    process.platform === "darwin"
+    platform === "darwin"
       ? ["open", [url]]
-      : process.platform === "win32"
-        ? ["cmd", ["/c", "start", "", url]]
+      : platform === "win32"
+        ? [
+            "powershell.exe",
+            [
+              "-NoProfile",
+              "-NonInteractive",
+              "-Command",
+              "Start-Process -FilePath $env:TDAS_BROWSER_URL",
+            ],
+          ]
         : ["xdg-open", [url]];
+  return {
+    command: command as string,
+    args: args as string[],
+    env: { ...process.env, TDAS_BROWSER_URL: url },
+  };
+}
+
+export function openInBrowser(url: string): Promise<void> {
+  const { command, args, env } = browserLaunch(url);
   return new Promise((resolve) => {
-    const child = spawn(command as string, args as string[], { stdio: "ignore", detached: true });
+    const child = spawn(command, args, { stdio: "ignore", detached: true, env });
     // The URL is always printed too, so a missing opener is not an error.
     child.once("error", () => resolve());
     child.once("spawn", () => {
