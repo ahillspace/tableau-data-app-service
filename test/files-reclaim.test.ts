@@ -143,3 +143,37 @@ test("a new local writer recovers abandoned payloads without changing committed 
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("restart recovery preserves a damaged key while unrelated writes and deletes succeed", async () => {
+  const root = await mkdtemp(join(tmpdir(), "files-recovery-corrupt-"));
+  const first = new LocalStore({ root });
+  const damaged = "w/damaged";
+  const healthy = "w/healthy";
+  const dir = join(root, `e.${createHash("sha256").update(damaged).digest("hex")}`);
+  try {
+    await first.putObject({ key: damaged, body: Buffer.from("preserved") });
+    await first.putObject({ key: healthy, body: Buffer.from("old") });
+    await first.close();
+    await writeFile(join(dir, "_object.json"), "{");
+    const before = await readdir(dir);
+    const bytes = await Promise.all(before.map((name) => readFile(join(dir, name))));
+    const next = new LocalStore({ root });
+    try {
+      await next.putObject({ key: "w/new", body: Buffer.from("new") });
+      await next.deleteObjects([healthy]);
+      await assert.rejects(next.getObject(healthy), { code: "files-not-found" });
+      await assert.rejects(next.getObject(damaged), { code: "files-backend-error" });
+      await assert.rejects(next.deleteObjects([damaged]), { code: "files-backend-error" });
+      await assert.rejects(
+        next.putObject({ key: damaged, body: Buffer.from("replacement"), ifNoneMatch: true }),
+        { code: "files-already-exists" },
+      );
+      assert.deepEqual(await readdir(dir), before);
+      assert.deepEqual(await Promise.all(before.map((name) => readFile(join(dir, name)))), bytes);
+    } finally {
+      await next.close();
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

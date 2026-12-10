@@ -46,6 +46,15 @@ type ObjectRef = {
 const isCode = (error: unknown, code: string) =>
   (error as NodeJS.ErrnoException | undefined)?.code === code;
 
+/** Corrupt committed metadata must be preserved until an operator repairs this key. */
+class InvalidReference extends ServiceError {
+  constructor() {
+    super(502, "files-backend-error", "Files read failed", {
+      fields: [{ path: "storage", rule: "local:EINVAL" }],
+    });
+  }
+}
+
 function backendError(error: unknown, op: string): ServiceError {
   if (error instanceof ServiceError) return error;
   const code = (error as NodeJS.ErrnoException | undefined)?.code ?? "unknown";
@@ -108,8 +117,14 @@ export class LocalStore implements FilesBackend {
     this.#recovery ??= (async () => {
       try {
         for (const entry of await readdir(this.#root, { withFileTypes: true })) {
-          if (entry.isDirectory() && PHYSICAL_PATTERN.test(entry.name))
-            await this.#reclaim(join(this.#root, entry.name));
+          if (entry.isDirectory() && PHYSICAL_PATTERN.test(entry.name)) {
+            try {
+              await this.#reclaim(join(this.#root, entry.name));
+            } catch (error) {
+              // Recovery cannot identify this key's live payload; leave its evidence intact.
+              if (!(error instanceof InvalidReference)) throw error;
+            }
+          }
         }
       } catch (error) {
         this.#recovery = undefined;
@@ -156,8 +171,7 @@ export class LocalStore implements FilesBackend {
   async #readRefPath(path: string, verifyRootOnMissing = false): Promise<ObjectRef | undefined> {
     try {
       const ref = parseRef(await readFile(path, "utf8"));
-      if (!ref)
-        throw Object.assign(new Error("Invalid local object reference"), { code: "EINVAL" });
+      if (!ref) throw new InvalidReference();
       return ref;
     } catch (error) {
       if (isCode(error, "ENOENT") || isCode(error, "ENOTDIR")) {
@@ -277,14 +291,23 @@ export class LocalStore implements FilesBackend {
     await this.#recover();
     const dir = this.#dirForKey(input.key);
     this.#uploads.set(dir, (this.#uploads.get(dir) ?? 0) + 1);
+    let failed = false;
     try {
       return await this.#putObject(input);
+    } catch (error) {
+      failed = true;
+      throw error;
     } finally {
       const remaining = this.#uploads.get(dir)! - 1;
       if (remaining) this.#uploads.set(dir, remaining);
       else {
         this.#uploads.delete(dir);
-        await this.#withKey(input.key, () => this.#reclaim(dir));
+        try {
+          await this.#withKey(input.key, () => this.#reclaim(dir));
+        } catch (error) {
+          // A cleanup failure must not replace the operation's original failure.
+          if (!failed) throw error;
+        }
       }
     }
   }
