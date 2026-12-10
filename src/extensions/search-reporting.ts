@@ -31,7 +31,15 @@ const field = z
     (v) => !v.split(".").some((p) => p === "__proto__" || p === "constructor" || p === "prototype"),
     "Invalid field",
   );
-const scalar = z.union([z.string().max(4096), z.number().finite(), z.boolean(), z.null()]);
+const scalar = z.union([
+  z.string().max(4096),
+  z
+    .number()
+    .finite()
+    .refine((value) => !Number.isInteger(value) || Number.isSafeInteger(value)),
+  z.boolean(),
+  z.null(),
+]);
 const filter = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("term"), field, value: scalar }),
   z.strictObject({ kind: z.literal("terms"), field, values: z.array(scalar).min(1).max(100) }),

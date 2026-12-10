@@ -292,3 +292,28 @@ test("OpenSearch configured JWT backend uses Bearer without AWS signing", () => 
     false,
   );
 });
+
+test("search-after rejects integer tuples that cannot round-trip exactly", async () => {
+  const operation = op("search");
+  const input = { fields: ["category.keyword"], sort: [{ field: "document_id", order: "asc" }] };
+  assert.equal(
+    operation.input.safeParse({ ...input, searchAfter: [9007199254740992] }).success,
+    false,
+  );
+  for (const integer of ["9007199254740992", "9007199254740993"]) {
+    const raw = JSON.stringify({
+      ...envelope,
+      hits: { ...envelope.hits, hits: [{ ...envelope.hits.hits[0], sort: ["RAW_INTEGER"] }] },
+    }).replace('"RAW_INTEGER"', integer);
+    await assert.rejects(
+      operation.run({
+        input: operation.input.parse(input),
+        options: operation.options.parse(config),
+        signal: AbortSignal.timeout(1000),
+        upstream: {
+          request: async () => ({ status: 200, headers: [], body: Readable.from([raw]) }),
+        },
+      }),
+    );
+  }
+});
