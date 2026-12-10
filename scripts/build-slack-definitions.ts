@@ -9,7 +9,7 @@ for (const id of ["slack-bot", "slack-user"]) {
     ...structuredClone(template.definition),
     id,
     audience: ["TRUSTED_SITE_ID"],
-    scopes: ["chat:write", "channels:read", "channels:history", "files:read"],
+    scopes: ["chat:write", "channels:read", "channels:history", "files:read", "files:write"],
   };
   await writeFile(
     new URL(`../examples/slack/definitions/${id}.json`, import.meta.url),

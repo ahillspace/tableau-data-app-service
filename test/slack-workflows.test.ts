@@ -1,3 +1,5 @@
+import botDefinition from "../examples/slack/definitions/slack-bot.json" with { type: "json" };
+import userDefinition from "../examples/slack/definitions/slack-user.json" with { type: "json" };
 import assert from "node:assert/strict";
 import test from "node:test";
 import { SlackUploadError, uploadSlackFile } from "../examples/slack/workflows.ts";
@@ -183,4 +185,9 @@ test("Slack upload preserves typed sign-in recovery together with phase and conf
       },
     );
   }
+});
+
+test("shipped Slack identities request the upload scope", () => {
+  for (const definition of [botDefinition, userDefinition])
+    assert.ok(definition.scopes.includes("files:write"));
 });
