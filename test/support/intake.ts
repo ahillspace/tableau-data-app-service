@@ -8,6 +8,7 @@ import { Metrics } from "../../src/operations/metrics.ts";
 import { Operations } from "../../src/operations/status.ts";
 import { openDatabase } from "../../src/persistence/database.ts";
 import { Log } from "../../src/platform/log.ts";
+import type { Outbound } from "../../src/platform/outbound.ts";
 import { NativeRouter } from "../../src/router/router.ts";
 import { connectionsHarness } from "./connections.ts";
 import { caCert, freshDatabase, testKeys } from "./db.ts";
@@ -26,7 +27,7 @@ export async function intakeFixture(
     lines: string[] = [],
     log = new Log((line) => lines.push(line));
   const opened: { stop(): Promise<void> }[] = [];
-  const replica = async () => {
+  const replica = async (nativeOutbound?: Outbound) => {
     const { db } = openDatabase({
       url: database.url,
       tls: { ca: caCert() },
@@ -72,7 +73,12 @@ export async function intakeFixture(
       publicOrigin: "https://service.test",
       identity: h.identity,
       connections: c.connections,
-      router: new NativeRouter({ connections: c.connections, outbound: h.outbound, log, metrics }),
+      router: new NativeRouter({
+        connections: c.connections,
+        outbound: nativeOutbound ?? h.outbound,
+        log,
+        metrics,
+      }),
       jobs,
       events: undefined,
       log,

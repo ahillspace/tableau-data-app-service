@@ -89,15 +89,22 @@ export function nativeRoutes(app: FastifyInstance, services: Services): void {
           upstream: "not-sent",
         });
       const method = original[0] ?? raw.method ?? "GET";
-      const upstream = await services.router.forward({
-        principal,
-        definitionId,
-        method,
-        target,
-        headers: rawHeaderPairs(raw),
-        body: hasBody(raw) ? raw : null,
-        signal: controller.signal,
-      });
+      const upstream = await services.router
+        .forward({
+          principal,
+          definitionId,
+          method,
+          target,
+          headers: rawHeaderPairs(raw),
+          body: hasBody(raw) ? raw : null,
+          signal: controller.signal,
+        })
+        .catch((error: unknown) => {
+          // The forwarding transport leaves inbound ownership here so the error reaches the client.
+          // An incomplete body cannot be reused as another request after that response.
+          if (!raw.complete) reply.header("connection", "close");
+          throw error;
+        });
       const metadataCarrier =
         carrier[0] === "1" &&
         ((upstream.status >= 300 && upstream.status <= 399) || original[0] === "HEAD");
