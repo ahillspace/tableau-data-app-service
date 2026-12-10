@@ -924,8 +924,38 @@ describe("jobs", () => {
     const failed = await jobs.get(a, second.job.id);
     assert.equal(failed.state, "failed");
     assert.equal(failed.error?.code, "not-connected");
+    assert.equal(failed.remoteEffectsUnknown, false);
     assert.equal(entered, false);
     assert.equal(await code(jobs.result(a, second.job.id)), "job-has-no-result");
+  });
+
+  test("pre-entry authority failures retain earlier uncertainty and allow settled retries", async () => {
+    const prior = await submit(a, "echo", 1, "prior-authority-failure");
+    await db
+      .updateTable("jobs")
+      .set({ earlier_effects_unknown: true })
+      .where("id", "=", prior.job.id)
+      .execute();
+    await c.connections.disconnectOwn(a, "work");
+    await step(worker());
+    assert.equal((await jobs.get(a, prior.job.id)).remoteEffectsUnknown, true);
+
+    await c.connections.setPersonalCredential(a, "work", { kind: "token", value: "alice-key" });
+    const retry = await submit(a, "flaky", 1, "retry-authority-failure");
+    let entered = 0;
+    behaviors.set("flaky", async () => {
+      entered++;
+      return { kind: "succeeded", result: "completed" };
+    });
+    await c.connections.disconnectOwn(a, "work");
+    const w = worker();
+    await step(w);
+    assert.equal((await jobs.get(a, retry.job.id)).state, "queued");
+    assert.equal(entered, 0);
+    await c.connections.setPersonalCredential(a, "work", { kind: "token", value: "alice-key" });
+    await step(w);
+    assert.equal((await jobs.get(a, retry.job.id)).state, "succeeded");
+    assert.equal(entered, 1);
   });
 
   test("V21 an expired claim is interrupted without replay even when its handler declares replay safe", async () => {

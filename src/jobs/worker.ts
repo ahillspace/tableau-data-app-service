@@ -424,10 +424,9 @@ export class JobWorker {
             }
           : { code: "handler-failed", message: "The Job's handler failed" };
       if (!(thrown instanceof ServiceError)) log.warn("job handler threw", { error: thrown });
-      // A throw means the handler did not finish its attempt. Whatever the error says about its last
-      // request, an earlier operation in the same attempt may have reached the provider, so the outcome
-      // is uncertain. A handler reports a settled failure by returning one.
-      await this.#fail(job, handler, error, "uncertain");
+      // Once entered, a handler may have performed an earlier operation before throwing.
+      // Admission failures have no effects from this attempt and can use settled retry rules.
+      await this.#fail(job, handler, error, enteredHandler ? "uncertain" : "settled");
       return;
     }
     switch (step.kind) {
