@@ -13,12 +13,13 @@ const changes = z
   .record(objectName, z.json())
   .refine((value) => Object.keys(value).length > 0, "At least one field required");
 const error = z.strictObject({ code: z.string(), fields: z.array(z.string()) });
+const queryLocatorText = z.string().max(4096);
 const queryResult = z
   .object({
     totalSize: z.int().nonnegative(),
     done: z.boolean(),
     records: z.array(jsonObject),
-    nextRecordsUrl: z.string().optional(),
+    nextRecordsUrl: queryLocatorText.optional(),
   })
   .catchall(z.json());
 const knownCodes = new Set([
@@ -147,6 +148,7 @@ function operation<I extends z.ZodType, O extends z.ZodType>(config: {
 function queryLocator(value: string | undefined, version: string) {
   const prefix = `${base(version)}/query/`;
   return (
+    queryLocatorText.safeParse(value).success &&
     value !== undefined &&
     value.startsWith(prefix) &&
     /^[A-Za-z0-9_-]+$/.test(value.slice(prefix.length))
@@ -199,7 +201,9 @@ export const salesforceProvider: ProviderPackage = {
       description: "Execute one SOQL query page without following continuation URLs",
       input: z.strictObject({ soql: z.string().min(1).max(100000) }),
       output: queryResult,
-      validate: (value, version) => value.done || queryLocator(value.nextRecordsUrl, version),
+      validate: (value, version) =>
+        (value.done && value.nextRecordsUrl === undefined) ||
+        queryLocator(value.nextRecordsUrl, version),
       example: { soql: "SELECT Id, Name FROM Account LIMIT 25" },
       path: (input, version) => `${base(version)}/query?${new URLSearchParams({ q: input.soql })}`,
     }),
@@ -207,9 +211,11 @@ export const salesforceProvider: ProviderPackage = {
       name: "salesforce.query-more",
       description:
         "Read one page from a relative query locator on the same tenant and pinned API version",
-      input: z.strictObject({ nextRecordsUrl: z.string().max(4096) }),
+      input: z.strictObject({ nextRecordsUrl: queryLocatorText }),
       output: queryResult,
-      validate: (value, version) => value.done || queryLocator(value.nextRecordsUrl, version),
+      validate: (value, version) =>
+        (value.done && value.nextRecordsUrl === undefined) ||
+        queryLocator(value.nextRecordsUrl, version),
       example: { nextRecordsUrl: "/services/data/v68.0/query/01g000000000001AAA-2000" },
       path: (input, version) => {
         if (!queryLocator(input.nextRecordsUrl, version))
