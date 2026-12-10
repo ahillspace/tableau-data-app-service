@@ -433,3 +433,21 @@ test("drain saves increments recorded after an interval snapshot", async () => {
   now += minute;
   assert.equal((await metrics(replica).view(interval)).totals.requests, 2);
 });
+
+test("a failed process read bounds cached fresh uptime to its last heartbeat", async () => {
+  const a = operations();
+  now += 10_000;
+  await a.heartbeat();
+  now += 15_000;
+  const first = await a.status();
+  assert.equal(first.processes[0]?.state, "ok");
+  assert.equal(first.processes[0]?.uptimeSeconds, 25);
+  await sql`alter table process_heartbeats rename to unavailable_process_heartbeats`.execute(
+    replica,
+  );
+  now += 5_000;
+  const failed = await a.status();
+  assert.equal(failed.processes[0]?.state, "stale");
+  assert.equal(failed.processes[0]?.uptimeSeconds, 10);
+  assert.equal(failed.processes[0]?.lastHeartbeatAt, first.processes[0]?.lastHeartbeatAt);
+});
