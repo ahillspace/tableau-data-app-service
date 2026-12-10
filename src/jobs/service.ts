@@ -539,13 +539,19 @@ export class JobService {
         checkDeadline();
         const definition = await this.#connections.definitions.get(task.definitionId);
         checkDeadline();
-        if (!definition) return;
+        if (!definition || !handler.appliesTo(definition)) return;
         const fetch = this.#connections.extensionContext(definition, signal).fetch;
         return handler.cancel!({
           externalTaskId: task.externalTaskId,
           checkout: async () => {
             checkDeadline();
-            const lease = await this.#connections.checkout(caller, task.definitionId, signal);
+            const lease = await this.#connections.checkout(
+              caller,
+              task.definitionId,
+              signal,
+              undefined,
+              definition.generation,
+            );
             checkDeadline();
             return lease;
           },

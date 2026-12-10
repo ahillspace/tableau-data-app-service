@@ -59,7 +59,14 @@ function handler(name: string, extra: Partial<JobHandlerDefinition> = {}): JobHa
 
 const jobHandlers: JobHandlerDefinition[] = [
   handler("echo"),
-  handler("requires-read", { appliesTo: (definition) => definition.scopes.includes("read") }),
+  handler("requires-read", {
+    appliesTo: (definition) => definition.scopes.includes("read"),
+    cancel: async (ctx) => {
+      cancels.push(ctx.externalTaskId);
+      await ctx.checkout();
+      return { kind: "confirmed-stopped" };
+    },
+  }),
   handler("incompatible", {
     appliesTo: (definition) => definition.authentication.method === "authorization_code",
   }),
@@ -295,6 +302,23 @@ describe("jobs", () => {
       assert.equal(runs, resume ? 1 : 0);
       assert.equal(ended.remoteEffectsUnknown, resume);
     }
+  });
+
+  test("remote cancellation preserves uncertainty when the current definition no longer applies", async () => {
+    await c.definitions.patch("test", "work", {
+      expectedVersion: (await c.definitions.viewForOperators("work")).version,
+      scopes: ["read"],
+    });
+    behaviors.set("requires-read", async () => ({ kind: "wait", externalTaskId: "changed-task" }));
+    const { job } = await submit(a, "requires-read", 1, "cancel-definition-edit");
+    await step(worker());
+    await c.definitions.patch("test", "work", {
+      expectedVersion: (await c.definitions.viewForOperators("work")).version,
+      scopes: [],
+    });
+    const ended = await jobs.cancelOwn(a, job.id);
+    assert.equal(ended.remoteEffectsUnknown, true);
+    assert.equal(cancels.includes("changed-task"), false);
   });
 
   test("a deadline during setup skips handler entry and preserves only existing uncertainty", async () => {
