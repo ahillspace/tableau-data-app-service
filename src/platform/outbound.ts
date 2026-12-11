@@ -332,7 +332,11 @@ export class Outbound {
   }
 
   /** A fetch for protocol calls (OAuth, OpenID Connect, Tableau REST). Bodies are small and buffered. */
-  fetcher(privateHosts: boolean, parentSignal?: AbortSignal): typeof fetch {
+  fetcher(
+    privateHosts: boolean,
+    parentSignal?: AbortSignal,
+    beforeSend?: () => Promise<void>,
+  ): typeof fetch {
     return (async (input: string | URL | Request, init?: RequestInit) => {
       const normalized = new Request(input, init);
       const signal = parentSignal
@@ -342,6 +346,11 @@ export class Outbound {
       const headers: [string, string][] = [];
       normalized.headers.forEach((value, name) => headers.push([name, value]));
       const body = await protocolBody(normalized, signal);
+      if (beforeSend) {
+        signal.throwIfAborted();
+        await beforeSend();
+        signal.throwIfAborted();
+      }
       const response = await this.request(url, {
         method: normalized.method,
         headers,

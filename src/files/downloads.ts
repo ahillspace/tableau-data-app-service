@@ -4,6 +4,10 @@ import type { FilesDownloadPurpose, Sealer } from "../sealing/sealer.ts";
 import { MAX_FILE_KEY_LENGTH, stableId } from "./backend.ts";
 
 export const FILES_DOWNLOAD = "/v1/files/download";
+export function downloadPath(recordId: string, token: string): string {
+  return `${FILES_DOWNLOAD}/${encodeURIComponent(recordId)}?token=${encodeURIComponent(token)}`;
+}
+
 const RECORD_PATTERN = /^[a-f0-9]{32}$/;
 // The grant stays in the query string, so the route parameter limit does not apply. This bound
 // covers the largest HTTP-accepted key after sealing, including JSON escaping of control and
@@ -52,9 +56,7 @@ export class Downloads {
     const grant = JSON.stringify({ key, exp: Date.now() + expiresIn * 1000 });
     const sealed = this.#sealer.seal(this.#purpose, recordId, grant);
     const token = Buffer.from(JSON.stringify(sealed)).toString("base64url");
-    const url = new URL(`${FILES_DOWNLOAD}/${recordId}`, this.#origin);
-    url.searchParams.set("token", token);
-    return url.href;
+    return new URL(downloadPath(recordId, token), this.#origin).href;
   }
 
   /** The record ID comes from the URL path, so the binding is checked before decryption. */

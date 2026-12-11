@@ -5,19 +5,22 @@ import type { DatabaseTls } from "../persistence/database.ts";
 import type { SealedJson } from "../persistence/schema.ts";
 import { notFound, ServiceError } from "../platform/errors.ts";
 import type { Sealer } from "../sealing/sealer.ts";
-import type { RoleProvisioning } from "./config.ts";
-import { installedProvisioning } from "./install.ts";
+import { Automation } from "./automation.ts";
+import type { RoleProvisioning, StorageConfiguration } from "./config.ts";
+import { type HostBinding, installedProvisioning } from "./install.ts";
+import { type PendingEnrollment, ROLES, workspaceNames } from "./login-requests.ts";
 import { identifier as ident, literal, storagePool } from "./postgres.ts";
 
 export type DataAccess = "read" | "edit";
 export type Access = "owner" | DataAccess;
 export type State = "active" | "suspended" | "archived" | "retired";
-export type Role = "model" | "reader" | "editor";
+export type Role = (typeof ROLES)[number];
 export type Grant = { identityId: string; access: DataAccess };
 export type Logins = Record<Role, string>;
 export type CreateWorkspace = {
   label: string;
   creationKey: string;
+  restart?: boolean | undefined;
   attribution?: { appId?: string | undefined; workbook?: string | undefined } | undefined;
 };
 export type Workspace = {
@@ -49,14 +52,13 @@ type PendingRequest = {
   creation_digest: string;
   credentials: Record<Role, SealedJson> | null;
 };
-type AwaitingLogins = { request: { id: string; state: "awaiting-logins" } };
+type AwaitingLogins = PendingEnrollment | { request: { id: string; state: "awaiting-logins" } };
 type Queryer = Pick<pg.PoolClient, "query">;
 export const workspaceNotFound = () =>
   notFound("storage-workspace-not-found", "No accessible storage workspace");
 const conflict = (message: string) => new ServiceError(409, "storage-conflict", message);
 const loginRefused = (message: string) => new ServiceError(422, "storage-login-refused", message);
 export const digest = (value: string) => createHash("sha256").update(value).digest("hex");
-const ROLES = ["model", "reader", "editor"] as const;
 
 /**
  * A creation request names its workspace before anything exists, so a database host can create
@@ -72,15 +74,6 @@ function workspaceId(creatorId: string, creationKey: string): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-function workspaceNames(id: string) {
-  const namespace = `w_${id.replaceAll("-", "")}`;
-  return {
-    namespace,
-    model: `${namespace}_model`,
-    reader: `${namespace}_reader`,
-    editor: `${namespace}_editor`,
-  };
-}
 const authorityJoin = `select w.*, case
   when w.owner_id = $3::uuid then 'owner'
   when w.state <> 'active' then null
@@ -94,9 +87,10 @@ function subject(principal: Principal) {
   return [principal.identity.deploymentId, principal.identity.siteId, principal.identityId];
 }
 
-async function transaction<T>(
+export async function transaction<T>(
   pool: pg.Pool,
   run: (client: pg.PoolClient) => Promise<T>,
+  guard?: (db: pg.PoolClient, commit: () => Promise<void>) => Promise<void>,
 ): Promise<T> {
   const client = await pool.connect();
   let clean = false;
@@ -104,7 +98,11 @@ async function transaction<T>(
     await client.query("begin");
     try {
       const result = await run(client);
-      await client.query("commit");
+      const commit = async () => {
+        await client.query("commit");
+      };
+      if (guard) await guard(client, commit);
+      else await commit();
       clean = true;
       return result;
     } catch (error) {
@@ -211,7 +209,7 @@ async function verifyWorkspaceDependencies(
 async function verifySuppliedLogins(
   db: Queryer,
   workspace: Pick<Workspace, "namespace" | Role>,
-  phase: "new" | "provisioned" = "new",
+  phase: "new" | "provisioned",
 ): Promise<void> {
   const { rows } = await db.query<{ name: string; plain: boolean }>(
     `select r.rolname as name,
@@ -274,7 +272,36 @@ async function provision(
     reset role`);
 }
 
-export type RegistryOptions = { tls: DatabaseTls; provisioning: RoleProvisioning };
+/** Hold the current trust and installation decision through the supplied action. */
+export type StorageAuthorization = <T>(
+  identityId: string,
+  trustedSiteId: string,
+  action: () => Promise<T>,
+) => Promise<T>;
+
+export type RegistryOptions = {
+  tls: DatabaseTls;
+  provisioning: RoleProvisioning;
+  automation?: HostBinding | undefined;
+  authorize?: StorageAuthorization | undefined;
+};
+export type HostAction = "rotate" | "retry" | "cancel";
+
+/** Web and worker share the same control database, host binding and login verifier. */
+export function openStorageRegistry(
+  config: Exclude<StorageConfiguration, { reason: string }>,
+  sealer: Sealer,
+  authorize?: StorageAuthorization,
+): { pool: pg.Pool; registry: Registry } {
+  const pool = storagePool(config.url.href, config.tls, 2);
+  const registry = new Registry(pool, config.url, sealer, {
+    tls: config.tls,
+    provisioning: config.provisioning,
+    automation: config.automation,
+    authorize,
+  });
+  return { pool, registry };
+}
 
 export class Registry {
   readonly #pool: pg.Pool;
@@ -282,16 +309,20 @@ export class Registry {
   readonly #sealer: Sealer;
   readonly #tls: DatabaseTls;
   readonly provisioning: RoleProvisioning;
+  readonly automation: Automation | undefined;
+  readonly #authorize: StorageAuthorization | undefined;
   constructor(pool: pg.Pool, url: URL, sealer: Sealer, options: RegistryOptions) {
     this.#pool = pool;
     this.#url = url;
     this.#sealer = sealer;
     this.#tls = options.tls;
     this.provisioning = options.provisioning;
+    this.automation = options.automation && new Automation(options.automation);
+    this.#authorize = options.authorize;
   }
 
   async #requireSupplied(db: Queryer) {
-    if ((await installedProvisioning(db, this.provisioning)) !== "supplied")
+    if ((await installedProvisioning(db, this.provisioning, this.automation)) !== "supplied")
       throw new ServiceError(
         404,
         "storage-logins-not-supplied",
@@ -307,8 +338,14 @@ export class Registry {
     return rows;
   }
 
+  async #requireManual(db: Queryer, id: string) {
+    if (await this.automation?.operation(db, id))
+      throw conflict("Host-managed logins cannot be enrolled manually");
+  }
+
   async loginInfo(id: string) {
     await this.#requireSupplied(this.#pool);
+    await this.#requireManual(this.#pool, id);
     const {
       rows: [target],
     } = await this.#pool.query(
@@ -339,6 +376,7 @@ export class Registry {
     return transaction(this.#pool, async (db) => {
       await this.#requireSupplied(db);
       await db.query("select pg_advisory_xact_lock(storage_control.workspace_lock_key($1))", [id]);
+      await this.#requireManual(db, id);
       const {
         rows: [pending],
       } = await db.query<PendingRequest>(
@@ -361,8 +399,12 @@ export class Registry {
           ROLES.some((kind) => workspace[kind] !== names[kind]))
       )
         throw conflict("Workspace role mappings do not match its recorded namespace");
-      await verifySuppliedLogins(db, names, workspace ? "provisioned" : "new");
-      await this.#proveLogins(names, passwords);
+      const credentials = await this.verifyLogins(
+        db,
+        id,
+        passwords,
+        workspace ? "provisioned" : "new",
+      );
       if ((await verify()).identityId !== operator.identityId)
         throw new ServiceError(403, "operator-required", "Operator access is required");
       const prior = workspace?.credentials;
@@ -374,7 +416,6 @@ export class Registry {
             this.#sealer.open("storage-role", `${id}:${kind}`, prior[kind]) !== passwords[kind],
         )
       ) {
-        const credentials = this.#sealLogins(id, passwords);
         if (pending)
           await db.query("update storage_control.login_requests set credentials=$2 where id=$1", [
             id,
@@ -397,6 +438,36 @@ export class Registry {
     });
   }
 
+  /** Schedule work under the same workspace lease used to change logins and purge data. */
+  async hostAction(
+    operator: Principal,
+    id: string,
+    action: HostAction,
+    verify: () => Promise<Principal>,
+  ) {
+    const automation = this.automation;
+    if (!automation) throw notFound("storage-host-disabled", "Storage host automation is disabled");
+    return transaction(this.#pool, async (db) => {
+      await this.#requireSupplied(db);
+      await db.query("select pg_advisory_xact_lock(storage_control.workspace_lock_key($1))", [id]);
+      if (action === "rotate") {
+        const {
+          rows: [workspace],
+        } = await db.query<{ state: State }>(
+          "select state from storage_control.workspaces where id=$1 for update",
+          [id],
+        );
+        if (!workspace) throw workspaceNotFound();
+        if (workspace.state === "retired")
+          throw conflict("A retired workspace cannot rotate its logins");
+      }
+      const operation = await automation[action](db, id, operator.identityId);
+      if ((await verify()).identityId !== operator.identityId)
+        throw new ServiceError(403, "operator-required", "Operator access is required");
+      return { ...operation, action };
+    });
+  }
+
   #loginUrl(login: string, password: string): string {
     const url = new URL(this.#url);
     url.username = login;
@@ -405,26 +476,49 @@ export class Registry {
     return url.href;
   }
 
-  /** Each supplied password must sign in as its own login through the provisioner's server. */
+  /** Both enrollment paths prove the same catalog grants and actual password authentication. */
+  async verifyLogins(
+    db: Queryer,
+    id: string,
+    passwords: Logins,
+    phase: "new" | "provisioned",
+  ): Promise<Record<Role, SealedJson>> {
+    const names = workspaceNames(id);
+    await verifySuppliedLogins(db, names, phase);
+    await this.#proveLogins(names, passwords);
+    return this.#sealLogins(id, passwords);
+  }
+
+  async #passwordResult(login: string, password: string) {
+    const pool = storagePool(this.#loginUrl(login, password), this.#tls, 1);
+    try {
+      const { rows } = await pool.query<{ login: string; passwordAuth: boolean }>(
+        `select session_user as login, split_part(system_user, ':', 1)
+          in ('scram-sha-256', 'md5', 'password') as "passwordAuth"`,
+      );
+      return rows[0]?.login === login && rows[0].passwordAuth === true ? "accepted" : "unknown";
+    } catch (error) {
+      // Only invalid_password proves rejection. A timeout or certificate error proves nothing.
+      return (error as { code?: string }).code === "28P01" ? "rejected" : "unknown";
+    } finally {
+      await pool.end();
+    }
+  }
+
   async #proveLogins(workspace: Pick<Workspace, Role>, passwords: Logins): Promise<void> {
     for (const kind of ROLES) {
-      const pool = storagePool(this.#loginUrl(workspace[kind], passwords[kind]), this.#tls, 1);
-      let signedIn = false;
-      try {
-        const { rows } = await pool.query<{ login: string; passwordAuth: boolean }>(
-          `select session_user as login, split_part(system_user, ':', 1)
-            in ('scram-sha-256', 'md5', 'password') as "passwordAuth"`,
-        );
-        signedIn = rows[0]?.login === workspace[kind] && rows[0].passwordAuth === true;
-      } catch {
-        signedIn = false;
-      } finally {
-        await pool.end().catch(() => {});
-      }
-      if (!signedIn)
+      if ((await this.#passwordResult(workspace[kind], passwords[kind])) !== "accepted")
         throw loginRefused(
           `The ${kind} login ${workspace[kind]} could not sign in to the Storage database with the supplied password; it needs CONNECT on that database`,
         );
+    }
+  }
+
+  async verifyRetiredPasswords(workspace: Workspace): Promise<void> {
+    for (const kind of ROLES) {
+      const prior = this.secret(workspace, kind);
+      if ((await this.#passwordResult(workspace[kind], prior)) !== "rejected")
+        throw loginRefused(`The previous ${kind} login password could not be verified as retired`);
     }
   }
 
@@ -477,34 +571,42 @@ export class Registry {
   }
 
   async #requestLogins(
-    db: Queryer,
+    db: pg.PoolClient,
     principal: Principal,
     id: string,
     creationDigest: string,
-    label: string,
-  ) {
-    const { rowCount } = await db.query(
-      `insert into storage_control.login_requests
-          (id, trusted_site_id, creator_id, creation_digest, label) values ($1,$2,$3,$4,$5)
-          on conflict (id) do nothing`,
-      [id, principal.trustedSiteId, principal.identityId, creationDigest, label],
-    );
-    if (rowCount) await audit(db, principal, "workspace.logins.request", id);
+    input: CreateWorkspace,
+  ): Promise<AwaitingLogins | { credentials: Record<Role, SealedJson>; managed: boolean }> {
+    // Pending operator enrollments predate automation. Their original path remains authoritative.
     const {
-      rows: [pending],
+      rows: [manual],
     } = await db.query<PendingRequest>(
       "select * from storage_control.login_requests where id=$1 for update",
       [id],
     );
-    if (
-      !pending ||
-      pending.creator_id !== principal.identityId ||
-      pending.trusted_site_id !== principal.trustedSiteId
-    )
-      throw workspaceNotFound();
-    if (pending.creation_digest !== creationDigest)
-      throw conflict("Creation key has different input");
-    return pending.credentials;
+    if (!manual && this.automation) {
+      const result = await this.automation.request(db, principal, id, creationDigest, input);
+      return "request" in result ? result : { credentials: result.credentials, managed: true };
+    }
+    if (input.restart) throw conflict("Only a canceled or expired host request can restart");
+    if (manual) {
+      if (
+        manual.creator_id !== principal.identityId ||
+        manual.trusted_site_id !== principal.trustedSiteId
+      )
+        throw workspaceNotFound();
+      if (manual.creation_digest !== creationDigest)
+        throw conflict("Creation key has different input");
+      if (manual.credentials) return { credentials: manual.credentials, managed: false };
+    } else {
+      await db.query(
+        `insert into storage_control.login_requests
+        (id, trusted_site_id, creator_id, creation_digest, label) values ($1,$2,$3,$4,$5)`,
+        [id, principal.trustedSiteId, principal.identityId, creationDigest, input.label],
+      );
+      await audit(db, principal, "workspace.logins.request", id);
+    }
+    return { request: { id, state: "awaiting-logins" } };
   }
 
   async create(
@@ -513,6 +615,27 @@ export class Registry {
     verify: () => Promise<Principal>,
   ): Promise<Workspace | AwaitingLogins> {
     const label = input.label;
+    const id = workspaceId(principal.identityId, input.creationKey);
+    const automation = this.automation;
+    let activate = false;
+
+    // Do the slow login proofs and any lock waits first. Verify the bearer again, then hold
+    // current site trust and admission until this transaction publishes the workspace.
+    const publish = async (db: pg.PoolClient, commit: () => Promise<void>) => {
+      const actor = await verify();
+      if (
+        actor.identityId !== principal.identityId ||
+        actor.trustedSiteId !== principal.trustedSiteId
+      )
+        throw workspaceNotFound();
+      if (!automation) return commit();
+      if (!this.#authorize)
+        throw new ServiceError(503, "storage-unavailable", "Storage authorization is unavailable");
+      await this.#authorize(actor.identityId, actor.trustedSiteId, async () => {
+        if (activate) await automation.activate(db, id);
+        await commit();
+      });
+    };
     const creationDigest = digest(
       JSON.stringify([
         label,
@@ -520,91 +643,97 @@ export class Registry {
         input.attribution?.workbook ?? null,
       ]),
     );
-    return transaction(this.#pool, async (db) => {
-      const provisioning = await installedProvisioning(db, this.provisioning);
-      const id = workspaceId(principal.identityId, input.creationKey);
-      // The claimant's idempotency key spans every replica running against this installation.
-      await db.query(
-        "select pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended($1, 0))",
-        [`tdas.storage.create:${principal.identityId}:${input.creationKey}`],
-      );
-      const {
-        rows: [prior],
-      } = await db.query<Pick<Workspace, "id" | "creation_digest">>(
-        `select id, creation_digest
-        from storage_control.workspaces where creator_id = $1 and creation_key = $2`,
-        [principal.identityId, input.creationKey],
-      );
-      if (prior) {
-        if (prior.creation_digest !== creationDigest)
-          throw conflict("Creation key has different input");
-        return this.find(principal, prior.id, db);
-      }
-      if (!(await this.canCreate(principal.trustedSiteId, db)))
-        throw new ServiceError(
-          403,
-          "storage-create-disabled",
-          "Workspace creation is disabled for this Tableau site",
+    return transaction(
+      this.#pool,
+      async (db) => {
+        const provisioning = await installedProvisioning(db, this.provisioning, this.automation);
+        // The claimant's idempotency key spans every replica running against this installation.
+        await db.query(
+          "select pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended($1, 0))",
+          [`tdas.storage.create:${principal.identityId}:${input.creationKey}`],
         );
-      const names = workspaceNames(id);
-      const { namespace, model, reader, editor } = names;
-      const secret = () => randomBytes(32).toString("base64url");
-      let sealed: Record<Role, SealedJson>;
-      if (provisioning === "supplied") {
-        const enrolled = await this.#requestLogins(db, principal, id, creationDigest, label);
-        if (!enrolled) return { request: { id, state: "awaiting-logins" } };
-        sealed = enrolled;
-        const open = (role: Role) =>
-          this.#sealer.open("storage-role", `${id}:${role}`, sealed[role]);
-        const logins = { model: open("model"), reader: open("reader"), editor: open("editor") };
-        // The host may have changed the accounts since the operator enrolled them.
-        await verifySuppliedLogins(db, names);
-        await this.#proveLogins(names, logins);
-        const actor = await verify();
-        if (
-          actor.identityId !== principal.identityId ||
-          actor.trustedSiteId !== principal.trustedSiteId
-        )
-          throw workspaceNotFound();
-        await db.query("delete from storage_control.login_requests where id=$1", [id]);
-      } else {
-        const logins = { model: secret(), reader: secret(), editor: secret() };
-        await createLogins(db, names, logins);
-        sealed = this.#sealLogins(id, logins);
-      }
-      const proof = secret();
-      const credentials = {
-        ...sealed,
-        proof: this.#sealer.seal("storage-role", `${id}:proof`, proof),
-      };
-      const {
-        rows: [database],
-      } = await db.query<{ name: string }>("select current_database() as name");
-      if (!database) throw new Error("Storage database is unavailable");
-      await provision(db, names, database.name);
-      await db.query(
-        `insert into storage_control.workspaces
+        const {
+          rows: [prior],
+        } = await db.query<Pick<Workspace, "id" | "creation_digest">>(
+          `select id, creation_digest
+        from storage_control.workspaces where creator_id = $1 and creation_key = $2`,
+          [principal.identityId, input.creationKey],
+        );
+        if (prior) {
+          if (prior.creation_digest !== creationDigest)
+            throw conflict("Creation key has different input");
+          return this.find(principal, prior.id, db);
+        }
+        if (!(await this.canCreate(principal.trustedSiteId, db)))
+          throw new ServiceError(
+            403,
+            "storage-create-disabled",
+            "Workspace creation is disabled for this Tableau site",
+          );
+        const names = workspaceNames(id);
+        const { namespace, model, reader, editor } = names;
+        const secret = () => randomBytes(32).toString("base64url");
+        let sealed: Record<Role, SealedJson>;
+        if (provisioning === "supplied") {
+          const enrolled = await this.#requestLogins(db, principal, id, creationDigest, input);
+          if ("request" in enrolled) return enrolled;
+          activate = enrolled.managed;
+          const open = (role: Role) =>
+            this.#sealer.open("storage-role", `${id}:${role}`, enrolled.credentials[role]);
+          const logins = { model: open("model"), reader: open("reader"), editor: open("editor") };
+          // The host may have changed the accounts since enrollment.
+          try {
+            sealed = await this.verifyLogins(db, id, logins, "new");
+          } catch (error) {
+            if (activate && error instanceof ServiceError && error.code === "storage-login-refused")
+              throw conflict(
+                "The host enrollment could not be verified. Ask a Storage operator to check the logins.",
+              );
+            throw error;
+          }
+          if (!activate)
+            await db.query("delete from storage_control.login_requests where id=$1", [id]);
+        } else {
+          if (input.restart) throw conflict("Only a canceled or expired host request can restart");
+          const logins = { model: secret(), reader: secret(), editor: secret() };
+          await createLogins(db, names, logins);
+          sealed = this.#sealLogins(id, logins);
+        }
+        const proof = secret();
+        const credentials = {
+          ...sealed,
+          proof: this.#sealer.seal("storage-role", `${id}:proof`, proof),
+        };
+        const {
+          rows: [database],
+        } = await db.query<{ name: string }>("select current_database() as name");
+        if (!database) throw new Error("Storage database is unavailable");
+        await provision(db, names, database.name);
+        await db.query(
+          `insert into storage_control.workspaces
         (id, namespace, model, reader, editor, credentials, journal_proof, home_deployment,
          home_site, owner_id, creator_id, creation_key, creation_digest, label, attribution)
         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, $11, $12, $13, $14)`,
-        [
-          id,
-          namespace,
-          model,
-          reader,
-          editor,
-          credentials,
-          Buffer.from(digest(proof), "hex"),
-          ...subject(principal),
-          input.creationKey,
-          creationDigest,
-          label,
-          input.attribution ?? null,
-        ],
-      );
-      await audit(db, principal, "workspace.create", id);
-      return this.find(principal, id, db);
-    });
+          [
+            id,
+            namespace,
+            model,
+            reader,
+            editor,
+            credentials,
+            Buffer.from(digest(proof), "hex"),
+            ...subject(principal),
+            input.creationKey,
+            creationDigest,
+            label,
+            input.attribution ?? null,
+          ],
+        );
+        await audit(db, principal, "workspace.create", id);
+        return this.find(principal, id, db);
+      },
+      this.provisioning === "supplied" ? publish : undefined,
+    );
   }
 
   secret(workspace: Workspace, kind: Role | "proof"): string {
@@ -716,15 +845,18 @@ export class Registry {
 
   async setCreatorSite(operator: Principal, siteId: string, enabled: boolean) {
     return transaction(this.#pool, async (db) => {
+      await installedProvisioning(db, this.provisioning, this.automation);
       if (enabled)
         await db.query(
           "insert into storage_control.creator_sites values ($1) on conflict do nothing",
           [siteId],
         );
-      else
+      else {
         await db.query("delete from storage_control.creator_sites where trusted_site_id=$1", [
           siteId,
         ]);
+        await this.automation?.disableSite(db, siteId);
+      }
       await audit(db, operator, "site.creation", siteId, { enabled });
       return { trustedSiteId: siteId, enabled };
     });
@@ -744,6 +876,7 @@ export class Registry {
     verify: (workspace: Workspace, ownerId: string | undefined) => Promise<void>,
   ) {
     return transaction(this.#pool, async (db) => {
+      await installedProvisioning(db, this.provisioning, this.automation);
       const {
         rows: [workspace],
       } = await db.query<Workspace>(
@@ -753,6 +886,8 @@ export class Registry {
       if (!workspace) throw workspaceNotFound();
       if (workspace.state === "retired" && (input.state !== "retired" || input.ownerId))
         throw conflict("A retired workspace cannot be reopened");
+      if (input.state === "retired" && (await this.automation?.operation(db, id)) === "rotate")
+        throw conflict("Finish rotating workspace logins before retirement");
       await verify(workspace, input.ownerId);
       const {
         rows: [changed],
@@ -769,7 +904,7 @@ export class Registry {
 
   async purge(principal: Principal, id: string, verify: () => Promise<Principal>) {
     return transaction(this.#pool, async (db) => {
-      const provisioning = await installedProvisioning(db, this.provisioning);
+      const provisioning = await installedProvisioning(db, this.provisioning, this.automation);
       await db.query(
         "select pg_catalog.pg_advisory_xact_lock(storage_control.workspace_lock_key($1))",
         [id],
@@ -784,14 +919,18 @@ export class Registry {
       if ((await verify()).identityId !== principal.identityId)
         throw new ServiceError(403, "operator-required", "Operator access is required");
       if (w.state !== "retired") throw conflict("Retire the workspace before purging its data");
-      const namespace = `w_${w.id.replaceAll("-", "")}`;
-      const roles = [`${namespace}_model`, `${namespace}_reader`, `${namespace}_editor`];
+      const names = workspaceNames(w.id);
+      const namespace = names.namespace;
+      const roles = ROLES.map((role) => names[role]);
+      const operation = await this.automation?.operation(db, id);
       if (w.purged_at)
-        return { id, state: w.state, purgedAt: w.purged_at, ...(await remaining(db, roles)) };
-      if (
-        w.namespace !== namespace ||
-        [w.model, w.reader, w.editor].some((role, i) => role !== roles[i])
-      )
+        return {
+          id,
+          state: w.state,
+          purgedAt: w.purged_at,
+          ...(operation ? { cleanupPending: operation !== "closed" } : await remaining(db, roles)),
+        };
+      if (w.namespace !== namespace || ROLES.some((role) => w[role] !== names[role]))
         throw conflict("Workspace role mappings do not match its recorded namespace");
       // Roles must own only objects in this schema. A default ACL belongs to the role itself.
       // PostgreSQL's RESTRICT then guards objects belonging to other roles that depend on ours.
@@ -812,6 +951,9 @@ export class Registry {
       );
       if (ownership?.outside)
         throw conflict("A workspace role owns an object outside its schema; purge is blocked");
+      // Verify the owned database identities before dropping anything. The worker only sees
+      // the cleanup intent after the same transaction commits the purge and its tombstone.
+      if (operation) await this.automation?.purged(db, id, principal.identityId);
       const roleList = roles.map(ident).join(", ");
       const created = provisioning === "create";
       // Remove the model defaults first so PostgreSQL does not revisit their grantees
@@ -841,7 +983,7 @@ export class Registry {
       );
       await db.query("delete from storage_control.grants where workspace_id=$1", [id]);
       await audit(db, principal, "workspace.purge", id);
-      return { ...changed, ...(await remaining(db, roles)) };
+      return { ...changed, ...(operation ? { cleanupPending: true } : await remaining(db, roles)) };
     });
   }
 }

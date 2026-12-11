@@ -2,7 +2,10 @@ import { Readable } from "node:stream";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { escapeHtml, scriptJson, sendErrorPage, sendPage } from "../http/pages.ts";
+import { query as queryParameter } from "../http/request.ts";
+import { interactiveSession, toTableau } from "../http/routes/identity.ts";
 import type { ServiceDeployment, ServiceDiscovery, ServiceGuards } from "../http/services.ts";
+import type { IdentityService } from "../identity/sessions.ts";
 import type { Principal } from "../identity/types.ts";
 import { invalid, ServiceError } from "../platform/errors.ts";
 import { fieldErrors } from "../platform/validation.ts";
@@ -22,7 +25,13 @@ import {
   stableId,
 } from "./backend.ts";
 import type { FilesConfiguration } from "./config.ts";
-import { attachmentDisposition, Downloads, downloadName, FILES_DOWNLOAD } from "./downloads.ts";
+import {
+  attachmentDisposition,
+  Downloads,
+  downloadName,
+  downloadPath,
+  FILES_DOWNLOAD,
+} from "./downloads.ts";
 import { LocalStore } from "./local.ts";
 import { S3Store } from "./s3.ts";
 
@@ -33,7 +42,7 @@ const uuid = z.uuid();
 export interface FilesWorkspaceAuthority {
   find(principal: Principal, id: string): Promise<Workspace>;
   list(principal: Principal): Promise<Workspace[]>;
-  /** The workspace's lifecycle state, for signed links that carry no principal. */
+  /** A signed link grants access to an object independently of workspace membership. */
   state(id: string): Promise<State | undefined>;
 }
 
@@ -154,10 +163,17 @@ export class Files {
   readonly #authority: FilesWorkspaceAuthority;
   readonly #store: FilesBackend;
   readonly #downloads: Downloads;
-  constructor(authority: FilesWorkspaceAuthority, store: FilesBackend, downloads: Downloads) {
+  readonly #identity: IdentityService;
+  constructor(
+    authority: FilesWorkspaceAuthority,
+    store: FilesBackend,
+    downloads: Downloads,
+    identity: IdentityService,
+  ) {
     this.#authority = authority;
     this.#store = store;
     this.#downloads = downloads;
+    this.#identity = identity;
   }
 
   async discover(principal: Principal): Promise<ServiceDiscovery> {
@@ -196,13 +212,24 @@ export class Files {
     const caller = (run: Parameters<typeof handle>[1]) => handle(guards.requireCaller, run);
     const byWorkspace = `${FILES}/:id/files`;
 
-    // A signed link is its own authority: the sealed grant names one object until it expires.
+    // The grant names one object. The installation's current admission policy applies even to
+    // links issued before a policy change, including the second request from the download page.
     // A browser tab that opens it gets a page first, which names the file and starts the download,
     // so the tab is never blank while the object streams; every other client gets the bytes.
     app.get(`${FILES_DOWNLOAD}/:recordId`, async (request, reply) => {
       reply.header("x-tdas-request-id", request.id);
       const tab = request.headers["sec-fetch-dest"] === "document";
       try {
+        const restricted = await this.#identity.admission.isRestricted();
+        if (restricted && !tab) {
+          const principal = await guards.requireCaller(request);
+          if (principal.kind !== "app")
+            throw new ServiceError(
+              403,
+              "app-session-required",
+              "Download links require a viewer sign-in",
+            );
+        }
         const { recordId } = request.params as { recordId: string };
         const query = request.query as { token?: unknown; download?: unknown };
         if (typeof query.token !== "string")
@@ -212,16 +239,33 @@ export class Files {
             "The signed download link is invalid or expired",
           );
         const key = this.#downloads.verify(recordId, query.token);
+        if (
+          restricted &&
+          tab &&
+          !(await interactiveSession({ identity: this.#identity }, request))
+        ) {
+          // Choose a pod on the download route. Keep this fixed return path in the one-use,
+          // browser-bound sign-in transaction so only opaque OAuth state goes to Tableau.
+          const path = downloadPath(recordId, query.token);
+          return await toTableau(
+            { identity: this.#identity },
+            reply,
+            path,
+            queryParameter(request, "deployment"),
+            (pod) => `${path}&deployment=${encodeURIComponent(pod)}`,
+          );
+        }
         // A link answers like its workspace: retired is gone, suspended and archived are inactive.
         const state = await this.#authority.state(key.slice(0, key.indexOf("/")));
         if (state === undefined || state === "retired") throw workspaceNotFound();
         if (state !== "active")
           throw new ServiceError(409, "storage-workspace-inactive", "The workspace is inactive");
         if (tab && query.download !== "1") {
-          const start = new URL(`${FILES_DOWNLOAD}/${recordId}`, "http://link.invalid");
-          start.searchParams.set("token", query.token);
-          start.searchParams.set("download", "1");
-          return sendDownloadPage(reply, downloadName(key), `${start.pathname}${start.search}`);
+          return sendDownloadPage(
+            reply,
+            downloadName(key),
+            `${downloadPath(recordId, query.token)}&download=1`,
+          );
         }
         const object = await this.#store.getObject(key);
         reply.header("content-type", "application/octet-stream");
@@ -391,7 +435,11 @@ export class Files {
   }
 }
 
-export type FilesDeploymentOptions = { sealer: Sealer; publicOrigin: string };
+export type FilesDeploymentOptions = {
+  sealer: Sealer;
+  publicOrigin: string;
+  identity: IdentityService;
+};
 
 export function filesDeployment(
   config: FilesConfiguration,
@@ -439,7 +487,7 @@ export function filesDeployment(
         options.publicOrigin,
         config.backend === "local" ? "files-local-download" : "files-download",
       );
-      const files = new Files(authority, store, downloads);
+      const files = new Files(authority, store, downloads, options.identity);
       return {
         routes: (app) => files.routes(app, guards),
         discover: (principal) => files.discover(principal),

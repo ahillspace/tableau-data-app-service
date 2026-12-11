@@ -179,7 +179,9 @@ function parse(argv: string[]): { positional: string[]; options: Options } {
       const value = argv[++i];
       if (value === undefined) throw new UsageError(`--${name} needs a value`);
       values.push(value);
-    } else if (["enable", "disable", "clear", "operator", "viewer", "describe"].includes(name))
+    } else if (
+      ["enable", "disable", "clear", "operator", "viewer", "describe", "restart"].includes(name)
+    )
       values.push("");
     else throw new UsageError(`Unknown option --${name}`);
     options.set(name, values);
@@ -248,6 +250,8 @@ async function run(argv: string[], deps: CliDeps): Promise<void> {
 
   if (options.has("viewer") && options.has("operator"))
     throw new UsageError("Choose either --viewer or --operator");
+  if (options.has("restart") && !(group === "storage" && action === "create"))
+    throw new UsageError("--restart is only available for storage create");
   const mode: Mode = options.has("viewer") ? "viewer" : "operator";
   if (
     mode === "viewer" &&

@@ -7,7 +7,8 @@ import type {
   JobRunContext,
   JobStepResult,
 } from "../src/connections/extensions.ts";
-import { listSites } from "../src/identity/directory.ts";
+import type { Admission } from "../src/identity/admission.ts";
+import { listSites, setSiteEnabled } from "../src/identity/directory.ts";
 import type { Principal } from "../src/identity/types.ts";
 import { JobService } from "../src/jobs/service.ts";
 import type { JobLimits } from "../src/jobs/types.ts";
@@ -16,8 +17,12 @@ import { type Db, migrate, openDatabase } from "../src/persistence/database.ts";
 import { ServiceError } from "../src/platform/errors.ts";
 import { Log } from "../src/platform/log.ts";
 import { hashToken } from "../src/platform/secrets.ts";
-import { type ConnectionsHarness, connectionsHarness } from "./support/connections.ts";
-import { caCert, freshDatabase, testKeys } from "./support/db.ts";
+import {
+  type ConnectionsHarness,
+  connectionsHarness,
+  groupAdmission,
+} from "./support/connections.ts";
+import { caCert, freshDatabase, legacyOwner, testKeys } from "./support/db.ts";
 import { readBody, type StandIn, standIn } from "./support/https.ts";
 import {
   appSignIn,
@@ -126,6 +131,34 @@ const LIMITS: JobLimits = {
   recordRetentionSeconds: 30 * 86400,
 };
 
+test("the task settlement migration conservatively retains preexisting task identities", async (t) => {
+  const { db, ownerId } = await legacyOwner(t, "0003-connect-requested-scopes");
+  await db
+    .insertInto("jobs")
+    .values({
+      owner_identity_id: ownerId,
+      app_id: "legacy",
+      handler: "echo",
+      definition_id: "work",
+      submission_key: "legacy-task-settlement",
+      input: "1",
+      input_hash: "legacy-hash",
+      state: "waiting",
+      attempt: 1,
+      run_after: new Date(),
+      external_task_id: "legacy-task",
+      cancel_requested: false,
+      remote_effects_unknown: false,
+    })
+    .execute();
+  assert.equal((await migrate(db))[0], "0004-job-task-settlement");
+  const row = await db
+    .selectFrom("jobs")
+    .select(["external_task_id", "external_task_settled"])
+    .executeTakeFirstOrThrow();
+  assert.deepEqual(row, { external_task_id: "legacy-task", external_task_settled: false });
+});
+
 describe("jobs", () => {
   let tableau: TableauStandIn;
   let db: Db;
@@ -136,6 +169,7 @@ describe("jobs", () => {
   let lines: string[];
   let a: Principal;
   let b: Principal;
+  const keys = testKeys();
 
   const worker = (concurrency = 1, renewMs = 50) =>
     new JobWorker({
@@ -161,6 +195,25 @@ describe("jobs", () => {
   const submit = (p: Principal, handlerName: string, input: unknown, key: string) =>
     jobs.submit(p, { handler: handlerName, definitionId: "work", input, submissionKey: key });
 
+  function startJobs(admission?: Admission) {
+    c = connectionsHarness(db, {
+      keys,
+      ...(admission ? { admission } : {}),
+      outbound: h.outbound,
+      clock: h.clock,
+      jobHandlers,
+    });
+    lines = [];
+    jobs = new JobService({
+      db,
+      connections: c.connections,
+      limits: LIMITS,
+      publicOrigin: "https://service.test",
+      clock: h.clock,
+      log: new Log((line) => lines.push(line)),
+    });
+  }
+
   before(async () => {
     tableau = await new TableauStandIn().start();
   });
@@ -179,21 +232,7 @@ describe("jobs", () => {
     }
     ({ db, close: closeDb } = await freshDatabase());
     h = await identityHarness(db, tableau);
-    c = connectionsHarness(db, {
-      keys: testKeys(),
-      outbound: h.outbound,
-      clock: h.clock,
-      jobHandlers,
-    });
-    lines = [];
-    jobs = new JobService({
-      db,
-      connections: c.connections,
-      limits: LIMITS,
-      publicOrigin: "https://service.test",
-      clock: h.clock,
-      log: new Log((line) => lines.push(line)),
-    });
+    startJobs();
     const siteId = ((await listSites(db))[0] as { id: string }).id;
     await c.definitions.create("test", {
       id: "work",
@@ -936,6 +975,111 @@ describe("jobs", () => {
     assert.equal(await code(jobs.result(a, second.job.id)), "job-has-no-result");
   });
 
+  test("loss of site trust ends a queued Job even when its handler permits retries", async () => {
+    let runs = 0;
+    behaviors.set("flaky", async () => {
+      runs++;
+      return { kind: "succeeded", result: null };
+    });
+    const { job } = await submit(a, "flaky", null, "untrusted");
+    await setSiteEnabled(db, "test", a.trustedSiteId, false);
+    await step(worker());
+    const ended = await jobs.get(a, job.id);
+    assert.equal(ended.state, "failed");
+    assert.equal(ended.error?.code, "site-not-trusted");
+    assert.equal(ended.remoteEffectsUnknown, false);
+    assert.equal(runs, 0);
+  });
+
+  test("a callback can arrive after group removal but cannot authorize further work", async () => {
+    const group = await groupAdmission(db, h.clock, a);
+    startJobs(group.admission);
+    let verifier = "";
+    let runs = 0;
+    behaviors.set("flaky", async (ctx) => {
+      runs++;
+      verifier = (await ctx.callback()).verifier;
+      return { kind: "wait", externalTaskId: "in-flight" };
+    });
+    const { job } = await submit(a, "flaky", null, "waiting");
+    await step(worker());
+    await group.expire("deny");
+    await jobs.callback(job.id, verifier, { done: true });
+    await step(worker());
+    const ended = await jobs.get(a, job.id);
+    assert.equal(ended.state, "failed");
+    assert.equal(ended.error?.code, "admission-denied");
+    assert.equal(ended.remoteEffectsUnknown, true);
+    assert.equal(runs, 1);
+    for (const key of ["new", "waiting"])
+      assert.equal(await code(submit(a, "flaky", null, key)), "admission-denied");
+  });
+
+  test("an admission outage defers a Job within its retry budget and rechecks before entry", async () => {
+    const group = await groupAdmission(db, h.clock, a);
+    startJobs(group.admission);
+    let runs = 0;
+    behaviors.set("replayable", async () => {
+      runs++;
+      return { kind: "succeeded", result: null };
+    });
+    const retry = await submit(a, "replayable", null, "retry");
+    await group.expire("offline");
+    const w = worker();
+    await step(w);
+    const queued = await jobs.get(a, retry.job.id);
+    assert.equal(queued.state, "queued");
+    assert.equal(queued.error?.code, "admission-unavailable");
+    assert.equal(runs, 0);
+    await step(w);
+    const failed = await jobs.get(a, retry.job.id);
+    assert.equal(failed.state, "failed");
+    assert.equal(failed.error?.code, "admission-unavailable");
+    assert.equal(failed.remoteEffectsUnknown, false);
+    assert.equal(runs, 0);
+    await group.expire("allow");
+    const recovered = await submit(a, "replayable", null, "recover");
+    await group.expire("offline");
+    await step(w);
+    await group.expire("allow");
+    await step(w);
+    assert.equal((await jobs.get(a, recovered.job.id)).state, "succeeded");
+    assert.equal(runs, 1);
+  });
+
+  test("group removal during a handler prevents credential checkout and a delayed provider send", async (t) => {
+    const group = await groupAdmission(db, h.clock, a);
+    startJobs(group.admission);
+    const upstream = t.mock.method(h.outbound, "request", async () => {
+      throw new Error("must not send");
+    });
+    let checkoutError = "";
+    behaviors.set("replayable", async (ctx) => {
+      const body = new ReadableStream({
+        async pull(controller) {
+          await group.expire("deny");
+          checkoutError = await code(ctx.checkout());
+          controller.close();
+        },
+      });
+      const request = new Request("https://work.example/charge", {
+        method: "POST",
+        body,
+        duplex: "half",
+      } as RequestInit);
+      await ctx.fetch(request);
+      return { kind: "succeeded", result: null };
+    });
+    const { job } = await submit(a, "replayable", null, "during-handler");
+    await step(worker());
+    const ended = await jobs.get(a, job.id);
+    assert.equal(checkoutError, "admission-denied");
+    assert.equal(ended.state, "failed");
+    assert.equal(ended.error?.code, "admission-denied");
+    assert.equal(ended.remoteEffectsUnknown, true);
+    assert.equal(upstream.mock.callCount(), 0);
+  });
+
   test("pre-entry authority failures retain earlier uncertainty and allow settled retries", async () => {
     const prior = await submit(a, "echo", 1, "prior-authority-failure");
     await db
@@ -1182,25 +1326,6 @@ describe("jobs", () => {
         }
       }
     }
-  });
-
-  test("the task settlement migration conservatively retains preexisting task identities", async () => {
-    const { job } = await submit(a, "echo", 1, "legacy-task-settlement");
-    await db
-      .updateTable("jobs")
-      .set({ state: "waiting", external_task_id: "legacy-task" })
-      .where("id", "=", job.id)
-      .execute();
-    // Restore the released schema layout around a real admitted Job before applying the upgrade.
-    await sql`alter table jobs drop column external_task_settled`.execute(db);
-    await sql`delete from schema_migrations where name='0004-job-task-settlement'`.execute(db);
-    assert.deepEqual(await migrate(db), ["0004-job-task-settlement"]);
-    const row = await db
-      .selectFrom("jobs")
-      .select(["external_task_id", "external_task_settled"])
-      .where("id", "=", job.id)
-      .executeTakeFirstOrThrow();
-    assert.deepEqual(row, { external_task_id: "legacy-task", external_task_settled: false });
   });
 
   test("V21 an expired claim is interrupted without replay even when its handler declares replay safe", async () => {

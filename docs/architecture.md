@@ -16,7 +16,9 @@ Operator CLI / console ────┘       │    │
                                    ▼
                             Core Postgres ◄──── Worker replicas
                                                 │
-                                                └──► Provider APIs for Jobs
+                                                ├──► Provider APIs for Jobs
+                                                ├──► Tableau Cloud for group checks (optional)
+                                                └──► Heroku and Storage Postgres for logins (optional)
 ```
 
 The generated [offline specification](specification.html) includes the current interactive system map.
@@ -25,9 +27,13 @@ The API and worker roles are one codebase started with a role argument.
 API and worker replicas scale independently.
 Deploy one API replica when Files uses a local directory.
 Core Postgres holds identity, connections, Jobs and installation state.
+The host activates an optional access policy there.
+The API and worker share its revision, named account bindings and group decisions.
 An installation that shares its core database can set `DATABASE_SCHEMA` to keep those tables and their migration history together.
 Relational Storage keeps workspace control records and application tables in a separate database selected by `STORAGE_DATABASE_URL`.
 It can run on a different host from TDAS and the core database.
+With Heroku automation, the existing worker prepares logins and the API activates the workspace when its author returns.
+The worker can clean up unused credentials without the author signing in again.
 Files keeps bucket metadata and object bytes in its selected backend.
 Redis carries live events only and is absent when events are off.
 
@@ -38,10 +44,11 @@ Redis carries live events only and is absent when events are off.
 | Data App frame to API | Restore cookie on restore and redeem only; bearer on everything else. | The restore cookie or the bearer; the calling origin is never trusted and is usually opaque. |
 | Popup to API | First-party sign-in cookie, form posts, OAuth redirects. | The cookie on the service origin, and PKCE and `state` for every redirect. |
 | Operator tools to API | CLI bearer or same-origin console operator cookie. | Tableau identity, explicit consent and a current operator grant; cookie mutations additionally require exact Origin and session-bound CSRF proof. |
-| API to Tableau | Authorization code exchange, OpenID Connect validation, current-session lookup. | Tableau's signed responses over verified TLS. |
+| TDAS to Tableau | Sign-in, session lookup and optional group queries in the verified user's identity. | Signed identity and verified TLS, plus a matching site, account and query result. |
+| Worker to Heroku | Credential inventory, creation, verification, rotation and removal on one configured add-on. | A host token, verified app and database, a durable operation and proof of the role's identity before mutation. |
 | API and worker to providers | Native requests carrying sealed credentials once opened. | Definition API hosts, destination checks at socket time, verified TLS. |
 | Provider to API | OAuth callbacks, Job callbacks, event deliveries. | `state` for OAuth; per-source verification for callbacks and events. |
-| Host to service | Bootstrap configuration, sealing key, recovery command. | Host access and the sealing key; operator-supplied input files remain outside service persistence. |
+| Host to service | Bootstrap, access policy, optional service credentials, sealing keys and recovery commands. | Host access and the sealing key; operator-supplied input files remain outside service persistence. |
 
 The service does not trust or verify which Tableau site the calling app runs on.
 See [identity](identity.md#verify-app-location).
@@ -84,11 +91,14 @@ The process entry point in `src/main.ts` selects and wires the API, worker and h
 
 ### Identity
 
-- **Owns:** deployments, the service's Tableau client metadata document, trusted sites, verified Tableau sign-in, operators, sign-in sessions, app sessions and bearers, the app registry and the "verify app location" step.
+- **Owns:** deployments, the service's Tableau client metadata document, trusted sites, service admission, verified Tableau sign-in, operators, sign-in sessions, app sessions and bearers, the app registry and the "verify app location" step.
 - **Source:** `src/identity`.
-- **Interface:** `beginTableauSignIn`, `completeTableauSignIn`, `startAppSignIn`, `issueCompletionCode`, `redeemAppSignIn`, `restore`, `authenticate(bearer)`, `authenticateOperator(bearer)`, `beginOperatorSignIn`, `approveOperatorSignIn`, `redeemOperatorCode`, `revokeSessions`, and the directory of sites and operators.
+- **Interface:** `beginTableauSignIn`, `completeTableauSignIn`, `startAppSignIn`, `issueCompletionCode`, `redeemAppSignIn`, `restore`, `authenticate(bearer)`, `authenticateOperator(bearer)`, `beginOperatorSignIn`, `approveOperatorSignIn`, `redeemOperatorCode`, `revokeSessions`, the directory of sites and operators and the shared `Admission` checks.
 - **Invariants:** an identity is a deployment, a site ID and a user ID; operator status comes only from the operators table; the last verified Tableau sign-in time is set only by a Tableau sign-in.
-- **Failure:** a Tableau outage fails new sign-ins and leaves existing bearers working until they expire.
+  Service admission applies before resource-specific permissions.
+- **Failure:** a Tableau outage prevents new sign-ins.
+  Existing sessions that depend on group membership require a fresh decision when the cached result expires.
+  A missing decision or mismatched policy revision stops protected work.
 - **Extension:** a deployment kind is a `DeploymentAdapter` with `authorizationUrl` and `complete`; `tableau-cloud` is the one adapter.
 - **Detail:** [identity](identity.md).
 
@@ -147,7 +157,10 @@ The process entry point in `src/main.ts` selects and wires the API, worker and h
 - **Owns:** Job admission, the durable queue, execution, external task waits, callbacks, results and retention.
 - **Source:** `src/jobs`, `src/worker`.
 - **Interface:** `JobService` (`submit`, `get`, `listOwn`, `list`, `result`, `cancelOwn`, `cancelAny`, `callback`) and `JobWorker`; handlers come from the explicit code extension registry.
-- **Invariants:** the Jobs table is the only queue; a submission key admits at most one Job per owner and handler; recovery uses the recorded uncertainty and the handler's replay policy.
+- **Invariants:** the Jobs table is the only queue for Jobs.
+  A submission key admits at most one Job per owner and handler.
+  Execution requires current admission for the owner.
+  Recovery respects recorded uncertainty and the handler's replay policy.
 - **Failure:** an expired running lease ends the Job as `interrupted`, or `cancelled` if cancellation was requested.
   The worker records the uncertain outcome because the original attempt may still be running.
 - **Extension:** a new handler is explicit code registered with Jobs and a narrow applicability contract.
@@ -158,7 +171,8 @@ The process entry point in `src/main.ts` selects and wires the API, worker and h
 - **Owns:** event sources, verification of incoming deliveries, Redis fan-out, server-sent event streams.
 - **Source:** `src/events`.
 - **Interface:** `EventService.ingest(definitionId, delivery)`, `EventService.open(principal, definitionIds, sink)`.
-- **Invariants:** with events off no Redis client exists; an event reaches only streams whose identity's site is in the audience of the definition it came from.
+- **Invariants:** with events off no Redis client exists.
+  Delivery requires a current session, admission and a matching site audience, including when a slow client resumes.
 - **Failure:** a Redis outage stops event fan-out and leaves every other component serving.
 - **Extension:** webhook data selects shared verification primitives; a genuinely new protocol adds one bounded verifier.
 - **Detail:** [events and SDK](events-sdk.md).
@@ -169,8 +183,14 @@ The process entry point in `src/main.ts` selects and wires the API, worker and h
 - **Source:** `src/storage`.
 - **Interface:** workspace and operator routes mounted as an independent service, `storage-init` for installation and upgrades and `tdas storage` for authors and operators.
 - **Invariants:** each workspace has its own schema and model, reader and editor logins, provisioned by TDAS or supplied by the database host; every transaction sets the verified caller identity, and admissions recheck current grants, site trust and the session.
-- **Failure:** an unusable database leaves Storage unavailable while unrelated routes keep serving; a failed migration leaves the previous revision intact, and a failed purge keeps the workspace retired with its data.
+  Heroku login preparation uses the original requester's admission.
+  Only an authenticated repeat of the owner's request can publish a prepared workspace.
+- **Failure:** an unusable database leaves Storage unavailable while unrelated routes keep serving.
+  An unavailable host stops new automatic provisioning.
+  A failed migration leaves the previous revision intact.
+  After database purge commits, the tombstone survives pending host cleanup.
 - **Extension:** an app adds SQL tables, views and functions in migrations, and Storage generates the GraphQL surface from that model.
+  Another credential provider implements `StorageHost` and leaves authorization and lifecycle decisions in Storage.
 - **Detail:** [storage](storage.md).
 
 ### Files
@@ -178,7 +198,9 @@ The process entry point in `src/main.ts` selects and wires the API, worker and h
 - **Owns:** workspace-scoped logical buckets and objects in one selected backend: S3-compatible storage, GCS through its XML API or one persistent local directory.
 - **Source:** `src/files`.
 - **Interface:** workspace-scoped bucket, upload, download, list, remove and sign routes, plus the `files` part of the browser Storage SDK.
-- **Invariants:** Files is available only when Storage is available, authenticated routes check workspace authority and a signed download link authorizes a time-limited read, and one installation selects exactly one backend.
+- **Invariants:** Files requires Storage and a single backend.
+  Ordinary routes check workspace authority.
+  A signed TDAS link grants a time-limited read of one object and also requires an admitted recipient in restricted mode.
 - **Failure:** discovery reports Files unavailable if configuration or workspace authorization lookup fails.
   An object-store outage surfaces when an operation accesses the backend.
   An interrupted local upload preserves the previous object.
@@ -226,8 +248,9 @@ Browser SDK and CLI depend on HTTP surface through the shared API.
 | Role | Runs | Scales |
 | --- | --- | --- |
 | `api` | HTTP surface, router, sign-in, shared operator API, optional console, optional Storage and Files services, metric flushes, heartbeats, event ingest and streams. | Multiple replicas with a remote Files backend or Files disabled. One replica with local Files. |
-| `worker` | Job execution, lease recovery, retention cleanup including telemetry, expired session cleanup, heartbeats and its own health routes. | Horizontally; claims rows with `FOR UPDATE SKIP LOCKED`. |
+| `worker` | Job execution and recovery, optional Heroku login management, retention and session cleanup, heartbeats and health routes. | Horizontally; claims rows with `FOR UPDATE SKIP LOCKED`. |
 | `migrate` | Migrations, then exits. | Once per release. |
+| `admission-activate` | Validates group checks where required and activates the configured service access policy. | Once per policy change while serving roles are stopped. |
 | `storage-init` | Initializes or upgrades the dedicated Storage database, then exits. | At setup and when a Storage upgrade requires it. |
 | `tdas-admin` | Host-local commands: operator recovery and resealing. A separate command, not a role of the service process. | On demand. |
 

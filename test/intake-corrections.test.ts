@@ -416,7 +416,7 @@ test("account enrichment captures credential and destination authority across a 
     },
     { json: { id: "captured-account" } },
   );
-  const enrichment = service.afterDefinitionMutation(original);
+  const enrichment = service.afterDefinitionMutation(h.operator.principal, original);
   await read.promise;
   let redefined = false;
   const replacement = h

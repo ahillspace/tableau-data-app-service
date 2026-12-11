@@ -1,3 +1,4 @@
+import type { InstallationAdmission } from "../../src/identity/admission.ts";
 import { applyBootstrap } from "../../src/identity/directory.ts";
 import { IdentityService } from "../../src/identity/sessions.ts";
 import { TableauCloudAdapter, tableauClientMetadata } from "../../src/identity/tableau-cloud.ts";
@@ -41,6 +42,7 @@ export async function identityHarness(
   db: Db,
   tableau: TableauStandIn,
   options: {
+    admission?: InstallationAdmission;
     site?: string;
     operator?: { site: string; username: string };
     signInLimitSeconds?: number;
@@ -79,6 +81,7 @@ export async function identityHarness(
   const clock = new MovableClock();
   const identity = new IdentityService({
     db,
+    admission: options.admission,
     adapters: new Map([[DEPLOYMENT, adapter]]),
     publicOrigin: options.publicOrigin ?? SERVICE_ORIGIN,
     signInLimitSeconds: options.signInLimitSeconds ?? 7 * 86400,

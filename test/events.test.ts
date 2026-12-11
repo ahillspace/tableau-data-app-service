@@ -130,7 +130,7 @@ describe("events", () => {
       connections: c.connections,
       clock: h.clock,
       log: new Log((l) => lines.push(l)),
-      sessionValid: async () => true,
+      sessionUntil: async (principal) => principal.expiresAt,
     });
     await service.start();
     services.push(service);
@@ -262,7 +262,7 @@ describe("events", () => {
       const seen = [];
       registerHooks({ resolve(specifier, context, next) { if (specifier === "redis" || specifier.endsWith("/redis.ts")) seen.push(specifier); return next(specifier, context); } });
       const { createEvents } = await import(${JSON.stringify(new URL("../src/events/index.ts", import.meta.url).href)});
-      const off = await createEvents({ publicOrigin: "https://service.test", redisUrl: process.argv[1] || undefined, connections: {}, clock: { now: () => new Date() }, log: { child() { return this; } }, sessionValid: async () => true });
+      const off = await createEvents({ publicOrigin: "https://service.test", redisUrl: process.argv[1] || undefined, connections: {}, clock: { now: () => new Date() }, log: { child() { return this; } }, sessionUntil: async (principal) => principal.expiresAt });
       process.stdout.write(JSON.stringify({ created: off !== undefined, seen }));
     `;
     const run = (url: string) =>
@@ -282,7 +282,7 @@ describe("events", () => {
         connections: c.connections,
         clock: h.clock,
         log: new Log(() => {}),
-        sessionValid: async () => true,
+        sessionUntil: async (principal) => principal.expiresAt,
       }),
       undefined,
     );
@@ -483,7 +483,7 @@ describe("events", () => {
       connections: c.connections,
       clock: h.clock,
       log: new Log((l) => lines.push(l)),
-      sessionValid: async () => valid,
+      sessionUntil: async () => (valid ? new Date(h.clock.now().getTime() + 100) : undefined),
     });
     await service.start();
     services.push(service);
@@ -491,7 +491,7 @@ describe("events", () => {
     const sink = new Sink();
     await service.open(a, ["slack-bot"], sink);
     valid = false;
-    await service.recheck();
+    await until(() => sink.ended, "stream recheck");
     assert.equal(sink.ended, true);
     assert.equal(service.streamCount, 0);
     assert.ok(sink.frames().some((f) => f.event === "end" && f.data.reason === "session-ended"));
@@ -507,3 +507,62 @@ async function code(promise: Promise<unknown>): Promise<string> {
   }
   assert.fail("expected a ServiceError");
 }
+
+test("a paused stream withholds queued frames at the admission deadline and ends on failed refresh", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1000 });
+  const definition = { enabled: true, retired: false, audience: ["site"], webhook: {} };
+  let deliver!: (event: import("../src/events/types.ts").ServiceEvent) => void;
+  const checked = Promise.withResolvers<Date | undefined>();
+  let lookups = 0;
+  const service = new EventService({
+    bus: {
+      ready: true,
+      start: async (handlers) => {
+        deliver = handlers.onEvent;
+      },
+      publish: async () => {},
+      close: async () => {},
+    },
+    connections: {
+      definitions: {
+        current: async () => new Map([["messages", definition]]),
+        get: async () => definition,
+      },
+    } as unknown as ConnectionsHarness["connections"],
+    clock: { now: () => new Date() },
+    log: new Log(() => {}),
+    sessionUntil: async () => (++lookups === 1 ? new Date(1500) : checked.promise),
+  });
+  await service.start();
+  t.after(() => service.close());
+  const sink = new Sink();
+  sink.full = true;
+  await service.open(
+    { kind: "app", trustedSiteId: "site", expiresAt: new Date(60_000) } as Principal,
+    ["messages"],
+    sink,
+  );
+  deliver({
+    id: "queued",
+    definitionId: "messages",
+    type: "message",
+    account: "account",
+    payload: null,
+    receivedAt: new Date().toISOString(),
+  });
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  t.mock.timers.tick(500);
+  sink.drain();
+  assert.equal(lookups, 2);
+  assert.deepEqual(
+    sink.frames().map((frame) => frame.event),
+    ["possible-loss"],
+  );
+  checked.reject(new ServiceError(503, "admission-unavailable", "Unavailable"));
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(sink.ended, true);
+  assert.deepEqual(
+    sink.frames().map((frame) => frame.event),
+    ["possible-loss", "end"],
+  );
+});

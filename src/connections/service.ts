@@ -2,6 +2,7 @@ import { createHmac } from "node:crypto";
 import { sql } from "kysely";
 import type { ConnectResult } from "../contracts/operator.ts";
 import { usesAwsCredentials } from "../contracts/operator.ts";
+import { type Admission, InstallationAdmission } from "../identity/admission.ts";
 import { isOperator } from "../identity/directory.ts";
 import { actorOf, identityKey, type Principal, type SignInSession } from "../identity/types.ts";
 import { writeAudit } from "../persistence/audit.ts";
@@ -75,6 +76,7 @@ export type ConnectionRecord = {
 };
 export type ConnectionsOptions = {
   db: Db;
+  admission?: Admission;
   definitions: DefinitionStore;
   sealer: Sealer;
   outbound: Outbound;
@@ -128,6 +130,7 @@ function uuid(value: string): boolean {
 
 /** Connection custody and one finite protocol engine, independent of catalog/provider names. */
 export class ConnectionService {
+  readonly admission: Admission;
   readonly #db: Db;
   readonly #definitions: DefinitionStore;
   readonly #sealer: Sealer;
@@ -137,6 +140,7 @@ export class ConnectionService {
   readonly #log: Log;
   readonly #metrics: ConnectionsOptions["metrics"];
   constructor(options: ConnectionsOptions) {
+    this.admission = options.admission ?? new InstallationAdmission(options);
     this.#db = options.db;
     this.#definitions = options.definitions;
     this.#sealer = options.sealer;
@@ -152,8 +156,17 @@ export class ConnectionService {
   get definitions(): DefinitionStore {
     return this.#definitions;
   }
-  extensionContext(definition: ConnectionDefinition, signal: AbortSignal): ExtensionContext {
-    return { fetch: this.#outbound.fetcher(definition.privateHosts, signal), signal };
+  extensionContext(
+    definition: ConnectionDefinition,
+    signal: AbortSignal,
+    owner: CheckoutCaller,
+  ): ExtensionContext {
+    return {
+      fetch: this.#outbound.fetcher(definition.privateHosts, signal, () =>
+        this.admission.require(owner),
+      ),
+      signal,
+    };
   }
   async #live(id: string): Promise<ConnectionDefinition> {
     const row = await this.#db
@@ -165,7 +178,36 @@ export class ConnectionService {
     if (!row.enabled || row.retired) throw checkoutError("definition-disabled");
     return definitionFromRow(row);
   }
-  /** Definition authority is locked before the connection, including on rotation/disconnect. */
+  /** Lock the site and policy before the definition, then the connection. */
+  async #asOwner<T>(
+    owner: CheckoutCaller,
+    work: (tx: Tx, admittedUntil: Date | undefined) => Promise<T>,
+  ): Promise<T> {
+    const result = await transaction(this.#db, async (tx) => {
+      let grant;
+      try {
+        grant = await this.admission.requireStored(owner.identityId, owner.trustedSiteId, tx);
+      } catch (error) {
+        // A negative decision must reach other replicas even when no work is authorized.
+        if (error instanceof ServiceError && error.code === "admission-denied")
+          return { denied: error };
+        throw error;
+      }
+      return { value: await work(tx, grant.admittedUntil) };
+    });
+    if ("denied" in result) throw result.denied;
+    return result.value;
+  }
+
+  /** Setup can be rolled back if it waited for a concurrent edit past the decision deadline. */
+  async #publishSetup<T>(owner: CheckoutCaller, write: (tx: Tx) => Promise<T>): Promise<T> {
+    return this.#asOwner(owner, async (tx, until) => {
+      const value = await write(tx);
+      if (until && until <= this.#clock.now()) await this.admission.require(owner, tx);
+      return value;
+    });
+  }
+
   async checkout(
     principal: CheckoutCaller,
     id: string,
@@ -173,10 +215,21 @@ export class ConnectionService {
     requestedHost?: string,
     expectedGeneration?: number,
   ): Promise<CredentialLease> {
-    const result = await transaction(this.#db, async (tx) => {
+    let admittedUntil: Date | undefined;
+    const expired = () => admittedUntil !== undefined && admittedUntil <= this.#clock.now();
+    const result = await this.#asOwner(principal, async (tx, until) => {
+      admittedUntil = until;
       await sql`select set_config('lock_timeout', '45000ms', true), set_config('idle_in_transaction_session_timeout', '45000ms', true)`.execute(
         tx,
       );
+      const checkOwner = async () => {
+        const owner = await this.admission.requireStored(
+          principal.identityId,
+          principal.trustedSiteId,
+          tx,
+        );
+        admittedUntil = owner.admittedUntil;
+      };
       const stored = await tx
         .selectFrom("definitions")
         .selectAll()
@@ -300,9 +353,11 @@ export class ConnectionService {
         return { rejected: true };
       }
       const operation = refresh ? "refresh" : "exchange";
+      signal.throwIfAborted();
       try {
         if (auth.method === "tableau_pat") {
           if (credential.input?.kind !== "tableau-pat") throw checkoutError("not-connected");
+          if (expired()) await checkOwner();
           const session = await signInTableau(
             this.#outbound,
             d,
@@ -381,8 +436,14 @@ export class ConnectionService {
           };
           let response: { status: number; body: unknown };
           try {
+            // Credential locks and multi-step exchanges can outlast the original decision.
             response = await tokenRequest(
-              this.#outbound,
+              {
+                request: async (url, init) => {
+                  if (expired()) await checkOwner();
+                  return this.#outbound.request(url, init);
+                },
+              },
               d,
               secrets,
               parameters,
@@ -440,11 +501,18 @@ export class ConnectionService {
           .execute();
         return { lease: this.#sessionLease(d, row.id, credential) };
       } catch (error) {
-        this.#failure(id, operation);
+        if (error instanceof ServiceError && error.code === "admission-denied")
+          return { denied: error };
+        if (!(error instanceof ServiceError && error.code === "admission-unavailable"))
+          this.#failure(id, operation);
         throw error;
       }
     });
+    if ("denied" in result) throw result.denied;
     if (!("lease" in result) || !result.lease) throw checkoutError("needs-authorization");
+    // A provider may have rotated the token while access expired. Commit that rotation
+    // before checking whether this caller can still receive the lease.
+    if (expired()) await this.admission.require(principal);
     return result.lease;
   }
   async #rejectGrant(
@@ -633,8 +701,10 @@ export class ConnectionService {
       );
     if (mode === "personal" && !d.audience.includes(principal.trustedSiteId))
       throw checkoutError("not-in-audience");
-    if (mode === "shared" && d.authentication.method === "client_credentials")
+    if (mode === "shared" && d.authentication.method === "client_credentials") {
+      await this.admission.require(principal);
       return this.#definitions.connectMachine(principal, id);
+    }
     if (d.authentication.method !== "authorization_code")
       throw new ServiceError(
         409,
@@ -642,8 +712,7 @@ export class ConnectionService {
         "Only authorization code connections use browser setup",
       );
     const expiresAt = new Date(this.#clock.now().getTime() + CONNECT_TRANSACTION_MS);
-    const row = await transaction(this.#db, async (tx) => {
-      const siteId = mode === "personal" ? await this.#lockPersonalSite(tx, principal) : undefined;
+    const row = await this.#publishSetup(principal, async (tx) => {
       const live = await tx
         .selectFrom("definitions")
         .selectAll()
@@ -652,7 +721,7 @@ export class ConnectionService {
         .executeTakeFirst();
       if (!live || !live.enabled || live.retired || live.generation !== d.generation)
         throw changed();
-      if (siteId !== undefined && !live.audience.includes(siteId))
+      if (mode === "personal" && !live.audience.includes(principal.trustedSiteId))
         throw checkoutError("not-in-audience");
       return tx
         .insertInto("connect_transactions")
@@ -683,6 +752,7 @@ export class ConnectionService {
     if (!tx || tx.status !== "pending" || tx.expires_at <= this.#clock.now())
       throw connectInvalid();
     if (tx.identity_id !== session.identityId) throw mismatch();
+    await this.admission.require(session);
     if (tx.shared && !(await isOperator(this.#db, session.identity)))
       throw new ServiceError(
         403,
@@ -756,7 +826,8 @@ export class ConnectionService {
     const requestedScopes = tx.requested_scopes;
     const pkceVerifier = tx.pkce_verifier;
     try {
-      if (!input.session || input.session.identityId !== tx.identity_id) throw mismatch();
+      const session = input.session;
+      if (!session || session.identityId !== tx.identity_id) throw mismatch();
       if (input.query.has("error"))
         throw new ServiceError(
           400,
@@ -809,6 +880,7 @@ export class ConnectionService {
           },
         };
       });
+      await this.admission.require(session);
       const reading = await (async () => {
         try {
           const response = await tokenRequest(
@@ -840,10 +912,7 @@ export class ConnectionService {
           throw error;
         }
       })();
-      const connectionId = await transaction(this.#db, async (t) => {
-        const siteId = !tx.shared
-          ? await this.#lockPersonalSite(t, input.session as SignInSession)
-          : undefined;
+      const connectionId = await this.#publishSetup(session, async (t) => {
         const row = await t
           .selectFrom("definitions")
           .selectAll()
@@ -858,10 +927,7 @@ export class ConnectionService {
           row.secret_generation !== d.secretGeneration
         )
           throw changed();
-        if (
-          tx.shared &&
-          !(await isOperator(t, (input.session as SignInSession).identity, { hold: true }))
-        )
+        if (tx.shared && !(await isOperator(t, session.identity, { hold: true })))
           throw new ServiceError(403, "operator-required", "Operator access was removed");
         const pending = await t
           .selectFrom("connect_transactions")
@@ -871,7 +937,7 @@ export class ConnectionService {
           .executeTakeFirst();
         if (!pending || pending.status !== "pending" || pending.expires_at <= this.#clock.now())
           throw connectInvalid();
-        if (siteId !== undefined && !row.audience.includes(siteId))
+        if (!tx.shared && !row.audience.includes(session.trustedSiteId))
           throw checkoutError("not-in-audience");
         const id = await replaceConnection(t, this.#sealer, {
           definition: d,
@@ -888,13 +954,13 @@ export class ConnectionService {
           .execute();
         if (tx.shared)
           await writeAudit(t, {
-            actor: `operator:${identityKey((input.session as SignInSession).identity)}`,
+            actor: `operator:${identityKey(session.identity)}`,
             action: "connection.connect",
             target: d.id,
           });
         return id;
       });
-      if (!reading.account) await this.#lookup(d, connectionId);
+      if (!reading.account) await this.#lookup(session, d, connectionId);
       return { transactionId: tx.id, definitionId: d.id };
     } catch (error) {
       await this.#db
@@ -919,8 +985,7 @@ export class ConnectionService {
       throw new ServiceError(409, "shared-definition", "An operator sets shared credentials");
     if (!d.audience.includes(principal.trustedSiteId)) throw checkoutError("not-in-audience");
     const credential: StoredCredential = { input: normalizeCredential(d, raw, this.#clock.now()) };
-    const connection = await transaction(this.#db, async (tx) => {
-      const siteId = await this.#lockPersonalSite(tx, principal);
+    const connection = await this.#publishSetup(principal, async (tx) => {
       const live = await tx
         .selectFrom("definitions")
         .selectAll()
@@ -929,7 +994,7 @@ export class ConnectionService {
         .executeTakeFirst();
       if (!live || !live.enabled || live.retired || live.generation !== d.generation)
         throw changed();
-      if (!live.audience.includes(siteId)) throw checkoutError("not-in-audience");
+      if (!live.audience.includes(principal.trustedSiteId)) throw checkoutError("not-in-audience");
       return replaceConnection(tx, this.#sealer, {
         definition: d,
         ownerIdentityId: principal.identityId,
@@ -939,11 +1004,14 @@ export class ConnectionService {
         now: this.#clock.now(),
       });
     });
-    await this.#lookup(d, connection);
+    await this.#lookup(principal, d, connection);
     return (await this.listForApp(principal)).find((d) => d.id === id);
   }
   /** Enrichment is optional after custody commits; it never changes the mutation's outcome. */
-  async afterDefinitionMutation(view: DefinitionView): Promise<DefinitionView> {
+  async afterDefinitionMutation(
+    principal: Principal,
+    view: DefinitionView,
+  ): Promise<DefinitionView> {
     if (
       !view.accountLookup ||
       view.ownership !== "shared" ||
@@ -952,10 +1020,11 @@ export class ConnectionService {
       !view.credential.set
     )
       return view;
-    await this.#lookup(view);
+    await this.#lookup(principal, view);
     return view;
   }
   async #lookup(
+    owner: CheckoutCaller,
     expected: {
       id: string;
       generation: number;
@@ -1006,6 +1075,7 @@ export class ConnectionService {
       });
       if (!snapshot) return;
       const { definition: d, accountLookup, id, credential, credentialGeneration } = snapshot;
+      await this.admission.require(owner);
       const body = await configuredRequest(
         this.#outbound,
         d,
@@ -1072,21 +1142,6 @@ export class ConnectionService {
       };
     });
   }
-  /** Hold verified site authority before the definition, matching site removal lock order. */
-  async #lockPersonalSite(tx: Tx, owner: Principal | SignInSession): Promise<string> {
-    const site = await tx
-      .selectFrom("trusted_sites")
-      .select("id")
-      .where("id", "=", owner.trustedSiteId)
-      .where("deployment_id", "=", owner.identity.deploymentId)
-      .where("site_id", "=", owner.identity.siteId)
-      .where("enabled", "=", true)
-      .forShare()
-      .executeTakeFirst();
-    if (!site) throw checkoutError("not-in-audience");
-    return site.id;
-  }
-
   async disconnectOwn(principal: Principal, id: string): Promise<boolean> {
     const d = await this.#live(id);
     if (d.ownership !== "personal")

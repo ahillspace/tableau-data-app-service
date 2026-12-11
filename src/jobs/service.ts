@@ -2,9 +2,8 @@ import { createHash } from "node:crypto";
 import canonicalize from "canonicalize";
 import { sql } from "kysely";
 import type { JobHandlerDefinition } from "../connections/extensions.ts";
-import type { CheckoutCaller, ConnectionService } from "../connections/service.ts";
-import { trustedSiteFor } from "../identity/directory.ts";
-import { actorOf, type Identity, type Principal } from "../identity/types.ts";
+import type { ConnectionService } from "../connections/service.ts";
+import { actorOf, type Principal } from "../identity/types.ts";
 import { writeAudit } from "../persistence/audit.ts";
 import {
   type Db,
@@ -151,29 +150,6 @@ export type JobsOptions = {
   log: Log;
 };
 
-/** Where a Job's checkout comes from: the owner's identity and the trusted site it still belongs to. */
-export async function ownerCaller(db: Queryable, ownerIdentityId: string): Promise<CheckoutCaller> {
-  const owner = await db
-    .selectFrom("identities")
-    .select(["deployment_id", "site_id", "user_id"])
-    .where("id", "=", ownerIdentityId)
-    .executeTakeFirst();
-  const identity: Identity | undefined = owner
-    ? { deploymentId: owner.deployment_id, siteId: owner.site_id, userId: owner.user_id }
-    : undefined;
-  const site = identity ? await trustedSiteFor(db, identity) : undefined;
-  if (!site)
-    throw new ServiceError(
-      403,
-      "site-not-trusted",
-      "The Job owner's Tableau site is no longer trusted",
-      {
-        upstream: "not-sent",
-      },
-    );
-  return { identityId: ownerIdentityId, trustedSiteId: site.id };
-}
-
 /** Jobs: admission, reading, cancellation and external task callbacks. Workers run them. */
 export class JobService {
   readonly #db: Db;
@@ -235,8 +211,10 @@ export class JobService {
       submission.handler,
       submission.submissionKey,
     );
-    if (existing)
+    if (existing) {
+      await this.#connections.admission.require(principal);
       return { job: await this.#existing(existing, hash, submission.definitionId), created: false };
+    }
 
     const { handler } = this.#handler(submission.handler);
     const limits = limitsFor(this.#limits, handler);
@@ -537,12 +515,12 @@ export class JobService {
     const timer = setTimeout(expire, Math.max(0, deadline - performance.now()));
     try {
       const cancellation = (async () => {
-        const caller = await ownerCaller(this.#db, task.owner);
+        const caller = await this.#connections.admission.requireStored(task.owner);
         checkDeadline();
         const definition = await this.#connections.definitions.get(task.definitionId);
         checkDeadline();
         if (!definition || !handler.appliesTo(definition)) return;
-        const fetch = this.#connections.extensionContext(definition, signal).fetch;
+        const fetch = this.#connections.extensionContext(definition, signal, caller).fetch;
         return handler.cancel!({
           externalTaskId: task.externalTaskId,
           checkout: async () => {

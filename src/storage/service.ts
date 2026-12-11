@@ -15,13 +15,14 @@ import {
   oneStatement,
   onScopedConnection,
   restoreRunnerSettings,
-  storagePool,
 } from "./postgres.ts";
 import {
   digest,
+  openStorageRegistry,
   owner,
-  Registry,
+  type Registry,
   requireActive,
+  type StorageAuthorization,
   type Workspace,
   workspaceNotFound,
 } from "./registry.ts";
@@ -57,6 +58,7 @@ const loginInput = z.strictObject({
 const create = z.strictObject({
   label,
   creationKey: key,
+  restart: z.boolean().optional(),
   attribution: z
     .strictObject({
       appId: z.string().max(200).optional(),
@@ -132,7 +134,7 @@ class Storage {
 
   async readiness(): Promise<string | undefined> {
     try {
-      await assertStorageReady(this.#admin, this.#registry.provisioning);
+      await assertStorageReady(this.#admin, this.#registry.provisioning, this.#registry.automation);
       return undefined;
     } catch (error) {
       if (error instanceof ServiceError) return error.message;
@@ -332,6 +334,12 @@ class Storage {
     const operator = (run: Parameters<typeof handle>[1]) => handle(guards.requireOperator, run);
     const byId = `${WORKSPACES}/:id`;
     const requestedId = (request: FastifyRequest) => id(parameter(request, "id"));
+    const confirmedId = (request: FastifyRequest) => {
+      const id = requestedId(request);
+      const { confirm } = parse(z.strictObject({ confirm: uuid }), request.body);
+      if (confirm !== id) throw invalid([{ path: "confirm", rule: "matches-workspace-id" }]);
+      return id;
+    };
     const admitted = (request: FastifyRequest, principal: Principal) =>
       this.#registry.find(principal, requestedId(request));
     app.get(
@@ -348,7 +356,11 @@ class Storage {
         const result = await this.#registry.create(principal, parse(create, request.body), () =>
           guards.requireCaller(request),
         );
-        if ("request" in result) return reply.code(202).send(result);
+        if ("request" in result) {
+          if ("retryAfterSeconds" in result.request)
+            reply.header("retry-after", result.request.retryAfterSeconds);
+          return reply.code(202).send(result);
+        }
         return { workspace: await this.#view(result, true) };
       }),
     );
@@ -489,8 +501,12 @@ class Storage {
         ]);
         return {
           state: "available",
+          roleProvisioning: this.#registry.provisioning,
           creatorSites,
           workspaces,
+          ...(this.#registry.automation
+            ? { automation: await this.#registry.automation.status(this.#admin) }
+            : {}),
           ...(this.#registry.provisioning === "supplied"
             ? { loginRequests: await this.#registry.loginRequests() }
             : {}),
@@ -530,6 +546,19 @@ class Storage {
         ),
       ),
     );
+    if (this.#registry.automation) {
+      for (const action of ["rotate", "retry", "cancel"] as const)
+        app.post(
+          `${operatorLogins}/${action}`,
+          operator(async (request, reply, principal) => {
+            const id = confirmedId(request);
+            const operation = await this.#registry.hostAction(principal, id, action, () =>
+              guards.requireOperator(request),
+            );
+            return reply.code(202).send({ operation });
+          }),
+        );
+    }
     app.patch(
       `${ADMIN}/workspaces/:id`,
       operator(async (request, _reply, principal) => {
@@ -558,9 +587,7 @@ class Storage {
     app.delete(
       `${ADMIN}/workspaces/:id`,
       operator(async (request, _reply, principal) => {
-        const id = requestedId(request);
-        const { confirm } = parse(z.strictObject({ confirm: uuid }), request.body);
-        if (confirm !== id) throw invalid([{ path: "confirm", rule: "matches-workspace-id" }]);
+        const id = confirmedId(request);
         return {
           workspace: await this.#registry.purge(principal, id, () =>
             guards.requireOperator(request),
@@ -580,13 +607,10 @@ export type StorageRuntime = {
 export function createStorageRuntime(
   config: Exclude<StorageConfiguration, { reason: string }>,
   sealer: Sealer,
+  authorize?: StorageAuthorization,
 ): StorageRuntime {
-  const pool = storagePool(config.url.href, config.tls, 2);
+  const { pool, registry } = openStorageRegistry(config, sealer, authorize);
   const scopes = new WorkspaceScopes(config.tls, config.connections);
-  const registry = new Registry(pool, config.url, sealer, {
-    tls: config.tls,
-    provisioning: config.provisioning,
-  });
   return { pool, scopes, registry };
 }
 
@@ -616,6 +640,7 @@ export function storageDeployment(
   config: StorageConfiguration,
   core: Db,
   sealer: Sealer,
+  authorize?: StorageAuthorization,
 ): ServiceDeployment {
   if ("reason" in config) {
     return {
@@ -648,6 +673,6 @@ export function storageDeployment(
       },
     };
   }
-  const runtime = createStorageRuntime(config, sealer);
+  const runtime = createStorageRuntime(config, sealer, authorize);
   return storageDeploymentFromRuntime(config, core, runtime);
 }

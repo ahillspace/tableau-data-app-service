@@ -160,6 +160,7 @@ export function adminRoutes(app: FastifyInstance, services: Services): void {
     const principal = await op(request);
     return reply.status(201).send({
       definition: await connections.afterDefinitionMutation(
+        principal,
         await definitions.create(actorOf(principal), request.body),
       ),
     });
@@ -168,6 +169,7 @@ export function adminRoutes(app: FastifyInstance, services: Services): void {
     const principal = await op(request);
     return {
       definition: await connections.afterDefinitionMutation(
+        principal,
         await definitions.patch(actorOf(principal), param(request, "id"), request.body),
       ),
     };
@@ -194,6 +196,7 @@ export function adminRoutes(app: FastifyInstance, services: Services): void {
     const principal = await op(request);
     return {
       definition: await connections.afterDefinitionMutation(
+        principal,
         await definitions.setSecrets(actorOf(principal), param(request, "id"), request.body),
       ),
     };

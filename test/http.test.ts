@@ -375,7 +375,7 @@ describe("http", () => {
       connections: c.connections,
       clock: h.clock,
       log,
-      sessionValid: (p) => h.identity.sessionActive(p.sessionId),
+      sessionUntil: (p) => h.identity.sessionUntil(p.sessionId),
     });
     await events?.start();
     metrics = new Metrics({

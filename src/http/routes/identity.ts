@@ -43,15 +43,23 @@ function tableauTransactionCookie(browserBindingId: string): string {
 }
 
 /** Sends the browser through Tableau sign-in and back to `returnTo` on the service. */
-async function toTableau(
-  services: Services,
+export async function toTableau(
+  services: Pick<Services, "identity">,
   reply: FastifyReply,
   returnTo: string,
   deploymentId?: string,
+  deploymentHref?: (id: string) => string,
 ): Promise<FastifyReply> {
   const deployments = services.identity.deploymentIds();
   const chosen = deploymentId ?? (deployments.length === 1 ? deployments[0] : undefined);
-  if (!chosen) return sendDeploymentChoice(reply, deployments, returnTo);
+  if (!chosen)
+    return sendDeploymentChoice(
+      reply,
+      deployments,
+      deploymentHref ??
+        ((id) =>
+          `/tableau/sign-in?deployment=${encodeURIComponent(id)}&return=${encodeURIComponent(returnTo)}`),
+    );
   const begun = await services.identity.beginTableauSignIn({ deploymentId: chosen, returnTo });
   setCookie(reply, tableauTransactionCookie(begun.browserBindingId), begun.browserToken, {
     sameSite: "Lax",
@@ -63,13 +71,10 @@ async function toTableau(
 function sendDeploymentChoice(
   reply: FastifyReply,
   deployments: string[],
-  returnTo: string,
+  hrefForId: (id: string) => string,
 ): FastifyReply {
   const links = deployments
-    .map((id) => {
-      const href = `/tableau/sign-in?deployment=${encodeURIComponent(id)}&return=${encodeURIComponent(returnTo)}`;
-      return `<li><a href="${escapeHtml(href)}">${escapeHtml(id)}</a></li>`;
-    })
+    .map((id) => `<li><a href="${escapeHtml(hrefForId(id))}">${escapeHtml(id)}</a></li>`)
     .join("");
   return sendPage(reply, {
     title: "Choose a Tableau Cloud pod",
@@ -89,8 +94,22 @@ function operatorSignInError(reply: FastifyReply, error: unknown): FastifyReply 
   });
 }
 
-export async function signInSession(services: Services, request: FastifyRequest) {
+export async function signInSession(services: Pick<Services, "identity">, request: FastifyRequest) {
   return await services.identity.readSignInSession(readCookie(request, SIGN_IN_COOKIE));
+}
+
+/** A pre-policy cookie cannot bind a newly listed username. Let an explicit sign-in
+ * verify it with Tableau. A refusal at the Tableau callback ends the flow. */
+export async function interactiveSession(
+  services: Pick<Services, "identity">,
+  request: FastifyRequest,
+) {
+  try {
+    return await signInSession(services, request);
+  } catch (error) {
+    if (error instanceof ServiceError && error.code === "admission-denied") return undefined;
+    throw error;
+  }
 }
 
 export function identityRoutes(app: FastifyInstance, services: Services): void {
@@ -125,32 +144,32 @@ export function identityRoutes(app: FastifyInstance, services: Services): void {
           "This sign-in has expired; start again from the Data App",
         ),
       );
-    const session = await signInSession(services, request);
-    if (!session) return toTableau(services, reply, `/sign-in/${transactionId}`);
-    if (delivery.mode === "loopback") {
-      try {
+    try {
+      const session = await interactiveSession(services, request);
+      if (!session) return toTableau(services, reply, `/sign-in/${transactionId}`);
+      if (delivery.mode === "loopback") {
         const code = await identity.issueCompletionCode(transactionId, session, delivery.mode);
         const target = new URL(delivery.redirectUri);
         target.searchParams.set("code", code);
         target.searchParams.set("state", delivery.state);
         return redirect(reply, target.href, 303);
-      } catch (error) {
-        return sendErrorPage(reply, error);
       }
+      // The code is issued by a form post from the page itself, after the page has confirmed it has an opener.
+      return sendPage(reply, {
+        title: "Signing in",
+        body: `<h1>Signing in</h1><p id="status">Finishing sign-in as ${escapeHtml(session.userName)}.</p><form id="complete" method="post" action="/sign-in/${escapeHtml(transactionId)}"></form>`,
+        script: `if (!window.opener) { document.getElementById("status").textContent = "Open this page from the Data App to sign in."; } else { document.getElementById("complete").submit(); }`,
+      });
+    } catch (error) {
+      return sendErrorPage(reply, error);
     }
-    // The code is issued by a form post from the page itself, after the page has confirmed it has an opener.
-    return sendPage(reply, {
-      title: "Signing in",
-      body: `<h1>Signing in</h1><p id="status">Finishing sign-in as ${escapeHtml(session.userName)}.</p><form id="complete" method="post" action="/sign-in/${escapeHtml(transactionId)}"></form>`,
-      script: `if (!window.opener) { document.getElementById("status").textContent = "Open this page from the Data App to sign in."; } else { document.getElementById("complete").submit(); }`,
-    });
   });
 
   app.post("/sign-in/:transactionId", async (request, reply) => {
     const transactionId = param(request, "transactionId");
-    const session = await signInSession(services, request);
-    if (!session) return toTableau(services, reply, `/sign-in/${transactionId}`);
     try {
+      const session = await interactiveSession(services, request);
+      if (!session) return toTableau(services, reply, `/sign-in/${transactionId}`);
       const code = await identity.issueCompletionCode(transactionId, session);
       return sendPage(reply, {
         title: "Signed in",
@@ -256,7 +275,7 @@ export function identityRoutes(app: FastifyInstance, services: Services): void {
         return redirect(reply, `/operator-sign-in?transaction=${id}`, 303);
       }
       if (!isUuid(transaction)) throw invalid([{ path: "transaction", rule: "format:uuid" }]);
-      const session = await signInSession(services, request);
+      const session = await interactiveSession(services, request);
       if (!session)
         return await toTableau(services, reply, `/operator-sign-in?transaction=${transaction}`);
       if (
@@ -286,7 +305,7 @@ export function identityRoutes(app: FastifyInstance, services: Services): void {
     try {
       const form = objectBody(request);
       const transaction = typeof form.transaction === "string" ? form.transaction : "";
-      const session = await signInSession(services, request);
+      const session = await interactiveSession(services, request);
       if (!session)
         return await toTableau(
           services,

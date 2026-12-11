@@ -306,7 +306,7 @@ export function readTokens(
 
 const encode = (value: string) => encodeURIComponent(value).replace(/%20/g, "+");
 export async function tokenRequest(
-  outbound: Outbound,
+  outbound: Pick<Outbound, "request">,
   definition: ConnectionDefinition,
   secrets: { clientSecret?: string | undefined; signingPrivateKey?: string | undefined },
   parameters: Record<string, string>,

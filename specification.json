@@ -34,7 +34,7 @@
       "title": "Identity",
       "path": "docs/identity.md",
       "kind": "Component",
-      "description": "Tableau sign-in, sessions, operators and app location."
+      "description": "Tableau sign-in, installation access by username or group, sessions, operators and app location."
     },
     {
       "id": "connections",
@@ -1385,7 +1385,7 @@
       "title": "Relational Storage",
       "path": "docs/storage.md",
       "kind": "Component",
-      "description": "Optional workspace authoring, relational data access, sharing and operation."
+      "description": "Private workspaces, optional Heroku login provisioning, relational data access and sharing."
     },
     {
       "id": "files",

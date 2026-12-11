@@ -557,7 +557,10 @@ describe("identity", () => {
       assert.equal(child.principal.expiresAt.getTime(), expiry);
       longer.clock.offsetMs = 2 * 86400_000;
       assert.equal((await longer.identity.authenticate(child.bearer))?.expiresAt.getTime(), expiry);
-      assert.equal(await longer.identity.sessionActive(child.principal.sessionId), true);
+      assert.equal(
+        (await longer.identity.sessionUntil(child.principal.sessionId))?.getTime(),
+        expiry,
+      );
       const restored = await longer.identity.restore(child.restoreToken, { appId: "returned-app" });
       assert.equal(restored.principal.expiresAt.getTime(), expiry);
       assert.equal(
@@ -574,7 +577,7 @@ describe("identity", () => {
       const expired = async () => {
         assert.equal(await longer.identity.authenticate(child.bearer), undefined);
         assert.equal(await longer.identity.authenticate(restored.bearer), undefined);
-        assert.equal(await longer.identity.sessionActive(child.principal.sessionId), false);
+        assert.equal(await longer.identity.sessionUntil(child.principal.sessionId), undefined);
         assert.equal(
           await code(longer.identity.restore(child.restoreToken, { appId: "expired-app" })),
           "sign-in-required",

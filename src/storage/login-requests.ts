@@ -1,3 +1,25 @@
+export const ROLES = ["model", "reader", "editor"] as const;
+
+export type PendingEnrollment = {
+  request: {
+    id: string;
+    state: "waiting" | "running" | "retrying";
+    retryAfterSeconds: number;
+    observedAt: Date;
+  };
+};
+
+/** The API, worker and host derive names solely from the server's workspace ID. */
+export function workspaceNames(id: string) {
+  const namespace = `w_${id.replaceAll("-", "")}`;
+  return {
+    namespace,
+    model: `${namespace}_model`,
+    reader: `${namespace}_reader`,
+    editor: `${namespace}_editor`,
+  };
+}
+
 /** Installed with the Storage schema. Only the provisioner can inspect or change requests. */
 export const installLoginRequests = `
 create table storage_control.login_requests (

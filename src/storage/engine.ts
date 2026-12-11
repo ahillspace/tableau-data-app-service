@@ -61,7 +61,7 @@ export async function buildWorkspaceSchema(
   readOnly: boolean,
   validRevision?: (client?: pg.PoolClient) => Promise<boolean>,
 ) {
-  const pgService = workspacePgService(pool, namespace, readOnly, validRevision);
+  const pgService = await workspacePgService(pool, namespace, readOnly, validRevision);
   const { schema, resolvedPreset } = await makeSchema({
     extends: [PostGraphileAmberPreset],
     disablePlugins: ["SwallowErrorsPlugin"],

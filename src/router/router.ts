@@ -1,4 +1,4 @@
-import type { Readable } from "node:stream";
+import { Readable } from "node:stream";
 import { z } from "zod";
 import { operationRequiresConnection } from "../connections/extensions.ts";
 import { selectApiHost } from "../connections/hosts.ts";
@@ -194,6 +194,7 @@ export class NativeRouter {
       );
       admitted = true;
       const { host, response, elapsed } = await this.#send(
+        request.principal,
         lease,
         {
           ...request,
@@ -253,6 +254,7 @@ export class NativeRouter {
   }
 
   async #send(
+    principal: Principal,
     lease: CredentialLease,
     request: ProviderRequest,
     signal: AbortSignal,
@@ -282,6 +284,9 @@ export class NativeRouter {
           },
         ]);
       body = await lease.prepareRequest(chosen.url, outgoing, body, signal);
+      // A signed request can spend the entire admission lifetime reading a client upload.
+      if (request.body instanceof Readable) await this.#connections.admission.require(principal);
+      signal.throwIfAborted();
     } else if (request.credentials === "omit") {
       if (lease.definition.credentialPlacement.kind === "webhook-url")
         throw invalid([{ path: "credentials", rule: "fixed-webhook-credential-required" }]);
@@ -388,7 +393,13 @@ export class NativeRouter {
                 request.host,
                 definition.generation,
               );
-              const { response } = await this.#send(lease, request, scopedSignal, observe);
+              const { response } = await this.#send(
+                principal,
+                lease,
+                request,
+                scopedSignal,
+                observe,
+              );
               responses.add(response.body);
               response.body.on("error", () => {});
               response.body.once("close", () => responses.delete(response.body));

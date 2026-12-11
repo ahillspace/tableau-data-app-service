@@ -1,12 +1,15 @@
 import { link, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, join } from "node:path";
+import { setTimeout as wait } from "node:timers/promises";
+import { isDeepStrictEqual } from "node:util";
 import { hashToken, randomToken } from "../platform/secrets.ts";
 import { canonicalOrigin } from "../platform/settings.ts";
 import { ApiError, type CliDeps, type Client, type Options, signedIn, UsageError } from "./auth.ts";
 import { readSecret } from "./secret-input.ts";
 
 export const storageUsage = `Storage authoring (tdas login --viewer):
-  storage create --name <label>                        Create or resume using tdas-storage.json
+  storage create --name <label> [--restart]            Create or resume using tdas-storage.json
+                                                       Restart a canceled or expired request after cleanup
   storage list
   storage show
   storage rename --name <label>
@@ -24,6 +27,9 @@ Storage operations (tdas login):
   storage status
   storage logins <workspaceId>                             Show required host login names
   storage set-logins <workspaceId>                         Enroll or refresh three login URLs on piped stdin
+  storage rotate-logins <workspaceId> --confirm <workspaceId>
+  storage cancel-logins <requestId> --confirm <requestId>
+  storage retry-logins <id> --confirm <id>                 Retry after reconciling outstanding host operations
   storage enable|disable <siteId>
   storage suspend|resume|retire <workspaceId>
   storage purge <workspaceId> --confirm <workspaceId>
@@ -32,6 +38,8 @@ Storage operations (tdas login):
 const configName = "tdas-storage.json";
 const storage = "/v1/storage/workspaces";
 const admin = "/v1/admin/storage";
+const workspaceUuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const createWaitMs = 2 * 60_000;
 
 type Creation = { label: string; key: string; creator: string };
 type Logins = { model: string; reader: string; editor: string };
@@ -51,6 +59,7 @@ type Workspace = {
   migrations?: { id: string; predecessor: number }[];
 };
 type WorkspaceResponse = { workspace: Workspace };
+type Pending = { request: { id: string; state: string; retryAfterSeconds?: number } };
 
 function object(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -107,13 +116,26 @@ async function readConfig(file: string, optional: boolean): Promise<Config | und
   return { ...(value as Config), service };
 }
 
-async function writeConfig(file: string, config: Config, replace: boolean): Promise<void> {
+async function writeConfig(file: string, config: Config): Promise<void> {
   const staging = await mkdtemp(join(dirname(file), ".tdas-storage-"));
   try {
     const staged = join(staging, configName);
     await writeFile(staged, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
-    if (replace) await rename(staged, file);
-    else await link(staged, file);
+    if (!config.workspaceId) return await link(staged, file);
+    // A delayed completion can arrive after another command has attached or replaced this project.
+    const current = await readConfig(file, false);
+    if (
+      current?.service !== config.service ||
+      !isDeepStrictEqual(current.creation, config.creation) ||
+      (current.workspaceId && current.workspaceId !== config.workspaceId)
+    )
+      throw new UsageError(`The Storage workspace setup in ${file} changed while waiting`);
+    if (
+      current.workspaceId === config.workspaceId &&
+      isDeepStrictEqual(current.roles, config.roles)
+    )
+      return;
+    await rename(staged, file);
   } finally {
     await rm(staging, { recursive: true, force: true });
   }
@@ -144,12 +166,83 @@ function suppliedPasswords(text: string, logins: Logins): Logins {
   return passwords as Logins;
 }
 
+function shellArgument(value: string): string {
+  if (/^[a-zA-Z0-9_./:-]+$/.test(value)) return value;
+  return `'${value.replaceAll("'", process.platform === "win32" ? "''" : "'\\''")}'`;
+}
+
+async function requestWorkspace(
+  deps: CliDeps,
+  client: Client,
+  file: string,
+  creation: Creation,
+  restart: boolean,
+) {
+  const input = { label: creation.label, creationKey: creation.key };
+  const config = file === configName ? "" : ` --config ${shellArgument(file)}`;
+  const resume = `tdas storage create --name ${shellArgument(creation.label)}${config} --service ${shellArgument(client.origin)}`;
+  const interrupt = new AbortController();
+  const stop = () => interrupt.abort();
+  const deadline = performance.now() + createWaitMs;
+  const signal = AbortSignal.any([interrupt.signal, AbortSignal.timeout(createWaitMs)]);
+  process.once("SIGINT", stop);
+  try {
+    let pending: string | undefined;
+    for (;;) {
+      const result = await client.call<WorkspaceResponse | Pending>(
+        "POST",
+        storage,
+        restart && !pending ? { ...input, restart: true } : input,
+        signal,
+      );
+      const id = "request" in result ? result.request.id : result.workspace.id;
+      if (!workspaceUuid.test(id) || (pending && pending !== id))
+        throw new Error("Storage returned an unexpected workspace ID");
+      if ("workspace" in result) return result;
+      const { state, retryAfterSeconds } = result.request;
+      if (state === "awaiting-logins" && !pending)
+        return {
+          request: { id, state },
+          next: "Give the request ID to your Storage operator. Repeat this command after the operator enrolls the logins.",
+        };
+      if (!retryAfterSeconds || !Number.isSafeInteger(retryAfterSeconds) || retryAfterSeconds < 1)
+        throw new Error("Storage did not provide a valid retry interval");
+      if (!pending) deps.err(`Waiting for Storage request ${id}`);
+      pending = id;
+      if (retryAfterSeconds * 1000 >= deadline - performance.now())
+        throw new Error("Storage needs more time to prepare the workspace");
+      await wait(retryAfterSeconds * 1000, undefined, { signal });
+    }
+  } catch (error) {
+    if (error instanceof ApiError) {
+      const code = object(error.body) && object(error.body.error) && error.body.error.code;
+      if (code === "storage-request-expired" || code === "storage-request-canceled")
+        deps.err(
+          `After cleanup, start a fresh request from this directory with ${resume} --restart`,
+        );
+      if (error.status === 401)
+        deps.err(`After signing in, resume from this directory with ${resume}`);
+    } else {
+      deps.err(`Resume from this directory with ${resume}`);
+      if (interrupt.signal.aborted) throw new Error("Stopped waiting for Storage");
+      if (signal.aborted) throw new Error("Timed out waiting for Storage");
+    }
+    throw error;
+  } finally {
+    process.off("SIGINT", stop);
+  }
+}
+
 async function createWorkspace(
+  deps: CliDeps,
   client: Client,
   file: string,
   existing: Config | undefined,
   label: string,
+  restart: boolean,
 ) {
+  if (restart && (!existing?.creation || existing.workspaceId))
+    throw new UsageError("--restart requires a saved pending request");
   const { identity } = await client.call<{
     identity: { deploymentId: string; siteId: string; userId: string };
   }>("GET", "/v1/session");
@@ -164,7 +257,7 @@ async function createWorkspace(
     };
     // Persist the key before the request so a lost response can be recovered from this directory.
     try {
-      await writeConfig(file, proposed, false);
+      await writeConfig(file, proposed);
       config = proposed;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
@@ -180,18 +273,12 @@ async function createWorkspace(
     throw new UsageError(`There is already a different Storage workspace setup in ${file}`);
   await mkdir(join(dirname(file), "migrations"), { recursive: true });
 
-  const result = await client.call<
-    WorkspaceResponse | { request: { id: string; state: "awaiting-logins" } }
-  >("POST", storage, { label, creationKey: creation.key });
-  if ("request" in result)
-    return {
-      ...result,
-      next: "Give the request ID to your Storage operator. Repeat this command after the operator enrolls the logins.",
-    };
+  const result = await requestWorkspace(deps, client, file, creation, restart);
+  if ("request" in result) return result;
   const { id, roles } = result.workspace;
   if (config.workspaceId && config.workspaceId !== id)
     throw new Error("The creation result did not match the workspace in the local config");
-  await writeConfig(file, { ...config, workspaceId: id, ...(roles ? { roles } : {}) }, true);
+  await writeConfig(file, { ...config, workspaceId: id, ...(roles ? { roles } : {}) });
   return result;
 }
 
@@ -222,7 +309,13 @@ async function migrate(
   return client.call("POST", `${path}/migrations`, { id, predecessor, sql });
 }
 
+const loginOperations = new Map([
+  ["rotate-logins", "rotate"],
+  ["retry-logins", "retry"],
+  ["cancel-logins", "cancel"],
+]);
 const adminActions = new Set([
+  ...loginOperations.keys(),
   "status",
   "logins",
   "set-logins",
@@ -268,10 +361,16 @@ async function adminCommand(
     });
   }
   const path = `${admin}/workspaces/${pathId(need(first, "workspace ID"))}`;
-  if (action === "logins" || action === "set-logins") {
-    if (!first || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(first))
+  const operation = loginOperations.get(action);
+  if (action === "logins" || action === "set-logins" || operation) {
+    if (!first || !workspaceUuid.test(first))
       throw new UsageError("Storage login commands require a workspace UUID");
     const target = `${path}/logins`;
+    if (operation) {
+      if (confirmation !== first)
+        throw new UsageError(`${action} requires --confirm with the same ID`);
+      return client.call("POST", `${target}/${operation}`, { confirm: confirmation });
+    }
     const info = await client.call<{ logins: Logins }>("GET", target);
     if (action === "logins") return info;
     if ((deps.secretInput?.stdin ?? process.stdin).isTTY)
@@ -302,7 +401,11 @@ export async function storageCommand(
     if (options.has("viewer"))
       throw new UsageError("This Storage command requires operator sign-in");
     for (const name of options.keys()) {
-      if (name !== "service" && name !== "operator" && !(action === "purge" && name === "confirm"))
+      if (
+        name !== "service" &&
+        name !== "operator" &&
+        !((action === "purge" || loginOperations.has(action)) && name === "confirm")
+      )
         throw new UsageError(`--${name} is not an option for this Storage operator command`);
     }
     return print(
@@ -332,7 +435,16 @@ export async function storageCommand(
   if (config && config.service !== client.origin)
     throw new UsageError(`${file} selects the service ${config.service}`);
   if (action === "create")
-    return print(await createWorkspace(client, file, config, workspaceLabel(flag("name"))));
+    return print(
+      await createWorkspace(
+        deps,
+        client,
+        file,
+        config,
+        workspaceLabel(flag("name")),
+        options.has("restart"),
+      ),
+    );
   if (action === "list") return print(await client.call("GET", storage));
   const workspace = id ?? config?.workspaceId;
   if (!workspace)

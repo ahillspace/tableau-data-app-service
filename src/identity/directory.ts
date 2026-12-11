@@ -302,7 +302,9 @@ export async function matchAndBindSite(
     .selectAll()
     .where("deployment_id", "=", deploymentId)
     .where("site_id", "=", siteId)
-    .forUpdate()
+    // A verified sign-in may wait for Tableau membership. Other viewers can check the
+    // same bound site concurrently, while edits to trust still wait for both to finish.
+    .forShare()
     .executeTakeFirst();
   if (bound) return bound.enabled ? siteRow(bound) : undefined;
   const named = await tx
@@ -320,7 +322,7 @@ export async function matchAndBindSite(
       .selectAll()
       .where("deployment_id", "=", deploymentId)
       .where("site_id", "=", siteId)
-      .forUpdate()
+      .forShare()
       .executeTakeFirst();
     return winner?.enabled ? siteRow(winner) : undefined;
   }

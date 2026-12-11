@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { after, before, beforeEach, describe, test } from "node:test";
+import { Readable } from "node:stream";
+import { after, before, beforeEach, describe, type TestContext, test } from "node:test";
 import { type KyselyPlugin, sql } from "kysely";
 import type { CredentialLease, OutgoingRequest } from "../src/connections/types.ts";
 import {
@@ -9,11 +10,18 @@ import {
   listSites,
   removeOperator,
   removeSite,
+  setSiteEnabled,
 } from "../src/identity/directory.ts";
 import type { Principal, SignInSession } from "../src/identity/types.ts";
 import type { Db } from "../src/persistence/database.ts";
 import { ServiceError } from "../src/platform/errors.ts";
-import { type ConnectionsHarness, connectionsHarness } from "./support/connections.ts";
+import { Log } from "../src/platform/log.ts";
+import { NativeRouter } from "../src/router/router.ts";
+import {
+  type ConnectionsHarness,
+  connectionsHarness,
+  groupAdmission,
+} from "./support/connections.ts";
 import { freshDatabase, testKeys } from "./support/db.ts";
 import { oauthAuthentication } from "./support/definitions.ts";
 import {
@@ -95,6 +103,31 @@ describe("connections", () => {
     const session = (await h.identity.readSignInSession(cookie)) as SignInSession;
     const { principal } = operator ? await operatorSignIn(h, cookie) : await appSignIn(h, cookie);
     return { principal, session, cookie };
+  }
+
+  async function restrict(owner: Principal) {
+    const group = await groupAdmission(db, h.clock, owner);
+    const replica = connectionsHarness(db, {
+      keys,
+      clock: h.clock,
+      outbound: h.outbound,
+      admission: group.admission,
+    });
+    return { group, replica };
+  }
+
+  function revokeOnResponse(t: TestContext, group: Awaited<ReturnType<typeof groupAdmission>>) {
+    const send = h.outbound.request.bind(h.outbound);
+    t.mock.method(
+      h.outbound,
+      "request",
+      async (...args: Parameters<typeof send>) => {
+        const response = await send(...args);
+        await group.expire("deny");
+        return response;
+      },
+      { times: 1 },
+    );
   }
 
   function oauthDefinition(overrides: Record<string, unknown> = {}) {
@@ -215,6 +248,116 @@ describe("connections", () => {
     assert.equal(provider.tokenRequests[0]?.grantType, "refresh_token");
     await c.connections.checkout(a.principal, "crm");
     assert.equal(provider.tokenRequests.length, 1);
+  });
+
+  test("an admission outage blocks token refresh and loss of access during rotation withholds the new lease", async (t) => {
+    provider.expiresIn = 30;
+    await c.definitions.create("test", oauthDefinition());
+    const a = await person(alice);
+    await setClientSecret(a, "crm");
+    await connect(a, "crm");
+    provider.tokenRequests = [];
+    const { group, replica } = await restrict(a.principal);
+    const checkout = () => replica.connections.checkout(a.principal, "crm");
+    await group.expire("offline");
+    assert.equal(await code(checkout()), "admission-unavailable");
+    assert.equal(provider.tokenRequests.length, 0);
+
+    await group.expire("allow");
+    await group.admission.require(a.principal);
+    revokeOnResponse(t, group);
+    assert.equal(await code(checkout()), "admission-denied");
+    assert.equal(provider.tokenRequests.length, 1);
+    assert.equal(await code(checkout()), "admission-denied");
+    assert.equal(provider.tokenRequests.length, 1);
+    // This provider rotates one-use refresh tokens. Losing the new one would break re-entry.
+    await group.expire("allow");
+    await checkout();
+    assert.deepEqual(
+      provider.tokenRequests.map((r) => r.grantType),
+      ["refresh_token", "refresh_token"],
+    );
+  });
+
+  test("a signed upload that outlasts its group decision is checked before dispatch", async (t) => {
+    await c.definitions.create("test", {
+      id: "cost",
+      displayName: "Cost",
+      ownership: "shared",
+      audience: [siteId],
+      authentication: { method: "static" },
+      apiHosts: ["https://ce.us-east-1.amazonaws.com"],
+      credentialPlacement: { kind: "aws-sigv4", service: "ce", region: "us-east-1" },
+      credential: {
+        kind: "aws",
+        accessKeyId: "TESTCREDENTIAL000001",
+        secretAccessKey: "OnlyForSyntheticTests00000000000000000000",
+      },
+    });
+    const { principal } = await person(alice);
+    const { group, replica } = await restrict(principal);
+    const router = new NativeRouter({
+      connections: replica.connections,
+      outbound: h.outbound,
+      log: new Log(() => {}),
+    });
+    const upstream = t.mock.method(h.outbound, "request", async () => {
+      throw new Error("must not send");
+    });
+    const upload = Readable.from(
+      (async function* () {
+        await group.expire("deny");
+        yield Buffer.from("{}");
+      })(),
+    );
+    const result = router.forward({
+      principal,
+      definitionId: "cost",
+      method: "POST",
+      target: "/",
+      headers: [
+        ["content-type", "application/x-amz-json-1.1"],
+        ["x-amz-target", "AWSInsightsIndexService.GetCostAndUsage"],
+      ],
+      body: upload,
+      signal: new AbortController().signal,
+    });
+    assert.equal(await code(result), "admission-denied");
+    assert.equal(upstream.mock.callCount(), 0);
+  });
+
+  test("an operator's committed credential survives a blocked account lookup", async (t) => {
+    const { principal } = await person(operatorUser, true);
+    const view = await c.definitions.create("test", {
+      id: "lookup",
+      displayName: "Lookup",
+      ownership: "shared",
+      audience: [siteId],
+      authentication: { method: "static" },
+      credential: { kind: "token", value: "synthetic-operator-key" },
+      apiHosts: [provider.origin],
+      privateHosts: true,
+      accountLookup: {
+        url: `${provider.origin}/account`,
+        method: "GET",
+        credential: "accessToken",
+        encoding: "query",
+        response: { successStatuses: [200] },
+        id: [["id"]],
+      },
+    });
+    const { group, replica } = await restrict(principal);
+    const upstream = t.mock.method(h.outbound, "request", async () => ({
+      status: 200,
+      headers: [],
+      body: Readable.from(['{"id":"active"}']),
+    }));
+    await group.expire("deny");
+    assert.equal(await replica.connections.afterDefinitionMutation(principal, view), view);
+    assert.equal(upstream.mock.callCount(), 0);
+    await group.expire("allow");
+    await replica.connections.afterDefinitionMutation(principal, view);
+    assert.equal(upstream.mock.callCount(), 1);
   });
 
   test("OAuth scope snapshots follow the finalized URL and configured scope parameter", async () => {
@@ -1255,6 +1398,50 @@ describe("connections", () => {
     await removeSite(db, "test", other.id);
     h.clock.offsetMs += 1100;
     assert.deepEqual((await c.definitions.get("open-data"))?.audience, [siteId]);
+  });
+
+  test("withdrawn Tableau access blocks an OAuth callback before the provider exchange", async () => {
+    const a = await person(alice);
+    await c.definitions.create("test", oauthDefinition());
+    await setClientSecret(a, "crm");
+    const started = await c.connections.startConnect(a.principal, "crm", "personal");
+    const query = provider.authorize(
+      await c.connections.beginConnect(started.transactionId, a.session),
+    );
+    await setSiteEnabled(db, "test", a.principal.trustedSiteId, false);
+    assert.equal(
+      await code(c.connections.completeConnect({ query, session: a.session })),
+      "site-not-trusted",
+    );
+    assert.equal(provider.tokenRequests.length, 0);
+    assert.equal((await c.connections.listConnections()).length, 0);
+  });
+
+  test("a shared OAuth grant is not published if the operator loses admission during exchange", async (t) => {
+    const op = await person(operatorUser, true);
+    await c.definitions.create("test", oauthDefinition({ ownership: "shared" }));
+    await setClientSecret(op, "crm");
+    const { group, replica } = await restrict(op.principal);
+    revokeOnResponse(t, group);
+    assert.equal(await code(connect(op, "crm", "shared", replica)), "admission-denied");
+    assert.equal(provider.tokenRequests.length, 1);
+    assert.deepEqual(await db.selectFrom("connections").select("id").execute(), []);
+    const setup = await db
+      .selectFrom("connect_transactions")
+      .select(["status", "failure", "pkce_verifier", "state_hash"])
+      .executeTakeFirstOrThrow();
+    assert.deepEqual(setup, {
+      status: "failed",
+      failure: "admission-denied",
+      pkce_verifier: null,
+      state_hash: null,
+    });
+    const decision = await db
+      .selectFrom("admission_decisions")
+      .select("allowed")
+      .where("identity_id", "=", op.principal.identityId)
+      .executeTakeFirstOrThrow();
+    assert.equal(decision.allowed, false);
   });
 
   test("a shared OAuth connect cannot be finished by an operator removed during consent", async () => {

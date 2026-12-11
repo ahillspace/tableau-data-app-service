@@ -14,7 +14,7 @@ export async function createEvents(options: {
   connections: ConnectionService;
   clock: Clock;
   log: Log;
-  sessionValid(principal: Principal): Promise<boolean>;
+  sessionUntil(principal: Principal): Promise<Date | undefined>;
 }): Promise<EventService | undefined> {
   if (!options.redisUrl) return undefined;
   const { RedisEventBus } = await import("./redis.ts");
@@ -24,6 +24,6 @@ export async function createEvents(options: {
     connections: options.connections,
     clock: options.clock,
     log,
-    sessionValid: options.sessionValid,
+    sessionUntil: options.sessionUntil,
   });
 }

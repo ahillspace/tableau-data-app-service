@@ -113,3 +113,39 @@ test("Storage role provisioning defaults to create and accepts only create or su
     assert.equal(result.reason, "STORAGE_ROLE_PROVISIONING must be create or supplied");
   }
 });
+
+test("Heroku automation needs a complete opt-in and never falls back to manual supply", () => {
+  const manual = {
+    STORAGE_DATABASE_URL: "postgresql://u:p@storage.example.com/storage",
+    STORAGE_ROLE_PROVISIONING: "supplied",
+  };
+  const settings = {
+    ...manual,
+    STORAGE_HOST_AUTOMATION: "heroku",
+    STORAGE_HEROKU_APP_ID: "11111111-1111-4111-8111-1111111111AC",
+    STORAGE_HEROKU_ADDON_ID: "22222222-2222-4222-8222-2222222222AB",
+    STORAGE_HEROKU_TOKEN: "installation-secret",
+  };
+  const supplied = storageConfiguration(manual, core);
+  assert.ok(supplied && "url" in supplied && !supplied.automation);
+  const automated = storageConfiguration(settings, core);
+  assert.ok(automated && "url" in automated);
+  assert.deepEqual(automated.automation, {
+    appId: settings.STORAGE_HEROKU_APP_ID.toLowerCase(),
+    addonId: settings.STORAGE_HEROKU_ADDON_ID.toLowerCase(),
+    token: settings.STORAGE_HEROKU_TOKEN,
+  });
+  for (const override of [
+    ...Object.keys(settings).map((key) => ({ [key]: undefined })),
+    { STORAGE_ROLE_PROVISIONING: "create" },
+    { STORAGE_HOST_AUTOMATION: "" },
+    { STORAGE_HOST_AUTOMATION: "other" },
+    { STORAGE_HEROKU_APP_ID: "app-name" },
+    { STORAGE_HEROKU_ADDON_ID: "DATABASE" },
+    { STORAGE_HEROKU_TOKEN: "installation-secret\n" },
+  ]) {
+    const rejected = storageConfiguration({ ...settings, ...override }, core);
+    assert.ok(rejected && "reason" in rejected);
+    assert.doesNotMatch(rejected.reason, /installation-secret/);
+  }
+});

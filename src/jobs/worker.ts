@@ -7,7 +7,7 @@ import type { Clock } from "../platform/clock.ts";
 import { ServiceError, type ServiceErrorBody } from "../platform/errors.ts";
 import type { Log } from "../platform/log.ts";
 import { hashToken, randomToken } from "../platform/secrets.ts";
-import { canonicalJson, type JobService, limitsFor, ownerCaller } from "./service.ts";
+import { canonicalJson, type JobService, limitsFor } from "./service.ts";
 import { type JobLimits, type JobState, outstandingTask } from "./types.ts";
 
 export type WorkerOptions = {
@@ -333,7 +333,7 @@ export class JobWorker {
         .executeTakeFirst();
       if (!authority) controller.abort(new Stop("lease-lost"));
       controller.signal.throwIfAborted();
-      const caller = await ownerCaller(this.#db, job.owner_identity_id);
+      const caller = await this.#connections.admission.requireStored(job.owner_identity_id);
       const definition = await this.#connections.definitions.get(definitionId);
       if (!definition || !handler.appliesTo(definition)) {
         await this.#end(job, {
@@ -353,7 +353,7 @@ export class JobWorker {
         undefined,
         definition.generation,
       );
-      const fetch = this.#connections.extensionContext(definition, controller.signal).fetch;
+      const fetch = this.#connections.extensionContext(definition, controller.signal, caller).fetch;
       controller.signal.throwIfAborted();
       enteredHandler = true;
       step = await handler.run({
@@ -612,7 +612,8 @@ export class JobWorker {
   }
 
   /**
-   * Admission failures and handler-confirmed settled failures use declared retries. Admission
+   * Loss of access is terminal. Temporary admission failures and handler-confirmed settled
+   * failures use declared retries. Admission
    * does not settle an existing remote task; a returned failure does. An
    * uncertain outcome, where the provider may have acted, is retried only when the handler also
    * declares replay safe; the uncertainty is kept for whatever the Job ends as. Nothing is retried
@@ -626,7 +627,8 @@ export class JobWorker {
     outcome: "admission" | "settled" | "uncertain",
   ): Promise<void> {
     const uncertain = outcome === "uncertain";
-    const retries = handler.retries;
+    const accessRevoked = error.code === "admission-denied" || error.code === "site-not-trusted";
+    const retries = accessRevoked ? undefined : handler.retries;
     const result = await this.#commit(job, async (tx, locked) => {
       if (locked.cancelRequested) {
         const ending: Ending = { state: "cancelled", remoteEffectsUnknown: uncertain };

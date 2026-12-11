@@ -50,7 +50,7 @@ test("pre-fanout admission skips irrelevant metadata and bounds queued ordinary 
     connections,
     clock: { now: () => new Date() },
     log: new Log(() => {}),
-    sessionValid: async () => true,
+    sessionUntil: async (principal) => principal.expiresAt,
   });
   const frames: string[] = [];
   await service.start();

@@ -43,11 +43,15 @@ npm run build
 
 Configure the environment using [.env.example](.env.example) and supply the bootstrap JSON as a file or environment value as described in [Running](docs/running.md).
 Run the `migrate` role before starting `api` and `worker`.
+By default, anyone who signs in through a trusted Tableau site can use TDAS.
+To limit the installation to named Tableau Cloud users or groups, [activate a policy](docs/identity.md#service-admission) before starting either process.
 To enable the same-server operator console, set `CONSOLE_ENABLED=true` and open `/console`.
 The service serves HTML guides by default and omits them when `TOOLS_HTML_ENABLED=false`.
 
 The API and worker use Node 26, Fastify, Kysely and Postgres.
 Deployments can register durable Jobs, enable provider events with Redis, or offer relational Storage and Files workspaces.
+On [Heroku](docs/heroku.md), an optional worker can prepare database logins for authors on enabled sites.
+Those authors need only their Tableau sign-in to create a private workspace.
 
 ## Verification
 

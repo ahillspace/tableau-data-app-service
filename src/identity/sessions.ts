@@ -4,6 +4,7 @@ import type { Clock } from "../platform/clock.ts";
 import { invalid, ServiceError } from "../platform/errors.ts";
 import type { Log } from "../platform/log.ts";
 import { hashToken, pkceChallenge, randomToken, sameSecret } from "../platform/secrets.ts";
+import { admissionDenied, InstallationAdmission } from "./admission.ts";
 import { bindOperator, isOperator, matchAndBindSite } from "./directory.ts";
 import {
   type DeploymentAdapter,
@@ -67,6 +68,7 @@ export function verifyAppLocation(_attribution: Attribution): { verified: boolea
 
 export type IdentityOptions = {
   db: Db;
+  admission?: InstallationAdmission | undefined;
   adapters: ReadonlyMap<string, DeploymentAdapter>;
   publicOrigin: string;
   signInLimitSeconds: number;
@@ -98,6 +100,7 @@ type OperatorConsentDelivery = {
 };
 
 export class IdentityService {
+  readonly admission: InstallationAdmission;
   readonly #db: Db;
   readonly #adapters: ReadonlyMap<string, DeploymentAdapter>;
   readonly #origin: string;
@@ -107,6 +110,7 @@ export class IdentityService {
 
   constructor(options: IdentityOptions) {
     this.#db = options.db;
+    this.admission = options.admission ?? new InstallationAdmission(options);
     this.#adapters = options.adapters;
     this.#origin = options.publicOrigin;
     this.#limitMs = options.signInLimitSeconds * 1000;
@@ -124,6 +128,14 @@ export class IdentityService {
 
   #now(): Date {
     return this.#clock.now();
+  }
+
+  // A verified nonmember creates no grant. Commit the negative evidence so other
+  // requests and replicas can share it without repeating the Tableau query.
+  async #issue<T>(issue: (tx: Tx) => Promise<T | undefined>): Promise<T> {
+    const result = await transaction(this.#db, issue);
+    if (result === undefined) throw admissionDenied();
+    return result;
   }
 
   #cutoff(): Date {
@@ -230,7 +242,7 @@ export class IdentityService {
     });
     const cookie = randomToken();
     const now = this.#now();
-    const session = await transaction(this.#db, async (t) => {
+    const session = await this.#issue(async (t) => {
       const site = await matchAndBindSite(
         t,
         adapter.deploymentId,
@@ -268,6 +280,11 @@ export class IdentityService {
         .returning("id")
         .executeTakeFirstOrThrow();
       await bindOperator(t, identity, verified.siteContentUrl, verified.userName);
+      if (
+        !(await this.admission.allows(t, { identityId: row.id, trustedSiteId: site.id }, verified))
+      )
+        return undefined;
+      if (this.#expiry(now) <= this.#now()) throw signInRequired();
       const created = await t
         .insertInto("sign_in_sessions")
         .values({
@@ -344,12 +361,19 @@ export class IdentityService {
     const row = await this.#sessionQuery(this.#db)
       .where("s.cookie_hash", "=", hashToken(cookie))
       .executeTakeFirst();
-    return row ? this.#toSession(row) : undefined;
+    if (!row) return undefined;
+    const session = this.#toSession(row);
+    await this.admission.require(session);
+    return session.expiresAt > this.#now() ? session : undefined;
   }
 
-  async #sessionById(db: Queryable, id: string): Promise<SignInSession | undefined> {
-    const row = await this.#sessionQuery(db).where("s.id", "=", id).executeTakeFirst();
-    return row ? this.#toSession(row) : undefined;
+  async #admittedSession(tx: Tx, id: string): Promise<SignInSession | undefined> {
+    const row = await this.#sessionQuery(tx).where("s.id", "=", id).executeTakeFirst();
+    if (!row) throw signInRequired();
+    const session = this.#toSession(row);
+    if (!(await this.admission.allows(tx, session))) return undefined;
+    if (session.expiresAt <= this.#now()) throw signInRequired();
+    return session;
   }
 
   // ---- App sign-in ----
@@ -403,6 +427,7 @@ export class IdentityService {
     mode: AppSignInDelivery["mode"] = "popup",
   ): Promise<string> {
     if (!isUuid(transactionId)) throw transactionInvalid();
+    await this.admission.require(session);
     const code = randomToken();
     const updated = await this.#db
       .updateTable("app_sign_ins")
@@ -426,12 +451,11 @@ export class IdentityService {
       throw transactionInvalid();
     const code = input.code;
     const proof = input.proof;
-    return await transaction(this.#db, async (t) => {
+    return await this.#issue(async (t) => {
       const tx = await t
         .selectFrom("app_sign_ins")
         .selectAll()
         .where("id", "=", transactionId)
-        .forUpdate()
         .executeTakeFirst();
       if (
         !tx ||
@@ -443,13 +467,19 @@ export class IdentityService {
         !sameSecret(pkceChallenge(proof), tx.proof_hash)
       )
         throw transactionInvalid();
-      await t
+      const session = await this.#admittedSession(t, tx.sign_in_session_id);
+      if (!session) return undefined;
+      // Membership may take a round trip. Consume exactly the code checked above, once.
+      const consumed = await t
         .updateTable("app_sign_ins")
         .set({ redeemed_at: this.#now() })
         .where("id", "=", tx.id)
-        .execute();
-      const session = await this.#sessionById(t, tx.sign_in_session_id);
-      if (!session) throw signInRequired();
+        .where("code_hash", "=", tx.code_hash)
+        .where("redeemed_at", "is", null)
+        .where("expires_at", ">", this.#now())
+        .returning("id")
+        .executeTakeFirst();
+      if (!consumed) throw transactionInvalid();
       const restoreToken = randomToken();
       await t
         .insertInto("restore_tokens")
@@ -471,7 +501,7 @@ export class IdentityService {
   ): Promise<{ bearer: string; principal: Principal }> {
     const declaration = readAppDeclaration(input);
     if (!restoreToken) throw signInRequired();
-    return await transaction(this.#db, async (t) => {
+    return await this.#issue(async (t) => {
       const token = await t
         .selectFrom("restore_tokens")
         .select(["sign_in_session_id", "expires_at"])
@@ -479,8 +509,9 @@ export class IdentityService {
         .where("expires_at", ">", this.#now())
         .executeTakeFirst();
       if (!token) throw signInRequired();
-      const session = await this.#sessionById(t, token.sign_in_session_id);
-      if (!session) throw signInRequired();
+      const session = await this.#admittedSession(t, token.sign_in_session_id);
+      if (!session) return undefined;
+      if (token.expires_at <= this.#now()) throw signInRequired();
       return await this.#issueAppSession(
         t,
         {
@@ -584,8 +615,11 @@ export class IdentityService {
       .executeTakeFirst();
     if (!row) return undefined;
     const session = this.#toSession(row);
+    await this.admission.require(session);
     // Authoritative reads remain required; fresh activity observations need no UPDATE round trip.
     const now = this.#now();
+    const expiresAt = this.#expiry(session.verifiedAt, session.expiresAt, row.app_expires_at);
+    if (expiresAt <= now) return undefined;
     const cutoff = new Date(now.getTime() - 60_000);
     if (row.last_seen_at < cutoff) {
       try {
@@ -613,20 +647,32 @@ export class IdentityService {
       appId: row.app_id,
       attribution: row.attribution,
       location: row.location,
-      expiresAt: this.#expiry(session.verifiedAt, session.expiresAt, row.app_expires_at),
+      expiresAt,
     };
   }
 
-  /** Whether a session is still live: not expired, not revoked, and its site still trusted. */
-  async sessionActive(sessionId: string): Promise<boolean> {
-    if (!isUuid(sessionId)) return false;
+  /** A live stream must renew the earlier of the bearer and the group decision. */
+  async sessionUntil(sessionId: string): Promise<Date | undefined> {
+    if (!isUuid(sessionId)) return undefined;
     const row = await this.#sessionQuery(this.#db)
       .innerJoin("app_sessions as a", "a.sign_in_session_id", "s.id")
-      .select("a.id as app_session_id")
+      .select("a.expires_at as app_expires_at")
       .where("a.id", "=", sessionId)
       .where("a.expires_at", ">", this.#now())
       .executeTakeFirst();
-    return row !== undefined;
+    if (!row) return undefined;
+    try {
+      const { admittedUntil } = await this.admission.requireStored(
+        row.identity_id,
+        row.trusted_site_id,
+      );
+      const bearer = this.#expiry(row.verified_at, row.expires_at, row.app_expires_at);
+      const until = admittedUntil && admittedUntil < bearer ? admittedUntil : bearer;
+      return until > this.#now() ? until : undefined;
+    } catch (error) {
+      if (error instanceof ServiceError && error.status === 403) return undefined;
+      throw error;
+    }
   }
 
   /** An operator principal: an operator bearer whose identity is in the operators table now. */
@@ -697,6 +743,7 @@ export class IdentityService {
     mode: "loopback" | "popup" | "console";
     redirectUri: string | null;
   }> {
+    await this.admission.require(session);
     if (!(await isOperator(this.#db, session.identity)))
       throw new ServiceError(
         403,
@@ -755,6 +802,7 @@ export class IdentityService {
     approve: boolean,
   ): Promise<OperatorConsentDelivery & { code?: string }> {
     if (!isUuid(transactionId) || !consent) throw transactionInvalid();
+    await this.admission.require(session);
     if (!(await isOperator(this.#db, session.identity)))
       throw new ServiceError(
         403,
@@ -794,23 +842,26 @@ export class IdentityService {
       throw transactionInvalid();
     const code = input.code;
     const verifier = input.verifier;
-    return await transaction(this.#db, async (t) => {
+    return await this.#issue(async (t) => {
       const tx = await t
         .selectFrom("operator_sign_ins")
         .selectAll()
         .where("code_hash", "=", hashToken(code))
-        .forUpdate()
         .executeTakeFirst();
       if (!tx || tx.redeemed_at !== null || tx.expires_at <= this.#now() || !tx.sign_in_session_id)
         throw transactionInvalid();
       if (!sameSecret(pkceChallenge(verifier), tx.code_challenge)) throw transactionInvalid();
-      await t
+      const session = await this.#admittedSession(t, tx.sign_in_session_id);
+      if (!session) return undefined;
+      const consumed = await t
         .updateTable("operator_sign_ins")
         .set({ redeemed_at: this.#now() })
         .where("id", "=", tx.id)
-        .execute();
-      const session = await this.#sessionById(t, tx.sign_in_session_id);
-      if (!session) throw signInRequired();
+        .where("redeemed_at", "is", null)
+        .where("expires_at", ">", this.#now())
+        .returning("id")
+        .executeTakeFirst();
+      if (!consumed) throw transactionInvalid();
       if (!(await isOperator(t, session.identity)))
         throw new ServiceError(
           403,

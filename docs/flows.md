@@ -8,7 +8,7 @@ Each step names its owner; detail lives in the linked component document.
 1. Viewer clicks a button in the Data App; the SDK calls `POST /v1/app-sign-ins` (Identity).
 2. SDK opens the popup at `/sign-in/{transactionId}` (Identity).
 3. The popup has no sign-in cookie, so it redirects to Tableau; the viewer signs in (Identity, Tableau).
-4. `/tableau/callback` verifies the identity and trusted site and sets the sign-in cookie (Identity).
+4. `/tableau/callback` checks the verified identity, site trust and installation access before setting the sign-in cookie (Identity).
 5. Back on the sign-in page, which has an opener, the page submits itself, and the service issues the completion code (Identity).
 6. The popup posts the completion code to the opener and closes (Identity).
 7. SDK redeems the code with its proof; the response carries the bearer and sets the restore cookie (Identity).
@@ -16,10 +16,20 @@ Each step names its owner; detail lives in the linked component document.
 
 See [app sign-in](identity.md#app-sign-in).
 
+## Restrict access to a Tableau group
+
+1. The host owner sets the policy and the connected app credentials for the site, stops serving roles and runs `admission-activate --verify-groups <file>` (Identity).
+2. For each group-enabled site, the command opens separate Tableau sessions for a known member and nonmember and checks the results from the configured data source (Identity, Tableau).
+3. After every check passes, Identity records the active revision in core Postgres and invalidates earlier group decisions (Identity).
+4. API and worker replicas resume only with matching settings and check current access before protected work (Identity).
+5. For a viewer who needs a group check, Identity reuses a decision for up to five minutes and asks Tableau again when it expires (Identity, Tableau).
+
+See [service admission](identity.md#service-admission).
+
 ## Return visit
 
 1. On load, the SDK calls `POST /v1/session/restore` with credentials (Identity).
-2. The restore cookie points to a valid sign-in session; the service runs verify app location and returns a bearer (Identity).
+2. Identity checks the sign-in session, site trust, service admission and app location before returning a bearer (Identity).
 3. The viewer sees no prompt (SDK).
 
 ## Shared provider call
@@ -53,16 +63,16 @@ See [app sign-in](identity.md#app-sign-in).
 ## Long-running work
 
 1. App calls `service.jobs.submit(handler, input, { definition, key })`, naming the definition whose connection the Job uses; the Job is committed before the response (Jobs).
-2. A worker claims it, checks out the owner's connection and runs the handler (Jobs, Connections, Router).
+2. A worker claims it, rechecks the owner's admission, checks out the connection and runs the handler (Jobs, Identity, Connections, Router).
 3. The handler issues a callback, starts an external task with its URL and verifier, and returns a wait; the Job releases its slot (Jobs).
-4. The external system calls `/v1/jobs/callbacks/{id}` with the verifier; the Job is queued again and the handler resumes with the callback body (Jobs).
+4. The external system calls `/v1/jobs/callbacks/{id}` with the verifier; the handler can resume with the callback body only after the worker verifies current access (Jobs, Identity).
 5. The viewer returns from any Data App and reads the result (Jobs).
 
 ## Live events
 
 1. App opens `service.events.subscribe(["chat"], …)` (Events).
 2. The provider posts to `/v1/events/ingest/chat`; the configured shared verifier checks original bytes and strips verification material and acknowledges (Events).
-3. The receiving replica publishes to Redis; every replica delivers to matching streams (Events).
+3. Each replica delivers the event from Redis to matching streams with a current access decision (Events, Identity).
 
 ## Operator CLI sign-in
 
@@ -98,7 +108,19 @@ See [app sign-in](identity.md#app-sign-in).
 
 See [named operations](routing.md#capabilities).
 
-## Create a workspace with host-supplied logins
+## Create a workspace with automatic Heroku logins
+
+1. The host owner configures the Storage add-on and runs `storage-init` before starting both roles (Relational Storage, Storage Postgres).
+2. An operator enables creation on a trusted site, and the worker verifies the Heroku credential inventory (Relational Storage, Heroku).
+3. An admitted author runs `tdas storage create --name Purchasing` and the CLI saves a creation key before sending `POST /v1/storage/workspaces` (Identity, Relational Storage).
+4. Storage reserves three credential slots and returns HTTP 202 with a request ID and retry guidance (Relational Storage, Storage Postgres).
+5. The worker checks the original author's admission before preparing the scoped logins, verifies them and seals the passwords (Identity, Relational Storage, Heroku, Sealing).
+6. The CLI repeats the request with the same key and a valid viewer bearer, and the API checks access again before publishing one private workspace (Identity, Relational Storage, Storage Postgres).
+7. If the author loses access before activation, the worker cancels the request and removes only credentials it can prove it owns (Relational Storage, Heroku).
+
+See [Heroku setup and verification](heroku.md).
+
+## Create a workspace with manually supplied logins
 
 1. An operator enables workspace creation on the author's trusted site with `PUT /v1/admin/storage/sites/{siteId}` (Relational Storage).
 2. The author signs in with `tdas login --viewer` and runs `tdas storage create --name Purchasing`; the CLI saves a creation key, then sends `POST /v1/storage/workspaces` and receives HTTP 202 with a request ID (Relational Storage).
@@ -123,7 +145,8 @@ See [Relational Storage](storage.md).
 1. A workspace owner or editor creates a logical bucket with `POST /v1/storage/workspaces/{id}/files/buckets` and uploads bytes with `POST /v1/storage/workspaces/{id}/files/buckets/{bucket}/objects` (Files, Files backend).
 2. A reader lists the folder with `POST /v1/storage/workspaces/{id}/files/buckets/{bucket}/list` and can download through `GET /v1/storage/workspaces/{id}/files/buckets/{bucket}/objects` with their bearer (Files).
 3. To share the object, the reader submits its path and lifetime to `POST /v1/storage/workspaces/{id}/files/buckets/{bucket}/sign` and passes the returned URL to the recipient (Files).
-4. The recipient opens the link on the TDAS origin. TDAS verifies its expiry and checks the current workspace state (Files, Sealing, Relational Storage).
-5. A browser tab shows the filename and starts the download. TDAS reads the object from the configured backend and streams it as an attachment (Files, Files backend).
+4. The recipient opens the link on the TDAS origin and signs in if the installation requires admission and has no current session (Files, Identity).
+5. TDAS verifies the object grant, expiry and current workspace state (Files, Sealing, Relational Storage).
+6. TDAS streams the requested object from the backend as an attachment with its filename (Files, Files backend).
 
 See [Files](files.md#http-routes).

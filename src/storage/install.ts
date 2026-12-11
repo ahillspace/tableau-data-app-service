@@ -1,6 +1,7 @@
 import type pg from "pg";
 import { ServiceError } from "../platform/errors.ts";
-import type { RoleProvisioning } from "./config.ts";
+import { installAutomation } from "./automation.ts";
+import type { HerokuAutomation, RoleProvisioning } from "./config.ts";
 import { installLoginRequests } from "./login-requests.ts";
 import { identifier } from "./postgres.ts";
 
@@ -36,6 +37,29 @@ const extensionsReady = (provisioning: RoleProvisioning) => {
               (d.classid = 'pg_namespace'::regclass and d.objid = n.oid)
               or (pg_identify_object(d.classid, d.objid, d.objsubid)).schema = quote_ident(n.nspname)))))`;
 };
+
+/** A rotation must close new admissions on every replica before touching the first password. */
+function enterWorkspace(automated: boolean) {
+  const available = automated
+    ? `w.state = 'active' and not exists (
+      select from storage_control.host_operations h where h.id = w.id and h.operation = 'rotate')`
+    : "w.state = 'active'";
+  return `
+-- One shared lease per scoped transaction lets an operator drain all API replicas.
+-- Derive the key from the true login so this helper cannot acquire a peer lease.
+create or replace function storage_control.enter_workspace() returns boolean
+language plpgsql security definer set search_path = pg_catalog
+as $$
+declare workspace uuid;
+begin
+  select id into workspace from storage_control.workspaces w where ${available}
+    and session_user in (w.model, w.reader, w.editor);
+  if not found then return false; end if;
+  perform pg_catalog.pg_advisory_xact_lock_shared(storage_control.workspace_lock_key(workspace));
+  return exists (select from storage_control.workspaces w where w.id = workspace and ${available});
+end $$;`;
+}
+
 const storageSchema = `
 create schema storage_control;
 create schema tdas;
@@ -102,19 +126,7 @@ create function storage_control.workspace_lock_key(workspace uuid) returns bigin
 language sql immutable set search_path = pg_catalog
 as $$ select pg_catalog.hashtextextended(workspace::text, 7147460391270::bigint) $$;
 
--- One shared lease per scoped transaction lets an operator drain all API replicas.
--- Derive the key from the true login so this helper cannot acquire a peer lease.
-create function storage_control.enter_workspace() returns boolean
-language plpgsql security definer set search_path = pg_catalog
-as $$
-declare workspace uuid;
-begin
-  select id into workspace from storage_control.workspaces w where w.state = 'active'
-    and session_user in (w.model, w.reader, w.editor);
-  if not found then return false; end if;
-  perform pg_catalog.pg_advisory_xact_lock_shared(storage_control.workspace_lock_key(workspace));
-  return exists (select from storage_control.workspaces w where w.id = workspace and w.state = 'active');
-end $$;
+${enterWorkspace(false)}
 
 -- The verifier is passed as a protocol value by the gateway, never via a SQL setting
 -- or text that a workspace author could inspect. Both checks also bind to the true login.
@@ -196,22 +208,34 @@ update storage_control.installation set version = 3;
 `;
 
 type Queryer = Pick<pg.PoolClient, "query">;
+export type HostBinding = Pick<HerokuAutomation, "appId" | "addonId">;
 
 export async function installedProvisioning(
   db: Queryer,
   expected: RoleProvisioning,
+  automation?: HostBinding,
 ): Promise<RoleProvisioning> {
-  const { rows } = await db.query<{ version: number; role_provisioning: RoleProvisioning }>(
-    "select version, role_provisioning from storage_control.installation",
-  );
-  const installed = rows[0]?.role_provisioning;
-  if (rows.length !== 1 || rows[0]?.version !== 3 || installed !== expected)
+  // Only installations opting in to host automation have a target and the v4 control tables.
+  const { rows } = await db.query<{
+    version: number;
+    role_provisioning: RoleProvisioning;
+    host_app_id?: string;
+    host_addon_id?: string;
+  }>("select * from storage_control.installation");
+  const installed = rows[0];
+  if (
+    rows.length !== 1 ||
+    installed?.version !== (automation ? 4 : 3) ||
+    installed.role_provisioning !== expected ||
+    installed.host_app_id !== automation?.appId ||
+    installed.host_addon_id !== automation?.addonId
+  )
     throw new ServiceError(
       503,
       "storage-unavailable",
-      "The Storage installation version or role provisioning mode does not match this replica",
+      "The Storage installation version, role provisioning mode or host binding does not match this replica",
     );
-  return installed;
+  return installed.role_provisioning;
 }
 
 async function checkLegacyOwnership(
@@ -242,12 +266,56 @@ async function checkLegacyOwnership(
     );
 }
 
+/** Existing operator-managed requests keep their original enrollment path after opt-in. */
+async function bindHost(db: pg.PoolClient, binding: HostBinding): Promise<void> {
+  const {
+    rows: [current],
+  } = await db.query("select * from storage_control.installation");
+  if (current?.version === 3) {
+    await installedProvisioning(db, "supplied");
+    await db.query(`alter table storage_control.installation
+      add column host_app_id uuid, add column host_addon_id uuid;
+      ${installAutomation}
+      ${enterWorkspace(true)}`);
+  } else {
+    if (
+      current?.version !== 4 ||
+      (current.host_app_id === binding.appId && current.host_addon_id === binding.addonId)
+    )
+      return;
+    // A typo can be corrected before the first reservation. Lock out both new requests and
+    // probe writes while checking that no operation has ever belonged to this host.
+    await db.query("lock table storage_control.installation in access exclusive mode");
+    if ((await db.query("select from storage_control.host_operations limit 1")).rowCount)
+      throw new ServiceError(
+        500,
+        "storage-init-failed",
+        "Cannot change the Storage host binding after automation has started",
+      );
+    await db.query(`update storage_control.host_status
+      set heartbeat_at=null, checked_at=null, verified_at=null, inventory=null`);
+  }
+  await db.query(
+    "update storage_control.installation set version=4, host_app_id=$1, host_addon_id=$2",
+    [binding.appId, binding.addonId],
+  );
+  await db.query(`alter table storage_control.installation
+    alter column host_app_id set not null, alter column host_addon_id set not null`);
+}
+
 /** Initialize a dedicated Storage database or upgrade its installation under the same lock. */
 export async function installStorage(
   pool: pg.Pool,
   provisioning: RoleProvisioning = "create",
   confirmed?: RoleProvisioning,
+  automation?: HostBinding,
 ): Promise<void> {
+  if (automation && provisioning !== "supplied")
+    throw new ServiceError(
+      500,
+      "storage-init-failed",
+      "Host automation requires supplied role provisioning",
+    );
   if (confirmed !== undefined && confirmed !== provisioning)
     throw new ServiceError(
       500,
@@ -305,7 +373,8 @@ export async function installStorage(
         "select version from storage_control.installation",
       );
       if (installed[0]?.version === 2) await client.query(installScopedAdmission);
-      await assertStorageReady(client, provisioning);
+      if (automation) await bindHost(client, automation);
+      await assertStorageReady(client, provisioning, automation);
       await client.query("commit");
     } catch (error) {
       await client.query("rollback");
@@ -319,8 +388,9 @@ export async function installStorage(
 export async function assertStorageReady(
   db: Pick<pg.PoolClient, "query">,
   provisioning: RoleProvisioning = "create",
+  automation?: HostBinding,
 ): Promise<void> {
-  await installedProvisioning(db, provisioning);
+  await installedProvisioning(db, provisioning, automation);
   const {
     rows: [status],
   } = await db.query<{ ready: boolean }>(`with user_schemas as (

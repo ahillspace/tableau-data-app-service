@@ -318,7 +318,7 @@ for (const deliveryKind of ["event", "handshake", "hybrid"] as const) {
       connections,
       clock: h.identity.clock,
       log: new Log(() => {}),
-      sessionValid: async () => true,
+      sessionUntil: async (principal) => principal.expiresAt,
     });
     const body = Buffer.from(
       JSON.stringify({

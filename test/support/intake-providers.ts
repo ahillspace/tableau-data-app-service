@@ -271,7 +271,7 @@ export async function intakeHarness(provider: IntakeProvider, eventsEnabled = fa
       connections: c.connections,
       clock: identity.clock,
       log,
-      sessionValid: (p) => identity.identity.sessionActive(p.sessionId),
+      sessionUntil: (p) => identity.identity.sessionUntil(p.sessionId),
     });
     await events?.start();
     const api = await createApi({

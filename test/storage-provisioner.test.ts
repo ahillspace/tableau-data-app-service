@@ -1,0 +1,301 @@
+import assert from "node:assert/strict";
+import { type TestContext, test } from "node:test";
+import { ServiceError } from "../src/platform/errors.ts";
+import { HostError } from "../src/storage/host.ts";
+import { workspaceNames } from "../src/storage/login-requests.ts";
+import { storagePool } from "../src/storage/postgres.ts";
+import type { StorageAuthorization } from "../src/storage/registry.ts";
+import { storageHostHarness } from "./support/storage-host.ts";
+
+async function configured(t: TestContext) {
+  const fixture = await storageHostHarness(t);
+  const { actor, operator, registry, pool } = fixture;
+  const request = (key = "purchase", restart = false) =>
+    registry.create(actor, { label: "Purchasing", creationKey: key, restart }, async () => actor);
+  const status = () => registry.automation!.status(pool);
+  const control = (id: string, action: "rotate" | "cancel" | "retry") =>
+    registry.hostAction(operator, id, action, async () => operator);
+  await registry.setCreatorSite(operator, actor.trustedSiteId, true);
+  const begin = async () => {
+    await fixture.worker().runOnce();
+    const pending = await request();
+    assert.ok("request" in pending);
+    return pending.request.id;
+  };
+  return { ...fixture, request, begin, status, control };
+}
+
+test("Host capacity is reserved atomically and a stale or failed probe only blocks new requests", async (t) => {
+  const { host, worker, request, pool, status, logs } = await configured(t);
+  await assert.rejects(request(), { status: 503 });
+  const inventory = host.inventory.bind(host);
+  const external = Array.from({ length: 113 }, (_, i) => `external-${i}`);
+  host.inventory = async () => [...external, ...(await inventory())];
+  await worker().runOnce();
+  const competing = await Promise.allSettled([request("one"), request("two")]);
+  assert.equal(competing.filter((r) => r.status === "fulfilled").length, 1);
+  const failed = competing.find((r) => r.status === "rejected");
+  assert.equal(failed?.reason.status, 503);
+  const key = competing[0]?.status === "fulfilled" ? "one" : "two";
+  assert.equal((await status()).capacity.availableWorkspaces, 0);
+  external.push("out-of-band");
+  await worker().runOnce();
+  assert.equal((await status()).operations[0].reason, "capacity-unavailable");
+  assert.equal(host.mutations.length, 0);
+  external.pop();
+  await pool.query("update storage_control.host_operations set due_at=clock_timestamp()");
+  await worker().runOnce();
+  await worker().runOnce();
+  const view = await status();
+  assert.equal(view.capacity.used, 115);
+  assert.equal(view.capacity.reserved, 2);
+  await pool.query(
+    "update storage_control.host_status set heartbeat_at=clock_timestamp()-interval '2 minutes'",
+  );
+  assert.equal((await status()).ready, false);
+  await assert.rejects(request("third"), { status: 503 });
+  assert.ok("request" in (await request(key)));
+  host.inventory = async () => {
+    throw Error("synthetic-private-token");
+  };
+  await worker().runOnce();
+  assert.equal((await status()).ready, false);
+  assert.equal(host.mutations.length, 2);
+  assert.ok("request" in (await request(key)));
+  assert.doesNotMatch(JSON.stringify([logs, await status()]), /synthetic-private-token/);
+});
+
+test("Storage enrollment rechecks the requester, defers outages, and cleans partial credentials after revocation", async (t) => {
+  const { worker, host, actor, begin, status, request, finish, pool } = await configured(t);
+  const id = await begin();
+  const names = workspaceNames(id);
+  await Promise.all([worker().runOnce(), worker().runOnce()]);
+  assert.equal(host.mutations.filter((call) => call === `create:${names.model}`).length, 1);
+  assert.ok(host.mutations.length <= 2);
+  const count = host.mutations.length;
+  const refusal =
+    (code: number): StorageAuthorization =>
+    async (creator, site) => {
+      assert.equal(creator, actor.identityId);
+      assert.equal(site, actor.trustedSiteId);
+      throw new ServiceError(
+        code,
+        code === 403 ? "admission-denied" : "admission-unavailable",
+        "Refused",
+      );
+    };
+  await worker(refusal(503)).runOnce();
+  const paused = (await status()).operations[0];
+  assert.equal(paused.state, "retrying");
+  assert.equal(paused.reason, "admission-unavailable");
+  assert.equal(host.mutations.length, count);
+  await pool.query("update storage_control.host_operations set due_at=clock_timestamp()");
+  await worker(refusal(403)).runOnce();
+  assert.equal((await status()).operations[0].operation, "cleanup");
+  await assert.rejects(request(), { code: "storage-request-canceled" });
+  await finish();
+  assert.equal(host.credentials.size, 0);
+  assert.equal((await status()).operations[0].operation, "closed");
+  await assert.rejects(request(), { code: "storage-request-canceled" });
+  assert.ok("request" in (await request("purchase", true)));
+  await finish();
+  assert.equal((await status()).operations[0].state, "ready");
+  await pool.query("update storage_control.host_operations set due_at=clock_timestamp()");
+  await worker(refusal(403)).runOnce();
+  await finish();
+  assert.equal(host.credentials.size, 0);
+  assert.equal((await pool.query("select from storage_control.workspaces")).rowCount, 0);
+});
+
+test("A lost create response cannot confer ownership or release its reserved slot", async (t) => {
+  const { begin, worker, host, control, request, status, finish, logs, pool } = await configured(t);
+  const id = await begin();
+  const create = host.create.bind(host);
+  const name = workspaceNames(id).model;
+  host.create = async (target) => {
+    await create(target);
+    throw new HostError("unknown");
+  };
+  await worker().runOnce();
+  assert.equal((await status()).operations[0].state, "blocked");
+  await assert.rejects(request(), { status: 409 });
+  await assert.rejects(control(id, "retry"), { status: 409 });
+  await control(id, "cancel");
+  await finish();
+  const existing = host.credentials.get(name)!;
+  assert.equal(host.mutations.length, 1);
+  assert.equal((await status()).capacity.reserved, 2);
+  assert.equal((await pool.query("select from storage_control.workspaces")).rowCount, 0);
+  assert.ok(!JSON.stringify([logs, await status()]).includes(existing.password));
+  await host.destroy(name, existing.id);
+  await control(id, "retry");
+  await worker().runOnce();
+  assert.equal((await status()).operations[0].operation, "closed");
+  await request("purchase", true);
+  host.create = create;
+  await finish();
+  const result = await request();
+  assert.ok("id" in result);
+  assert.equal(result.id, id);
+
+  // Losing the core transaction after a successful host call cannot disarm its committed intent.
+  const second = await request("other");
+  assert.ok("request" in second);
+  await worker(async (_creator, _site, run) => {
+    await run();
+    throw new ServiceError(503, "admission-unavailable", "Core connection lost after dispatch");
+  }).runOnce();
+  const pending = (await status()).operations.find(
+    (operation) => operation.id === second.request.id,
+  );
+  assert.equal(pending.state, "blocked");
+  assert.equal(pending.pendingRole, "model");
+  assert.equal(pending.reason, "outcome-unknown");
+});
+
+test("A reclaimed lease never replays an unconfirmed create, and expiry closes a ready grant", async (t) => {
+  const { begin, worker, pool, host, status, control, finish, request } = await configured(t);
+  const id = await begin();
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const delayed = worker(async (_id, _site, run) => {
+    entered.resolve();
+    await release.promise;
+    return run();
+  }).runOnce();
+  await entered.promise;
+  await pool.query(
+    "update storage_control.host_operations set lease_until=clock_timestamp()-interval '1 second'",
+  );
+  release.resolve();
+  await delayed;
+  assert.equal(host.mutations.length, 0);
+  await worker().runOnce();
+  assert.equal(host.mutations.length, 1);
+  // Crash after committing a role intent, before the result reaches Storage.
+  await pool.query(`update storage_control.host_operations set lease=gen_random_uuid(),
+    lease_until=clock_timestamp()-interval '1 second',intent='{"action":"create","role":"reader"}'`);
+  await worker().runOnce();
+  assert.equal((await status()).operations[0].state, "blocked");
+  assert.equal(host.mutations.length, 1);
+  await control(id, "retry");
+  await finish();
+  assert.equal(host.credentials.size, 3);
+  await pool.query(
+    "update storage_control.host_operations set expires_at=clock_timestamp()-interval '1 second'",
+  );
+  await assert.rejects(request(), { code: "storage-request-expired" });
+  await worker().runOnce();
+  await assert.rejects(request("purchase", true), { code: "storage-request-expired" });
+  await finish();
+  assert.equal(host.credentials.size, 0);
+  await assert.rejects(request(), { code: "storage-request-expired" });
+  assert.ok("request" in (await request("purchase", true)));
+});
+
+test("Managed rotation drains sessions and keeps workspace data and ownership until an operator purges", async (t) => {
+  const {
+    actor,
+    operator,
+    begin,
+    host,
+    worker,
+    request,
+    registry,
+    pool,
+    status,
+    control,
+    finish,
+    tls,
+  } = await configured(t);
+  const id = await begin();
+  await finish();
+  const workspace = await request();
+  assert.ok("id" in workspace);
+  const oldLogin = registry.roleUrl(workspace, "model");
+  const oldPool = storagePool(oldLogin, tls, 1);
+  t.after(() => oldPool.end());
+  const {
+    rows: [{ pid }],
+  } = await oldPool.query("select pg_backend_pid() as pid");
+  await oldPool.query(`create table ${workspace.namespace}.stuff(id int)`);
+  await control(id, "rotate");
+  assert.equal(
+    (await oldPool.query("select storage_control.enter_workspace() as allowed")).rows[0].allowed,
+    false,
+  );
+  await assert.rejects(
+    registry.operate(operator, id, { state: "retired" }, async () => {}),
+    { status: 409 },
+  );
+  const rotate = host.rotate.bind(host);
+  host.rotate = async () => {
+    throw new HostError("unavailable");
+  };
+  await worker().runOnce();
+  assert.equal((await status()).operations[0].state, "retrying");
+  host.rotate = async (name, oid) => {
+    await rotate(name, oid);
+    throw new HostError("unknown");
+  };
+  await control(id, "retry");
+  await worker().runOnce();
+  assert.equal((await status()).operations[0].reason, "outcome-unknown");
+  host.rotate = rotate;
+  await pool.query("update storage_control.host_operations set due_at=clock_timestamp()");
+  await finish();
+  assert.equal(host.mutations.filter((c) => c.startsWith("rotate:")).length, 3);
+  assert.equal((await status()).operations[0].step, "rotated");
+  const changed = await registry.find(actor, id);
+  assert.equal(changed.credential_version, workspace.credential_version + 1);
+  assert.equal(changed.owner_id, workspace.owner_id);
+  assert.equal((await pool.query("select from pg_stat_activity where pid=$1", [pid])).rowCount, 0);
+  await assert.rejects(oldPool.query("select 1"), { code: "28P01" });
+  const current = storagePool(registry.roleUrl(changed, "model"), tls, 1);
+  await current.query(`insert into ${workspace.namespace}.stuff values(1)`);
+  await current.end();
+  await registry.operate(operator, id, { state: "retired" }, async () => {});
+  await worker().runOnce();
+  assert.equal(host.credentials.size, 3);
+  await registry.purge(operator, id, async () => operator);
+  assert.equal(
+    (await pool.query("select from storage_control.workspaces where purged_at is not null"))
+      .rowCount,
+    1,
+  );
+  const destroy = host.destroy.bind(host);
+  host.destroy = async (name, oid) => {
+    await destroy(name, oid);
+    throw new HostError("unknown");
+  };
+  await worker().runOnce();
+  assert.equal((await status()).operations[0].state, "retrying");
+  await pool.query("update storage_control.host_operations set due_at=clock_timestamp()");
+  host.destroy = destroy;
+  await finish();
+  assert.equal((await status()).operations[0].operation, "closed");
+  assert.equal(host.credentials.size, 0);
+  assert.equal(
+    (await pool.query("select from storage_control.workspaces where purged_at is not null"))
+      .rowCount,
+    1,
+  );
+  assert.equal(host.mutations.filter((c) => c.startsWith("destroy:")).length, 3);
+});
+
+test("Cleanup stops when an owned login name now belongs to a different role", async (t) => {
+  const { begin, worker, control, host, status, registry, operator, actor } = await configured(t);
+  const id = await begin();
+  await worker().runOnce();
+  const name = workspaceNames(id).model;
+  const original = host.credentials.get(name)!;
+  await host.destroy(name, original.id);
+  const other = await host.create(name);
+  assert.notEqual(original.id, other.id);
+  await registry.setCreatorSite(operator, actor.trustedSiteId, false);
+  await worker().runOnce();
+  assert.equal((await status()).operations[0].state, "blocked");
+  await control(id, "retry");
+  await worker().runOnce();
+  assert.equal(host.credentials.get(name)?.id, other.id);
+});

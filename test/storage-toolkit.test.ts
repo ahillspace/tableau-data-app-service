@@ -197,6 +197,127 @@ test("CLI recovers workspace creation after a lost response and refuses a differ
   assert.doesNotMatch(JSON.stringify(config), /viewer-token/);
 });
 
+test("automated Storage creation polls with the saved key and only restarts by request", async (test) => {
+  const temp = await mkdtemp(join(tmpdir(), "tdas-storage-auto-"));
+  test.after(() => rm(temp, { recursive: true, force: true }));
+  const file = join(temp, "tdas-storage.json");
+  const label = "Purchasing";
+  const roles = { reader: "r", editor: "e" };
+  const requests: Record<string, unknown>[] = [];
+  const t = cli(async (request, init) => {
+    assert.equal(new Headers(init?.headers).get(authorization), "Bearer viewer-token");
+    if (String(request) === `${origin}/v1/session`) return Response.json(session);
+    assert.equal(String(request), `${origin}/v1/storage/workspaces`);
+    const input = body(init);
+    assert.equal(input.creationKey, JSON.parse(await readFile(file, "utf8")).creation.key);
+    requests.push(input);
+    if (requests.length === 1)
+      return Response.json({ error: { code: "storage-request-expired" } }, { status: 409 });
+    if (requests.length === 2)
+      return Response.json(
+        { request: { id, state: "waiting", observedAt: null, retryAfterSeconds: 1 } },
+        { status: 202 },
+      );
+    return Response.json({ workspace: { id, label, revision: 0, roles } });
+  });
+  t.credentials.set(`viewer:${origin}`, "viewer-token");
+  const create = (...args: string[]) =>
+    t.run("storage", "create", "--service", origin, "--name", label, "--config", file, ...args);
+  assert.equal(await create(), 1);
+  assert.match(t.err.join("\n"), /--restart/);
+  assert.equal(await create("--restart"), 0, t.err.join("\n"));
+  const config = JSON.parse(await readFile(file, "utf8"));
+  const original = { label, creationKey: config.creation.key };
+  assert.deepEqual(requests, [original, { ...original, restart: true }, original]);
+  assert.equal(config.workspaceId, id);
+  assert.deepEqual(config.roles, roles);
+  assert.equal(JSON.parse(t.out.join("")).workspace.id, id);
+  assert.match(t.err.join("\n"), new RegExp(id));
+  assert.doesNotMatch([...t.out, ...t.err].join("\n"), /viewer-token|operator|create-[\w-]{20}/);
+  assert.equal(await create("--restart"), 2);
+  assert.equal(requests.length, 3);
+});
+
+test("the CLI leaves pending work resumable across timeout, sign-in expiry and host failure", async (test) => {
+  const temp = await mkdtemp(join(tmpdir(), "tdas-storage-pending-"));
+  test.after(() => rm(temp, { recursive: true, force: true }));
+  const file = join(temp, "workspace config.json");
+  const label = "Budget & Purchasing";
+  const statuses = [202, 401, 403, 503];
+  const keys: string[] = [];
+  const t = cli(async (request, init) => {
+    if (String(request) === `${origin}/v1/session`) return Response.json(session);
+    keys.push(body(init).creationKey);
+    const status = statuses.shift();
+    assert.ok(status);
+    if (status === 202)
+      return Response.json(
+        { request: { id, state: "retrying", observedAt: null, retryAfterSeconds: 180 } },
+        { status },
+      );
+    return Response.json({ error: { code: `failure-${status}` } }, { status });
+  });
+  t.credentials.set(`viewer:${origin}`, "viewer-token");
+  const create = () =>
+    t.run("storage", "create", "--service", origin, "--name", label, "--config", file);
+  assert.equal(await create(), 1);
+  const resume = `tdas storage create --name '${label}' --config '${file}'`;
+  assert.ok(t.err.join("\n").includes(resume), t.err.join("\n"));
+  const pending = JSON.parse(await readFile(file, "utf8"));
+  assert.equal(pending.workspaceId, undefined);
+  for (const status of [401, 403, 503]) {
+    assert.equal(await create(), 1);
+    assert.match(t.err.join("\n"), new RegExp(`failure-${status}`));
+    if (status === 401) {
+      assert.match(t.err.join("\n"), /tdas login --viewer/);
+      assert.ok(t.err.join("\n").includes(resume));
+    }
+  }
+  assert.deepEqual(keys, Array(4).fill(pending.creation.key));
+  assert.deepEqual(JSON.parse(await readFile(file, "utf8")), pending);
+});
+
+test("a delayed workspace result cannot replace a different project's binding", async (test) => {
+  const temp = await mkdtemp(join(tmpdir(), "tdas-storage-replaced-"));
+  test.after(() => rm(temp, { recursive: true, force: true }));
+  const file = join(temp, "tdas-storage.json");
+  const other = { service: origin, workspaceId: "another-project" };
+  const t = cli(async (request) => {
+    if (String(request) === `${origin}/v1/session`) return Response.json(session);
+    await writeFile(file, JSON.stringify(other));
+    return Response.json({ workspace: { id, label: "Purchasing", revision: 0 } });
+  });
+  t.credentials.set(`viewer:${origin}`, "viewer-token");
+  assert.notEqual(
+    await t.run("storage", "create", "--service", origin, "--name", "Purchasing", "--config", file),
+    0,
+  );
+  assert.deepEqual(JSON.parse(await readFile(file, "utf8")), other);
+});
+
+test("only an operator confirming the target can rotate, retry or cancel automated logins", async () => {
+  const actions: string[] = [];
+  const t = cli(async (request, init) => {
+    assert.equal(new Headers(init?.headers).get(authorization), "Bearer operator-token");
+    assert.equal(init?.method, "POST");
+    assert.deepEqual(body(init), { confirm: id });
+    actions.push(String(request));
+    return Response.json({ operation: { id } }, { status: 202 });
+  });
+  t.credentials.set("current-service", origin);
+  t.credentials.set(origin, "operator-token");
+  for (const action of ["rotate", "retry", "cancel"]) {
+    const command = (...args: string[]) => t.run("storage", `${action}-logins`, id, ...args);
+    assert.equal(await command(), 2);
+    assert.equal(await command("--confirm", "wrong"), 2);
+    assert.equal(await command("--confirm", id, "--viewer"), 2);
+    assert.equal(await command("--confirm", id), 0, t.err.join("\n"));
+    assert.deepEqual(actions.splice(0), [
+      `${origin}/v1/admin/storage/workspaces/${id}/logins/${action}`,
+    ]);
+  }
+});
+
 test("only the operator supplies Storage login URLs and the creator resumes the same request", async (test) => {
   const temp = await mkdtemp(join(tmpdir(), "tdas-storage-logins-"));
   test.after(() => rm(temp, { recursive: true, force: true }));

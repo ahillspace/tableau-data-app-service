@@ -10,7 +10,7 @@ This document covers the data the service keeps, how it is stored, and how an in
 | Storage Postgres | Workspace data and schemas, access grants, sealed role credentials, migration journals and Storage control records. | When relational Storage is enabled, including for Files. |
 | Files backend | File contents, object metadata and logical bucket markers in one S3-compatible bucket, GCS bucket or persistent local directory. | When Files is enabled. |
 | Redis | Event fan-out only. | Only with events on. |
-| Host secret | The sealing key. | Yes. |
+| Host secret | Sealing keys and database credentials, plus the connected app secrets for group checks and the automation token for Heroku when enabled. | Yes. |
 
 ## Tables
 
@@ -22,6 +22,9 @@ These tables belong to the core database.
 | `deployments` | Identity | Deployments from bootstrap. |
 | `trusted_sites` | Identity | Site content URL, bound site ID, enabled. |
 | `operators` | Identity | Named and bound operator identities. |
+| `admission_policy` | Identity | The active revision of the installation access policy. |
+| `admission_bindings` | Identity | Exact usernames bound to verified Tableau accounts within a deployment and site. |
+| `admission_decisions` | Identity | Short-lived group decisions by identity, policy revision and expiry. |
 | `identities` | Identity | Identity, display name, last verified Tableau sign-in. |
 | `sign_in_transactions` | Identity | Tableau sign-in state, PKCE verifier, nonce, expiry. |
 | `sign_in_sessions` | Identity | Sign-in cookie hash, identity, expiry. |
@@ -48,7 +51,10 @@ It includes the initial schema, app sign-in loopback delivery and connection req
 The `migrate` role runs pending migrations and exits; API and worker roles require the exact known migration history and refuse schemas behind or ahead of their binary.
 Schema changes use a stopped rollout: stop every API and worker process, run the new release's migrate role once, then start only that matching release.
 Do not overlap older writers with the requested-scope migration or perform a rolling mixed-binary schema upgrade.
-Previously released binaries cannot be retroactively made to reject a newer schema, so the host rollout must keep them stopped.
+Keep previous releases stopped because an older binary can ignore a newer schema or admission policy.
+The core migration initializes the trusted-site default.
+For restricted access, [activate the host policy](identity.md#activate-or-roll-back-a-policy) before resuming traffic.
+Every API and worker needs settings matching the active revision.
 Started pending provider setups lacking a requested-scope snapshot are invalidated by migration and must be restarted.
 A binary rollback after schema migration requires restoring a compatible database backup; starting an older binary against the migrated database is unsupported.
 
@@ -94,12 +100,21 @@ Keep existing keys readable throughout rotation.
    ORDER BY key_id;
    ```
 
-   On Storage schema version 2, also inventory credentials that an operator has enrolled for an author who has yet to finish creating the workspace.
+   On Storage schema version 2 and later, also inventory credentials that an operator has enrolled for an author who has yet to finish creating the workspace.
 
    ```sql
    SELECT DISTINCT credential.value->>'keyId' AS key_id
    FROM storage_control.login_requests AS request
    CROSS JOIN LATERAL jsonb_each(request.credentials) AS credential
+   ORDER BY key_id;
+   ```
+
+   On version 4 with Heroku automation, include the credentials of prepared requests awaiting activation.
+
+   ```sql
+   SELECT DISTINCT credential.value->>'keyId' AS key_id
+   FROM storage_control.host_operations AS operation
+   CROSS JOIN LATERAL jsonb_each(operation.credentials) AS credential
    ORDER BY key_id;
    ```
 
@@ -122,6 +137,8 @@ Its separate maintenance pass runs at startup and every 60 seconds, deleting exp
 `GET /health/ready` reports the database is reachable, the schema is current and, with events on, the event bus is connected; any failing check answers 503.
 The worker role serves the same two routes on its own port, `WORKER_HEALTH_PORT`, and reports ready when the database is reachable and maintenance has run within the last three intervals plus 30 seconds.
 For optional services, use `tdas storage status` to check Storage readiness and signed-in discovery to check Files availability.
+When [Heroku automation](heroku.md) is configured, check the worker heartbeat, last verified inventory, remaining capacity and blocked operations separately.
+A healthy Jobs worker alone does not establish that the host can provision new logins.
 Files checks workspace access during discovery and reports backend errors when a caller performs an object operation.
 
 ## Telemetry maintenance
@@ -154,6 +171,8 @@ An empty value counts as unset.
 | `SEALING_KEYS` | Required | [Sealing keys](#sealing-key). |
 | `DATABASE_SCHEMA` | Server default | One schema of the service's own for its tables, such as `tdas`, when the database is shared; lowercase letters, digits and `_`, not starting with `pg_`. Every connection resolves names only there, and `migrate` creates it. |
 | `BOOTSTRAP` | Required | The bootstrap JSON itself, or the path of a file holding it (see [identity](identity.md#bootstrap)); a value starting with `{` is read as JSON. |
+| `TDAS_ADMISSION_POLICY` | All trusted sites | [Site-specific usernames or groups](identity.md#service-admission) as JSON. Changes require coordinated activation. |
+| `TDAS_ADMISSION_VDS` | Unset | Secret JSON with the Tableau connected app and data source for each group-enabled site. |
 | `PUBLIC_ORIGIN` | From bootstrap | The service's own HTTPS origin; HTTP is allowed on loopback. When it is set in both places the two must match. |
 | `CONSOLE_ENABLED` | false | Serve the optional same-origin operator console. |
 | `TOOLS_HTML_ENABLED` | true | Serve the HTML documentation pages under `/v1/tools` (see [API](api.md#discovery-and-release-assets)); `false` omits them, their discovery links and the catalog's guide links. |

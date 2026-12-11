@@ -1,7 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
+import type { TestContext } from "node:test";
 import pg from "pg";
-import { type Db, migrate, openDatabase } from "../../src/persistence/database.ts";
+import { type Db, migrate, migrator, openDatabase } from "../../src/persistence/database.ts";
 import type { SealingKeys } from "../../src/platform/settings.ts";
 
 export const caCert = (): string => readFileSync(process.env.TDAS_TEST_PG_CA as string, "utf8");
@@ -29,6 +30,35 @@ export async function freshDatabase(): Promise<{
   const { db } = openDatabase({ url, tls: { ca: caCert() }, applicationName: "tdas-test" });
   await migrate(db);
   return { db, url, close: () => db.destroy() };
+}
+
+/** Seed an owner on the historical schema without signing in through a newer binary. */
+export async function legacyOwner(t: TestContext, version: string) {
+  const { db } = openDatabase({
+    url: await freshDatabaseUrl(),
+    tls: { ca: caCert() },
+    applicationName: "migration-test",
+  });
+  t.after(() => db.destroy());
+  const previous = await migrator(db).migrateTo(version);
+  if (previous.error) throw previous.error;
+  await db
+    .insertInto("deployments")
+    .values({ id: "cloud", kind: "tableau-cloud", pod_origin: "https://tableau.example" })
+    .execute();
+  const owner = await db
+    .insertInto("identities")
+    .values({
+      deployment_id: "cloud",
+      site_id: "site-a",
+      site_content_url: "alpha",
+      user_id: "migration-user",
+      user_name: "migration@example.com",
+      last_verified_at: new Date(),
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  return { db, ownerId: owner.id };
 }
 
 export function testKeys(...ids: string[]): SealingKeys {

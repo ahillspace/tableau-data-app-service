@@ -8,6 +8,22 @@ type Json<T = unknown> = ColumnType<T, string, string>;
 export type Attribution = { siteContentUrl?: string; workbook?: string; view?: string };
 
 export interface Database {
+  admission_policy: {
+    id: number;
+    revision: string;
+  };
+  admission_bindings: {
+    deployment_id: string;
+    site_id: string;
+    user_name: string;
+    user_id: string;
+  };
+  admission_decisions: {
+    identity_id: string;
+    revision: string;
+    allowed: boolean;
+    expires_at: Timestamp;
+  };
   installation_revision: {
     id: number;
     revision: ColumnType<string, string | number, string | number>;

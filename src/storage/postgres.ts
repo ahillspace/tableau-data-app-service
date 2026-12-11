@@ -5,7 +5,6 @@ import type {
   PgClientResult,
   WithPgClient,
 } from "postgraphile/@dataplan/pg";
-import { makePgService } from "postgraphile/adaptors/pg";
 import { parse as parseArray } from "postgres-array";
 import { type DatabaseTls, openDatabase } from "../persistence/database.ts";
 import { ServiceError } from "../platform/errors.ts";
@@ -240,12 +239,13 @@ declare global {
   }
 }
 
-export function workspacePgService(
+export async function workspacePgService(
   pool: pg.Pool,
   schema: string,
   readOnly: boolean,
   validRevision?: (client: pg.PoolClient) => Promise<boolean>,
 ) {
+  const { makePgService } = await import("postgraphile/adaptors/pg");
   const adaptorSettings: WithPgClient<PgClient> = (settings, work) =>
     onScopedConnection(
       pool,

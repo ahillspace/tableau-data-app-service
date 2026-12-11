@@ -36,6 +36,10 @@ It does not secure Data Apps, and it does not impose practices on how an app is 
 - The bootstrap configuration names the Tableau Cloud pods, the first trusted site and the first operator, and may set the public origin and the sign-in limit.
   Supply the JSON directly in `BOOTSTRAP` or set it to the path of a JSON file.
   Host settings select database connections, optional services and runtime limits.
+- By default, every verified user on a trusted Tableau site can use the installation.
+  The host can [restrict access](identity.md#service-admission) to named accounts and members of named groups on specific Tableau Cloud sites.
+  The same decision covers builders, viewers and operators.
+  Admitted users still need the appropriate operator grant, definition audience or workspace access for each resource.
 
 ### Connections
 
@@ -91,12 +95,13 @@ It does not secure Data Apps, and it does not impose practices on how an app is 
   The service records it with the site and workbook the app declares and usage counts, as attribution.
   It is not access control.
 - Data Apps run in the browser and cannot hold secrets, so no app secret exists.
-- The controls on who reaches the service are the Tableau site's own extension and allowed-origin settings, a verified Tableau sign-in on a trusted site, and definition audiences.
+- Tableau controls which extensions can run and which origins they may use.
+  TDAS checks the signed-in identity, site trust, installation access and the resource's own permissions.
   A malicious Data App published on a trusted site is the site owner's responsibility.
 
 ### Sign-in and return visits
 
-- A viewer signs in once, and every Data App reuses that sign-in across reloads, new tabs and return visits, with no prompt, until the sign-in limit is reached.
+- A viewer signs in once, and every Data App reuses that sign-in across reloads, new tabs and return visits, while the session is valid and the viewer remains admitted.
 - Tableau Cloud sign-in uses OAuth authorization code with PKCE against Tableau's sign-in service, validates the OpenID Connect response, then asks Tableau's REST API for the current session to obtain the site and user IDs.
 - The service keeps a sign-in session as a cookie on its own origin, and a partitioned restore cookie lets Data App frames restore that session with no prompt.
 - A new Tableau sign-in is required once the last one is more than seven days old.
@@ -141,7 +146,9 @@ It does not secure Data Apps, and it does not impose practices on how an app is 
 ### Relational Storage
 
 - An installation can enable a dedicated PostgreSQL database for relational data in Data Apps.
-- Verified members of an enabled Tableau site can create private workspaces, each with its own PostgreSQL schema.
+- All admitted members of a site enabled for creation can create private workspaces, each with its own PostgreSQL schema.
+  On Heroku, the deployment owner can authorize the worker to prepare the database logins.
+  The author signs in with Tableau and runs `tdas storage create` without joining the Heroku app.
 - Builders write SQL migrations and use a generated GraphQL API with the existing Tableau session.
 - Workspace owners share read or edit access with named people or the home site.
 - Data access follows the verified Tableau identity, workspace grants and the author's PostgreSQL policies.
@@ -152,6 +159,8 @@ It does not secure Data Apps, and it does not impose practices on how an app is 
 - An installation with Relational Storage can enable workspace file objects on one S3-compatible bucket, Google Cloud Storage bucket or persistent local directory.
 - Workspace readers can list, download and request expiring download links.
   Editors and owners can also create logical buckets, upload and remove objects.
+  On a restricted installation, recipients need admission to use a TDAS link.
+  The link grants access to that object alone.
 - See [Files](files.md) for backend settings, SDK examples and download-link behavior.
 
 ### Jobs
@@ -161,7 +170,8 @@ It does not secure Data Apps, and it does not impose practices on how an app is 
 - Job input and saved results are each capped at 100 MiB, and a Job's total runtime at 24 hours.
   Results are kept for seven days and finished-Job records for thirty days.
   Every cap and window is configurable.
-- The Postgres Jobs table is the only queue.
+- The Postgres Jobs table is the only queue for Jobs.
+  Workers check the owner's current installation access before starting or resuming work.
 - A caller supplies a submission key scoped to its owner identity and handler.
   Repeating the key with the same definition and input returns the existing record while it is retained.
 - Jobs that wait on an external task store its ID and release their execution slot while waiting.

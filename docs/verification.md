@@ -118,6 +118,8 @@ Live evidence for the following scenarios is still outstanding.
 - A Job that outlives the page.
 - Provider events reaching a Data App.
 - Verified TLS to a hosted Postgres.
+- [Tableau group admission](identity.md#configure-tableau-cloud-groups) on each target site with two distinct users, group changes, name reuse and no data source republish.
+- [Heroku automation](heroku.md) on a disposable target with the intended plan, CLI, token permissions and database ownership, including rotation, cleanup and restore.
 - Both supported development operating systems on the final integrated revision; prior runs do not prove a changed revision.
 - Files object operations against a live GCS bucket with HMAC credentials.
 
@@ -128,6 +130,14 @@ Live evidence for the following scenarios is still outstanding.
 - Tableau Server is outside the supported Data App hosts. An external Tableau Server reporting connection has a separate [provider contract](tableau.md).
 - The data catalog installs no Job handler; Jobs require an explicit code extension.
 
+## Service admission
+
+`test/service-admission.test.ts` covers exact account bindings, policy changes, stale replicas, group expiry, outages and concurrent refresh.
+`test/tableau-membership.test.ts` exercises signed requests against a local HTTPS endpoint and rejects ambiguous results.
+`test/roles.test.ts` exercises activation, startup and explicit rollback to trusted sites.
+`test/jobs.test.ts`, `test/connections.test.ts` and `test/events.test.ts` check access during asynchronous work, provider dispatch and buffered delivery.
+`test/admission-storage.test.ts` removes access between credential enrollment and activation and verifies cleanup across API and worker restarts.
+
 ## Relational Storage
 
 `test/storage.test.ts` exercises opt-in startup and availability, two API replicas and real restricted PostgreSQL logins, Tableau stand-in identities, private workspace creation and creation replay, generated CRUD, migration replay and rollback, foreign-key navigation, exact decimals, atomic SQL function calls, row policies, role changes, revision repair, and operator suspension, transfer and purge.
@@ -135,6 +145,8 @@ Live evidence for the following scenarios is still outstanding.
 `test/storage-installation-mode.test.ts` exercises mode selection, upgrades from existing workspace IDs, concurrent initialization and direct API requests to a misconfigured replica.
 `test/storage-supplied.test.ts` runs a SCRAM PostgreSQL host whose database owner lacks `CREATEROLE` and exercises operator enrollment, password verification, rotation, workspace access and purge.
 `test/storage-toolkit.test.ts` covers viewer CLI handoff, operator login entry, workspace configuration and replay, request contracts, discovery artifacts, and the optional browser helper.
+`test/storage-automation.test.ts` and `test/storage-provisioner.test.ts` exercise PostgreSQL login proofs, capacity, retries, activation, rotation and cleanup with a simulated credential host.
+`test/storage-heroku.test.ts` checks the host adapter against local command and HTTP fixtures.
 The automated workspace journeys use synthetic Tableau identities.
 Live Tableau Cloud and Desktop Storage sign-in and application use remain to be verified.
 
@@ -142,6 +154,7 @@ Live Tableau Cloud and Desktop Storage sign-in and application use remain to be 
 
 `test/files-local.test.ts` exercises workspace permissions, object operations and signed downloads against a local filesystem.
 `test/files-gcs.test.ts` checks native Google HMAC signatures against fixed vectors and exercises create-only writes on an HTTP fixture.
+`test/files-admission.test.ts` checks restricted links, browser sign-in and viewer bearer redemption.
 `test/files-downloads.test.ts` checks service-origin links, workspace state, browser download pages and attachment names.
 `test/files-s3-pools.test.ts` covers the separate connection pool used for object streams.
 `test/files.test.ts` exercises the service against an actual S3-compatible endpoint when `TDAS_TEST_S3_ENDPOINT` is set.

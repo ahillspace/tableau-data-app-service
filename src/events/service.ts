@@ -1,4 +1,5 @@
 import type { ConnectionService } from "../connections/service.ts";
+import { signInRequired } from "../identity/sessions.ts";
 import type { Principal } from "../identity/types.ts";
 import type { Clock } from "../platform/clock.ts";
 import { invalid, notFound, ServiceError } from "../platform/errors.ts";
@@ -35,25 +36,51 @@ class Stream {
   #lost: LossReason | undefined;
   #closed = false;
   readonly #onClose: () => void;
+  readonly #clock: Clock;
+  readonly #sessionUntil: EventsOptions["sessionUntil"];
+  #deadline = 0;
+  #timer: NodeJS.Timeout | undefined;
 
   constructor(
     principal: Principal,
     definitions: Set<string>,
     sink: StreamSink,
+    clock: Clock,
+    sessionUntil: EventsOptions["sessionUntil"],
+    until: Date,
     onClose: () => void,
   ) {
     this.principal = principal;
     this.definitions = definitions;
     this.#sink = sink;
     this.#onClose = onClose;
+    this.#clock = clock;
+    this.#sessionUntil = sessionUntil;
+    this.#schedule(until);
     sink.onDrain(() => {
       this.#blocked = false;
       this.#flush();
     });
   }
 
-  get closed(): boolean {
-    return this.#closed;
+  // Each stream renews independently, so one slow membership lookup cannot stall fan-out.
+  #schedule(until: Date): void {
+    this.#deadline = Math.min(this.principal.expiresAt.getTime(), until.getTime());
+    const delay = Math.min(RECHECK_MS, this.#deadline - this.#clock.now().getTime());
+    this.#timer = setTimeout(() => void this.#renew(), delay);
+    this.#timer.unref();
+  }
+
+  async #renew(): Promise<void> {
+    if (this.#closed) return;
+    this.#deadline = 0;
+    const until = await this.#sessionUntil(this.principal).catch(() => undefined);
+    if (this.#closed) return;
+    const now = this.#clock.now();
+    if (this.principal.expiresAt <= now) return this.close("session-expired");
+    if (!until || until <= now) return this.close("session-ended");
+    this.#schedule(until);
+    this.#flush();
   }
 
   loss(reason: LossReason): void {
@@ -75,7 +102,8 @@ class Stream {
   }
 
   #flush(): void {
-    while (!this.#blocked && !this.#closed) {
+    // Check at the write boundary, including frames queued before a slow client drained.
+    while (!this.#blocked && !this.#closed && this.#clock.now().getTime() < this.#deadline) {
       if (this.#lost) {
         const reason = this.#lost;
         this.#lost = undefined;
@@ -97,6 +125,7 @@ class Stream {
     if (this.#closed) return;
     if (reason) this.#write(frame("end", { reason }));
     this.#closed = true;
+    clearTimeout(this.#timer);
     this.#queue.length = 0;
     this.#sink.end();
     this.#onClose();
@@ -108,8 +137,8 @@ export type EventsOptions = {
   connections: ConnectionService;
   clock: Clock;
   log: Log;
-  /** Whether a bearer's session is still valid; streams whose session ended are closed. */
-  sessionValid(principal: Principal): Promise<boolean>;
+  /** Earliest expiry of the session and its current admission, or absent when access ended. */
+  sessionUntil(principal: Principal): Promise<Date | undefined>;
 };
 
 /**
@@ -122,10 +151,9 @@ export class EventService {
   readonly #connections: ConnectionService;
   readonly #clock: Clock;
   readonly #log: Log;
-  readonly #sessionValid: (principal: Principal) => Promise<boolean>;
+  readonly #sessionUntil: EventsOptions["sessionUntil"];
   readonly #streams = new Set<Stream>();
   #heartbeat: NodeJS.Timeout | undefined;
-  #recheck: NodeJS.Timeout | undefined;
   /** Deliveries run one at a time so streams see events in the order the bus carried them. */
   readonly #pending: ServiceEvent[] = [];
   #delivering = false;
@@ -136,7 +164,7 @@ export class EventService {
     this.#connections = options.connections;
     this.#clock = options.clock;
     this.#log = options.log;
-    this.#sessionValid = options.sessionValid;
+    this.#sessionUntil = options.sessionUntil;
   }
 
   get ready(): boolean {
@@ -172,8 +200,6 @@ export class EventService {
       for (const stream of this.#streams) stream.heartbeat();
     }, HEARTBEAT_MS);
     this.#heartbeat.unref();
-    this.#recheck = setInterval(() => void this.recheck(), RECHECK_MS);
-    this.#recheck.unref();
   }
 
   /**
@@ -188,7 +214,6 @@ export class EventService {
 
   async close(): Promise<void> {
     clearInterval(this.#heartbeat);
-    clearInterval(this.#recheck);
     this.closeStreams();
     await this.#bus.close();
   }
@@ -229,11 +254,19 @@ export class EventService {
           `The definition ${id} has no event source`,
         );
     }
+    const until = await this.#sessionUntil(principal);
+    if (!until || until <= this.#clock.now()) throw signInRequired();
     // Shutdown may have begun while the definitions loaded; the stream is registered only if not.
     if (this.#stopping)
       throw new ServiceError(503, "service-stopping", "This replica is shutting down; reconnect");
-    const stream: Stream = new Stream(principal, new Set(ids), sink, () =>
-      this.#streams.delete(stream),
+    const stream: Stream = new Stream(
+      principal,
+      new Set(ids),
+      sink,
+      this.#clock,
+      this.#sessionUntil,
+      until,
+      () => this.#streams.delete(stream),
     );
     this.#streams.add(stream);
     stream.loss("stream-start");
@@ -270,19 +303,6 @@ export class EventService {
         continue;
       }
       if (definition.audience.includes(stream.principal.trustedSiteId)) stream.event(event);
-    }
-  }
-
-  /** Closes streams whose session ended or was revoked. */
-  async recheck(): Promise<void> {
-    for (const stream of [...this.#streams]) {
-      let valid: boolean;
-      try {
-        valid = await this.#sessionValid(stream.principal);
-      } catch {
-        continue;
-      }
-      if (!valid) stream.close("session-ended");
     }
   }
 

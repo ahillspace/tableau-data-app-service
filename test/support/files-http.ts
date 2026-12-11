@@ -7,6 +7,7 @@ import type { FilesBackend } from "../../src/files/backend.ts";
 import { Downloads } from "../../src/files/downloads.ts";
 import { LocalStore } from "../../src/files/local.ts";
 import { Files } from "../../src/files/service.ts";
+import type { IdentityService } from "../../src/identity/sessions.ts";
 import type { Principal } from "../../src/identity/types.ts";
 import { ServiceError } from "../../src/platform/errors.ts";
 import { Sealer } from "../../src/sealing/sealer.ts";
@@ -32,6 +33,7 @@ export async function filesHttp(t: TestContext, backend?: FilesBackend) {
     },
     backend ?? store,
     downloads,
+    { admission: { isRestricted: async () => false } } as IdentityService,
   );
   const app = Fastify();
   app.setErrorHandler((error, _request, reply) => {

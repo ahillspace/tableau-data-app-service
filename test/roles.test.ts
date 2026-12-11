@@ -12,8 +12,10 @@ import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { ADMIN_ACTOR, admin } from "../src/admin/bin.ts";
 import { listOperators } from "../src/identity/directory.ts";
+import { load, runApi, runWorker } from "../src/main.ts";
 import { openDatabase } from "../src/persistence/database.ts";
-import { caCert, freshDatabaseUrl, sealingKeysEnv, testKeys } from "./support/db.ts";
+import { Log } from "../src/platform/log.ts";
+import { caCert, freshDatabase, freshDatabaseUrl, sealingKeysEnv, testKeys } from "./support/db.ts";
 
 const MAIN = new URL("../src/main.ts", import.meta.url).pathname;
 
@@ -29,8 +31,8 @@ async function freePort(): Promise<number> {
 
 type Run = { child: ChildProcess; output: () => string; exited: Promise<number | null> };
 
-function start(role: string, env: Record<string, string>): Run {
-  const child = spawn(process.execPath, [MAIN, role], {
+function start(role: string, env: Record<string, string>, ...args: string[]): Run {
+  const child = spawn(process.execPath, [MAIN, role, ...args], {
     env: { PATH: process.env.PATH ?? "", ...env },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -117,6 +119,39 @@ describe("roles", () => {
     assert.match(migrate.output(), /migrations complete/);
     const again = start("migrate", env);
     assert.equal(await again.exited, 0);
+  });
+
+  test("only explicit host activation changes the installation policy on API and worker replicas", async (t) => {
+    const { url, close } = await freshDatabase();
+    t.after(close);
+    const settings = { ...env, DATABASE_URL: url };
+    const policy = {
+      ...settings,
+      TDAS_ADMISSION_POLICY: JSON.stringify({
+        sites: [{ deploymentId: "cloud-test", siteId: "site-a", usernames: ["alex@example.org"] }],
+      }),
+    };
+    const activate = start("admission-activate", policy);
+    assert.equal(await activate.exited, 0, activate.output());
+    assert.match(activate.output(), /"restricted":true/);
+    const resetByAccident = start("admission-activate", settings);
+    assert.equal(await resetByAccident.exited, 1);
+    assert.match(resetByAccident.output(), /--default/);
+    const log = new Log(() => {});
+    const stale = load(settings, log);
+    await assert.rejects(runApi(stale), { code: "admission-unavailable" });
+    await assert.rejects(runWorker(stale), { code: "admission-unavailable" });
+    const api = await runApi(load(policy, log));
+    try {
+      const discovery = await status(`http://127.0.0.1:${api.port}/v1/discovery`);
+      assert.equal(discovery?.status, 200);
+      assert.doesNotMatch(JSON.stringify(discovery?.body), /alex@example/);
+    } finally {
+      await api.stop();
+    }
+    const reset = start("admission-activate", settings, "--default");
+    assert.equal(await reset.exited, 0, reset.output());
+    assert.match(reset.output(), /"restricted":false/);
   });
 
   test("the api role serves health with the database, schema and events checked, and stops on SIGTERM", async () => {

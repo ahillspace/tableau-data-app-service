@@ -39,11 +39,13 @@ Write the bootstrap JSON, as a file or as the `BOOTSTRAP` value itself:
 Deployment IDs are slugs, `tableau-cloud` is the one kind, and pod origins are HTTPS.
 `publicOrigin` may be left out when `PUBLIC_ORIGIN` is set, and `signInLimit` sets the sign-in limit in seconds.
 The bootstrap JSON holds no secrets.
-Nothing is registered with Tableau in advance; see [Tableau client](identity.md#tableau-client).
+Ordinary [Tableau sign-in](identity.md#tableau-client) needs no advance registration.
+If you restrict TDAS by group, [configure a connected app and a published data source](identity.md#configure-tableau-cloud-groups) for each site using groups.
 
 ## Run
 
-On a new installation, run `migrate` once, then start the API and worker as separate long-running processes.
+For a new installation open to all verified users on trusted sites, run `migrate` once and start the API and worker as separate processes.
+For restricted access, [activate the policy](identity.md#activate-or-roll-back-a-policy) after `migrate` and before starting either role.
 
 ```sh
 node dist/main.js migrate
@@ -54,7 +56,8 @@ node dist/main.js worker
 Each role reads the host settings from its environment; `node --env-file=.env dist/main.js api` loads them from a file.
 For a core schema upgrade, stop all API and worker replicas, run the new release's `migrate` command once, then start the matching API and worker binaries.
 Both serving roles require the core database's migration history to match the release.
-For an opt-in Storage database, run `node dist/main.js storage-init` before starting the API.
+For an opt-in Storage database, run `node dist/main.js storage-init` before starting the API and worker.
+The [Heroku guide](heroku.md) covers optional automatic provisioning in the worker and the checks required before authors use it.
 Follow the [Storage deployment instructions](storage.md#deploy) for a new Storage database or the [Storage upgrade procedure](storage.md#upgrade-an-existing-storage-installation) for an existing one.
 For Files, configure its backend on the API after preparing Storage.
 Deploy a single API instance when the Files backend uses a local directory.

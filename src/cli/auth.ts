@@ -59,6 +59,7 @@ export class Client {
     method: string,
     path: string,
     body?: unknown,
+    signal?: AbortSignal,
   ): Promise<T> {
     const headers: Record<string, string> = { accept: "application/json" };
     if (this.#bearer) headers[BEARER_HEADER] = `Bearer ${this.#bearer}`;
@@ -67,6 +68,7 @@ export class Client {
       method,
       headers,
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      ...(signal ? { signal } : {}),
       redirect: "manual",
     });
     const text = await response.text();
