@@ -264,7 +264,7 @@ test("member and nonmember decisions are shared across replicas and never extend
     second.identity.restore(issued.restoreToken, { appId: "other-app" }),
     denied,
   );
-  assert.equal(await first.identity.sessionUntil(issued.principal.sessionId), undefined);
+  await assert.rejects(first.identity.sessionUntil(issued.principal.sessionId), denied);
   assert.equal(observed.length, 2);
 
   await expire();

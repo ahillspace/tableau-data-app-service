@@ -653,18 +653,13 @@ export class IdentityService {
       .where("a.expires_at", ">", this.#now())
       .executeTakeFirst();
     if (!row) return undefined;
-    try {
-      const { admittedUntil } = await this.admission.requireStored(
-        row.identity_id,
-        row.trusted_site_id,
-      );
-      const bearer = this.#expiry(row.verified_at, row.expires_at, row.app_expires_at);
-      const until = admittedUntil && admittedUntil < bearer ? admittedUntil : bearer;
-      return until > this.#now() ? until : undefined;
-    } catch (error) {
-      if (error instanceof ServiceError && error.status === 403) return undefined;
-      throw error;
-    }
+    const { admittedUntil } = await this.admission.requireStored(
+      row.identity_id,
+      row.trusted_site_id,
+    );
+    const bearer = this.#expiry(row.verified_at, row.expires_at, row.app_expires_at);
+    const until = admittedUntil && admittedUntil < bearer ? admittedUntil : bearer;
+    return until > this.#now() ? until : undefined;
   }
 
   /** An operator principal: an operator bearer whose identity is in the operators table now. */

@@ -37,7 +37,11 @@ import {
   ServiceError,
   type ServiceEvent,
 } from "../src/sdk/index.ts";
-import { type ConnectionsHarness, connectionsHarness } from "./support/connections.ts";
+import {
+  type ConnectionsHarness,
+  connectionsHarness,
+  groupAdmission,
+} from "./support/connections.ts";
 import { freshDatabase, testKeys } from "./support/db.ts";
 import { oauthAuthentication } from "./support/definitions.ts";
 import { type IdentityHarness, identityHarness } from "./support/identity.ts";
@@ -1006,6 +1010,43 @@ describe("http", () => {
     assert.equal(((await mine.json()) as { jobs: unknown[] }).jobs.length, 1);
     const all = await call("/v1/admin/jobs", { bearer: op });
     assert.equal(((await all.json()) as { jobs: unknown[] }).jobs.length, 1);
+  });
+
+  test("event stream opening reports admission lost while loading definitions", async (t) => {
+    assert.ok(events);
+    const { bearer } = await appSignIn(new Browser(alice));
+    const principal = await h.identity.authenticate(bearer);
+    assert.ok(principal);
+    await c.definitions.create("test", {
+      id: "slack-bot",
+      displayName: "Slack",
+      authentication: { method: "static" },
+      apiHosts: ["https://slack.com/api", "https://files.slack.com"],
+      webhook: templates[0]?.definition.webhook,
+      secrets: { signingSecret: SIGNING_SECRET },
+      ownership: "shared",
+      audience: [alpha],
+    });
+    const { admission, expire } = await groupAdmission(db, h.clock, principal);
+    t.mock.method(h.identity.admission, "requireStored", admission.requireStored.bind(admission));
+    const load = c.definitions.current.bind(c.definitions);
+    const definitions = t.mock.method(c.definitions, "current", async () => {
+      await expire("deny");
+      return load();
+    });
+
+    const path = "/v1/events/stream?definitions=slack-bot";
+    const refused = await call(path, { bearer });
+    assert.equal(definitions.mock.callCount(), 1);
+    assert.equal(refused.status, 403);
+    assert.equal(refused.headers.get("tableau-service-error"), "1");
+    assert.equal(await errorCode(refused), "admission-denied");
+    assert.equal(events.streamCount, 0);
+
+    h.clock.offsetMs = principal.expiresAt.getTime() - Date.now();
+    const expired = await call(path, { bearer });
+    assert.equal(expired.status, 401);
+    assert.equal(await errorCode(expired), "sign-in-required");
   });
 
   test("events over HTTP: a signed delivery is acknowledged and reaches an open stream", async () => {

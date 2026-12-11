@@ -137,7 +137,7 @@ export type EventsOptions = {
   connections: ConnectionService;
   clock: Clock;
   log: Log;
-  /** Earliest expiry of the session and its current admission, or absent when access ended. */
+  /** Earliest session or admission expiry. An absent session returns undefined. Admission errors propagate. */
   sessionUntil(principal: Principal): Promise<Date | undefined>;
 };
 
