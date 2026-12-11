@@ -7,6 +7,7 @@ The same PostgreSQL server can host the core database and the Storage database.
 Use one workspace per Data App and put its ID in app configuration.
 Two workspaces can both have a `product` table.
 The declared app ID and workbook are attribution, while access follows the verified Tableau identity and the workspace's sharing rules.
+If an operator has enabled creation for your site, start with [Author a private workspace](#author-a-private-workspace).
 
 ## Deploy
 
@@ -14,8 +15,11 @@ Use a fresh, private PostgreSQL 16 or later database.
 The default provisioning mode, `create`, uses a non-superuser login with `CREATEROLE` as the Storage database owner.
 The service and its databases may run on different hosts.
 For example, an API on Heroku can use `STORAGE_DATABASE_URL` to connect to an external PostgreSQL host and use the default mode.
-If the database host creates login roles through its own credential service, follow [Logins supplied by the database host](#logins-supplied-by-the-database-host).
-Connect to the server as a database administrator and run the following commands in `psql`.
+If the host manages database credentials, use [supplied logins](#logins-supplied-by-the-database-host) and skip the SQL below.
+On eligible classic Heroku Postgres installations, an operator can opt into [automatic enrollment](heroku.md#automatic-enrollment-on-heroku) after verifying the target.
+Otherwise a TDAS operator enrolls each set of supplied logins.
+
+For `create` mode, connect to the server as a database administrator and run the following commands in `psql`.
 The `\password` prompt keeps the provisioning password out of shell history and SQL text.
 Use the actual names of the core database and its service login in the last two statements.
 
@@ -28,12 +32,13 @@ REVOKE CONNECT ON DATABASE tdas FROM PUBLIC;
 GRANT CONNECT ON DATABASE tdas TO tdas;
 ```
 
-Restrict the Storage database network to the TDAS API, database operators and backup clients.
+Restrict the Storage database network to the TDAS API, automated Storage workers when enabled, database operators and backup clients.
 Use verified TLS and SCRAM authentication.
 On a shared cluster, configure database privileges or ordered `pg_hba.conf` entries so the generated `w_…_model`, `w_…_reader` and `w_…_editor` logins can connect only to Storage.
 Avoid adding executable extensions, foreign servers or ambient role grants to the dedicated database.
 Keep PostgreSQL parameter logging disabled for Storage connections and restrict database log access.
-TDAS sends a SCRAM verifier when creating a role and seals the generated password with the installation sealing key.
+In `create` mode TDAS sends a SCRAM verifier when creating a role.
+In both modes TDAS seals passwords with the installation sealing key.
 
 In the existing service environment, set `STORAGE_DATABASE_URL` to the dedicated database and provisioner.
 Use the normal PostgreSQL URL form with a URL-encoded password and no query parameters.
@@ -41,15 +46,18 @@ Set `STORAGE_DATABASE_CA_CERT` to a PEM file path or PEM contents if the server 
 Set `STORAGE_DATABASE_TLS_SERVER_NAME` when that certificate is issued to a host name other than the URL host, as described in [Postgres TLS](operations.md#postgres-tls).
 For an IP address, the certificate must contain that IP in its subject alternative names.
 Optionally set `STORAGE_WORKSPACE_CONNECTIONS` to the per-API replica workspace connection budget, which defaults to eight.
-Run the initialization command once before enabling the API.
+Run the initialization command before starting replicas.
 The command verifies the database owner and version, initializes the control schema and removes public database and schema grants.
-The database records whether TDAS or the host owns role provisioning.
-Use that same mode on every replica and when rerunning initialization.
+The database records whether TDAS or the host owns role provisioning and the target app and add-on IDs for automatic enrollment.
+Use the same settings on every replica and when rerunning initialization.
 
 ```sh
 node --env-file=.env dist/main.js storage-init
 node --env-file=.env dist/main.js api
 ```
+
+Start the [worker](running.md#worker-supervision) separately with `node --env-file=.env dist/main.js worker`.
+Only automated enrollment needs a worker for Storage.
 
 Budget two Storage control connections per API replica, plus the workspace connection budget shared across all workspaces on that replica.
 Each active model, reader or editor login can use one connection from the workspace budget.
@@ -57,20 +65,22 @@ In `supplied` mode, enrolling or refreshing logins and completing workspace crea
 Each of these operations holds a control connection and opens one temporary connection at a time to check the three logins in sequence.
 Allow up to two extra connections per replica for concurrent checks.
 With the default workspace budget of eight, allow 10 Storage connections per API replica in `create` mode and 12 in `supplied` mode.
+For automatic enrollment, budget another two Storage control connections and one temporary login check per worker.
 The API lazily generates the appropriate GraphQL model and releases idle connections and cached schemas.
 Long or blocking SQL can use shared database resources even when workspaces are isolated by authority.
 Monitor connection use, query duration, large tables and lock waiters in PostgreSQL.
 The service applies bounded connection, lock and statement waits.
 There are no per-app storage, table, column or row quotas.
 
-Unset all `STORAGE_` settings to remove Storage routes and database connections when the API restarts.
+To turn Storage off, stop the API and workers, unset all `STORAGE_` settings and restart them.
+Settle pending work first because disabling the service also stops automated cleanup.
 Stored workspaces remain in the dedicated database.
 If enabled settings are unusable, the operator readiness endpoint describes what to check and independent routes continue to serve.
 
 ### Upgrade an existing Storage installation
 
-Stop all API replicas before running the new `storage-init`, then restart them with the same provisioning mode.
-The upgrade installs login-bound model owner admission and revision checks, and grants them to existing scoped logins.
+Stop all API replicas and any Storage workers before running the matching release's `storage-init`, then restart them with the same provisioning mode.
+Storage schema version 3 installs login-bound model owner admission and revision checks and grants them to existing scoped logins.
 Scoped transactions check their credential and model revision on their admitted connection, so draining credential refreshes do not require them to obtain another control connection.
 Owner exploration and physical inspection recheck the verified owner after connection and model-lock waits.
 Operations that already passed that admission may finish across an ownership transfer.
@@ -79,9 +89,17 @@ An empty version 1 installation can adopt either mode.
 A version 1 installation containing only the older, randomly generated version 4 workspace IDs upgrades automatically in `create` mode.
 For version 1 installations with any newer, deterministic workspace IDs, verify who provisioned the roles for every workspace, including retired workspaces.
 Then run `storage-init --confirm-existing-role-provisioning create` or `storage-init --confirm-existing-role-provisioning supplied` with the matching environment setting.
-Version 4 workspaces require `create` mode.
+Workspaces with version 4 UUIDs require `create` mode.
 If ownership is mixed or unknown, keep the installation stopped until each workspace's role ownership has been reconciled.
 Changing the environment setting on an initialized database leaves a mismatched replica unready and prevents it from provisioning or purging roles.
+
+Automatic enrollment upgrades a `supplied` database to Storage schema version 4.
+Pending manual requests and existing manual workspaces stay under operator management.
+The worker handles new requests on every site where creation is already enabled.
+Switching off the automation settings on a version 4 database makes Storage unavailable.
+There is no in-place downgrade to manual enrollment.
+Before the first automated reservation, you can correct the app or add-on ID by stopping the replicas and rerunning `storage-init`.
+After any reservation the binding is fixed, including after cleanup.
 
 ### Logins supplied by the database host
 
@@ -90,12 +108,17 @@ Each login needs a direct, non-delegable `CONNECT` grant on the dedicated databa
 It may also have a non-delegable `CREATE` grant on a host-provided tablespace.
 Keep host monitoring extensions and their objects in schemas closed to workspace logins and `PUBLIC`.
 The operator maintains these permissions on the host throughout the workspace's life.
-The host credential stays with the operator.
-Data App authors use their Tableau sign-in.
+Keep the host management credential out of Data Apps and author projects.
+Both enrollment paths check each role's privileges, memberships and password against the configured Storage database.
+Each login must be a plain login without other memberships, unrelated grants or role-specific settings.
+The Storage owner must be able to assume each role and use its privileges, as checked by PostgreSQL's `pg_has_role` with `SET` and `USAGE`.
+
+For the manual path, leave `STORAGE_HOST_AUTOMATION` and all `STORAGE_HEROKU_*` settings unset.
+No Heroku token, CLI or worker probe is required by TDAS in this mode.
 
 1. The author runs `tdas storage create --name Purchasing` from the project directory and gives the returned request ID to the operator.
-   The local config preserves the creation key for retries.
-2. The operator signs in with `tdas login`, finds outstanding requests with `tdas storage status`, and runs `tdas storage logins <id>` to see the three required database login names.
+   The CLI returns immediately with `awaiting-logins` and keeps the creation key for retries.
+2. The operator signs in with `tdas login --service https://service.example`, finds outstanding requests with `tdas storage status` and runs `tdas storage logins <id>` to see the three required database login names.
    The operator creates those named credentials on the Storage host and retrieves their PostgreSQL connection URLs.
    The host must allow the database owner to use and act as each login.
    On Heroku, use a database plan with custom credentials and follow the [Heroku Postgres credential instructions](https://devcenter.heroku.com/articles/heroku-postgresql-credentials).
@@ -103,14 +126,16 @@ Data App authors use their Tableau sign-in.
    TDAS checks the roles and verifies that each password authenticates to the configured Storage database.
 4. The author repeats the original create command from the same directory to save the workspace ID.
 
-After host password rotation, the operator supplies the three current URLs with the same `set-logins` command and workspace ID.
+After manual host password rotation, the operator supplies the three current URLs with the same `set-logins` command and workspace ID.
 An existing workspace keeps its data, grants and migration history.
 When upgrading a pilot where authors handled raw credentials, rotate all three logins at the host, close any previously authenticated direct sessions using the host's operator tools, then submit the new URLs.
 PostgreSQL password rotation leaves existing sessions connected.
 
-Purging a retired workspace revokes its database grants and returns any host login names still awaiting removal in `loginsToRemove`.
+Purging a retired manual workspace revokes its database grants and returns any host login names still awaiting removal in `loginsToRemove`.
 The operator removes those credentials with the host's credential service.
 Retrying the purge reports which names remain.
+An automatic request cannot switch to manual enrollment, including after a worker or host failure.
+Use the [automated recovery steps](#recover-an-automated-operation) for those requests.
 
 ## Author a private workspace
 
@@ -120,8 +145,11 @@ Use its matching Node range and set up your system credential store for CLI sign
 When Storage is enabled, `publicServices` advertises the entry point and signed-in `services` reports whether this site allows creation.
 `links.storageSdk` and `links.storageSdkTypes` locate the optional browser module and its declaration.
 
-An explicitly named TDAS operator signs in with `tdas login`, finds the trusted site record ID with `tdas sites list`, and runs `tdas storage enable <siteId>`.
-An ordinary Tableau user on that site can then use the same CLI as a viewer.
+An explicitly named TDAS operator signs in with `tdas login --service https://service.example`, finds the trusted site record `id` with `tdas sites list` and runs `tdas storage enable <siteId>` with that record ID.
+Trusting a site alone leaves creation disabled.
+Every verified member of an enabled site who passes [service admission](identity.md#service-admission) can request a private workspace.
+Creation requires no operator grant or Heroku account for the author.
+Site enablement does not share any workspace.
 `--viewer` uses the ordinary Tableau session flow and keeps its credential separate from any operator credential.
 
 ```sh
@@ -129,13 +157,51 @@ TDAS=./node_modules/.bin/tdas
 "$TDAS" login --viewer --service https://service.example
 "$TDAS" discover --viewer --service https://service.example
 "$TDAS" storage create --name Purchasing
-"$TDAS" storage show
 ```
 
-The CLI saves `tdas-storage.json` with the origin, workspace ID and PostgreSQL reader and editor role names, and creates `migrations/`.
-Keep the SQL files next to the Data App code.
-A repeated create from this directory recovers the same workspace if the response was lost.
-The workspace starts private.
+Before sending the first create request the CLI saves the service origin, a fingerprint of the creator's Tableau identity, the label and a random creation key in `tdas-storage.json`.
+Keep this file in the project directory and use the same identity and input on every retry.
+The CLI refuses to reuse the file with a different service, creator or label.
+
+- In `create` mode, TDAS provisions the workspace in the request.
+- If you see `awaiting-logins`, follow the [manual handoff](#logins-supplied-by-the-database-host), then repeat create.
+- With automation, the CLI prints the request ID and polls for up to two minutes using the service's retry interval.
+  The worker can prepare the three logins after the CLI exits, using a single-workspace authorization that expires 24 hours after admission.
+  Polling does not extend that deadline.
+  A prepared request has no SQL or GraphQL access.
+  Only a create call from the signed-in creator can activate it.
+  TDAS rechecks authority and the logins, creates the schema, records the sole owner and consumes the authorization in one Storage transaction.
+
+After success, `tdas-storage.json` also contains the workspace ID and PostgreSQL reader and editor role names.
+Run `"$TDAS" storage show` and confirm it reports `owner` before applying migrations.
+Keep the SQL files next to the Data App code in the `migrations/` directory the CLI created.
+
+### Resume creation
+
+If the wait times out, you press Ctrl+C or the completion response is lost, repeat the same command in the same directory.
+Stopping the CLI leaves the request intact.
+Sign in again as the same viewer first if the session expired.
+
+```sh
+"$TDAS" storage create --name Purchasing --service https://service.example
+```
+
+If you started with `--config <file>`, use that same file on every attempt.
+The CLI prints a resume command on interruption or timeout.
+Concurrent retries with the same inputs resolve to one workspace.
+If the saved file is lost, check `tdas storage list` and select a completed workspace with `tdas storage show --workspace <id>`.
+Use `--workspace <id>` on other workspace commands or point `--config` at a recovered file.
+Starting again in an empty directory generates a different key and can create a second workspace.
+
+| Response | What to do |
+| --- | --- |
+| 401 | Run `tdas login --viewer --service https://service.example` and resume. |
+| 403 | Ask the operator to check site trust, service admission and creation enablement. |
+| 409 with `storage-request-canceled` or `storage-request-expired` | Wait for the operator to confirm cleanup, then run `tdas storage create --name Purchasing --restart` from the same project for a fresh authorization. |
+| Other 409 | Check the original inputs and ask the operator to resolve any blocked enrollment before retrying. |
+| 503 | Respect any retry hint and ask the operator to check service admission, Storage readiness, worker status and host capacity. |
+
+### Build and query a model
 
 Save this model as `migrations/001.sql`.
 The natural key and compound foreign-key relationship are application choices.
@@ -221,7 +287,8 @@ Apply it and refresh the generated schema.
 The generated mutation is `submitPurchase(input: {id: $id, items: $items}) { result { purchaseId submittedBy } }` with `UUID!` and `JSON!` variables.
 Each GraphQL request may run multiple database transactions.
 Each scoped database transaction checks and pins the generated model revision for that transaction, so a concurrent migration waits until that transaction finishes.
-A migration can commit between transactions in the same GraphQL execution; a later transaction then rejects the changed model, while earlier committed work remains.
+A migration can commit between transactions in the same GraphQL execution.
+A later transaction then rejects the changed model, while earlier committed work remains.
 Check the outcome of earlier mutations before refreshing the schema and retrying.
 One invocation of the authored SQL function is the atomic unit for this operation.
 After an ambiguous network failure, query the stable `purchase_id` before retrying.
@@ -245,7 +312,8 @@ Run `tdas storage show` for the current `accessVersion`, then save a JSON docume
 
 Use `site: null` to remove site-wide sharing and omit people from `grants` to revoke their named access.
 A stale access version conflicts.
-New admissions check current workspace grants, Tableau site trust and the caller's session, including when a replica has a warm generated schema.
+New admissions check current workspace grants, Tableau site trust, service admission and the caller's session, including when a replica has a warm generated schema.
+If the installation offers Files, check the separate [signed download link rules](files.md#signed-download-links) before distributing links.
 
 Use the app's existing signed-in SDK service and the optional Storage module served from the same origin.
 
@@ -293,12 +361,14 @@ Commands that require running outside a transaction, such as `CREATE INDEX CONCU
 
 `tdas storage query --file explore.sql --values '["pen"]'` binds parameters to a single read-only `SELECT`.
 The owner model login can see owner-visible data, including rows ordinary viewers cannot read.
-Exploration column names must be distinct; alias duplicate labels in a join.
+Exploration column names must be distinct.
+Alias duplicate labels in a join.
 Exploration retains at most 8 MiB of JSON row data per response and reports `truncated: true` when rows were omitted.
 Use explicit predicates, a stable ordering and keyset pagination to explore larger results.
-This is a response transport bound, not a workspace or per-app data quota.
+The limit applies to each response.
 A single PostgreSQL field must still fit in the database driver's memory, so project only the fields needed.
-Exploration returns PostgreSQL date and timestamp values as text with their full database precision, and nonfinite floating-point values as `"NaN"`, `"Infinity"` or `"-Infinity"`; SQL NULL remains JSON null.
+Exploration returns PostgreSQL date and timestamp values as text with their full database precision, and nonfinite floating-point values as `"NaN"`, `"Infinity"` or `"-Infinity"`.
+SQL NULL remains JSON null.
 Arrays retain their array shape and SQL NULL elements, with the same lossless conversion applied to each temporal or floating-point element.
 Finite scalar floating-point values remain JSON numbers.
 `tdas storage schema --describe` includes columns, defaults, keys, constraints, indexes, privileges and routines for an owner.
@@ -310,30 +380,87 @@ Refresh the client schema after a model-changed error and verify the outcome of 
 
 ## Operations and recovery
 
-Use `tdas storage status` for readiness, creator enablement, workspace state and pending supplied-login requests.
-`tdas storage disable <siteId>` stops new creations on that trusted site while existing workspaces keep serving.
-Disabling a site cancels its pending login requests and discards their enrolled credentials.
-After re-enabling the site, the author can request the workspace again with the same creation key and the operator can enroll it.
-The owner can archive or unarchive a workspace.
-Operators can suspend, resume, retire or transfer a workspace without giving a browser operator access.
+Use `tdas storage status` as an operator to check readiness, `roleProvisioning`, enabled sites, workspaces and pending manual `loginRequests`.
+Storage records site settings, workspace actions, sharing changes and host operations in `storage_control.audit` in the dedicated database.
+Keep URLs, passwords, tokens and raw host command output out of logs and support reports.
+
+`tdas storage disable <siteId>` stops creation on that trusted site and cancels its outstanding requests.
+Existing workspaces keep serving under the current access rules.
+For manual requests, TDAS discards the enrollment and the operator remains responsible for any host logins.
+After re-enabling the site, the same author can request manual enrollment again with the saved creation key.
+For automatic requests, wait for cleanup before the author uses `--restart`.
+
+### Recover an automated operation
+
+For [Heroku automation](heroku.md#automatic-enrollment-on-heroku), check `automation.ready` and `automation.capacity.availableWorkspaces` separately from overall Storage readiness.
+Find the request or workspace ID in `automation.operations`.
+Read `operation`, `state`, `generation`, `observedAt`, the last recorded `step`, any `pendingRole` and the `reason` together.
+
+| Observation | Operator action |
+| --- | --- |
+| `waiting` or `running` | Check the worker heartbeat and last host check if progress stalls. |
+| `retrying` | Restore the failed dependency and monitor the worker's retries, which back off to five minutes. |
+| `create` with `ready` | Ask the creator to resume before `expiresAt`. |
+| `blocked` | Resolve the cause below before authorizing another host call. |
+| `cleanup` | Check the `canceled`, `expired` or `purged` disposition and monitor until `closed` with `completed`. |
+| `active` with `completed` | Check the separate workspace state for access after successful activation or rotation. |
+
+To cancel one pending creation, run `tdas storage cancel-logins <requestId> --confirm <requestId>`.
+Expiry or withdrawal of creation authority also stops forward progress.
+The worker checks current site trust, site enablement and the creator's service admission before creating logins and completing enrollment.
+A temporary failure to verify admission pauses work.
+The worker uses stored identity and a single-use grant without storing the creator's bearer.
+Maintenance and cleanup of owned credentials can continue after the creator loses access.
+
+For `outcome-unknown`, first establish that the previous host call has finished.
+Check the app, database, host inventory and PostgreSQL roles against the recorded operation.
+The schema is `w_` followed by the workspace UUID without hyphens, and the login names append `_model`, `_reader` and `_editor`.
+A matching name alone never establishes ownership.
+An unconfirmed create that left a login behind requires investigation by the host administrator.
+TDAS cannot adopt that login and refuses to retry the create while it exists.
+Leave an unproven or unrelated login untouched and keep the operation blocked until its ownership is resolved.
+For `ownership-conflict`, check for a role that was renamed, replaced or attached to an app.
+For `verification-failed`, check the role attributes, grants and password authentication.
+After reconciling the host and ruling out outstanding calls, run `tdas storage retry-logins <id> --confirm <id>` and monitor status.
+This schedules another attempt and gives no authority to activate a canceled request.
+
+To rotate an automated workspace's passwords, plan an interruption and run `tdas storage rotate-logins <workspaceId> --confirm <workspaceId>`.
+TDAS blocks new scoped database transactions and retirement until rotation finishes.
+The worker verifies the new passwords and role identities, confirms rejection of the previous passwords and closes remaining sessions before switching the sealed credentials together.
+A partial rotation keeps the data, grants and history but blocks new scoped transactions until resolved.
+Check for `step` equal to `rotated` and verify a workspace read before closing the maintenance window.
+
+### Retire and purge
+
+The owner can run `tdas storage archive` or `tdas storage unarchive`.
+Operators can run `tdas storage suspend <workspaceId>`, `tdas storage resume <workspaceId>` or `tdas storage transfer <workspaceId> <identityId>`.
 An ownership transfer keeps the workspace ID and revision and removes the former owner's implicit rights.
 An independent explicit grant can still authorize the former owner.
-Storage records creator settings, workspace actions and sharing changes in `storage_control.audit` in its database.
-Retirement permanently closes admissions and retains a workspace ID and data for operator recovery.
+`tdas storage retire <workspaceId>` permanently closes access and retains the workspace ID, data and logins.
 To permanently remove an already-retired workspace's data, the operator runs `tdas storage purge <workspaceId> --confirm <workspaceId>`.
 The purge waits for scoped transactions admitted by every API replica.
 It refuses out-of-schema ownership or catalog dependencies that would require cascading into other objects.
-A failed purge keeps the workspace retired and leaves its data intact.
-A successful retry returns the original tombstone, including `purgedAt`.
+A database purge that fails before commit leaves the data intact and the workspace retired.
+After commit the data is gone and a retry returns the original tombstone, including `purgedAt`.
+For automated workspaces, `cleanupPending: true` means the permanent database purge succeeded and host login removal is still outstanding.
+The worker removes only verified, owned logins after commit.
+Monitor the cleanup operation or repeat the confirmed purge to check for `cleanupPending: false`.
+Resolve blocked cleanup through `retry-logins`.
+For manual workspaces, remove the credentials in `loginsToRemove` at the host.
+If Files is enabled, [object cleanup](files.md#workspace-model) is separate.
 Data previously backed up remains subject to the backup retention policy.
+
+### Restore
 
 Back up Storage control records, migration journals, model objects, sequences, grants, row policies and data together.
 A logical database dump requires cluster-global role definitions and memberships separately.
 Keep the corresponding core identity bindings and sealing keys under the existing installation backup custody.
-Keep every key needed to open Storage role credentials in `SEALING_KEYS`.
+Keep every key needed to open Storage role credentials and pending enrollments in [`SEALING_KEYS`](operations.md#sealing-key).
 The core `tdas-admin reseal` command does not change Storage's dedicated database.
 With a shared cluster, use a coordinated recovery point for core and Storage.
 Restore into a private isolated target because workspace SQL routines are executable content.
+Keep workers stopped until the host binding, recorded role identities and outstanding operations have been reconciled.
+For Heroku, follow the additional [restore checks](heroku.md#restore-a-storage-database).
 Validate role mappings, previously revoked grants, sample rows and writes before reopening admissions.
 
 ## HTTP reference
@@ -342,22 +469,37 @@ Storage uses the existing Tableau viewer bearer header and installation operator
 Errors outside GraphQL execution use the TDAS error shape and `X-TDAS-Request-Id`.
 GraphQL errors can contain safe SQLSTATE, constraint and field names without protected row values.
 
+Repeat the same create POST with the same creator, `label`, `creationKey` and optional `attribution` to poll or recover a result.
+A pending manual enrollment returns HTTP 202 with `request.id` and `request.state` equal to `awaiting-logins`.
+An automated 202 includes `id`, `state`, `observedAt` and `retryAfterSeconds` inside `request`, with the same interval in `Retry-After`.
+The observation can be stale when a worker is down.
+The completed response includes `workspace.id` matching the request ID.
+Send `restart: true` only on the first call for a fresh authorization after cancellation or expiry and cleanup.
+See [Resume creation](#resume-creation) for error handling.
+
 | Method and route | Purpose |
 | --- | --- |
 | `GET /v1/discovery` | Find the matched toolkit and signed-in Storage availability and actions. |
 | `GET /v1/storage/workspaces` | List accessible workspaces. |
-| `POST /v1/storage/workspaces` | Create a workspace using `label`, `creationKey` and optional `attribution`. In supplied mode, return HTTP 202 with the request ID while awaiting operator enrollment. |
+| `POST /v1/storage/workspaces` | Request, resume or activate a private workspace. |
 | `GET /v1/storage/workspaces/:id` | Return one accessible workspace. |
 | `PATCH /v1/storage/workspaces/:id` | Owner updates `label` or state `active` or `archived`. |
 | `POST /v1/storage/workspaces/:id/query` | Owner submits `sql` and optional bound `values`. |
 | `POST /v1/storage/workspaces/:id/migrations` | Owner submits `id`, `predecessor` and `sql`. |
 | `GET /v1/storage/workspaces/:id/identities?username=…` | Resolve a home-site identity for owner-managed sharing. |
 | `PUT /v1/storage/workspaces/:id/access` | Owner changes `version`, `site` and `grants`. |
-| `GET /v1/storage/workspaces/:id/schema` | Export `revision` and `sdl`, plus physical `model` for owners. Request `?view=model` for owner-only inspection without GraphQL generation. |
+| `GET /v1/storage/workspaces/:id/schema` | Export `revision` and `sdl` plus physical `model` for owners, or use `?view=model` for owner-only inspection without GraphQL generation. |
 | `POST /v1/storage/workspaces/:id/graphql` | Submit `query`, optional `variables` and `operationName`. |
-| `GET /v1/admin/storage` | Storage readiness, creator configuration, workspace states and, in supplied mode, login requests. |
-| `GET /v1/admin/storage/workspaces/:id/logins` | Look up the required login names for operator enrollment or rotation. |
-| `PUT /v1/admin/storage/workspaces/:id/logins` | Submit the current model, reader and editor passwords for a supplied-login workspace. |
+| `GET /v1/admin/storage` | Check Storage readiness, creator configuration, workspace states, manual requests and any automation status. |
+| `GET /v1/admin/storage/workspaces/:id/logins` | Look up login names for a manual request or an existing non-retired workspace in supplied mode. |
+| `PUT /v1/admin/storage/workspaces/:id/logins` | Submit the current model, reader and editor passwords for manual enrollment or refresh. |
+| `POST /v1/admin/storage/workspaces/:id/logins/cancel` | Cancel an automated creation with `confirm` equal to the request ID. |
+| `POST /v1/admin/storage/workspaces/:id/logins/retry` | Retry a reconciled host operation with `confirm` equal to the ID. |
+| `POST /v1/admin/storage/workspaces/:id/logins/rotate` | Schedule automated rotation with `confirm` equal to the workspace ID. |
 | `PUT /v1/admin/storage/sites/:siteId` | Enable or disable creation with `enabled`. |
 | `PATCH /v1/admin/storage/workspaces/:id` | Set `state` to `active`, `suspended` or `retired`, or set a verified home-site `ownerId`. |
-| `DELETE /v1/admin/storage/workspaces/:id` | Purge a retired workspace with `confirm` equal to its ID and retain its tombstone; with supplied logins, `loginsToRemove` lists those still on the host. |
+| `DELETE /v1/admin/storage/workspaces/:id` | Purge a retired workspace with `confirm` equal to its ID and check `loginsToRemove` or `cleanupPending` for supplied logins. |
+
+The three login POST routes exist only on installations with automation.
+They accept a JSON body such as `{"confirm":"<id>"}` and return HTTP 202 with the operation.
+Use `GET /v1/admin/storage` to verify completion.
