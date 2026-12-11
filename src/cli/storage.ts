@@ -180,7 +180,9 @@ async function requestWorkspace(
 ) {
   const input = { label: creation.label, creationKey: creation.key };
   const config = file === configName ? "" : ` --config ${shellArgument(file)}`;
-  const resume = `tdas storage create --name ${shellArgument(creation.label)}${config} --service ${shellArgument(client.origin)}`;
+  // Replay the same installation even if the project-local bin directory is off PATH.
+  const cli = `${process.platform === "win32" ? "& " : ""}${shellArgument(process.execPath)} ${shellArgument(process.argv[1]!)}`;
+  const resume = `${cli} storage create --name ${shellArgument(creation.label)}${config} --service ${shellArgument(client.origin)}`;
   const interrupt = new AbortController();
   const stop = () => interrupt.abort();
   const deadline = performance.now() + createWaitMs;

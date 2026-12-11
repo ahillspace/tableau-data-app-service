@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -241,8 +242,8 @@ test("automated Storage creation polls with the saved key and only restarts by r
 test("the CLI leaves pending work resumable across timeout, sign-in expiry and host failure", async (test) => {
   const temp = await mkdtemp(join(tmpdir(), "tdas-storage-pending-"));
   test.after(() => rm(temp, { recursive: true, force: true }));
-  const file = join(temp, "workspace config.json");
-  const label = "Budget & Purchasing";
+  const file = join(temp, "author's workspace config.json");
+  const label = "Author's Budget & Purchasing";
   const statuses = [202, 401, 403, 503];
   const keys: string[] = [];
   const t = cli(async (request, init) => {
@@ -261,8 +262,26 @@ test("the CLI leaves pending work resumable across timeout, sign-in expiry and h
   const create = () =>
     t.run("storage", "create", "--service", origin, "--name", label, "--config", file);
   assert.equal(await create(), 1);
-  const resume = `tdas storage create --name '${label}' --config '${file}'`;
-  assert.ok(t.err.join("\n").includes(resume), t.err.join("\n"));
+  const resume = t.err.join("\n").match(/Resume from this directory with (.+)/)?.[1];
+  assert.ok(resume, t.err.join("\n"));
+  if (process.platform !== "win32") {
+    const args = execFileSync("/bin/sh", ["-c", `printf '%s\\0' ${resume}`], {
+      encoding: "utf8",
+    }).split("\0");
+    assert.deepEqual(args, [
+      process.execPath,
+      process.argv[1],
+      "storage",
+      "create",
+      "--name",
+      label,
+      "--config",
+      file,
+      "--service",
+      origin,
+      "",
+    ]);
+  }
   const pending = JSON.parse(await readFile(file, "utf8"));
   assert.equal(pending.workspaceId, undefined);
   for (const status of [401, 403, 503]) {
