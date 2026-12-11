@@ -404,6 +404,7 @@ export class Registry {
         id,
         passwords,
         workspace ? "provisioned" : "new",
+        "manual",
       );
       if ((await verify()).identityId !== operator.identityId)
         throw new ServiceError(403, "operator-required", "Operator access is required");
@@ -483,42 +484,47 @@ export class Registry {
     id: string,
     passwords: Logins,
     phase: "new" | "provisioned",
+    mode: "manual" | "managed",
   ): Promise<Record<Role, SealedJson>> {
     const names = workspaceNames(id);
     await verifySuppliedLogins(db, names, phase);
-    await this.#proveLogins(names, passwords);
+    for (const kind of ROLES) {
+      if ((await this.#passwordResult(names[kind], passwords[kind], mode)) !== "accepted")
+        throw loginRefused(
+          `The ${kind} login ${names[kind]} could not sign in to the Storage database with the supplied password; it needs CONNECT on that database`,
+        );
+    }
     return this.#sealLogins(id, passwords);
   }
 
-  async #passwordResult(login: string, password: string) {
+  async #passwordResult(login: string, password: string, mode: "manual" | "managed") {
     const pool = storagePool(this.#loginUrl(login, password), this.#tls, 1);
     try {
       const { rows } = await pool.query<{ login: string; passwordAuth: boolean }>(
         `select session_user as login, split_part(system_user, ':', 1)
           in ('scram-sha-256', 'md5', 'password') as "passwordAuth"`,
       );
-      return rows[0]?.login === login && rows[0].passwordAuth === true ? "accepted" : "unknown";
+      return rows[0]?.login === login && rows[0].passwordAuth === true ? "accepted" : "invalid";
     } catch (error) {
       // Only invalid_password proves rejection. A timeout or certificate error proves nothing.
-      return (error as { code?: string }).code === "28P01" ? "rejected" : "unknown";
+      const code = (error as { code?: string }).code;
+      if (code === "28P01") return "rejected";
+      if (code === "28000" || code === "42501" || mode === "manual") return "invalid";
+      throw new ServiceError(
+        503,
+        "storage-login-unavailable",
+        "Storage login verification is unavailable",
+        { retryAfterSeconds: 5 },
+      );
     } finally {
       await pool.end();
-    }
-  }
-
-  async #proveLogins(workspace: Pick<Workspace, Role>, passwords: Logins): Promise<void> {
-    for (const kind of ROLES) {
-      if ((await this.#passwordResult(workspace[kind], passwords[kind])) !== "accepted")
-        throw loginRefused(
-          `The ${kind} login ${workspace[kind]} could not sign in to the Storage database with the supplied password; it needs CONNECT on that database`,
-        );
     }
   }
 
   async verifyRetiredPasswords(workspace: Workspace): Promise<void> {
     for (const kind of ROLES) {
       const prior = this.secret(workspace, kind);
-      if ((await this.#passwordResult(workspace[kind], prior)) !== "rejected")
+      if ((await this.#passwordResult(workspace[kind], prior, "managed")) !== "rejected")
         throw loginRefused(`The previous ${kind} login password could not be verified as retired`);
     }
   }
@@ -685,7 +691,13 @@ export class Registry {
           const logins = { model: open("model"), reader: open("reader"), editor: open("editor") };
           // The host may have changed the accounts since enrollment.
           try {
-            sealed = await this.verifyLogins(db, id, logins, "new");
+            sealed = await this.verifyLogins(
+              db,
+              id,
+              logins,
+              "new",
+              enrolled.managed ? "managed" : "manual",
+            );
           } catch (error) {
             if (activate && error instanceof ServiceError && error.code === "storage-login-refused")
               throw conflict(

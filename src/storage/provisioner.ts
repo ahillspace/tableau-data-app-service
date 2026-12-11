@@ -58,6 +58,8 @@ function failure(row: HostOperation, armed: boolean, error: unknown) {
   }
   if (error instanceof ServiceError && error.code === "storage-host-unavailable")
     return { state: "retrying", reason: "capacity-unavailable", keepIntent: false };
+  if (error instanceof ServiceError && error.code === "storage-login-unavailable")
+    return { state: "retrying", reason: "login-unavailable", keepIntent: false };
   if (error instanceof ServiceError && error.code === "admission-unavailable")
     return { state: "retrying", reason: "admission-unavailable", keepIntent: false };
   if (error instanceof ServiceError && (error.status === 409 || error.status === 422))
@@ -408,6 +410,7 @@ export class StorageProvisioner {
       row.id,
       passwords,
       workspace ? "provisioned" : "new",
+      "managed",
     );
     if (workspace) {
       await registry.verifyRetiredPasswords(workspace);

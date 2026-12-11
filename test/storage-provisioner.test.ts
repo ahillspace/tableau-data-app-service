@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";
+import pg from "pg";
 import { ServiceError } from "../src/platform/errors.ts";
 import { HostError } from "../src/storage/host.ts";
 import { workspaceNames } from "../src/storage/login-requests.ts";
@@ -387,4 +388,74 @@ test("Cleanup stops when an owned login name now belongs to a different role", a
   await control(id, "retry");
   await worker().runOnce();
   assert.equal(host.credentials.get(name)?.id, other.id);
+});
+
+test("Interrupted login proofs retry enrollment, activation and rotation without replaying host changes", async (t) => {
+  const { begin, worker, request, status, host, pool, control, registry, actor, tls } =
+    await configured(t);
+  const id = await begin();
+  const name = workspaceNames(id).editor;
+  // Fail one new TLS connection for the final role, including during the retired-password check.
+  const connect = pg.Client.prototype.connect;
+  let failPassword: string | undefined;
+  t.mock.method(
+    pg.Client.prototype,
+    "connect",
+    function (this: pg.Client, done: (error: Error) => void) {
+      if (this.user === name && failPassword && this.password === failPassword) {
+        failPassword = undefined;
+        queueMicrotask(() =>
+          done(Object.assign(new Error("Connection timeout"), { code: "ETIMEDOUT" })),
+        );
+        return;
+      }
+      connect.call(this, done);
+    },
+  );
+  const mutate = async () => {
+    for (let i = 0; i < 3; i++) await worker().runOnce();
+    return host.credentials.get(name)!.password;
+  };
+  const pause = async (password: string) => {
+    failPassword = password;
+    await worker().runOnce();
+    assert.equal(failPassword, undefined);
+    const row = (await status()).operations[0];
+    assert.equal(row.state, "retrying");
+    assert.equal(row.reason, "login-unavailable");
+    const { rows } = await pool.query(
+      "select due_at - observed_at between interval '4 seconds' and interval '301 seconds' as delayed from storage_control.host_operations",
+    );
+    assert.equal(rows[0].delayed, true);
+    await pool.query("update storage_control.host_operations set due_at=clock_timestamp()");
+  };
+  const prior = await mutate();
+  await pause(prior);
+  await worker().runOnce();
+  assert.equal((await status()).operations[0].state, "ready");
+  failPassword = prior;
+  await assert.rejects(request(), { status: 503 });
+  assert.deepEqual(await registry.list(actor), []);
+  const workspace = await request();
+  assert.ok("id" in workspace);
+  const old = storagePool(registry.roleUrl(workspace, "model"), tls, 1);
+  t.after(() => old.end());
+  await old.query("select 1");
+  await control(id, "rotate");
+  await pause(await mutate());
+  await pause(prior);
+  assert.equal(
+    (await old.query("select storage_control.enter_workspace() as allowed")).rows[0].allowed,
+    false,
+  );
+  await worker().runOnce();
+  assert.equal((await status()).operations[0].step, "rotated");
+  await assert.rejects(old.query("select 1"), { code: "28P01" });
+  const current = storagePool(registry.roleUrl(await registry.find(actor, id), "model"), tls, 1);
+  t.after(() => current.end());
+  assert.equal(
+    (await current.query("select storage_control.enter_workspace() as allowed")).rows[0].allowed,
+    true,
+  );
+  assert.equal(host.mutations.length, 6);
 });
