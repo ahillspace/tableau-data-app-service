@@ -1,7 +1,7 @@
 # Identity
 
 The identity component verifies who a viewer or operator is through Tableau and issues the sessions every other component relies on.
-It owns deployments, trusted sites, operators, sign-in sessions, app sessions, the app registry and the "verify app location" step.
+It owns deployments, trusted sites, service admission, operators, sign-in sessions, app sessions, the app registry and the "verify app location" step.
 Shared types are in [contracts](contracts.md).
 
 ## Identity
@@ -9,7 +9,8 @@ Shared types are in [contracts](contracts.md).
 An identity is a deployment ID, a Tableau site ID and a Tableau user ID.
 The site and user IDs are the stable identifiers Tableau returns for the current session, never a name or an email.
 Two users with the same username on different sites are different identities.
-Display names are kept for display only and never compared, and emails are not stored.
+TDAS stores the verified Tableau username, which may itself be an email address.
+It does not use the profile display name or a separate email claim to match users.
 
 ## Deployments and trusted sites
 
@@ -27,6 +28,158 @@ Removing a site also removes it from every definition audience and deletes its s
 Content URLs are matched case-insensitively.
 Trusting a site never adds it to any connection definition's audience.
 
+## Service admission
+
+By default, anyone signed in through a trusted Tableau site can use TDAS.
+Leave both `TDAS_ADMISSION_POLICY` and `TDAS_ADMISSION_VDS` unset for this default on a new installation.
+TDAS makes no group queries in this mode.
+
+The deployment owner can restrict the entire installation to named users, members of named Tableau groups or both.
+The same rule applies to builders, viewers and operators in the browser, Desktop with Cloud sign-in, CLI and console.
+No app registration or separate builder permission is required.
+Admission grants no operator rights and leaves definition audiences, personal connections, Job ownership and workspace permissions in force.
+The app ID, declared workbook, origin and Tableau role have no effect on admission.
+
+### Choose users and sites
+
+Set the host environment variable `TDAS_ADMISSION_POLICY` to inline JSON.
+This example admits two users on the deployment in the [installation guide](running.md#configure).
+
+```json
+{
+  "sites": [{
+    "deploymentId": "cloud-west",
+    "siteId": "11111111-1111-4111-8111-111111111111",
+    "usernames": ["operator@example.com", "alex@example.com"]
+  }]
+}
+```
+
+Use the deployment ID from `BOOTSTRAP` and the Tableau site LUID, the stable ID Tableau assigns to that site.
+On an existing installation, `tdas whoami --viewer` shows `identity.deploymentId`, `identity.siteId`, `identity.userId`, `siteContentUrl` and `userName` for the signed-in viewer.
+On a bound site, `tdas sites list` shows the Tableau LUID as `siteId` and the separate TDAS record ID used in definition audiences as `id`.
+Make sure at least one operator qualifies under the new rules.
+
+Give each deployment and site pair one rule with `usernames`, `groups` or both.
+Omit unused lists and use unique, nonblank names.
+Malformed JSON, unknown fields or deployments, duplicate sites and empty lists prevent startup.
+A policy never establishes site trust, and it excludes all unlisted sites, including newly trusted ones.
+
+The first interactive Tableau sign-in with an exact, case-sensitive username on that site binds the entry to the Tableau user LUID.
+An existing session or queued Job cannot create this binding.
+Newly listed users can sign in again at `/tableau/sign-in` on the TDAS origin.
+After a rename, the original account keeps access and a new account with the old name gains none through that entry.
+The binding survives policy changes while the entry remains listed.
+To reassign the entry, activate one revision without the name, then a later revision with it and have the new account sign in.
+
+### Configure Tableau Cloud groups
+
+Add `"groups": ["TDAS"]` to the site rule to admit members of that group as well as the named users.
+For group-only access, omit `usernames`.
+A bound user needs no group lookup.
+For everyone else, membership in any listed group on the same site suffices.
+Enter names literally, including spaces and punctuation.
+For a group named `USERS+`, enter `USERS+` in JSON and let TDAS encode it as `USERS%2B` in the calculation.
+Entering `USERS%2B` in JSON selects a different name.
+Rules follow the group name, so renaming or deleting a group ends its match and recreating it under the old name can grant access to different people.
+
+Prepare each site that uses groups before activation.
+
+1. Confirm the bootstrap `podOrigin` is the site's HTTPS Tableau Cloud pod and check the site's API version, licensing and [VizQL Data Service limits](https://help.tableau.com/current/api/vizql-data-service/en-us/docs/vds_limitations.html).
+   TDAS uses REST API 3.30 for delegated sign-in and VizQL Data Service (VDS) v1 for queries.
+   Support for the required calculations must be verified on the actual source.
+2. Publish a dedicated data source with one synthetic row and no business data.
+   Allow only trusted administrators to edit it.
+   Set **API Access** to **Allowed** in the data source permissions for prospective viewers and test nonmembers independently of the groups being tested.
+   Check each test account's [effective permissions](https://help.tableau.com/current/online/en-us/permissions_capabilities.htm) before activation.
+   Copy the published source LUID from its Details pane as described in [VDS configuration](https://help.tableau.com/current/api/vizql-data-service/en-us/docs/vds_configuration.html).
+3. As a site administrator, create and enable a [direct trust connected app](https://help.tableau.com/current/online/en-us/connected_apps_direct.htm) for REST API authorization under **Settings > Connected Apps**.
+   Generate a secret and collect the client ID, secret ID and secret value.
+   Protect this signing key as it lets the host act on behalf of site users.
+
+Supply `TDAS_ADMISSION_VDS` through the host's secret manager as JSON with exactly one entry for each site using groups.
+Replace the example values and keep the secret out of the policy, bootstrap, command arguments and source control.
+
+```json
+{
+  "sites": [{
+    "deploymentId": "cloud-west",
+    "siteId": "11111111-1111-4111-8111-111111111111",
+    "datasourceId": "22222222-2222-4222-8222-222222222222",
+    "clientId": "replace-with-connected-app-id",
+    "secretId": "replace-with-secret-id",
+    "secret": "replace-with-secret-value"
+  }]
+}
+```
+
+Prepare a private verification file such as `group-checks.json` with two distinct known accounts per group site.
+The member must belong to at least one listed group and the nonmember to none.
+Use the site's content URL and the actual Tableau usernames and user LUIDs.
+
+```json
+{
+  "sites": [{
+    "deploymentId": "cloud-west",
+    "siteId": "11111111-1111-4111-8111-111111111111",
+    "siteContentUrl": "example-site",
+    "member": {
+      "userId": "33333333-3333-4333-8333-333333333333",
+      "username": "member@example.com"
+    },
+    "nonmember": {
+      "userId": "44444444-4444-4444-8444-444444444444",
+      "username": "nonmember@example.com"
+    }
+  }]
+}
+```
+
+### Activate or roll back a policy
+
+1. Save the current configuration securely for rollback.
+   Drain protected traffic, close event streams and stop all API and worker replicas.
+   Already dispatched provider requests may finish.
+2. Set the proposed environment consistently for the host command and every replica.
+   Run `node dist/main.js migrate` on installation or upgrade.
+   The admission migration initializes the trusted-site default.
+3. Run the matching host command below against the shared core database.
+   Group verification contacts the configured Tableau sites and **activates** the policy only if every pair gives the expected results.
+   It bypasses the decision cache and checks the combined group rule for each site, so test individual groups separately if using several.
+4. After successful activation, start matching API and worker replicas.
+   Check sign-in, authenticated discovery and operator access before reopening traffic.
+   Under a restrictive policy, confirm that an excluded viewer gets `403 admission-denied`.
+
+| Desired access | Host command |
+| --- | --- |
+| Named users only, with `TDAS_ADMISSION_VDS` unset | `node dist/main.js admission-activate` |
+| Any group rule, with a protected file or `-` for standard input | `node dist/main.js admission-activate --verify-groups group-checks.json` |
+| Return to all trusted-site users, with **both** variables unset | `node dist/main.js admission-activate --default` |
+
+Activation records `admission.activate` in the audit log, clears cached group decisions and drops bindings for removed names.
+Replicas reject a different active revision at startup and refuse protected work on a mismatch.
+Simply unsetting a variable on one replica cannot reopen access.
+If verification fails, the previous revision remains active.
+To roll back, repeat the procedure with the saved configuration, including verification for any group rules.
+Reintroducing a deleted name requires a new binding, even on rollback.
+
+### How group checks work
+
+TDAS signs a short-lived JWT for the verified Tableau username with only `tableau:viz_data_service:read` and no group claims.
+It verifies the delegated session's site and user IDs, checks the source's supported functions and requests a fresh query session.
+The query must return one row with the expected `USERNAME()` and one Boolean [`ISMEMBEROF` result](https://help.tableau.com/current/pro/desktop/en-us/functions_functions_user.htm) per group.
+TDAS signs out and discards both tokens.
+Provider credentials and operator PATs play no part in this check.
+
+Replicas share positive and negative decisions in Postgres by identity and active revision, with one concurrent refresh per identity.
+Each decision expires within five minutes of the start of the check.
+Allow for Tableau's own propagation time when changing membership.
+An outage never extends a cached decision or the original sign-in lifetime.
+Missing functions, inconsistent identities, invalid results and Tableau failures block access when the decision requires group evidence.
+Check the host log for the failing stage and HTTP status when available.
+Live Tableau Cloud compatibility remains unverified until the target site passes qualification.
+Tableau Server reporting connections cannot supply viewer sign-in or admission.
+
 ## Tableau Cloud sign-in
 
 Sign-in uses OAuth authorization code with PKCE against Tableau's central sign-in service, as a public client with scopes `openid email`.
@@ -39,7 +192,8 @@ Sign-in uses OAuth authorization code with PKCE against Tableau's central sign-i
 4. The service exchanges the code, validates the ID token's issuer, audience, signature, expiry and nonce, checks the access token hash when the ID token carries one, and checks the userinfo subject matches.
 5. The service calls the pod's REST API `GET /api/3.24/sessions/current` with the access token and reads the site ID, site content URL, user ID and user name.
 6. The site must be a trusted site on that deployment, matched by bound site ID or, before binding, by content URL.
-7. The service records the identity's last verified Tableau sign-in time and discards Tableau's tokens.
+7. TDAS checks [service admission](#service-admission) for the verified account before issuing a session.
+   It records the verified sign-in time and discards the Tableau sign-in tokens.
 
 The service keeps no Tableau token.
 Any failure from step 3 on fails the sign-in with a reason code and no partial session.
@@ -50,7 +204,8 @@ The service is its own OAuth client, described by a client metadata document it 
 The document's URL, `{public origin}/tableau/client.json`, is the client ID, and Tableau's sign-in service fetches it to learn the client.
 The document names the client, the one redirect URL `{public origin}/tableau/callback`, the authorization code grant, no client authentication, and the scopes `openid email`.
 Every deployment uses the same client, because the client depends only on the public origin.
-Nothing is registered with Tableau in advance, and changing the public origin changes the client ID with it.
+This sign-in client requires no advance registration, and changing the public origin changes its client ID.
+The connected app for group checks is separate.
 
 ## Sessions
 
@@ -58,7 +213,7 @@ Three records carry a sign-in, each held in a different place.
 
 **Sign-in session.**
 Held by the browser as the `__Host-tdas-sign-in` cookie on the service's own origin: `Secure`, `HttpOnly`, `SameSite=Lax`, host-only.
-It is set and read only in top-level service windows: the sign-in popup, the connect page and the operator pages.
+Top-level service windows use it for sign-in, connection setup, operator consent and [restricted download links](files.md#signed-download-links).
 It records the identity and the last verified Tableau sign-in time.
 It is valid while that time is less than the sign-in limit old, seven days by default and configurable, and before its expiry fixed at issuance.
 Increasing the configured limit applies to new Tableau sign-ins and never extends an issued session.
@@ -83,14 +238,15 @@ An operator can revoke every session for an identity.
 
 ## App sign-in
 
-A viewer signs in once and every Data App reuses that sign-in until the sign-in limit is reached.
+Every Data App can reuse a viewer's sign-in while the session, site trust and admission remain valid.
+TDAS applies the active rules to protected requests even when the session predates activation.
 
 ### Restore
 
 On load, the SDK calls `POST /v1/session/restore` with credentials included, sending the app ID and the attribution the app declares (site content URL, workbook and view, read from the page).
-If the restore cookie points to a valid sign-in session on a site that is still trusted, the service runs [verify app location](#verify-app-location), records the app and returns a bearer.
-The viewer sees nothing.
-Otherwise the service returns `sign-in-required`.
+For a valid session on a trusted site, the service checks admission, runs [verify app location](#verify-app-location), records the app and returns a bearer without a prompt.
+Missing or expired sessions return `401 sign-in-required`.
+The [SDK](events-sdk.md#behavior) also handles a denied restore so a newly listed user can sign in interactively.
 
 ### First sign-in
 
@@ -99,7 +255,7 @@ Browsers open popups only from a user gesture, so the first sign-in in a browser
 1. The SDK creates a random proof and asks the service to start an app sign-in, sending the proof's hash, the app ID and the declared attribution.
 2. The service stores a short-lived app sign-in transaction and returns its ID.
 3. The SDK opens a popup at the service's app sign-in page for that transaction.
-4. If the browser has no valid sign-in session, the popup runs [Tableau Cloud sign-in](#tableau-cloud-sign-in).
+4. If the browser has no admitted sign-in session, the popup runs [Tableau Cloud sign-in](#tableau-cloud-sign-in).
 5. The service issues a one-time completion code bound to the transaction, and the popup posts it to its opener and closes.
 6. The SDK redeems the completion code together with its proof, with credentials included.
    The response carries the bearer and sets the restore cookie for the frame's partition.
@@ -112,7 +268,7 @@ Finishing one window clears only its own transaction cookie.
 Console operator consent likewise binds its verifier cookie to the individual operator-sign-in transaction.
 Transactions expire after ten minutes, and a completion code can be redeemed once.
 
-When the browser already has a sign-in session, for example from a Data App under a different Tableau host, step 4 is skipped and the popup closes at once.
+When the browser already has a valid, admitted sign-in session, the popup skips the Tableau sign-in prompt.
 
 ### Credentialed routes
 
@@ -124,7 +280,7 @@ The separate operator console cookie is accepted only by same-origin admin route
 ### What restore trusts
 
 A restore cookie exists only in the partition of a Tableau host where the viewer signed in, so a page outside Tableau cannot use it.
-Any Data App shown under that same Tableau host can restore the viewer's session, including an app on another site of the same pod whose administrators allow the service's origin.
+Any Data App shown under that same Tableau host can restore an admitted viewer's session, including an app on another site of the same pod whose administrators allow the service's origin.
 This follows from [verify app location](#verify-app-location), which does not prove the calling app's site.
 
 ### Verify app location
@@ -132,7 +288,7 @@ This follows from [verify app location](#verify-app-location), which does not pr
 Restore and redeem both run one named step, "verify app location", before they issue a bearer.
 It decides what the service knows about where the calling app runs.
 It records the declared app ID, site content URL, workbook and view as attribution only and reports the location as unverified.
-The bearer's authority comes from the verified Tableau sign-in on a trusted site, never from the declared attribution.
+The bearer's authority comes from the admitted Tableau identity on a trusted site, never from the declared attribution.
 A check that proves the app's location would replace this step's body without changing its callers or any other component.
 
 ## App registry
@@ -151,7 +307,7 @@ No Tableau role makes anyone an operator.
 Operators add and remove other operators through the operator API.
 The last operator cannot be removed through the API.
 
-Operators sign in with Tableau through the same identity and consent owner:
+Operators need current admission at sign-in, consent, code redemption and on every operator request.
 
 - **Console** uses a fixed console destination and a protected operator cookie, as specified in [console](console.md).
 - **Browser tools** open the service's operator sign-in page in a popup with `?mode=popup` and receive an operator bearer the same way the SDK redeems a completion code.
@@ -170,6 +326,8 @@ Operator bearers expire with the operator's sign-in limit.
 
 The `tdas-admin operators add --deployment <id> --site <content-url> --user <username>` command, run on the service host with the service's own settings, adds a named operator record without any sign-in.
 It is the only path that changes operators without an operator session, and it writes an audit record.
+The recovered operator still needs admission.
+If the policy blocks access, the deployment owner can [activate a corrected policy](#activate-or-roll-back-a-policy) from the host without using the console.
 
 ## Bootstrap
 
@@ -190,13 +348,15 @@ After that, trusted sites and operators are runtime data and bootstrap entries f
 
 | Failure | Behavior |
 | --- | --- |
-| Tableau sign-in unavailable | New sign-ins fail with `tableau-unavailable`; existing sessions keep working. |
+| Tableau sign-in unavailable | New sign-ins fail with `tableau-unavailable` and existing sessions still require current admission. |
 | User signs in to an untrusted site | Sign-in fails with `site-not-trusted`, naming the site content URL. |
+| Trusted site omitted or account fails its rule | For `403 admission-denied`, check the site LUID, exact username binding and group membership. |
+| Evidence unavailable or active revision mismatch | For `503 admission-unavailable`, check host configuration and Tableau group diagnostics before retrying. |
 | Popup blocked | The SDK reports `popup-blocked` so the app can ask for another click. |
 | Popup closed before completion | The SDK reports `popup-closed`; the transaction expires. |
 | Sign-in limit reached | Restore and the next request return `sign-in-required`; the app calls `signIn` again from a viewer action. |
 | Browser blocks partitioned cookies | Restore returns `sign-in-required` on each load and the viewer signs in from a click; the popup closes at once while the sign-in session is valid. |
-| Every operator locked out | Recover with `tdas-admin operators add` on the host. |
+| Every operator locked out | [Restore an operator and check admission](#recovery) on the host. |
 
 ## Extension
 

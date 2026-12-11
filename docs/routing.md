@@ -3,6 +3,8 @@
 The router forwards a Data App's native request to a provider with the right credential and streams the response back.
 It owns the native request path, destination checks and streaming.
 Credentials come from [connections](connections.md).
+Native requests and each provider send in a named operation require current [service admission](identity.md#service-admission) at checkout.
+Requests already sent to a provider can finish after access changes.
 
 ## Request shape
 
@@ -97,6 +99,7 @@ Native endpoint access continues through the definition and connection.
 | --- | --- |
 | Checkout fails | The checkout's code and status from [connections](connections.md#connections-and-checkout) are returned; nothing is sent upstream. |
 | Service bearer missing or invalid | `sign-in-required` with status 401; nothing is sent upstream. |
+| Service admission denied or unverifiable | `403 admission-denied` or `503 admission-unavailable` blocks the next send, though earlier sends may have reached the provider. |
 | Destination refused | `destination-refused` with status 502, naming the host, not the address. |
 | TLS verification fails | `upstream-tls-failed` with status 502. |
 | Upstream failure | One of the codes in [retries](#retries). |

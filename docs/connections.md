@@ -117,7 +117,8 @@ A personal checkout never falls back to a shared connection or another identity.
 A connection records its definition generation, credential generation, account metadata, granted scopes, authorization time, expiry and status.
 Its status is connected, needs-authorization or disconnected.
 The lease holds an opened credential for one request or one Job step and is never serialized.
-Every checkout checks audience, enabled/retired state, connection generation and reauthorization interval before issuing a lease.
+Every checkout checks the caller's [service admission](identity.md#service-admission), audience, enabled or retired state, connection generation and reauthorization interval before issuing a lease.
+For a Job, the caller is the submitting identity even when the credential is shared.
 Missing required application material produces credential-unavailable; missing owner credentials produce not-connected.
 No native request is sent when checkout fails.
 
@@ -156,6 +157,8 @@ The requested-scope migration invalidates started pending setups from older bina
 
 A connection row lock coordinates refresh or exchange across replicas, with a bounded 30-second operation.
 After acquiring the lock, recheck expiry and all authoritative generations before using or updating a credential.
+If a group decision expires while checkout waits, TDAS rechecks admission before refreshing or exchanging credentials.
+If it expires during refresh, TDAS saves any rotated credentials and rechecks admission before issuing a lease.
 Commit a rotated refresh token with its access token in the same write.
 Cache derived tokens by definition/application-secret/credential generation, normalized scopes and effective audience.
 Cache one current variant per connection to avoid an unbounded token cache.
@@ -176,7 +179,8 @@ Redefinition, retirement, disablement, disconnect and credential rotation preven
 Preparation, provider, metadata-write and diagnostic failures in that optional path cannot reject committed custody; diagnostics use only a stable code.
 Disconnect deletes local credential authority even when remote revocation fails.
 It also invalidates pending setup transactions for that connection owner under the same definition lock.
-Setup completion rechecks its pending transaction and current personal audience and trusted-site authority before committing credential custody.
+The OAuth callback checks the connecting identity's admission before the provider token request and again before storing credentials.
+Setup completion also rechecks the pending transaction and the current personal audience or shared operator grant.
 A late refresh or exchange cannot resurrect a disconnected connection.
 Failed revocation records only a safe code and never restores local access.
 

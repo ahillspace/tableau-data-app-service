@@ -1,7 +1,8 @@
 # Jobs
 
 A Job is durable work that runs in a worker and can outlive the page that started it.
-The Jobs component owns admission, the queue, execution, external task waits, callbacks, results and retention.
+The Jobs component owns submission, the queue, execution, external task waits, callbacks, results and retention.
+Identity owns [service admission](identity.md#service-admission) for the person submitting the Job.
 Shared types are in [contracts](contracts.md).
 
 ## Handlers
@@ -18,7 +19,8 @@ A Data App submits a Job by handler name and the definition it runs against, whi
 
 `POST /v1/jobs` takes a handler name, the ID of the definition the Job runs against, input and a submission key chosen by the app.
 
-- The caller's app session must be able to check out that definition at admission time.
+- The caller needs current service admission even for a repeated submission.
+  A new Job also requires a successful checkout of the definition.
 - An unknown handler is refused with `handler-not-found`, and an inapplicable definition with `invalid-request`.
 - Input larger than the input cap, 100 MiB by default, is refused with `input-too-large`.
 - The submission key is printable ASCII of 1 to 200 characters, unique per owner identity and handler.
@@ -36,9 +38,15 @@ Each attempt has at most one lease renewal in progress.
 Shutdown waits for any outstanding renewal before the database pool closes.
 
 A handler receives its input, the callback body when it resumes (`resume`), the attempt number, the durable external task ID from an earlier wait (`externalTaskId`), a checkout function for its definition bound to the owner's identity, a protocol fetch, a progress reporter, a callback issuer and an abort signal.
-The Job's owner identity is fixed at admission; the worker checks that identity's current connection before entering the handler, and fails with `not-connected` if it has been disconnected.
-A denied entry makes no new provider effects and follows the handler's declared failure retry policy.
-It does not settle an outstanding external task from an earlier wait.
+The owner is fixed at submission.
+The worker checks that owner's current service admission and connection on each claimed attempt, including retries and external task polls.
+It checks admission again for credential checkout and handler fetches, even after the viewer closes the page.
+If the owner disconnects, checkout fails with `not-connected`.
+
+Loss of admission or site trust fails the Job with `admission-denied` or `site-not-trusted` without retry.
+If the check is temporarily unavailable, the worker retries only within the handler's declared retry limits and the Job's original deadline.
+Once the handler has started, an uncertain outcome also requires `retrySafe` for replay.
+Requests already sent can finish, and a failed admission check cannot settle a previously dispatched task.
 
 The runtime cap, 24 hours by default, runs from first start and includes waits and retries; nothing resets it.
 Retry backoff is the handler's `backoffSeconds` doubled for each further attempt.
@@ -50,6 +58,8 @@ The Job moves to `waiting`, releases its worker slot and stores the task ID.
 The external system calls `POST /v1/jobs/callbacks/{jobId}` with the verifier as the `Tableau-Service-Authorization` bearer.
 A verified callback is answered with 202 and moves the Job back to `queued`, and the handler receives the callback body as `resume`.
 A callback that arrives while the Job is still running or queued is kept and takes effect once the wait is recorded.
+The callback verifier permits recording the response independently of the owner's access.
+Resuming the handler still requires current admission.
 A waiting Job can also set a time to check status itself.
 
 ## States
@@ -115,7 +125,7 @@ Workers delete expired results and records in batches of 500 every minute.
 ## Reading Jobs
 
 The owner reads and lists their own Jobs from any Data App.
-Reading a result needs a valid app session for the owner, not a usable connection, so results stay readable after disconnect.
+An admitted owner with a valid session can still read retained results after disconnecting from the provider.
 Reading a result of an unfinished Job returns `job-not-finished`, and of a Job that finished without one returns `job-has-no-result`.
 Operators can list and cancel any Job.
 Owner and operator lists sort newest first by creation time and Job ID, with up to 1,000 records per page.

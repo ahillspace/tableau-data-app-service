@@ -9,6 +9,12 @@ App routes marked credentialed echo the request's `Origin`, including `null`, an
 Responses other than native streams carry a no-store cache policy and `X-Content-Type-Options: nosniff`.
 Pages are top-level service windows that read the sign-in cookie; they are served with no-store, no-referrer and a restrictive content security policy.
 
+Protected viewer and operator requests require [service admission](identity.md#service-admission) in addition to the grants listed below.
+Missing or expired authentication returns `401 sign-in-required`.
+A policy refusal returns `403 admission-denied` and an unavailable decision returns `503 admission-unavailable`.
+Public discovery, sign-in entry points and health checks reveal no policy or membership details.
+Provider event deliveries and external Job callbacks use their own verification.
+
 ## Discovery and release assets
 
 | Method and path | Auth | Owner | Purpose |
@@ -35,7 +41,7 @@ An operator bearer sees the installed package versions, safe definitions, attach
 The service checks current operator membership.
 A malformed, expired or revoked bearer receives 401, and a removed operator with a live bearer receives 403.
 Authenticated discovery is private and no-store.
-Discovery does not establish a provider connection or check an upstream endpoint.
+Authenticated discovery can require Tableau group verification but does not establish or probe a provider connection.
 
 ## App sign-in
 
@@ -168,14 +174,16 @@ The worker role serves the same two routes on `WORKER_HEALTH_PORT`, where readin
 
 ## Storage routes
 
-Storage uses the verified Tableau identity and the workspace grant.
+Storage uses the admitted Tableau identity and the workspace grant.
+Enabling creation on a site allows every admitted user there to request a workspace.
+For automated provisioning, the worker checks the original requester before preparing new logins and the API rechecks the creator on activation.
 The response to a workspace detail request includes the actions available to that caller.
 See [Relational Storage](storage.md#http-reference) for request bodies, response fields and CLI examples.
 
 | Method and path | Auth | Owner | Purpose |
 | --- | --- | --- | --- |
 | `GET /v1/storage/workspaces` | Bearer | Relational Storage | List accessible workspaces. |
-| `POST /v1/storage/workspaces` | Bearer, creation enabled on site | Relational Storage | Create a private workspace with a stable creation key, or return 202 with a request ID while waiting for host-supplied logins. |
+| `POST /v1/storage/workspaces` | Bearer, creation enabled on site for new requests | Relational Storage | Create or resume with the same `creationKey`, label and attribution (202 with `request` while pending, 200 with `workspace` when ready). |
 | `GET /v1/storage/workspaces/{id}` | Bearer, workspace access | Relational Storage | Read state, revision and action links, with data role names and sharing details for the owner. |
 | `PATCH /v1/storage/workspaces/{id}` | Bearer, workspace owner | Relational Storage | Rename, archive or reactivate a workspace. |
 | `POST /v1/storage/workspaces/{id}/migrations` | Bearer, workspace owner | Relational Storage | Apply versioned SQL against an expected predecessor revision. |
@@ -185,19 +193,27 @@ See [Relational Storage](storage.md#http-reference) for request bodies, response
 | `GET /v1/storage/workspaces/{id}/schema` | Bearer, workspace access | Relational Storage | Export the caller's GraphQL schema and revision, or use `?view=model` for owner-only model inspection. |
 | `POST /v1/storage/workspaces/{id}/graphql` | Bearer, workspace access | Relational Storage | Execute a GraphQL document using the caller's data role and row policies. |
 
+For automatic enrollment, wait the number of seconds in `Retry-After` and repeat the authenticated create request to activate the workspace when ready.
+For canceled or expired requests, follow [Resume creation](storage.md#resume-creation).
+
 ## Storage administration
 
 The operator guard applies to each route.
 The database provisioning mode determines who creates the three PostgreSQL logins for each workspace.
+For the three automated login actions and for purge, send `{"confirm":"<id>"}` with the ID from the path.
+An automated action returns 202 with `operation` and its status can be checked in `GET /v1/admin/storage`.
 
 | Method and path | Auth | Owner | Purpose |
 | --- | --- | --- | --- |
-| `GET /v1/admin/storage` | Operator | Relational Storage | Read readiness, sites enabled for creation, workspace inventory and pending supplied-login requests. |
-| `PUT /v1/admin/storage/sites/{siteId}` | Operator | Relational Storage | Enable or disable workspace creation on a trusted site. |
-| `GET /v1/admin/storage/workspaces/{id}/logins` | Operator, supplied mode | Relational Storage | Get the model, reader and editor login names for an enrollment request or an existing workspace. |
-| `PUT /v1/admin/storage/workspaces/{id}/logins` | Operator, supplied mode | Relational Storage | Enroll or rotate the three host-provisioned passwords in one write-only request. |
+| `GET /v1/admin/storage` | Operator | Relational Storage | Read readiness, creator sites, workspaces, manual login requests and any automation status, including host checks, capacity and operations. |
+| `PUT /v1/admin/storage/sites/{siteId}` | Operator | Relational Storage | Use the TDAS trusted-site record ID to enable creation or disable it and cancel pending requests while preserving existing workspace grants. |
+| `GET /v1/admin/storage/workspaces/{id}/logins` | Operator, manual supplied logins | Relational Storage | Get the model, reader and editor login names for an enrollment request or an existing workspace. |
+| `PUT /v1/admin/storage/workspaces/{id}/logins` | Operator, manual supplied logins | Relational Storage | Enroll or rotate the three host-provisioned passwords in one write-only request. |
+| `POST /v1/admin/storage/workspaces/{id}/logins/rotate` | Operator, automation | Relational Storage | Schedule rotation of the workspace's managed logins. |
+| `POST /v1/admin/storage/workspaces/{id}/logins/retry` | Operator, automation | Relational Storage | Resume a blocked or retrying operation after reconciling the previous outcome. |
+| `POST /v1/admin/storage/workspaces/{id}/logins/cancel` | Operator, automation | Relational Storage | Cancel a pending creation request and schedule cleanup of owned logins. |
 | `PATCH /v1/admin/storage/workspaces/{id}` | Operator | Relational Storage | Transfer ownership within the home site or set the workspace state to active, suspended or retired. |
-| `DELETE /v1/admin/storage/workspaces/{id}` | Operator | Relational Storage | Purge a retired workspace by confirming its ID and report any supplied logins the host still needs to remove. |
+| `DELETE /v1/admin/storage/workspaces/{id}` | Operator | Relational Storage | Purge a retired workspace and inspect `cleanupPending` for automated login removal or `loginsToRemove` for manual cleanup. |
 
 ## Files routes
 
@@ -213,6 +229,6 @@ See [Files](files.md#http-routes) for request bodies and upload options.
 | `GET /v1/storage/workspaces/{id}/files/buckets/{bucket}/objects` | Bearer, workspace access | Files | Stream the object named by `path` through TDAS with its stored media type. |
 | `POST /v1/storage/workspaces/{id}/files/buckets/{bucket}/list` | Bearer, workspace access | Files | List objects and folders by prefix, with search, limit and offset. |
 | `POST /v1/storage/workspaces/{id}/files/buckets/{bucket}/remove` | Bearer, edit or owner | Files | Remove the specified object paths. |
-| `POST /v1/storage/workspaces/{id}/files/buckets/{bucket}/sign` | Bearer, workspace access | Files | Return a bearer URL for one object with a lifetime of 1 through 604800 seconds. |
-| `GET /v1/files/download/{recordId}` | Sealed link in `token` | Files | Verify the grant and workspace state on every backend. Browser navigation opens a download page. Direct reads stream the named attachment. |
+| `POST /v1/storage/workspaces/{id}/files/buckets/{bucket}/sign` | Bearer, workspace access | Files | Return a signed URL for one object with a lifetime of 1 through 604800 seconds. |
+| `GET /v1/files/download/{recordId}` | Sealed `token`, plus an admitted sign-in cookie for navigation or viewer bearer for direct reads in restricted mode | Files | Redeem a [signed download link](files.md#signed-download-links) for one attachment without a workspace grant. |
 | `GET /v1/admin/files` | Operator | Files | Read the diagnostic when invalid Files settings or unavailable Storage configuration prevents Files workspace routes from mounting. |

@@ -87,7 +87,7 @@ New uploads must not end their object path with a slash or contain a standalone 
 Existing dot-segment objects remain available through authenticated download, signing and remove.
 Existing trailing-slash objects remain readable through authenticated download and removable by their exact path.
 
-Permissions follow the Storage workspace access model:
+After [service admission](identity.md#service-admission), workspace routes use the Storage access model.
 
 - owner: create buckets, upload, download, list, remove, sign
 - editor: create buckets, upload, download, list, remove, sign
@@ -120,9 +120,7 @@ The workspace routes below require `Tableau-Service-Authorization: Bearer <sessi
 - `POST /v1/storage/workspaces/:id/files/buckets/:bucket/remove` body `{ "paths": ["a.txt"] }`
 - `POST /v1/storage/workspaces/:id/files/buckets/:bucket/sign` body `{ "path": "a.txt", "expiresIn": 60 }`
 
-On every backend, `GET /v1/files/download/{recordId}?token=<sealed-grant>` redeems a link on the TDAS origin without a session.
-TDAS checks expiry and workspace state before streaming the file as an attachment.
-Browser navigation opens the download page, which starts the transfer and provides a retry link.
+On every backend, `GET /v1/files/download/{recordId}?token=<sealed-grant>` redeems a [signed download link](#signed-download-links) on the TDAS origin.
 
 If Files cannot mount its workspace routes because its configuration or Storage authority is unavailable, operators can read the reason at `GET /v1/admin/files`.
 For a mounted service, check `GET /v1/discovery` with a bearer for the Files state and available actions.
@@ -164,24 +162,44 @@ S3 and GCS map the provider conflict to TDAS `400 files-already-exists`.
 Local publishes a fully streamed file and its small reference with an atomic link for create-only uploads and an atomic rename for replacements.
 A failed or interrupted local upload never replaces the old object.
 
-Signed URLs are sealed bearer links on the TDAS public origin on every backend, and TDAS streams the object from the backend itself.
-A browser context that may reach only the service's origin, such as a Data App and the tabs it opens, can therefore follow them.
-A link carries an object-key-bound record ID and an expiry under a dedicated Files seal purpose, is issued only after workspace authorization, and needs no extra sign-in.
+## Signed download links
+
+Only a workspace reader, editor or owner can create a signed link.
+The link grants read access to one object key until expiry, even for a recipient with no workspace grant.
+It gives no access to other files or the workspace API.
+Keep the full URL private.
+TDAS binds the sealed grant to the record ID under a dedicated Files purpose and keeps the proof out of logs.
 The object path is sealed inside the link, so it is not visible in the URL and a dot segment is never normalized away.
-The link grants read access to exactly its file until expiry, and the bearer proof is not placed in log fields.
+TDAS streams the object from the backend and checks the current [admission policy](identity.md#service-admission) on every redemption, including links issued before a policy change.
+
+- **Default access** allows anyone with an unexpired link to download without signing in.
+- **Restricted access in a browser** requires an admitted recipient.
+  Open the link in a top-level tab so TDAS can use its sign-in cookie or start Tableau sign-in.
+  A one-time, browser-bound transaction keeps the original download target on the server and returns the browser to that link without sending the grant to Tableau.
+- **Restricted access from a client** requires `Tableau-Service-Authorization: Bearer <viewer-bearer>` on the request to the TDAS URL.
+  A missing bearer returns JSON 401 without a redirect and an operator bearer returns `403 app-session-required`.
+
+Admission denial returns `403 admission-denied` and an unavailable decision returns `503 admission-unavailable`.
+Both the link expiry and workspace state still apply.
 An unexpired link returns `409 storage-workspace-inactive` while its workspace is suspended or archived and works again if the workspace returns to active.
 A retired or missing workspace returns `404`.
 An expired link returns `403 files-download-invalid` regardless of workspace state.
-Bearer responses are served as non-executable attachments named after the object's last path segment, with restrictive headers, `Referrer-Policy: no-referrer` and `Cache-Control: no-store`.
-A browser tab that opens a link (`Sec-Fetch-Dest: document`) first gets a service page that names the file and starts the download by adding `download=1` to the same link, so the tab is never blank while the object streams; it reads no object bytes and keeps a link to start the download again.
-A refused link opened in a tab shows the same error as a service page; every other client gets the bytes or the JSON error directly.
+The attachment uses the object's last path segment as its name, with `Referrer-Policy: no-referrer` and `Cache-Control: no-store`.
+For `Sec-Fetch-Dest: document`, a service page names the file, starts the download by adding `download=1` to the same link and provides a retry link.
+TDAS checks access again on the transfer request.
+Refused navigations show an error page and direct requests get JSON errors.
 A last segment of `.` or `..`, or an empty one, is named `download`.
 On Local Files a link to an object in the legacy `..` bucket can be issued, but it answers `404` like any other access to that bucket.
 
-Local Files links issued before an upgrade retain their original expiry, and the upgraded API applies the workspace state checks when they are used.
-During an S3 or GCS upgrade, route new TDAS download links to upgraded API replicas until every replica serves the download route.
+### Upgrade behavior
+
+Local Files links issued before an upgrade retain their original expiry and are subject to the current admission and workspace checks.
 Existing provider-signed S3 and GCS URLs still go directly to the provider, which applies its own credential, object and expiry checks.
-Changing workspace state in TDAS cannot revoke those provider URLs.
+TDAS cannot restrict or revoke those older provider URLs.
+Before relying on restricted access for all outstanding links, wait for the last provider URL to expire or verify revocation at the provider.
+Transfers that have already started can finish.
+
+### Remote transfers
 
 S3 and GCS stream object bodies on their own bounded connection pool, separate from the pool for bucket checks, listings, uploads and removals, so slow downloads cannot hold back the rest of the API.
 Requests beyond a pool's bound wait for a free connection.

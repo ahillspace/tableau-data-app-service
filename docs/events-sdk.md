@@ -18,8 +18,8 @@ The ingest route reads the body as raw bytes, because provider signatures cover 
 Signed-form definitions select fields for publication after verification and return their acknowledgment before fan-out.
 For Slack commands and Block Kit actions, configure one of the [signed form templates](slack-workflows.md#receive-a-slash-command-or-a-block-kit-action).
 An event carries an ID, its definition ID, an event type, the provider account it concerns, the provider's payload, and a receive time.
-An event on a definition reaches every stream subscribed to that definition whose identity's site is in the definition's audience.
-The rule is the same for shared and personal definitions; the Data App decides what to do with each event.
+Verified webhook ingestion is independent of viewer access.
+For shared and personal definitions alike, delivery requires an admitted subscriber whose site is in the definition's audience.
 
 ### Verification boundaries
 
@@ -70,7 +70,9 @@ The stream sends these frames:
 Every stream starts with `possible-loss` because nothing before it is replayed.
 A comment heartbeat is sent every 25 seconds.
 Each stream buffers up to 256 frames for a slow client; when the buffer fills, the oldest events are dropped and the client gets `possible-loss`.
-Every 30 seconds the service rechecks each stream's session and ends streams whose session expired or was revoked.
+TDAS checks the session and [service admission](identity.md#service-admission) on opening and again every 30 seconds or sooner when the session or group decision expires.
+While rechecking, TDAS withholds events, including buffered frames.
+If admission is denied or cannot be verified, the stream closes with `session-ended` and discards pending events.
 
 ### Failure
 
@@ -103,7 +105,7 @@ const sub = service.events.subscribe(["chat"], onEvent, { onLoss, onEnd });
 | Member | Does |
 | --- | --- |
 | `createService({ origin, appId, attribution?, fetch?, window? })` | Creates the client; `attribution` overrides what is read from the page. |
-| `restore()` | Restores a session from the restore cookie with no prompt; resolves `false` when a sign-in is needed. |
+| `restore()` | Restores a session without a prompt and resolves `false` on HTTP 401 or 403. |
 | `signIn()` | Runs the first sign-in in a popup; call from a user gesture. |
 | `session`, `signedIn` | The current session and whether one is held. |
 | `attribution()` | The site content URL, workbook and view the SDK declares. |
@@ -123,6 +125,10 @@ const sub = service.events.subscribe(["chat"], onEvent, { onLoss, onEnd });
 
 ### Behavior
 
+- If `restore()` returns `false`, offer interactive sign-in so Tableau can verify a newly listed account.
+  On a protected call, `403 admission-denied` means the account cannot use this installation.
+  A `503 admission-unavailable` error means verification failed and may succeed later.
+  Neither error triggers automatic replay of the protected call.
 - `fetch` returns the provider’s status, headers and streamed body as a `Response`; a versioned browser carrier makes redirects inspectable and permits GET/HEAD bodies without replay.
 - Calls that carry the bearer use `redirect: "error"`, so an unexpected front-door redirect fails without forwarding the bearer.
   Provider redirects use a physical 200 carrier and reconstruct an inspectable native Response; they are not followed.
