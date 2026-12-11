@@ -79,6 +79,7 @@ export class StorageProvisioner {
   readonly #options: Options;
   #timer: NodeJS.Timeout | undefined;
   #running: Promise<void> | undefined;
+  #stopping = false;
   #nextProbe = 0;
   #qualified = false;
 
@@ -88,6 +89,7 @@ export class StorageProvisioner {
 
   start() {
     if (this.#timer) return;
+    this.#stopping = false;
     const tick = () => {
       if (this.#running) return;
       this.#running = this.runOnce()
@@ -102,6 +104,7 @@ export class StorageProvisioner {
   }
 
   async stop() {
+    this.#stopping = true;
     clearInterval(this.#timer);
     this.#timer = undefined;
     await this.#running;
@@ -111,6 +114,7 @@ export class StorageProvisioner {
     const { pool, host } = this.#options;
     await transaction(pool, async (db) => {
       await installedProvisioning(db, "supplied", this.#options);
+      if (this.#stopping) return;
       if (Date.now() < this.#nextProbe) {
         await db.query(`update storage_control.host_status set heartbeat_at=clock_timestamp()
           where heartbeat_at<clock_timestamp()-interval '10 seconds'`);
@@ -147,7 +151,7 @@ export class StorageProvisioner {
          order by due_at,id limit 1 for update skip locked`,
         [this.#qualified],
       );
-      if (!row) return;
+      if (!row || this.#stopping) return;
       if (row.operation === "create" && row.expired) {
         await cancelGrants(db, "expired", { id: row.id });
         return;
@@ -165,6 +169,7 @@ export class StorageProvisioner {
 
   async runOnce() {
     await this.#probe();
+    if (this.#stopping) return;
     const claim = await this.#claim();
     if (!claim) return;
     const { row, intent } = claim;

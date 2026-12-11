@@ -3,6 +3,7 @@ import type { AddressInfo } from "node:net";
 import type { JobWorker } from "../jobs/worker.ts";
 import { type Db, databaseTime } from "../persistence/database.ts";
 import type { Log } from "../platform/log.ts";
+import type { StorageProvisioner } from "../storage/provisioner.ts";
 import type { Maintenance } from "./maintenance.ts";
 
 export const MAINTENANCE_INTERVAL_MS = 60_000;
@@ -10,12 +11,13 @@ export const MAINTENANCE_INTERVAL_MS = 60_000;
 const MAINTENANCE_FRESH_MS = 3 * MAINTENANCE_INTERVAL_MS + 30_000;
 
 /**
- * The worker role: runs Jobs, runs maintenance on an interval, and serves its own health routes.
+ * Runs Jobs, optional Storage provisioning and scheduled maintenance, and serves health routes.
  * Ready means the database answers and maintenance has run recently.
  */
 export class WorkerRole {
   readonly #db: Db;
   readonly #worker: JobWorker;
+  readonly #provisioner: StorageProvisioner | undefined;
   readonly #maintenance: Maintenance;
   readonly #log: Log;
   readonly #intervalMs: number;
@@ -27,12 +29,14 @@ export class WorkerRole {
   constructor(options: {
     db: Db;
     worker: JobWorker;
+    provisioner?: StorageProvisioner;
     maintenance: Maintenance;
     log: Log;
     intervalMs?: number;
   }) {
     this.#db = options.db;
     this.#worker = options.worker;
+    this.#provisioner = options.provisioner;
     this.#maintenance = options.maintenance;
     this.#log = options.log;
     this.#intervalMs = options.intervalMs ?? MAINTENANCE_INTERVAL_MS;
@@ -60,6 +64,7 @@ export class WorkerRole {
       });
     });
     this.#worker.start();
+    this.#provisioner?.start();
     this.#maintain();
     this.#timer = setInterval(() => this.#maintain(), this.#intervalMs);
     return (this.#server.address() as AddressInfo).port;
@@ -96,12 +101,22 @@ export class WorkerRole {
 
   async stop(): Promise<void> {
     clearInterval(this.#timer);
-    await this.#worker.stop();
-    await this.#running;
+    // Stop both queues before waiting for either. Keep their dependencies open through both drains.
+    const drains = await Promise.allSettled([
+      this.#worker.stop(),
+      this.#provisioner?.stop(),
+      this.#running,
+    ]);
     await new Promise<void>((resolve) => {
       if (!this.#server) return resolve();
       this.#server.closeAllConnections();
       this.#server.close(() => resolve());
     });
+    const errors = drains.filter((result) => result.status === "rejected");
+    if (errors.length)
+      throw new AggregateError(
+        errors.map((result) => result.reason),
+        "Worker shutdown failed",
+      );
   }
 }

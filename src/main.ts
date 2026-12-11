@@ -52,6 +52,7 @@ import {
   type StorageConfiguration,
   storageConfiguration,
 } from "./storage/config.ts";
+import type { StorageProvisioner } from "./storage/provisioner.ts";
 import type { StorageAuthorization } from "./storage/registry.ts";
 import { Maintenance } from "./worker/maintenance.ts";
 import { WorkerRole } from "./worker/role.ts";
@@ -515,20 +516,7 @@ async function startWorker(loaded: Loaded, resources: Resources): Promise<Runnin
     version: "0.1.0",
   });
   startTelemetry(metrics, operations, resources);
-  const role = new WorkerRole({
-    db,
-    worker,
-    maintenance: new Maintenance({
-      db,
-      jobs: worker,
-      clock: systemClock,
-      log: log.child({ component: "maintenance" }),
-      cleanup: () => operations.cleanup(),
-    }),
-    log,
-  });
-  resources.add(role, (r) => r.stop());
-  const port = await role.start(settings.workerHealthPort);
+  let provisioner: StorageProvisioner | undefined;
   const { storage } = loaded;
   if (storage && "url" in storage && storage.automation) {
     const [{ openStorageRegistry }, { HerokuStorageHost }, { StorageProvisioner }] =
@@ -544,7 +532,7 @@ async function startWorker(loaded: Loaded, resources: Resources): Promise<Runnin
       authorization,
     );
     resources.add(pool, (p) => p.end());
-    const provisioner = new StorageProvisioner({
+    provisioner = new StorageProvisioner({
       appId: storage.automation.appId,
       addonId: storage.automation.addonId,
       pool,
@@ -553,9 +541,22 @@ async function startWorker(loaded: Loaded, resources: Resources): Promise<Runnin
       host: new HerokuStorageHost(storage.automation, storage.url, pool, out.fetcher(false)),
       log: log.child({ component: "storage" }),
     });
-    resources.add(provisioner, (p) => p.stop());
-    provisioner.start();
   }
+  const role = new WorkerRole({
+    db,
+    worker,
+    ...(provisioner && { provisioner }),
+    maintenance: new Maintenance({
+      db,
+      jobs: worker,
+      clock: systemClock,
+      log: log.child({ component: "maintenance" }),
+      cleanup: () => operations.cleanup(),
+    }),
+    log,
+  });
+  resources.add(role, (r) => r.stop());
+  const port = await role.start(settings.workerHealthPort);
   log.info("worker running", { healthPort: port, concurrency: settings.workerConcurrency });
   return { port, stop: () => resources.close() };
 }

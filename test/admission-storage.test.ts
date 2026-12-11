@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { type TestContext, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { activateAdmission } from "../src/identity/admission.ts";
+import { JobWorker } from "../src/jobs/worker.ts";
 import { load, runApi, runWorker } from "../src/main.ts";
 import { Log } from "../src/platform/log.ts";
 import { HerokuStorageHost } from "../src/storage/heroku.ts";
@@ -25,7 +26,7 @@ async function until(check: () => Promise<boolean>, description: string) {
   }
 }
 
-test("an author removed after enrollment cannot publish and the worker removes all three private logins", async (t) => {
+async function automatedRoles(t: TestContext) {
   const core = await freshDatabase();
   t.after(core.close);
   const tableau = await new TableauStandIn().start();
@@ -40,7 +41,7 @@ test("an author removed after enrollment cannot publish and the worker removes a
   };
   const { cookie } = await tableauSignIn(auth, tableau, author);
   const { bearer, principal } = await appSignIn(auth, cookie);
-  const { host, pool, url, tls, registry, operator, binding } = await storageHostHarness(t);
+  const { host, pool, url, tls, registry, operator, binding, worker } = await storageHostHarness(t);
   // The provider alone creates the logins. Run both production roles against separate TLS databases.
   for (const method of ["inventory", "inspect", "create", "rotate", "destroy"] as const)
     t.mock.method(HerokuStorageHost.prototype, method, host[method].bind(host));
@@ -80,6 +81,73 @@ test("an author removed after enrollment cannot publish and the worker removes a
       },
       body: JSON.stringify({ label: "Purchasing", creationKey: "purchases" }),
     });
+  return { core, author, host, pool, registry, lines, log, env, create, worker };
+}
+
+test("worker shutdown stops Jobs synchronously and leaves work submitted during a host probe unclaimed", async (t) => {
+  const { host, pool, log, env, create, worker } = await automatedRoles(t);
+  await worker().runOnce(); // A previous worker left a fresh heartbeat.
+  const probe = Promise.withResolvers<void>();
+  const inventory = t.mock.method(HerokuStorageHost.prototype, "inventory", async () => {
+    await probe.promise;
+    return host.inventory();
+  });
+  const jobs = t.mock.method(JobWorker.prototype, "stop");
+  const settings = load(env, log);
+  const api = await runApi(settings);
+  try {
+    const running = await runWorker(settings);
+    let stopping: Promise<void> | undefined;
+    let jobsStopped = false;
+    try {
+      await until(async () => inventory.mock.callCount() > 0, "inventory");
+      stopping = running.stop();
+      jobsStopped = jobs.mock.callCount() === 1;
+      const accepted = await create(api.port);
+      assert.equal(accepted.status, 202, await accepted.text());
+    } finally {
+      probe.resolve();
+      await (stopping ?? running.stop());
+    }
+    assert.deepEqual(
+      { jobsStopped, mutations: host.mutations },
+      { jobsStopped: true, mutations: [] },
+    );
+    assert.deepEqual(
+      (await pool.query("select state, lease, intent from storage_control.host_operations")).rows,
+      [{ state: "waiting", lease: null, intent: null }],
+    );
+
+    // A replacement worker can claim the same request. A dispatched effect must settle on stop.
+    const reply = Promise.withResolvers<void>();
+    t.mock.method(
+      HerokuStorageHost.prototype,
+      "create",
+      async (...args: Parameters<typeof host.create>) => {
+        const created = await host.create(...args);
+        await reply.promise;
+        return created;
+      },
+    );
+    const replacement = await runWorker(settings);
+    try {
+      await until(async () => host.credentials.size === 1, "first login");
+    } finally {
+      const drain = replacement.stop();
+      reply.resolve();
+      await drain;
+    }
+    assert.deepEqual(
+      (await pool.query("select step, lease, intent from storage_control.host_operations")).rows,
+      [{ step: "create-model", lease: null, intent: null }],
+    );
+  } finally {
+    await api.stop();
+  }
+});
+
+test("an author removed after enrollment cannot publish and the worker removes all three private logins", async (t) => {
+  const { core, author, host, pool, registry, lines, log, env, create } = await automatedRoles(t);
   const settings = load(env, log);
   const api = await runApi(settings);
   try {
