@@ -50,10 +50,15 @@ export interface Admission {
   isRestricted(): Promise<boolean>;
 }
 
+/** An owner check failed definitively. Handler errors can use the same public codes. */
+export class AdmissionDenied extends ServiceError {
+  constructor(code: "admission-denied" | "site-not-trusted", message: string) {
+    super(403, code, message, { upstream: "not-sent" });
+  }
+}
+
 export function admissionDenied(): ServiceError {
-  return new ServiceError(403, "admission-denied", "This Tableau account cannot use this service", {
-    upstream: "not-sent",
-  });
+  return new AdmissionDenied("admission-denied", "This Tableau account cannot use this service");
 }
 
 function unavailable(): ServiceError {
@@ -185,9 +190,7 @@ export class InstallationAdmission implements Admission {
       .where("i.id", "=", identityId);
     const row = await (db.isTransaction ? query.forShare("t") : query).executeTakeFirst();
     if (!row || (trustedSiteId !== undefined && trustedSiteId !== row.trusted_site_id))
-      throw new ServiceError(403, "site-not-trusted", "The Tableau site is no longer trusted", {
-        upstream: "not-sent",
-      });
+      throw new AdmissionDenied("site-not-trusted", "The Tableau site is no longer trusted");
     this.#assertActive(row.revision);
     return {
       identityId,

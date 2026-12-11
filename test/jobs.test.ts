@@ -1080,6 +1080,87 @@ describe("jobs", () => {
     assert.equal(upstream.mock.callCount(), 0);
   });
 
+  for (const result of ["failed", "succeeded", "wait"] as const) {
+    test(`caught owner denial overrides a handler's ${result} result without replay`, async () => {
+      const group = await groupAdmission(db, h.clock, a);
+      startJobs(group.admission);
+      let denied: string | undefined;
+      behaviors.set("flaky", async (ctx) => {
+        if (result === "failed" && !ctx.externalTaskId)
+          return { kind: "wait", externalTaskId: "original", checkAt: h.clock.now() };
+        await group.expire("deny");
+        denied = await code(
+          result === "succeeded" ? ctx.fetch("https://work.example/info") : ctx.checkout(),
+        );
+        if (result === "succeeded") return { kind: result, result: "cached" };
+        if (result === "wait") return { kind: result, externalTaskId: "new-task" };
+        return { kind: result, code: "provider-unavailable", message: "Cannot connect" };
+      });
+      const { job } = await submit(a, "flaky", null, result);
+      const w = worker();
+      await step(w);
+      if (result === "failed") {
+        await w.sweep();
+        await step(w);
+      }
+      assert.equal(denied, "admission-denied");
+      const ended = await jobs.get(a, job.id);
+      assert.equal(ended.state, "failed");
+      assert.equal(ended.error?.code, "admission-denied");
+      assert.equal(ended.remoteEffectsUnknown, true);
+      const task = await db
+        .selectFrom("jobs")
+        .select(["external_task_id", "external_task_settled"])
+        .where("id", "=", job.id)
+        .executeTakeFirstOrThrow();
+      assert.equal(
+        task.external_task_id,
+        result === "wait" ? "new-task" : result === "failed" ? "original" : null,
+      );
+      assert.equal(task.external_task_settled, false);
+      await group.expire("allow");
+      assert.equal(await step(w), undefined);
+    });
+  }
+
+  test("a handler's own admission error code does not suppress declared retries", async () => {
+    behaviors.set("flaky", async (ctx) => {
+      if (ctx.attempt > 1) return { kind: "succeeded", result: null };
+      await ctx.checkout();
+      const signal = AbortSignal.abort(
+        new ServiceError(403, "admission-denied", "Provider queue full"),
+      );
+      const failure = await code(ctx.fetch("https://work.example/info", { signal }));
+      return { kind: "failed", code: failure, message: "Provider queue full" };
+    });
+    const { job } = await submit(a, "flaky", null, "collision");
+    const w = worker();
+    await step(w);
+    const queued = await jobs.get(a, job.id);
+    assert.equal(queued.state, "queued");
+    assert.equal(queued.error?.code, "admission-denied");
+    await step(w);
+    assert.equal((await jobs.get(a, job.id)).state, "succeeded");
+  });
+
+  test("recorded cancellation takes priority over a caught owner denial", async () => {
+    const group = await groupAdmission(db, h.clock, a);
+    startJobs(group.admission);
+    const { job } = await submit(a, "flaky", null, "cancel-denied");
+    let denied: string | undefined;
+    behaviors.set("flaky", async (ctx) => {
+      await group.expire("deny");
+      denied = await code(ctx.checkout());
+      await jobs.cancelOwn(a, job.id);
+      return { kind: "succeeded", result: "cached" };
+    });
+    await step(worker());
+    assert.equal(denied, "admission-denied");
+    const ended = await jobs.get(a, job.id);
+    assert.equal(ended.state, "cancelled");
+    assert.equal(ended.remoteEffectsUnknown, true);
+  });
+
   test("pre-entry authority failures retain earlier uncertainty and allow settled retries", async () => {
     const prior = await submit(a, "echo", 1, "prior-authority-failure");
     await db

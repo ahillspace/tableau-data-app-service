@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { sql } from "kysely";
 import type { JobHandlerDefinition, JobStepResult } from "../connections/extensions.ts";
 import type { ConnectionService } from "../connections/service.ts";
+import { AdmissionDenied } from "../identity/admission.ts";
 import { type Db, databaseTime, type Tx, transaction } from "../persistence/database.ts";
 import type { Clock } from "../platform/clock.ts";
 import { ServiceError, type ServiceErrorBody } from "../platform/errors.ts";
@@ -322,6 +323,18 @@ export class JobWorker {
     let step: JobStepResult | undefined;
     let thrown: unknown;
     let enteredHandler = false;
+    // A handler may catch a denied operation and return any step. Keep the first denial
+    // for settlement and refuse further owner operations during this claim.
+    let denial: AdmissionDenied | undefined;
+    const asOwner = async <T>(operation: () => Promise<T>): Promise<T> => {
+      if (denial) throw denial;
+      try {
+        return await operation();
+      } catch (error) {
+        if (error instanceof AdmissionDenied) denial ??= error;
+        throw error;
+      }
+    };
     try {
       const authority = await this.#db
         .selectFrom("jobs")
@@ -333,7 +346,9 @@ export class JobWorker {
         .executeTakeFirst();
       if (!authority) controller.abort(new Stop("lease-lost"));
       controller.signal.throwIfAborted();
-      const caller = await this.#connections.admission.requireStored(job.owner_identity_id);
+      const caller = await asOwner(() =>
+        this.#connections.admission.requireStored(job.owner_identity_id),
+      );
       const definition = await this.#connections.definitions.get(definitionId);
       if (!definition || !handler.appliesTo(definition)) {
         await this.#end(job, {
@@ -346,13 +361,17 @@ export class JobWorker {
         });
         return;
       }
-      await this.#connections.checkout(
-        caller,
-        definitionId,
-        controller.signal,
-        undefined,
-        definition.generation,
-      );
+      const checkout = () =>
+        asOwner(() =>
+          this.#connections.checkout(
+            caller,
+            definitionId,
+            controller.signal,
+            undefined,
+            definition.generation,
+          ),
+        );
+      await checkout();
       const fetch = this.#connections.extensionContext(definition, controller.signal, caller).fetch;
       controller.signal.throwIfAborted();
       enteredHandler = true;
@@ -361,15 +380,8 @@ export class JobWorker {
         input: job.input,
         resume: job.has_resume ? job.resumed : undefined,
         attempt: job.attempt,
-        checkout: () =>
-          this.#connections.checkout(
-            caller,
-            definitionId,
-            controller.signal,
-            undefined,
-            definition.generation,
-          ),
-        fetch,
+        checkout,
+        fetch: (input, init) => asOwner(() => fetch(input, init)),
         progress: (value) => this.#progress(job, value),
         callback: () => this.#issueCallback(job),
         signal: controller.signal,
@@ -391,6 +403,18 @@ export class JobWorker {
         : undefined;
     if (stop?.why === "lease-lost") {
       log.warn("job lease lost; another worker owns the Job now");
+      return;
+    }
+    if (denial && stop?.why !== "deadline") {
+      await this.#end(
+        job,
+        {
+          state: "failed",
+          error: denial.toBody().error,
+          remoteEffectsUnknown: enteredHandler,
+        },
+        step?.kind === "wait" ? step.externalTaskId : undefined,
+      );
       return;
     }
     if (stop?.why === "shutdown") {
@@ -612,9 +636,8 @@ export class JobWorker {
   }
 
   /**
-   * Loss of access is terminal. Temporary admission failures and handler-confirmed settled
-   * failures use declared retries. Admission
-   * does not settle an existing remote task; a returned failure does. An
+   * Temporary admission failures and handler-confirmed settled failures use declared retries.
+   * Admission does not settle an existing remote task; a returned failure does. An
    * uncertain outcome, where the provider may have acted, is retried only when the handler also
    * declares replay safe; the uncertainty is kept for whatever the Job ends as. Nothing is retried
    * once the deadline has passed, and nothing is retried or failed once a cancel is recorded: the Job
@@ -627,8 +650,7 @@ export class JobWorker {
     outcome: "admission" | "settled" | "uncertain",
   ): Promise<void> {
     const uncertain = outcome === "uncertain";
-    const accessRevoked = error.code === "admission-denied" || error.code === "site-not-trusted";
-    const retries = accessRevoked ? undefined : handler.retries;
+    const retries = handler.retries;
     const result = await this.#commit(job, async (tx, locked) => {
       if (locked.cancelRequested) {
         const ending: Ending = { state: "cancelled", remoteEffectsUnknown: uncertain };
@@ -698,7 +720,9 @@ export class JobWorker {
    * Only then is a success whose result cannot be stored failed for that reason; the handler finished,
    * so its remote effects are known.
    */
-  async #end(job: Claimed, outcome: Outcome): Promise<void> {
+  async #end(job: Claimed, outcome: Outcome, newTaskId?: string): Promise<void> {
+    const task =
+      newTaskId === undefined ? {} : { external_task_id: newTaskId, external_task_settled: false };
     const succeeded = outcome.state === "succeeded" || outcome.state === "unpublishable";
     const written = await this.#commit(job, async (tx, locked) => {
       if (locked.cancelRequested || outcome.state === "cancelled") {
@@ -709,7 +733,7 @@ export class JobWorker {
           job,
           { state: "cancelled", remoteEffectsUnknown: uncertain },
           locked,
-          uncertain ? { earlier_effects_unknown: true } : {},
+          uncertain ? { ...task, earlier_effects_unknown: true } : task,
         );
       }
       let final: Ending;
@@ -719,7 +743,7 @@ export class JobWorker {
       else if (outcome.state === "failed" && outstandingTask(job) !== null)
         final = { ...outcome, remoteEffectsUnknown: true };
       else final = outcome;
-      return this.#writeEnding(tx, job, final, locked);
+      return this.#writeEnding(tx, job, final, locked, task);
     });
     if (written) await this.#afterEnding(job, written);
   }
