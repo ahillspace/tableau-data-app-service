@@ -60,7 +60,7 @@ export class Downloads {
   }
 
   /** The record ID comes from the URL path, so the binding is checked before decryption. */
-  verify(recordId: string, token: string): string {
+  verify(recordId: string, token: string): { key: string; requireUnexpired(): void } {
     const reject = () =>
       new ServiceError(
         403,
@@ -88,11 +88,15 @@ export class Downloads {
       key.length > MAX_FILE_KEY_LENGTH ||
       typeof exp !== "number" ||
       !Number.isFinite(exp) ||
-      exp <= Date.now() ||
       stableId(key) !== recordId
     )
       throw reject();
-    return key;
+    const expiresAt = exp;
+    const requireUnexpired = () => {
+      if (expiresAt <= Date.now()) throw reject();
+    };
+    requireUnexpired();
+    return { key, requireUnexpired };
   }
 }
 

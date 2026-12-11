@@ -124,6 +124,7 @@ async function restrictedDownloads(t: TestContext) {
   t.after(h.close);
   return {
     app: mount(h.identity),
+    store,
     stale,
     h,
     tableau,
@@ -227,4 +228,31 @@ test("a top-level link resumes only through its browser's one-use Tableau sign-i
   const revoked = await navigate(`${link}&download=1`, cookie);
   assert.equal(revoked.statusCode, 302);
   assert.equal(new URL(String(revoked.headers.location)).origin, tableau.origin);
+});
+
+test("a link that expires during browser admission cannot start a download", async (t) => {
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const { app, h, tableau, link, store } = await restrictedDownloads(t);
+  const { cookie } = await tableauSignIn(h, tableau, person("colleague"));
+  const read = h.identity.readSignInSession.bind(h.identity);
+  const admission = t.mock.method(
+    h.identity,
+    "readSignInSession",
+    async (value: string | undefined) => {
+      const session = await read(value);
+      assert.ok(session);
+      now += 600_000;
+      return session;
+    },
+  );
+  const fetch = t.mock.method(store, "getObject");
+  const response = await app.inject({
+    url: link + "&download=1",
+    headers: { ...tab, cookie: `${SIGN_IN_COOKIE}=${cookie}` },
+  });
+  assert.equal(admission.mock.callCount(), 1);
+  assert.equal(response.statusCode, 403);
+  assert.match(response.body, /files-download-invalid/);
+  assert.equal(fetch.mock.callCount(), 0);
 });

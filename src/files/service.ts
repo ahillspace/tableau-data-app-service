@@ -238,7 +238,7 @@ export class Files {
             "files-download-invalid",
             "The signed download link is invalid or expired",
           );
-        const key = this.#downloads.verify(recordId, query.token);
+        const { key, requireUnexpired } = this.#downloads.verify(recordId, query.token);
         if (
           restricted &&
           tab &&
@@ -257,6 +257,7 @@ export class Files {
         }
         // A link answers like its workspace: retired is gone, suspended and archived are inactive.
         const state = await this.#authority.state(key.slice(0, key.indexOf("/")));
+        requireUnexpired();
         if (state === undefined || state === "retired") throw workspaceNotFound();
         if (state !== "active")
           throw new ServiceError(409, "storage-workspace-inactive", "The workspace is inactive");
