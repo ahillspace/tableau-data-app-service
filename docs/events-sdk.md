@@ -188,12 +188,16 @@ requestButton.addEventListener("click", async () => {
   Same-origin code with equivalent storage access can use the browser key.
   Non-exportability does not isolate the token from that code or imply hardware protection.
 - The SDK skips saved-token access in opaque or unknown window origins, including sandboxed HTTPS documents whose window origin is `null`.
-  Unavailable storage or cryptography leaves interactive sign-in and same-Service in-memory renewal working.
+  Denied or unsupported storage and failures of optional reload encryption leave interactive sign-in and same-Service in-memory renewal working.
   A fresh page then needs a sign-in click.
+  Interactive sign-in requires secure random bytes and a SHA-256 digest to create its proof and fails if either operation is unavailable.
   The active bearer is never persisted.
-- The most recently accepted interactive sign-in selects the saved token for a matching storage scope.
+- Where persistence works, the most recently accepted interactive sign-in selects the saved token for a matching storage scope.
   Existing Services keep their own selected token and never load a different viewer from storage, including after a 401.
-  If a replacement token cannot be saved, the old saved selection is removed rather than left available to a fresh Service.
+  If a replacement token cannot be saved, the old saved selection is removed only while sessionStorage is accessible and can be changed.
+  Inaccessible storage cannot be cleared.
+  If access later returns, a later load may restore the earlier account if TDAS still accepts its token.
+  Show the restored account before enabling protected actions.
   Local `signOut()` clears active credentials and pending work while retaining restore ability, including the matching saved token.
   Cancelled or superseded work cannot later install credentials or save a token.
 - If `restore()` returns `false`, offer interactive sign-in so Tableau can verify a newly listed account.
@@ -201,7 +205,8 @@ requestButton.addEventListener("click", async () => {
   A `503 admission-unavailable` error means verification failed and may succeed later.
   Neither error triggers automatic replay of the protected call.
   Restore clears active page credentials on 401 or 403.
-  Only 401 clears the restore token and removes its saved ciphertext if it still matches.
+  Only 401 clears this Service's restore token.
+  It removes matching saved ciphertext only while sessionStorage is accessible and can be changed.
   Expired or revoked tokens and sessions, lost site trust and the sign-in limit still prevent restore.
   A 503, transport failure or malformed session response rejects and permits a later restore attempt with the retained token.
   Concurrent restores share one attempt.

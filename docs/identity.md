@@ -272,7 +272,10 @@ With a valid app declaration, missing, malformed, unknown, expired or revoked to
 An admission refusal returns `403 admission-denied`.
 Unavailable admission returns `503 admission-unavailable`.
 The SDK resolves `false` on 401 or 403 and clears active page credentials.
-HTTP 401 also clears the restore token and removes its saved ciphertext if it still matches, while 403 retains restore ability.
+HTTP 401 also clears this Service's restore token, while 403 retains restore ability.
+The SDK removes matching saved ciphertext only while sessionStorage is accessible and can be changed.
+If storage cannot be cleared and access later returns, a later load can try the earlier token, which still requires service acceptance.
+Show the restored account before enabling protected actions.
 Other failures reject and leave the token available for a later attempt.
 Concurrent restores on one Service share one request.
 The [SDK](events-sdk.md#behavior) lets the app offer interactive sign-in when restore returns `false`.
