@@ -190,3 +190,39 @@ test("Storage query rejects changed integer parameters and preserves other JSON 
       assert.equal(sent.length, 1);
     });
 });
+
+test("Storage query rejects overflowing numbers before serialization and preserves null", async (t) => {
+  const { root, entries } = await commands(t);
+  const file = join(root, "numeric.sql");
+  const sql = "select $1::numeric as amount";
+  await writeFile(file, sql);
+  for (const entry of entries)
+    await t.test(entry.name, async () => {
+      const { deps, sent, errors } = dependencies();
+      const run = (values: string) =>
+        entry.run(
+          ["storage", "query", "--workspace", workspace, "--file", file, "--values", values],
+          deps,
+        );
+      for (const input of [
+        "[1e309]",
+        "[-1e309]",
+        '[{"amount":1e309}]',
+        '[{"nested":[null,-1e309]}]',
+      ]) {
+        errors.length = 0;
+        assert.equal(await run(input), 2, `${input}: ${errors.join("\n")}`);
+        assert.match(errors.join("\n"), /finite.*decimal string/i);
+        assert.deepEqual(sent, []);
+      }
+      const input =
+        '[null,1.25,9007199254740992,1e30,1e308,"1e309","-1e309",{"nested":[null,true,1.7976931348623157e308]}]';
+      assert.equal(await run(input), 0, errors.join("\n"));
+      assert.deepEqual(sent, [
+        {
+          pathname: `/v1/storage/workspaces/${workspace}/query`,
+          payload: { sql, values: JSON.parse(input) },
+        },
+      ]);
+    });
+});

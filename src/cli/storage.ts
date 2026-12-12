@@ -109,6 +109,13 @@ function json(value: string, what: string): unknown {
   }
 }
 
+function finiteJsonNumbers(value: unknown): boolean {
+  if (typeof value === "number") return Number.isFinite(value);
+  if (value !== null && typeof value === "object")
+    return Object.values(value).every(finiteJsonNumbers);
+  return true;
+}
+
 async function readConfig(file: string, optional: boolean): Promise<Config | undefined> {
   let text: string;
   try {
@@ -643,6 +650,10 @@ export async function storageCommand(
       const values = input === undefined ? undefined : json(input, "--values");
       if (values !== undefined && !Array.isArray(values))
         throw new UsageError("--values requires a JSON array");
+      if (!finiteJsonNumbers(values))
+        throw new UsageError(
+          "--values numbers must be finite. Use a quoted decimal string for larger values.",
+        );
       if (input !== undefined && inexactJsonIntegers(input).length)
         throw new UsageError(
           "--values contains an integer changed by JSON parsing. Use a quoted decimal string.",

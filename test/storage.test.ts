@@ -420,6 +420,11 @@ ${migrationSql(one.roles.editor, one.roles.reader)}
   assert.deepEqual((await nestedInteger.json()).error.fields, [
     { path: "values.0.ids.0", rule: "integer:lossless" },
   ]);
+  for (const values of ["[1e309]", "[-1e309]", '[{"nested":[1e309]}]']) {
+    const response = await rawQuery(values);
+    assert.equal(response.status, 400);
+    assert.equal((await response.json()).error.code, "invalid-request");
+  }
   const malformedQuery = await rawQuery("[}");
   assert.equal(malformedQuery.status, 400);
   assert.equal((await malformedQuery.json()).error.code, "invalid-request");
