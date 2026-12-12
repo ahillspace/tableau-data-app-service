@@ -98,6 +98,16 @@ const INTERRUPTED = {
 /** Puts a pending callback back for the next attempt: a newer callback wins over the one in use. */
 const REQUEUE_RESUME = { resume: sql<string | null>`coalesce(resume, resuming)`, resuming: null };
 
+/** A replacement task cannot consume callback input belonging to its predecessor. */
+function taskCallbackReset(job: Claimed, task: string | null, issued: boolean) {
+  if (job.external_task_id === null || job.external_task_id === task) return undefined;
+  return {
+    resuming: null,
+    resume: issued ? sql<string | null>`resume` : null,
+    ...(!issued ? { callback_verifier_hash: null } : {}),
+  };
+}
+
 /**
  * Runs Jobs from the Jobs table. Each worker process runs up to `concurrency` Jobs, claims with
  * `FOR UPDATE SKIP LOCKED`, renews its leases while running, and writes every state change guarded
@@ -343,6 +353,7 @@ export class JobWorker {
     let step: JobStepResult | undefined;
     let thrown: unknown;
     let enteredHandler = false;
+    let callbackIssued = false;
     // A handler may catch a denied operation and return any step. Keep the first denial
     // for settlement and refuse further owner operations during this claim.
     let denial: AdmissionDenied | undefined;
@@ -403,7 +414,11 @@ export class JobWorker {
         checkout,
         fetch: (input, init) => asOwner(() => fetch(input, init)),
         progress: (value) => this.#progress(job, value),
-        callback: () => this.#issueCallback(job),
+        callback: async () => {
+          const callback = await this.#issueCallback(job);
+          callbackIssued = true;
+          return callback;
+        },
         signal: controller.signal,
       });
     } catch (error) {
@@ -443,6 +458,7 @@ export class JobWorker {
         handler,
         step?.kind === "wait" ? step.externalTaskId : job.external_task_id,
         step?.kind === "wait",
+        callbackIssued,
       );
       return;
     }
@@ -452,7 +468,13 @@ export class JobWorker {
     }
     // A wait commits under the row lock, which also settles a cancel that arrived meanwhile.
     if (step?.kind === "wait") {
-      await this.#wait(job, step.externalTaskId, step.checkAt, stop?.why === "deadline");
+      await this.#wait(
+        job,
+        step.externalTaskId,
+        step.checkAt,
+        stop?.why === "deadline",
+        callbackIssued,
+      );
       return;
     }
     // A cancel is settled under the row lock by `#end` and `#fail`, whatever the attempt produced.
@@ -611,6 +633,7 @@ export class JobWorker {
     externalTaskId: string,
     checkAt: Date | undefined,
     deadlineAborted: boolean,
+    callbackIssued: boolean,
   ): Promise<void> {
     const outcome = await this.#commit(job, async (tx, locked) => {
       if (locked.cancelRequested || locked.pastDeadline || deadlineAborted) {
@@ -623,7 +646,9 @@ export class JobWorker {
           ...(deadlineAborted ? { earlier_effects_unknown: true } : {}),
         });
       }
-      const state = locked.hasCallback ? ("queued" as const) : ("waiting" as const);
+      const callbackReset = taskCallbackReset(job, externalTaskId, callbackIssued);
+      const hasCallback = locked.hasCallback && (!callbackReset || callbackIssued);
+      const state = hasCallback ? ("queued" as const) : ("waiting" as const);
       const due = checkAt && checkAt < locked.deadline ? checkAt : locked.deadline;
       await tx
         .updateTable("jobs")
@@ -635,6 +660,7 @@ export class JobWorker {
           lease_owner: null,
           lease_expires_at: null,
           resuming: null,
+          ...callbackReset,
         })
         .where("id", "=", job.id)
         .execute();
@@ -862,6 +888,7 @@ export class JobWorker {
     handler: JobHandlerDefinition,
     externalTaskId: string | null,
     newTask = false,
+    callbackIssued = false,
   ): Promise<void> {
     const task =
       externalTaskId === null
@@ -887,6 +914,7 @@ export class JobWorker {
             lease_owner: null,
             lease_expires_at: null,
             ...REQUEUE_RESUME,
+            ...taskCallbackReset(job, externalTaskId, callbackIssued),
             earlier_effects_unknown: true,
             ...task,
           })

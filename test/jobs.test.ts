@@ -2085,6 +2085,111 @@ describe("jobs", () => {
     }
   });
 
+  for (const timing of ["during", "after"] as const) {
+    test(`replacement tasks discard superseded callbacks ${timing} a poll-only transition`, async () => {
+      const w = worker();
+      let verifier = "";
+      const { job } = await submit(a, "safe", null, `replace-poll-${timing}`);
+      behaviors.set("safe", async (ctx) => {
+        if (!ctx.externalTaskId) {
+          verifier = (await ctx.callback()).verifier;
+          return { kind: "wait", externalTaskId: "a", checkAt: h.clock.now() };
+        }
+        if (ctx.externalTaskId === "a") {
+          if (timing === "during") await jobs.callback(job.id, verifier, { task: "a" });
+          return { kind: "wait", externalTaskId: "b", checkAt: h.clock.now() };
+        }
+        return { kind: "succeeded", result: ctx.resume ?? null };
+      });
+      await step(w);
+      await w.sweep();
+      await step(w);
+      if (timing === "after")
+        assert.equal(
+          await code(jobs.callback(job.id, verifier, { task: "a" })),
+          "job-callback-invalid",
+        );
+      assert.equal((await jobs.get(a, job.id)).state, "waiting");
+      await w.sweep();
+      await step(w);
+      assert.equal(await jobs.result(a, job.id), null);
+    });
+  }
+
+  for (const replacementCallback of ["none", "issued", "early"] as const) {
+    test(`replacement tasks discard superseded callbacks on shutdown with ${replacementCallback} registration`, async () => {
+      const w = worker();
+      let verifier = "";
+      const { job } = await submit(a, "safe", null, `replace-shutdown-${replacementCallback}`);
+      behaviors.set("safe", async (ctx) => {
+        verifier = (await ctx.callback()).verifier;
+        return { kind: "wait", externalTaskId: "a" };
+      });
+      await step(w);
+      await jobs.callback(job.id, verifier, { task: "a" });
+      const started = Promise.withResolvers<void>();
+      behaviors.set("safe", async (ctx) => {
+        assert.deepEqual(ctx.resume, { task: "a" });
+        if (replacementCallback !== "none") {
+          const next = await ctx.callback();
+          if (replacementCallback === "early")
+            await jobs.callback(job.id, next.verifier, { task: "b" });
+        }
+        started.resolve();
+        await new Promise<void>((resolve) =>
+          ctx.signal.addEventListener("abort", () => resolve(), { once: true }),
+        );
+        return { kind: "wait", externalTaskId: "b", checkAt: h.clock.now() };
+      });
+      w.start();
+      try {
+        await started.promise;
+        await w.stop(0);
+      } finally {
+        await w.stop(0);
+      }
+      behaviors.set("safe", async (ctx) => {
+        assert.equal(ctx.externalTaskId, "b");
+        return { kind: "succeeded", result: ctx.resume ?? null };
+      });
+      await step(worker());
+      assert.deepEqual(
+        await jobs.result(a, job.id),
+        replacementCallback === "early" ? { task: "b" } : null,
+      );
+    });
+  }
+
+  test("shutdown retains the in-use callback when retrying the same task", async () => {
+    const w = worker();
+    let verifier = "";
+    const { job } = await submit(a, "safe", null, "same-task-shutdown-resume");
+    behaviors.set("safe", async (ctx) => {
+      verifier = (await ctx.callback()).verifier;
+      return { kind: "wait", externalTaskId: "same" };
+    });
+    await step(w);
+    await jobs.callback(job.id, verifier, { task: "same" });
+    const started = Promise.withResolvers<void>();
+    behaviors.set("safe", async (ctx) => {
+      started.resolve();
+      await new Promise<void>((resolve) =>
+        ctx.signal.addEventListener("abort", () => resolve(), { once: true }),
+      );
+      return { kind: "wait", externalTaskId: "same" };
+    });
+    w.start();
+    try {
+      await started.promise;
+      await w.stop(0);
+    } finally {
+      await w.stop(0);
+    }
+    behaviors.set("safe", async (ctx) => ({ kind: "succeeded", result: ctx.resume }));
+    await step(worker());
+    assert.deepEqual(await jobs.result(a, job.id), { task: "same" });
+  });
+
   test("an expired resumed attempt is interrupted without replaying its callback", async () => {
     let seen: unknown[] = [];
     behaviors.set("safe", async (ctx) => {
