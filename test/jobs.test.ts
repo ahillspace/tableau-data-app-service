@@ -2190,6 +2190,54 @@ describe("jobs", () => {
     assert.deepEqual(await jobs.result(a, job.id), { task: "same" });
   });
 
+  for (const ending of ["wait", "failed"] as const) {
+    test(`same-task callback registration retains accepted input across ${ending}`, async () => {
+      const w = worker();
+      let verifier = "";
+      const { job } = await submit(a, "flaky", null, `same-task-register-${ending}`);
+      behaviors.set("flaky", async (ctx) => {
+        verifier = (await ctx.callback()).verifier;
+        return { kind: "wait", externalTaskId: "a", checkAt: h.clock.now() };
+      });
+      await step(w);
+      await w.sweep();
+      behaviors.set("flaky", async (ctx) => {
+        await jobs.callback(job.id, verifier, { task: "a" });
+        await ctx.callback();
+        return ending === "wait"
+          ? { kind: "wait", externalTaskId: "a" }
+          : { kind: "failed", code: "busy", message: "Try again" };
+      });
+      await step(w);
+      assert.equal((await jobs.get(a, job.id)).state, "queued");
+      behaviors.set("flaky", async (ctx) => ({ kind: "succeeded", result: ctx.resume ?? null }));
+      await step(w);
+      assert.deepEqual(await jobs.result(a, job.id), { task: "a" });
+    });
+  }
+
+  test("a new answer to a same-task registration supersedes the accepted prior answer", async () => {
+    const w = worker();
+    let verifier = "";
+    const { job } = await submit(a, "safe", null, "same-task-new-answer");
+    behaviors.set("safe", async (ctx) => {
+      verifier = (await ctx.callback()).verifier;
+      return { kind: "wait", externalTaskId: "a", checkAt: h.clock.now() };
+    });
+    await step(w);
+    await w.sweep();
+    behaviors.set("safe", async (ctx) => {
+      await jobs.callback(job.id, verifier, { answer: "old" });
+      const next = await ctx.callback();
+      await jobs.callback(job.id, next.verifier, { answer: "new" });
+      return { kind: "wait", externalTaskId: "a" };
+    });
+    await step(w);
+    behaviors.set("safe", async (ctx) => ({ kind: "succeeded", result: ctx.resume }));
+    await step(w);
+    assert.deepEqual(await jobs.result(a, job.id), { answer: "new" });
+  });
+
   test("an expired resumed attempt is interrupted without replaying its callback", async () => {
     let seen: unknown[] = [];
     behaviors.set("safe", async (ctx) => {

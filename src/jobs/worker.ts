@@ -57,6 +57,8 @@ type Locked = {
   /** An earlier attempt of this Job ended in a way the provider may have acted on. */
   earlierEffectsUnknown: boolean;
   hasCallback: boolean;
+  /** Pending input can predate a newly issued verifier; only its consumption proves a new answer. */
+  callbackAnswered: boolean;
 };
 
 type Ending =
@@ -99,11 +101,11 @@ const INTERRUPTED = {
 const REQUEUE_RESUME = { resume: sql<string | null>`coalesce(resume, resuming)`, resuming: null };
 
 /** A replacement task cannot consume callback input belonging to its predecessor. */
-function taskCallbackReset(job: Claimed, task: string | null, issued: boolean) {
+function taskCallbackReset(job: Claimed, task: string | null, issued: boolean, locked: Locked) {
   if (job.external_task_id === null || job.external_task_id === task) return undefined;
   return {
     resuming: null,
-    resume: issued ? sql<string | null>`resume` : null,
+    resume: issued && locked.callbackAnswered ? sql<string | null>`resume` : null,
     ...(!issued ? { callback_verifier_hash: null } : {}),
   };
 }
@@ -571,7 +573,7 @@ export class JobWorker {
     const verifier = randomToken();
     const row = await this.#db
       .updateTable("jobs")
-      .set({ callback_verifier_hash: hashToken(verifier), resume: null })
+      .set({ callback_verifier_hash: hashToken(verifier) })
       .where("id", "=", job.id)
       .where("lease_owner", "=", job.lease)
       .where("state", "=", "running")
@@ -600,6 +602,7 @@ export class JobWorker {
           "cancel_requested",
           "earlier_effects_unknown",
           sql<boolean>`resume is not null`.as("has_callback"),
+          sql<boolean>`callback_verifier_hash is null`.as("callback_answered"),
         ])
         .where("id", "=", job.id)
         .where("lease_owner", "=", job.lease)
@@ -618,6 +621,7 @@ export class JobWorker {
         cancelRequested: row.cancel_requested,
         earlierEffectsUnknown: row.earlier_effects_unknown,
         hasCallback: row.has_callback,
+        callbackAnswered: row.callback_answered,
       });
     });
   }
@@ -646,8 +650,9 @@ export class JobWorker {
           ...(deadlineAborted ? { earlier_effects_unknown: true } : {}),
         });
       }
-      const callbackReset = taskCallbackReset(job, externalTaskId, callbackIssued);
-      const hasCallback = locked.hasCallback && (!callbackReset || callbackIssued);
+      const callbackReset = taskCallbackReset(job, externalTaskId, callbackIssued, locked);
+      const hasCallback =
+        locked.hasCallback && (!callbackReset || (callbackIssued && locked.callbackAnswered));
       const state = hasCallback ? ("queued" as const) : ("waiting" as const);
       const due = checkAt && checkAt < locked.deadline ? checkAt : locked.deadline;
       await tx
@@ -914,7 +919,7 @@ export class JobWorker {
             lease_owner: null,
             lease_expires_at: null,
             ...REQUEUE_RESUME,
-            ...taskCallbackReset(job, externalTaskId, callbackIssued),
+            ...taskCallbackReset(job, externalTaskId, callbackIssued, locked),
             earlier_effects_unknown: true,
             ...task,
           })
