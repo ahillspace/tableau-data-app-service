@@ -246,6 +246,7 @@ FROM purchase_line l JOIN product p ON p.sku = l.sku;
 ```
 
 Save this generated mutation document as `create-product.graphql`.
+The CLI requires GraphQL document files to contain valid UTF-8 and rejects invalid bytes before submission.
 
 ```graphql
 mutation AddProduct($input: ProductInput!) {

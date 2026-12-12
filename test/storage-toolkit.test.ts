@@ -634,6 +634,39 @@ test("CLI rejects invalid UTF-8 migration bytes before submitting SQL and preser
   assert.deepEqual(submitted, [{ id: "001", predecessor: 0, sql }]);
 });
 
+test("CLI rejects invalid UTF-8 GraphQL mutations before submission and preserves valid Unicode", async (test) => {
+  const temp = await mkdtemp(join(tmpdir(), "tdas-storage-graphql-utf8-"));
+  test.after(() => rm(temp, { recursive: true, force: true }));
+  const graphFile = join(temp, "mutation.graphql");
+  const submitted: unknown[] = [];
+  const t = cli(async (_request, init) => {
+    submitted.push(body(init));
+    return Response.json({ data: { createProduct: { product: { sku: "café" } } } });
+  });
+  t.credentials.set("viewer-current-service", origin);
+  t.credentials.set(`viewer:${origin}`, "viewer-token");
+  const mutation =
+    'mutation { createProduct(input: {product: {sku: "café", title: "Café"}}) { product { sku } } }';
+  const graphql = () => t.run("storage", "graphql", "--workspace", id, "--file", graphFile);
+  for (const invalid of [
+    Buffer.from(mutation, "latin1"),
+    Buffer.concat([
+      Buffer.from('mutation { createProduct(input: {product: {title: "'),
+      Buffer.from([0xe2, 0x82]),
+    ]),
+  ]) {
+    await writeFile(graphFile, invalid);
+    assert.equal(await graphql(), 2);
+    assert.match(t.err.join("\n"), /UTF-8/);
+    assert.deepEqual(submitted, []);
+  }
+  const query =
+    '\ufeffmutation { createProduct(input: {product: {sku: "café", title: "東京 �"}}) { product { sku } } }\n';
+  await writeFile(graphFile, query);
+  assert.equal(await graphql(), 0, t.err.join("\n"));
+  assert.deepEqual(submitted, [{ query }]);
+});
+
 test("CLI migration rejects unrelated revision flags and preserves explicit predecessor checks", async (test) => {
   const temp = await mkdtemp(join(tmpdir(), "tdas-storage-predecessor-"));
   test.after(() => rm(temp, { recursive: true, force: true }));

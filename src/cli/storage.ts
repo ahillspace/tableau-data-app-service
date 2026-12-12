@@ -659,7 +659,9 @@ export async function storageCommand(
       return deps.out(schema.sdl);
     }
     case "graphql": {
-      const query = await readFile(inputFile(), "utf8");
+      const bytes = await readFile(inputFile());
+      if (!isUtf8(bytes)) throw new UsageError("GraphQL document must be valid UTF-8");
+      const query = bytes.toString("utf8");
       const input = flag("variables");
       const variables = input === undefined ? undefined : json(input, "--variables");
       if (variables !== undefined && !object(variables))
