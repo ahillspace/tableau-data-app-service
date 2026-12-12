@@ -265,6 +265,29 @@ function pause(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
+/** Stops a caller's wait when its signal is aborted. */
+function abortable<T>(pending: Promise<T>, signal: AbortSignal | null | undefined): Promise<T> {
+  if (!signal) return pending;
+  return new Promise((resolve, reject) => {
+    const aborted = () => {
+      signal.removeEventListener("abort", aborted);
+      reject(signal.reason);
+    };
+    signal.addEventListener("abort", aborted, { once: true });
+    pending.then(
+      (value) => {
+        signal.removeEventListener("abort", aborted);
+        resolve(value);
+      },
+      (error: unknown) => {
+        signal.removeEventListener("abort", aborted);
+        reject(error);
+      },
+    );
+    if (signal.aborted) aborted();
+  });
+}
+
 export class Service {
   readonly origin: string;
   readonly appId: string;
@@ -404,26 +427,7 @@ export class Service {
   /** Stops only this request's wait; shared authentication state is owned by restore/signOut. */
   #restoreForRequest(signal: AbortSignal | null | undefined): Promise<boolean> {
     signal?.throwIfAborted();
-    const pending = this.restore();
-    if (!signal) return pending;
-    return new Promise((resolve, reject) => {
-      const aborted = () => {
-        signal.removeEventListener("abort", aborted);
-        reject(signal.reason);
-      };
-      signal.addEventListener("abort", aborted, { once: true });
-      pending.then(
-        (restored) => {
-          signal.removeEventListener("abort", aborted);
-          resolve(restored);
-        },
-        (error: unknown) => {
-          signal.removeEventListener("abort", aborted);
-          reject(error);
-        },
-      );
-      if (signal.aborted) aborted();
-    });
+    return abortable(this.restore(), signal);
   }
 
   /**
@@ -503,12 +507,18 @@ export class Service {
     popup: Window,
     type: string,
     transactionId: string,
+    signal?: AbortSignal,
   ): Promise<Record<string, unknown>> {
     const w = this.#window as Window;
     return new Promise((resolve, reject) => {
       const done = () => {
         w.removeEventListener("message", onMessage);
+        signal?.removeEventListener("abort", aborted);
         clearInterval(watch);
+      };
+      const aborted = () => {
+        done();
+        reject(signal?.reason);
       };
       const onMessage = (event: MessageEvent) => {
         if (event.origin !== this.origin || event.source !== popup) return;
@@ -533,6 +543,8 @@ export class Service {
         reject(new ServiceError("popup-closed", "The window was closed before it finished"));
       }, 500);
       w.addEventListener("message", onMessage);
+      signal?.addEventListener("abort", aborted, { once: true });
+      if (signal?.aborted) aborted();
     });
   }
 
@@ -717,8 +729,16 @@ export class Service {
   }
 
   /** Definitions this user's site may use, with ownership and this user's connection status. */
-  async definitions(): Promise<Definition[]> {
-    return (await this.call<{ definitions: Definition[] }>("GET", "/v1/definitions")).definitions;
+  definitions(): Promise<Definition[]> {
+    return this.#definitions();
+  }
+
+  async #definitions(signal?: AbortSignal): Promise<Definition[]> {
+    return (
+      await this.call<{ definitions: Definition[] }>("GET", "/v1/definitions", undefined, {
+        ...(signal ? { signal } : {}),
+      })
+    ).definitions;
   }
 
   async definition(id: string): Promise<Definition | undefined> {
@@ -732,25 +752,26 @@ export class Service {
   connect(definitionId: string): Promise<Definition> {
     const popup = this.#openPopup();
     const background = this.#background.signal;
-    return (async () => {
-      try {
-        const started = await this.call<{ transactionId: string; url: string }>(
-          "POST",
-          `/v1/definitions/${encodeURIComponent(definitionId)}/connect`,
-        );
-        background.throwIfAborted();
-        popup.location.href = started.url;
-        await this.#awaitPopup(popup, "tableau-service:connect", started.transactionId);
-        background.throwIfAborted();
-        const definition = await this.definition(definitionId);
-        background.throwIfAborted();
-        if (definition?.status !== "connected")
-          throw new ServiceError("connect-incomplete", "The connection was not completed");
-        return definition;
-      } finally {
-        if (!popup.closed) popup.close();
-      }
+    const pending = (async () => {
+      const started = await this.call<{ transactionId: string; url: string }>(
+        "POST",
+        `/v1/definitions/${encodeURIComponent(definitionId)}/connect`,
+        undefined,
+        { signal: background },
+      );
+      background.throwIfAborted();
+      popup.location.href = started.url;
+      await this.#awaitPopup(popup, "tableau-service:connect", started.transactionId, background);
+      background.throwIfAborted();
+      const definition = (await this.#definitions(background)).find((d) => d.id === definitionId);
+      background.throwIfAborted();
+      if (definition?.status !== "connected")
+        throw new ServiceError("connect-incomplete", "The connection was not completed");
+      return definition;
     })();
+    return abortable(pending, background).finally(() => {
+      if (!popup.closed) popup.close();
+    });
   }
 
   /** Stores the signed-in user's write-only credential for a personal definition. */
