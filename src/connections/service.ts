@@ -1005,7 +1005,8 @@ export class ConnectionService {
       });
     });
     await this.#lookup(principal, d, connection);
-    return (await this.listForApp(principal)).find((d) => d.id === id);
+    const [updated] = await this.appDefinitions(principal, id);
+    return updated?.view;
   }
   /** Enrichment is optional after custody commits; it never changes the mutation's outcome. */
   async afterDefinitionMutation(
