@@ -731,15 +731,19 @@ export class Service {
    */
   connect(definitionId: string): Promise<Definition> {
     const popup = this.#openPopup();
+    const background = this.#background.signal;
     return (async () => {
       try {
         const started = await this.call<{ transactionId: string; url: string }>(
           "POST",
           `/v1/definitions/${encodeURIComponent(definitionId)}/connect`,
         );
+        background.throwIfAborted();
         popup.location.href = started.url;
         await this.#awaitPopup(popup, "tableau-service:connect", started.transactionId);
+        background.throwIfAborted();
         const definition = await this.definition(definitionId);
+        background.throwIfAborted();
         if (definition?.status !== "connected")
           throw new ServiceError("connect-incomplete", "The connection was not completed");
         return definition;

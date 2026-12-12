@@ -116,7 +116,7 @@ requestButton.addEventListener("click", async () => {
 | `signIn()` | Opens a popup synchronously from a user gesture for this Service, then completes proof-bound sign-in. |
 | `session`, `signedIn` | The current session and whether one is held. |
 | `attribution()` | The site content URL, workbook and view the SDK declares. |
-| `signOut()` | Drops active page credentials and invalidates pending sign-ins, restores and automatic retries. Retains the private token for a later restore or authenticated request on the same Service. Does not revoke server or Tableau sessions. |
+| `signOut()` | Drops active page credentials and invalidates pending sign-ins, Connect attempts, restores and automatic retries. Retains the private token for a later restore or authenticated request on the same Service. Does not revoke server or Tableau sessions. |
 | `request(path, init?)` | Call a rooted route on the service origin with the current bearer and receive a `Response`. |
 | `fetch(definitionId, path, init)` | A native request; `path` starts with `/`. |
 | `capability(definitionId, name, input)` | Calls a named operation attached to the definition. |
@@ -154,6 +154,8 @@ requestButton.addEventListener("click", async () => {
   For a named operation that reports a rate-limit delay, the SDK exposes the provider delay in `retryAfterSeconds`.
   When a later step fails after the provider allocated a resource, a supporting operation returns its kind and ID on the error in `confirmedResource`.
   On native and capability routes the service marks its own errors with `Tableau-Service-Error: 1`, and the router removes that header from provider responses, so a provider response is never taken for a service error.
+- A pending `connect()` rejects with `sign-in-required` after sign-out or a replacement interactive sign-in, including while its start or final definition lookup is pending.
+  A same-viewer bearer restore does not cancel Connect.
 - If restoration changes the viewer identity, the SDK throws `viewer-changed` without resending; show the newly restored account and require a fresh viewer action.
 - A marked `401 sign-in-required` response means the service rejected the bearer before calling a provider.
   For a request body that can be replayed, the SDK attempts one restore and resends once only after a successful restore with the same deployment, site and user.
