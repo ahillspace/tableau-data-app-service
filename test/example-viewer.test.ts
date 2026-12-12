@@ -9,6 +9,7 @@ class Element {
   disabled = false;
   value = "";
   returnValue = "";
+  files?: File[];
   children: Element[] = [];
   onclick?: () => void;
   onchange?: () => void;
@@ -49,7 +50,7 @@ class Option extends Element {
   }
 }
 
-async function mount(app: "github" | "slack", entry: "request" | "pager" | "events") {
+async function mount(app: "github" | "slack", entry: "request" | "pager" | "events" | "idle") {
   const nodes = new Map<string, Element>();
   const node = (id: string) => {
     if (!nodes.has(id))
@@ -62,6 +63,25 @@ async function mount(app: "github" | "slack", entry: "request" | "pager" | "even
   let expired = false;
   let restores = 0;
   const calls: string[] = [];
+  let held:
+    | {
+        path: string;
+        response: ReturnType<typeof Promise.withResolvers<Response>>;
+        started: ReturnType<typeof Promise.withResolvers<void>>;
+      }
+    | undefined;
+  const definitions = () => ({
+    definitions: [
+      {
+        id: "example",
+        displayName: "Example",
+        ownership: "personal",
+        status: "connected",
+        setup: { credential: true, oauth: false },
+        account: { id: restores > 1 ? "b" : "a", name: restores > 1 ? "Account B" : "Account A" },
+      },
+    ],
+  });
   const bundled = await build({
     entryPoints: [`examples/${app}/app.ts`],
     bundle: true,
@@ -72,6 +92,12 @@ async function mount(app: "github" | "slack", entry: "request" | "pager" | "even
   const fetch = async (input: string | URL | Request) => {
     const path = new URL(String(input)).pathname;
     calls.push(path);
+    if (held?.path === path) {
+      const pending = held;
+      held = undefined;
+      pending.started.resolve();
+      return pending.response.promise;
+    }
     if (path.endsWith("/restore"))
       return Response.json({
         bearer: "b",
@@ -86,19 +112,9 @@ async function mount(app: "github" | "slack", entry: "request" | "pager" | "even
         { error: { code: "sign-in-required" } },
         { status: 401, headers: { "tableau-service-error": "1" } },
       );
-    if (path.endsWith("/definitions"))
-      return Response.json({
-        definitions: [
-          {
-            id: "example",
-            displayName: "Example",
-            ownership: "personal",
-            status: "connected",
-            setup: { credential: true, oauth: false },
-            account: { id: "a", name: "Account A" },
-          },
-        ],
-      });
+    if (path.endsWith("/definitions")) return Response.json(definitions());
+    if (path.endsWith("/files.completeUploadExternal"))
+      return Response.json({ ok: true, files: [{ id: "F1" }] });
     if (path.endsWith("/user/repos"))
       return Response.json([{ full_name: "a/repo", default_branch: "main", private: true }]);
     return Response.json([]);
@@ -138,8 +154,10 @@ async function mount(app: "github" | "slack", entry: "request" | "pager" | "even
   node("method").value = "GET";
   node("path").value = "/auth.test";
   node("definition").value = "example";
-  expired = true;
-  if (app === "github") {
+  expired = entry !== "idle";
+  if (entry === "idle") {
+    // The caller starts and releases the held action explicitly.
+  } else if (app === "github") {
     if (entry === "pager") {
       node("repository").value = "a/repo";
       node("repository").onchange!();
@@ -147,7 +165,22 @@ async function mount(app: "github" | "slack", entry: "request" | "pager" | "even
   } else if (entry === "events") node("events").click();
   else node("send").click();
   await settle();
-  return { node, calls };
+  return {
+    node,
+    calls,
+    settle,
+    definitions,
+    expire: () => {
+      expired = true;
+      node("events").click();
+    },
+    holdNext: (path: string) => {
+      const response = Promise.withResolvers<Response>();
+      const started = Promise.withResolvers<void>();
+      held = { path, response, started };
+      return { started: started.promise, release: response.resolve };
+    },
+  };
 }
 
 for (const [app, entry] of [
@@ -170,5 +203,70 @@ for (const [app, entry] of [
       assert.equal(node("retry-session").hidden, false);
     }
     assert.equal(calls.filter((path) => path.endsWith("/restore")).length, 2);
+  });
+}
+
+for (const action of ["disconnect", "refresh", "send", "upload"] as const) {
+  test(`Slack discards delayed ${action} results after Events changes the viewer`, async () => {
+    const h = await mount("slack", "idle");
+    const path =
+      action === "disconnect"
+        ? "/v1/definitions/example/connection"
+        : action === "refresh"
+          ? "/v1/definitions"
+          : action === "send"
+            ? "/v1/native/example/auth.test"
+            : "/v1/native/example/files.getUploadURLExternal";
+    const pending = h.holdNext(path);
+    const oldDefinitions = h.definitions();
+    if (action === "refresh" || action === "disconnect") {
+      const controls = h.node("definitions").children[0]!.children[2]!.children;
+      const disconnect = controls.find((control) => control.textContent === "Disconnect");
+      assert.ok(disconnect);
+      disconnect.click();
+    } else if (action === "send") h.node("send").click();
+    else {
+      h.node("upload-file").files = [new File(["data"], "report.csv")];
+      h.node("upload").click();
+    }
+    await pending.started;
+    h.expire();
+    await h.settle();
+    assert.match(h.node("identity").textContent, /Viewer B/);
+    const definitionRequests = h.calls.filter((call) => call === "/v1/definitions").length;
+    const recoveryStatus = h.node("status").textContent;
+    const recoveryUploadStatus = h.node("upload-status").textContent;
+    pending.release(
+      Response.json(
+        action === "refresh"
+          ? oldDefinitions
+          : action === "send"
+            ? { old: "Account A" }
+            : { ok: true, file_id: "F1", upload_url: "https://files.slack.com/upload/v1/ABC" },
+      ),
+    );
+    await h.settle();
+    assert.equal(h.calls.filter((call) => call === "/v1/definitions").length, definitionRequests);
+    assert.equal(h.node("send").disabled, true);
+    assert.equal(h.node("upload").disabled, true);
+    assert.equal(h.node("events").disabled, true);
+    assert.equal(h.node("definitions").children.length, 0);
+    assert.equal(h.node("response").textContent, "");
+    assert.equal(h.node("status").textContent, recoveryStatus);
+    assert.doesNotMatch(recoveryStatus, /Sending|Uploading/);
+    assert.doesNotMatch(recoveryUploadStatus, /Uploading/);
+    assert.equal(
+      h.calls.some(
+        (call) => call.includes("/upload/v1/") || call.endsWith("/files.completeUploadExternal"),
+      ),
+      false,
+    );
+    h.node("retry-session").click();
+    await h.settle();
+    assert.match(h.node("identity").textContent, /Viewer B/);
+    assert.equal(h.node("send").disabled, false);
+    assert.equal(h.node("upload").disabled, false);
+    assert.equal(h.node("events").disabled, false);
+    assert.match(h.node("definitions").children[0]!.children[1]!.textContent, /Account B/);
   });
 }

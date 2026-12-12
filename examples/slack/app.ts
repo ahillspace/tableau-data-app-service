@@ -38,6 +38,7 @@ const eventLog = element<HTMLOListElement>("event-log");
 const tokenForm = element<HTMLFormElement>("token-form");
 const tokenInput = element<HTMLInputElement>("slack-token");
 
+let viewer = new AbortController();
 let definitions: Definition[] = [];
 let subscription: Subscription | undefined;
 let tokenDefinition: string | undefined;
@@ -52,10 +53,13 @@ function describe(error: unknown): string {
 }
 
 /** Runs an action, reporting failures; `sign-in-required` brings back the sign-in button. */
-async function attempt(action: () => Promise<void>): Promise<void> {
+async function attempt(action: (signal: AbortSignal) => Promise<void>): Promise<void> {
+  const signal = viewer.signal;
   try {
-    await action();
+    signal.throwIfAborted();
+    await action(signal);
   } catch (error) {
+    if (signal.aborted) return;
     const serviceError = error instanceof SlackUploadError ? error.serviceError : error;
     if (serviceError instanceof ServiceError && serviceError.code === "sign-in-required")
       showSignedOut();
@@ -66,6 +70,9 @@ async function attempt(action: () => Promise<void>): Promise<void> {
 }
 
 function viewerChanged(): void {
+  const previous = viewer;
+  viewer = new AbortController();
+  previous.abort();
   subscription?.close();
   subscription = undefined;
   eventsToggle.textContent = "Listen for events";
@@ -74,6 +81,8 @@ function viewerChanged(): void {
   definitionSelect.replaceChildren();
   closeTokenForm();
   output.textContent = "";
+  element("upload-status").textContent = "";
+  say("The signed-in viewer changed. Reload the account before starting another action.");
   showSignedOut();
   signIn.hidden = true;
   identity.textContent = `Signed in as ${service.session?.userName ?? "viewer"} on ${service.session?.siteContentUrl ?? "your site"}. Reload the account before starting another action.`;
@@ -90,19 +99,23 @@ function showSignedOut(): void {
   list.replaceChildren();
 }
 
-async function showSignedIn(): Promise<void> {
+async function showSignedIn(signal: AbortSignal): Promise<void> {
+  signal.throwIfAborted();
   const session = service.session;
   identity.textContent = session
     ? `Signed in as ${session.userName} on ${session.siteContentUrl}.`
     : "Signed in.";
   signIn.hidden = true;
-  await refresh();
+  await refresh(signal);
 }
 
 const ours = (d: Definition) => d.id === config.botDefinition || d.id === config.userDefinition;
 
-async function refresh(): Promise<void> {
-  definitions = (await service.definitions()).filter(ours);
+async function refresh(signal: AbortSignal): Promise<void> {
+  signal.throwIfAborted();
+  const available = await service.definitions();
+  signal.throwIfAborted();
+  definitions = available.filter(ours);
   list.replaceChildren(...definitions.map(row));
   definitionSelect.replaceChildren(
     ...definitions.map(
@@ -162,12 +175,13 @@ function button(label: string, onClick: () => void, secondary = false): HTMLButt
 
 function connect(definitionId: string): void {
   // The popup opens inside the click, before any await.
-  void attempt(async () => {
+  void attempt(async (signal) => {
     const connecting = service.connect(definitionId);
     say("Finish connecting Slack in the window that opened.");
     await connecting;
+    signal.throwIfAborted();
     say("Slack is connected.");
-    await refresh();
+    await refresh(signal);
   });
 }
 
@@ -190,29 +204,32 @@ tokenForm.addEventListener("submit", (event) => {
   // The token is cleared from the page at once; the service seals it and never returns it.
   closeTokenForm();
   if (!definitionId || !token) return;
-  void attempt(async () => {
+  void attempt(async (signal) => {
     await service.setCredential(definitionId, { kind: "token", value: token });
+    signal.throwIfAborted();
     say("Your Slack token is stored.");
-    await refresh();
+    await refresh(signal);
   });
 });
 element<HTMLButtonElement>("token-cancel").addEventListener("click", closeTokenForm);
 
 function disconnect(definitionId: string): void {
-  void attempt(async () => {
+  void attempt(async (signal) => {
     await service.disconnect(definitionId);
+    signal.throwIfAborted();
     say("Disconnected.");
-    await refresh();
+    await refresh(signal);
   });
 }
 
 signIn.addEventListener("click", () => {
-  void attempt(async () => {
+  void attempt(async (signal) => {
     const signingIn = service.signIn();
     say("Sign in with Tableau in the window that opened.");
     await signingIn;
+    signal.throwIfAborted();
     say("Ready.");
-    await showSignedIn();
+    await showSignedIn(signal);
   });
 });
 
@@ -222,10 +239,11 @@ send.addEventListener("click", () => {
     init.body = body.value;
     init.headers = { "content-type": "application/json; charset=utf-8" };
   }
-  void attempt(async () => {
+  void attempt(async (signal) => {
     say("Sending…");
-    const response = await service.fetch(definitionSelect.value, path.value, init);
+    const response = await service.fetch(definitionSelect.value, path.value, { ...init, signal });
     const text = method.value === "HEAD" ? "" : await response.text();
+    signal.throwIfAborted();
     const headers = [...response.headers].map(([name, value]) => `${name}: ${value}`).join("\n");
     output.textContent = `${response.status} ${response.statusText}\n${headers}\n\n${text}`;
     say(`Slack answered ${response.status}.`);
@@ -239,13 +257,19 @@ eventsToggle.addEventListener("click", () => {
     eventsToggle.textContent = "Listen for events";
     return;
   }
+  const signal = viewer.signal;
   eventsToggle.textContent = "Stop listening";
   subscription = service.events.subscribe(
     definitions.map((d) => d.id),
-    (event) => note(`${event.definitionId}: ${event.type} in ${event.account}`),
+    (event) => {
+      if (!signal.aborted) note(`${event.definitionId}: ${event.type} in ${event.account}`);
+    },
     {
-      onLoss: (reason) => note(`Events may have been missed (${reason}).`),
+      onLoss: (reason) => {
+        if (!signal.aborted) note(`Events may have been missed (${reason}).`);
+      },
       onEnd: (reason) => {
+        if (signal.aborted) return;
         if (reason === "viewer-changed") viewerChanged();
         note(`The event stream ended (${reason}).`);
         subscription = undefined;
@@ -262,20 +286,23 @@ function note(text: string): void {
   while (eventLog.children.length > 50) eventLog.lastElementChild?.remove();
 }
 
-async function restoreSession(): Promise<void> {
+async function restoreSession(signal: AbortSignal): Promise<void> {
+  signal.throwIfAborted();
   retrySession.hidden = true;
   say("");
   let restored: boolean;
   try {
     restored = await service.restore();
+    signal.throwIfAborted();
   } catch (error) {
+    if (signal.aborted) throw error;
     retrySession.hidden = false;
     identity.textContent =
       "Your sign-in could not be checked. Retry when the service is available.";
     throw error;
   }
   if (restored) {
-    await showSignedIn();
+    await showSignedIn(signal);
     if (!status.textContent) say("Ready.");
   } else {
     showSignedOut();
@@ -297,7 +324,7 @@ element<HTMLButtonElement>("upload").addEventListener("click", () => {
   const definitionId = definitionSelect.value;
   const channelId = element<HTMLInputElement>("upload-channel").value.trim();
   control.disabled = true;
-  void attempt(async () => {
+  void attempt(async (signal) => {
     try {
       say("Uploading file...");
       uploadStatus.textContent = "Uploading file...";
@@ -305,17 +332,20 @@ element<HTMLButtonElement>("upload").addEventListener("click", () => {
       const result = await uploadSlackFile(service, definitionId, {
         file,
         filename: file.name,
+        signal,
         ...(channelId ? { channelId } : {}),
       });
+      signal.throwIfAborted();
       output.textContent = JSON.stringify(result, null, 2);
       say(`Uploaded ${result.fileId}.`);
       uploadStatus.textContent = `Uploaded ${result.fileId}.`;
     } catch (error) {
+      if (signal.aborted) return;
       uploadStatus.textContent = describe(error);
       output.textContent = describe(error);
       throw error;
     } finally {
-      control.disabled = !service.session || definitions.length === 0;
+      if (!signal.aborted) control.disabled = !service.session || definitions.length === 0;
     }
   });
 });
