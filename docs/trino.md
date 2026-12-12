@@ -14,6 +14,10 @@ Use a database identity restricted to the approved read-only reporting relations
 
 Reports use the shared generated SELECT contract: report ID, one-to-three-component relation path, selected simple identifiers, typed equality parameters and maxRows 1-10,000.
 The builder emits a single SELECT, validates parameter names/types and escapes quoted strings.
+Integer JSON numbers must be within the safe JSON number range of -9007199254740991 to 9007199254740991.
+Integer numbers outside this range are rejected before submission to avoid changing the equality filter.
+To submit an exact string such as `"9007199254740993"`, configure the report parameter with `type:"string"`.
+A string value does not satisfy a parameter configured with `type:"number"`.
 It accepts no raw SQL, joins, user functions, expressions, comments, multi-statements, DML or administrative statements.
 Expose a reviewed read-only database view when a richer query is needed.
 The quoted-identifier and scalar-literal subset is shared with Dremio; Trino's catalog/schema/table component limit is enforced separately.

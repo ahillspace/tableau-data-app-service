@@ -18,6 +18,10 @@ The package generates one SELECT with quoted identifiers, optional equality pred
 It does not accept a SQL string, joins, functions, expressions, comments, multi-statements, DDL, DML, session commands or administration paths.
 For richer reports, expose a reviewed read-only database view and select its business columns.
 The shared literal builder escapes string quotes and requires exactly the configured parameter names/types; it does not claim to be a general prepared-statement engine.
+Integer JSON numbers must be within the safe JSON number range of -9007199254740991 to 9007199254740991.
+Integer numbers outside this range are rejected before submission to avoid changing the equality filter.
+To submit an exact string such as `"9007199254740993"`, configure the report parameter with `type:"string"`.
+A string value does not satisfy a parameter configured with `type:"number"`.
 Use a warehouse identity restricted to read-only approved views/tables, because named report restrictions are not a substitute for database roles or native API policy.
 
 For example, configure `{id:"sales", relation:["business","sales"], columns:["region","total"], parameters:[{name:"region",column:"region",type:"string"}], maxRows:1000}`.
