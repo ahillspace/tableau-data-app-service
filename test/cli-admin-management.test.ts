@@ -101,3 +101,58 @@ test("CLI audience flags reject malformed replacement audiences without saving o
     [f.siteId, site.id],
   );
 });
+
+test("CLI manages the default site by its explicit empty content URL", async (t) => {
+  const { f, invoke, run, create } = await cliFixture(t);
+  const { site } = await run("sites", "add", DEPLOYMENT, "");
+  assert.equal(site.contentUrl, "");
+  assert.equal((await run("sites", "disable", "")).site.enabled, false);
+  assert.equal((await run("sites", "enable", "")).site.enabled, true);
+  await create("reports");
+  assert.deepEqual(
+    (await run("definitions", "update", "reports", "--audience", "add", "")).definition.audience,
+    [f.siteId, site.id],
+  );
+  assert.deepEqual(
+    (await run("definitions", "update", "reports", "--audience", "remove", "")).definition.audience,
+    [f.siteId],
+  );
+  for (const action of ["enable", "disable", "remove"]) {
+    assert.equal((await invoke("sites", action)).code, 2);
+  }
+  for (const verb of ["add", "remove"])
+    assert.equal((await invoke("definitions", "update", "reports", "--audience", verb)).code, 2);
+  assert.equal(
+    (await run("sites", "list")).sites.find((s: { id: string }) => s.id === site.id).enabled,
+    true,
+  );
+  assert.deepEqual(await run("sites", "remove", ""), { removed: true });
+  assert.ok(!(await run("sites", "list")).sites.some((s: { id: string }) => s.id === site.id));
+  const named = await run("sites", "add", DEPLOYMENT, "beta");
+  assert.equal((await run("sites", "disable", "beta")).site.id, named.site.id);
+  assert.equal((await run("sites", "enable", named.site.id)).site.enabled, true);
+  assert.deepEqual(await run("sites", "remove", named.site.id), { removed: true });
+});
+
+test("CLI requires a site ID when the default-site content URL is ambiguous", async (t) => {
+  const { f, invoke, run, create } = await cliFixture(t);
+  await run("sites", "add", DEPLOYMENT, "");
+  await f.db
+    .insertInto("deployments")
+    .values({ id: "cloud-other", kind: "tableau-cloud", pod_origin: "https://other.test" })
+    .execute();
+  const { site } = await run("sites", "add", "cloud-other", "");
+  await create("reports");
+  for (const args of [
+    ["sites", "disable", ""],
+    ["sites", "enable", ""],
+    ["sites", "remove", ""],
+    ["definitions", "update", "reports", "--audience", "add", ""],
+    ["definitions", "update", "reports", "--audience", "remove", ""],
+  ]) {
+    const result = await invoke(...args);
+    assert.equal(result.code, 2);
+    assert.match(result.error, /several deployments; use the site ID/);
+  }
+  assert.equal((await run("sites", "disable", site.id)).site.enabled, false);
+});

@@ -174,7 +174,7 @@ function parse(argv: string[]): { positional: string[]; options: Options } {
     if (name === "audience") {
       const op = argv[++i];
       const site = argv[++i];
-      if ((op !== "add" && op !== "remove") || !site)
+      if ((op !== "add" && op !== "remove") || site === undefined)
         throw new UsageError("--audience takes add or remove and a site");
       values.push(`${op}:${site}`);
     } else if (valued.has(name)) {
@@ -208,7 +208,8 @@ async function readStdin(): Promise<string> {
 type Site = { id: string; deploymentId: string; contentUrl: string };
 
 /** A site named by its ID or by its content URL, when that is unambiguous. */
-async function resolveSite(client: Client, name: string): Promise<Site> {
+async function resolveSite(client: Client, name: string | undefined): Promise<Site> {
+  if (name === undefined) throw new UsageError("Missing site");
   const { sites } = await client.call<{ sites: Site[] }>("GET", "/v1/admin/sites");
   const byId = sites.find((s) => s.id === name);
   if (byId) return byId;
@@ -522,7 +523,7 @@ async function run(argv: string[], deps: CliDeps): Promise<void> {
       );
     case "sites enable":
     case "sites disable": {
-      const site = await resolveSite(client, need(first, "site"));
+      const site = await resolveSite(client, first);
       return print(
         await client.call("PATCH", "/v1/admin/sites", {
           id: site.id,
@@ -531,7 +532,7 @@ async function run(argv: string[], deps: CliDeps): Promise<void> {
       );
     }
     case "sites remove": {
-      const site = await resolveSite(client, need(first, "site"));
+      const site = await resolveSite(client, first);
       return print(await client.call("DELETE", "/v1/admin/sites", { id: site.id }));
     }
 
