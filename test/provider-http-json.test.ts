@@ -38,3 +38,37 @@ test("provider rate limits retain seconds and HTTP-date advice without retrying"
     assert.equal(body.destroyed, true);
   }
 });
+
+test("integer-preserving readers retain native metadata outside the selected payload", async () => {
+  const body =
+    '{"id":9007199254740993,"result":{"records":[{"id":9007199254740993,"nested":[-9007199254740993],"fraction":1.25}],"total":9007199254740993}}';
+  const response = () => ({ status: 200, headers: [], body: Readable.from([body]) });
+  const native = JSON.parse(body);
+  assert.deepEqual(await readProviderJson(response()), native);
+  assert.deepEqual(
+    await readProviderJson(response(), "Provider", { preserveUnsafeIntegers: true }),
+    {
+      id: "9007199254740993",
+      result: {
+        records: [{ id: "9007199254740993", nested: ["-9007199254740993"], fraction: 1.25 }],
+        total: "9007199254740993",
+      },
+    },
+  );
+  assert.deepEqual(
+    await readProviderJson(response(), "Provider", {
+      preserveUnsafeIntegers: ["result", "records"],
+    }),
+    {
+      id: native.id,
+      result: {
+        records: [{ id: "9007199254740993", nested: ["-9007199254740993"], fraction: 1.25 }],
+        total: native.result.total,
+      },
+    },
+  );
+  assert.deepEqual(
+    await readProviderJson(response(), "Provider", { preserveUnsafeIntegers: ["missing"] }),
+    native,
+  );
+});

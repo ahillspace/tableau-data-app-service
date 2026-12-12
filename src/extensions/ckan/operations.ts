@@ -67,7 +67,7 @@ function operation<I extends z.ZodType, O extends z.ZodType>(c: {
           headers: [["accept", "application/json"]],
         }),
         "Provider",
-        { preserveUnsafeIntegers: c.action === "datastore_search" },
+        { preserveUnsafeIntegers: c.action === "datastore_search" ? ["result", "records"] : false },
       );
       const envelope = z
         .object({ success: z.boolean(), result: z.unknown().optional() })

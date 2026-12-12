@@ -107,3 +107,41 @@ test("CKAN HTTP keeps distinct DataStore integers including structured record va
   assert.equal(body.total, 2);
   assert.equal(calls, 1);
 });
+
+test("CKAN DataStore preserves numeric metadata types for validation", {
+  timeout: 25000,
+}, async (t) => {
+  const f = await fixture(t);
+  const original = f.h.outbound.request.bind(f.h.outbound);
+  let body = "";
+  let calls = 0;
+  t.mock.method(f.h.outbound, "request", async (url: URL, init: OutboundRequest) => {
+    if (url.hostname !== "ckan.invalid") return original(url, init);
+    calls++;
+    return { status: 200, headers: [], body: Readable.from([body]) };
+  });
+  for (const result of [
+    '{"resource_id":9007199254740993,"fields":[],"records":[]}',
+    '{"resource_id":"r","fields":[{"id":9007199254740993,"type":"int8"}],"records":[]}',
+    '{"resource_id":"r","fields":[{"id":"_id","type":9007199254740993}],"records":[]}',
+    '{"resource_id":"r","fields":[],"records":[],"total":9007199254740993}',
+    '{"resource_id":"r","fields":[],"records":[],"total_was_estimated":9007199254740993}',
+  ]) {
+    body = `{"success":true,"result":${result}}`;
+    const invalid = await f.callRaw("{}");
+    assert.equal(invalid.status, 502, await invalid.clone().text());
+    assert.equal((await invalid.json()).error.code, "provider-invalid-response");
+  }
+  body =
+    '{"success":true,"result":{"resource_id":"9007199254740993","fields":[{"id":"9007199254740993","type":"9007199254740993"}],"records":[{"_id":9007199254740993}],"total":1,"total_was_estimated":false}}';
+  const valid = await f.callRaw("{}");
+  assert.equal(valid.status, 200, await valid.clone().text());
+  assert.deepEqual((await valid.json()).result, {
+    resource_id: "9007199254740993",
+    fields: [{ id: "9007199254740993", type: "9007199254740993" }],
+    records: [{ _id: "9007199254740993" }],
+    total: 1,
+    total_was_estimated: false,
+  });
+  assert.equal(calls, 6);
+});

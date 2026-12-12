@@ -3,7 +3,10 @@ import { ServiceError } from "../platform/errors.ts";
 import type { ProviderResponse } from "./provider.ts";
 
 const maximumResponseBytes = 8 * 1024 * 1024;
-type JsonReadOptions = { preserveUnsafeIntegers?: boolean };
+type JsonReadOptions = {
+  /** Preserve throughout the body, or only within the selected root-relative payload path. */
+  preserveUnsafeIntegers?: boolean | readonly string[];
+};
 
 async function readBytes(response: ProviderResponse, provider: string): Promise<Buffer> {
   const chunks: Buffer[] = [];
@@ -28,10 +31,15 @@ async function readBytes(response: ProviderResponse, provider: string): Promise<
 }
 function parseJson(text: string, provider: string, options: JsonReadOptions = {}): unknown {
   try {
-    return JSON.parse(
+    const path =
+      typeof options.preserveUnsafeIntegers === "object"
+        ? options.preserveUnsafeIntegers
+        : undefined;
+    const sources = path ? new Map<object, Map<string, string>>() : undefined;
+    const parsed: unknown = JSON.parse(
       text,
       options.preserveUnsafeIntegers
-        ? (_key: string, value: unknown, context?: { source?: string }) => {
+        ? function (this: object, key: string, value: unknown, context?: { source?: string }) {
             if (
               typeof value !== "number" ||
               !Number.isInteger(value) ||
@@ -39,18 +47,43 @@ function parseJson(text: string, provider: string, options: JsonReadOptions = {}
             )
               return value;
             if (typeof context?.source !== "string") throw Error();
-            return context.source;
+            if (!sources) return context.source;
+            let holder = sources.get(this);
+            if (!holder) {
+              holder = new Map();
+              sources.set(this, holder);
+            }
+            holder.set(key, context.source);
+            return value;
           }
         : undefined,
     );
+    if (path && sources && sources.size > 0) {
+      // The reviver runs bottom-up; retain source text until the selected subtree is known.
+      let selected: unknown = parsed;
+      for (const key of path) {
+        if (typeof selected !== "object" || selected === null || !Object.hasOwn(selected, key))
+          return parsed;
+        selected = (selected as Record<string, unknown>)[key];
+      }
+      const preserve = (value: unknown): void => {
+        if (typeof value !== "object" || value === null) return;
+        const integers = sources.get(value);
+        for (const key of Object.keys(value)) {
+          const source = integers?.get(key);
+          if (source !== undefined) (value as Record<string, unknown>)[key] = source;
+          else preserve((value as Record<string, unknown>)[key]);
+        }
+      };
+      preserve(selected);
+    }
+    return parsed;
   } catch {
     throw new ServiceError(
       502,
       `${provider.toLowerCase()}-invalid-response`,
       `${provider} returned an invalid JSON response`,
-      {
-        upstream: "may-have-been-sent",
-      },
+      { upstream: "may-have-been-sent" },
     );
   }
 }
