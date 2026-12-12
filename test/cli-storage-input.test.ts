@@ -1,0 +1,123 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test, { type TestContext } from "node:test";
+import { pathToFileURL } from "node:url";
+import { type CliDeps, tdas } from "../src/cli/tdas.ts";
+
+const origin = "https://service.example";
+const workspace = "c5d73e3d-d0a6-48a9-926f-6718cf16d947";
+
+async function commands(t: TestContext) {
+  const root = await mkdtemp(join(tmpdir(), "tdas-cli-storage-input-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const metadata = JSON.parse(await readFile("dist/release/cli.json", "utf8"));
+  execFileSync("tar", ["-xzf", join("dist/release", metadata.filename), "-C", root]);
+  const packaged: { tdas: typeof tdas } = await import(
+    pathToFileURL(join(root, "package/tdas.js")).href
+  );
+  return {
+    root,
+    entries: [
+      { name: "source", run: tdas },
+      { name: "package", run: packaged.tdas },
+    ],
+  };
+}
+
+function dependencies() {
+  const sent: { pathname: string; payload: unknown }[] = [];
+  const errors: string[] = [];
+  const deps: CliDeps = {
+    fetch: async (request, init) => {
+      sent.push({
+        pathname: new URL(String(request)).pathname,
+        payload: JSON.parse(String(init?.body)),
+      });
+      return Response.json({ data: {} });
+    },
+    store: {
+      get: async (account) =>
+        account === "viewer-current-service"
+          ? origin
+          : account === `viewer:${origin}`
+            ? "synthetic-viewer"
+            : undefined,
+      set: async () => assert.fail("unexpected credential write"),
+      delete: async () => assert.fail("unexpected credential deletion"),
+    },
+    env: {},
+    open: async () => assert.fail("unexpected browser"),
+    out: () => {},
+    err: (text) => errors.push(text),
+  };
+  return { deps, sent, errors };
+}
+
+test("Storage exploration rejects the other command's parameter options before submission", async (t) => {
+  const { root, entries } = await commands(t);
+  const sqlFile = join(root, "query.sql");
+  const graphFile = join(root, "mutation.graphql");
+  const sql = "select $1::numeric as price;";
+  const query = 'mutation Price($price: String = "1.00") { setPrice(price: $price) }';
+  await writeFile(sqlFile, sql);
+  await writeFile(graphFile, query);
+  for (const entry of entries)
+    await t.test(entry.name, async () => {
+      const { deps, sent, errors } = dependencies();
+      const run = (action: string, ...options: string[]) =>
+        entry.run(
+          [
+            "storage",
+            action,
+            "--viewer",
+            "--service",
+            origin,
+            "--workspace",
+            workspace,
+            "--file",
+            action === "query" ? sqlFile : graphFile,
+            ...options,
+          ],
+          deps,
+        );
+      for (const [action, options, rejected] of [
+        ["graphql", ["--values", '["9.99"]'], "values"],
+        ["graphql", ["--variables", '{"price":"9.99"}', "--values", '["9.99"]'], "values"],
+        ["query", ["--variables", '{"price":"9.99"}'], "variables"],
+        ["query", ["--values", '["9.99"]', "--variables", '{"price":"9.99"}'], "variables"],
+        ["query", ["--operation-name", "Price"], "operation-name"],
+        ["query", ["--values", '["9.99"]', "--operation-name", "Price"], "operation-name"],
+      ] as const) {
+        errors.length = 0;
+        assert.equal(await run(action, ...options), 2, `${action} accepted --${rejected}`);
+        assert.match(
+          errors.join("\n"),
+          new RegExp(`--${rejected} is not an option for storage ${action}`),
+        );
+        assert.deepEqual(sent, []);
+      }
+      assert.equal(await run("query", "--values", '["9.99"]'), 0, errors.join("\n"));
+      assert.deepEqual(sent.pop(), {
+        pathname: `/v1/storage/workspaces/${workspace}/query`,
+        payload: { sql, values: ["9.99"] },
+      });
+      assert.equal(
+        await run("graphql", "--variables", '{"price":"9.99"}', "--operation-name", "Price"),
+        0,
+        errors.join("\n"),
+      );
+      assert.deepEqual(sent.pop(), {
+        pathname: `/v1/storage/workspaces/${workspace}/graphql`,
+        payload: { query, variables: { price: "9.99" }, operationName: "Price" },
+      });
+      for (const action of ["query", "graphql"])
+        assert.equal(await run(action), 0, errors.join("\n"));
+      assert.deepEqual(sent, [
+        { pathname: `/v1/storage/workspaces/${workspace}/query`, payload: { sql } },
+        { pathname: `/v1/storage/workspaces/${workspace}/graphql`, payload: { query } },
+      ]);
+    });
+});

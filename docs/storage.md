@@ -264,6 +264,10 @@ mutation AddProduct($input: ProductInput!) {
   --variables '{"input":{"sku":"pen","title":"Pen","price":"2.25"}}'
 ```
 
+GraphQL uses `--variables` with a JSON object and accepts `--operation-name` to select an operation.
+SQL exploration uses `--values` with a JSON array.
+Each command rejects unsupported options before submitting the request, including options from the other command.
+
 Read through `allProducts(first: 25)`, update through `updateProductBySku`, and delete through `deleteProductBySku`.
 Inspect the exported schema for generated input names, cursors, pagination options, and reverse and forward foreign-key fields.
 The built-in filters cover common equality predicates.

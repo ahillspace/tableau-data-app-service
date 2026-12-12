@@ -578,20 +578,14 @@ export async function storageCommand(
   if (!viewerActions.has(action)) throw new UsageError(`Unknown Storage command: ${action}`);
   if (options.has("operator")) throw new UsageError("This Storage command requires viewer sign-in");
   if (args.length) throw new UsageError(`Unexpected Storage argument: ${args[0]}`);
-  if (action === "migrate") {
+  if (action === "migrate" || action === "query" || action === "graphql") {
+    const allowed = ["service", "viewer", "workspace", "config", "file"];
+    if (action === "migrate") allowed.push("migration-id", "predecessor");
+    else if (action === "query") allowed.push("values");
+    else allowed.push("variables", "operation-name");
     for (const name of options.keys()) {
-      if (
-        ![
-          "service",
-          "viewer",
-          "workspace",
-          "config",
-          "file",
-          "migration-id",
-          "predecessor",
-        ].includes(name)
-      )
-        throw new UsageError(`--${name} is not an option for storage migrate`);
+      if (!allowed.includes(name))
+        throw new UsageError(`--${name} is not an option for storage ${action}`);
     }
   }
   const flag = (name: string) => options.get(name)?.at(-1);
