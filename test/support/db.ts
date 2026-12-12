@@ -13,8 +13,14 @@ export async function freshDatabaseUrl(): Promise<string> {
     connectionString: process.env.TDAS_TEST_PG,
     ssl: { ca: caCert() },
   });
-  await admin.connect();
-  await admin.query(`create database ${name}`);
+  try {
+    await admin.connect();
+    await admin.query(`create database ${name}`);
+  } catch (error) {
+    // Keep the setup error if closing its failed connection also fails.
+    await admin.end().catch(() => {});
+    throw error;
+  }
   await admin.end();
   const url = new URL(process.env.TDAS_TEST_PG as string);
   url.pathname = `/${name}`;
