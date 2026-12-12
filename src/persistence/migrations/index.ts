@@ -4,6 +4,7 @@ import * as appSignInLoopback from "./0002-app-sign-in-loopback.ts";
 import * as connectRequestedScopes from "./0003-connect-requested-scopes.ts";
 import * as jobTaskSettlement from "./0004-job-task-settlement.ts";
 import * as serviceAdmission from "./0005-service-admission.ts";
+import * as sessionChildIndexes from "./0006-session-child-indexes.ts";
 
 /** Every migration, in order. A new table arrives as a new entry owned by its component. */
 export const migrations: Record<string, Migration> = {
@@ -12,4 +13,5 @@ export const migrations: Record<string, Migration> = {
   "0003-connect-requested-scopes": connectRequestedScopes,
   "0004-job-task-settlement": jobTaskSettlement,
   "0005-service-admission": serviceAdmission,
+  "0006-session-child-indexes": sessionChildIndexes,
 };
