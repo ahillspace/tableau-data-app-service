@@ -37,7 +37,7 @@ async function automationApi(t: TestContext, deadline?: () => Date) {
       siteId: "site-a",
     });
   const admin = await signIn("op@example.com");
-  const { bearer: op } = await operatorSignIn(auth, admin.cookie);
+  const { bearer: op, principal: operatorPrincipal } = await operatorSignIn(auth, admin.cookie);
   const { bearer: colleague } = await appSignIn(auth, admin.cookie);
   const { bearer: author, principal } = await appSignIn(
     auth,
@@ -142,11 +142,53 @@ async function automationApi(t: TestContext, deadline?: () => Date) {
     id,
     pool,
     colleague,
+    creatorSite,
+    operatorId: operatorPrincipal.identityId,
     setAdmission: (allowed: boolean) => {
       admitted = allowed;
     },
   };
 }
+
+test("disabling site creation attributes cancellations and cleanup to the operator", async (t) => {
+  const { api, op, author, request, worker, host, finish, pool, id, creatorSite, operatorId } =
+    await automationApi(t);
+  await worker().runOnce();
+  assert.equal(host.credentials.size, 1);
+  const { request: second } = await api(
+    "POST",
+    WORKSPACES,
+    author,
+    { ...request, creationKey: "other" },
+    202,
+  );
+  const ids = [id, second.id];
+  await api("PUT", creatorSite, op, { enabled: false });
+  await finish();
+  assert.equal(host.credentials.size, 0);
+  assert.equal(host.mutations.length, 2);
+  const { rows } = await pool.query<{ actor_id: string; action: string; target: string }>(
+    "select actor_id,action,target from storage_control.audit where target=any($1::uuid[])",
+    [ids],
+  );
+  for (const target of ids) {
+    const reserved = rows.find(
+      (row) => row.target === target && row.action === "workspace.host.reserve",
+    );
+    assert.ok(reserved);
+    assert.notEqual(reserved.actor_id, operatorId);
+    for (const action of ["workspace.host.canceled", "workspace.host.cleaned"]) {
+      const event = rows.find((row) => row.target === target && row.action === action);
+      assert.ok(event);
+      assert.equal(event.actor_id, operatorId, action);
+    }
+  }
+  const cleanup = rows.find(
+    (row) => row.target === id && row.action === "workspace.host.cleanup-model",
+  );
+  assert.ok(cleanup);
+  assert.equal(cleanup.actor_id, operatorId);
+});
 
 test("a delayed restart or cancellation cannot change a later creation", async (t) => {
   const { api, replica, op, author, request, host, finish, status, id } = await automationApi(t);

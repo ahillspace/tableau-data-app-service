@@ -890,7 +890,7 @@ export class Registry {
         await db.query("delete from storage_control.creator_sites where trusted_site_id=$1", [
           siteId,
         ]);
-        await this.automation?.disableSite(db, siteId);
+        await this.automation?.disableSite(db, siteId, operator.identityId);
       }
       await audit(db, operator, "site.creation", siteId, { enabled });
       return { trustedSiteId: siteId, enabled };

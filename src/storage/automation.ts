@@ -377,8 +377,8 @@ export class Automation {
     await hostAudit(db, id, "activate");
   }
 
-  async disableSite(db: pg.PoolClient, siteId: string) {
-    await cancelGrants(db, "canceled", { site: siteId });
+  async disableSite(db: pg.PoolClient, siteId: string, actorId: string) {
+    await cancelGrants(db, "canceled", { site: siteId }, actorId);
   }
 
   async cancel(db: pg.PoolClient, id: string, actorId: string, revision: number) {
