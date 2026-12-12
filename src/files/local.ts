@@ -105,6 +105,7 @@ export class LocalStore implements FilesBackend {
   readonly #locks = new Map<string, Promise<void>>();
   readonly #uploads = new Map<string, number>();
   #recovery: Promise<void> | undefined;
+  #rootIdentity: { dev: number; ino: number } | undefined;
 
   constructor(options: { root: string }) {
     this.#root = options.root;
@@ -116,6 +117,7 @@ export class LocalStore implements FilesBackend {
   #recover(): Promise<void> {
     this.#recovery ??= (async () => {
       try {
+        await this.#requireRoot();
         for (const entry of await readdir(this.#root, { withFileTypes: true })) {
           if (entry.isDirectory() && PHYSICAL_PATTERN.test(entry.name)) {
             try {
@@ -170,9 +172,16 @@ export class LocalStore implements FilesBackend {
 
   async #requireRoot(): Promise<void> {
     try {
-      if (!(await stat(this.#root)).isDirectory())
+      const root = await stat(this.#root);
+      if (!root.isDirectory())
         throw Object.assign(new Error("Files root is not a directory"), { code: "ENOTDIR" });
+      if (
+        this.#rootIdentity &&
+        (root.dev !== this.#rootIdentity.dev || root.ino !== this.#rootIdentity.ino)
+      )
+        throw Object.assign(new Error("Files root has changed"), { code: "ESTALE" });
       await access(this.#root, constants.R_OK | constants.X_OK);
+      this.#rootIdentity ??= { dev: root.dev, ino: root.ino };
     } catch (error) {
       throw backendError(error, "root");
     }
@@ -262,6 +271,7 @@ export class LocalStore implements FilesBackend {
   }
 
   async bucketExists(workspaceId: string, bucket: string): Promise<boolean> {
+    if (!this.#rootIdentity) await this.#requireRoot();
     return (
       (await this.#readRefPath(
         join(this.#dirForKey(this.#bucketMarkerKey(workspaceId, bucket)), REF_NAME),
@@ -409,17 +419,17 @@ export class LocalStore implements FilesBackend {
       const dir = this.#dirForKey(key);
       await this.#withKey(key, async () => {
         const path = join(dir, REF_NAME);
-        const ref = await this.#readRefPath(path);
-        await unlink(path).catch((error: unknown) => {
-          if (!isCode(error, "ENOENT")) throw error;
-        });
-        if (ref)
+        const ref = await this.#readRefPath(path, true);
+        if (ref) {
+          // A known reference must be removed before its payload can be reclaimed.
+          await unlink(path).catch((error: unknown) => {
+            throw backendError(error, "remove");
+          });
           await unlink(join(dir, ref.payload)).catch((error: unknown) => {
             if (!isCode(error, "ENOENT")) throw error;
           });
+        }
         await this.#reclaim(dir);
-        // Missing keys are idempotent only while the local volume is still available.
-        await this.#requireRoot();
       });
     }
   }

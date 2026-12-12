@@ -12,7 +12,8 @@ Misconfiguration makes the Files service unavailable without stopping unrelated 
 Discovery availability reports configured Files routes and working workspace authority; it is not an object-store health probe.
 Backend outages are reported by the attempted object operation.
 A missing or inaccessible local root fails listing and bucket lookup with a backend error instead of returning an empty workspace or a missing bucket.
-An absent bucket on a readable, traversable root still returns not-found.
+An absent bucket on the original readable, traversable root still returns not-found.
+A different directory at the configured local root is a backend error until the original volume returns or the service restarts against the intended volume.
 Marker reads do not require a writable root, so existing data remains readable when a local volume is read-only.
 When Files is disabled, Storage workspaces and data remain unchanged.
 
@@ -158,7 +159,13 @@ The S3 path sends `If-None-Match: *` and the GCS path sends `x-goog-if-generatio
 S3 and GCS map the provider conflict to TDAS `400 files-already-exists`.
 Local publishes a fully streamed file and its small reference with an atomic link for create-only uploads and an atomic rename for replacements.
 A local upload that fails before publication leaves the old object intact.
-After publication, a cleanup failure does not turn the committed upload into an error; the next writer retries recovery before proceeding.
+After publication, a cleanup failure does not turn the committed upload into an error.
+The next writer retries recovery before proceeding.
+
+Local removal treats an absent object as already removed only while the original root is available.
+If a known reference cannot be removed, the operation fails without deleting its payload.
+A batch failure may leave earlier objects removed.
+After restoring the volume, retrying the same removal is safe.
 
 ## Signed download links
 
