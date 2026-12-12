@@ -68,7 +68,9 @@ Back up the root with the volume's normal snapshot or file backup mechanism so p
 Empty per-object directories are reclaimed after deletion or an interrupted upload, while active uploads retain their staging directory.
 Before admitting its first write, a Local Files instance removes unreferenced payloads and temporary references left by an earlier process.
 Later per-key reclamation also removes unreferenced payloads after interrupted removal, while preserving the committed reference and in-flight uploads.
-Listings only read references and do not require permission to reclaim empty directories.
+Cleanup lists a key directory before reading its reference.
+If that snapshot names a reference that cannot be read, cleanup preserves the payloads for a later attempt.
+Listings verify the observed root identity, only read references and do not require permission to reclaim empty directories.
 Already empty legacy object directories can remain until a write or delete touches their key.
 The on-disk layout is private to the implementation and has no archive format or user-serviceable files.
 
@@ -160,10 +162,12 @@ S3 and GCS map the provider conflict to TDAS `400 files-already-exists`.
 Local publishes a fully streamed file and its small reference with an atomic link for create-only uploads and an atomic rename for replacements.
 A local upload that fails before publication leaves the old object intact.
 After publication, a cleanup failure does not turn the committed upload into an error.
-Later writes retry cleanup for affected keys under the same per-key coordination as publication.
-Each write attempts one pending key, and a persistent cleanup fault does not fail an unrelated write.
+After initial recovery, later writes on the running instance retry cleanup for affected keys under the same per-key coordination as publication.
+Each write attempts one pending key, and a persistent cleanup fault does not fail an unrelated write on that instance.
+An I/O fault during initial recovery can still fail the first writer.
 
-Local removal treats an absent object as already removed only while the original root is available.
+Local removal confirms an absent reference by checking the observed root identity and verifying that the reference is still absent.
+A reference that reappears during that check returns a backend error, so the caller can retry against the restored volume.
 If a known reference cannot be removed, the operation fails without deleting its payload.
 A batch failure may leave earlier objects removed.
 After restoring the volume, retrying the same removal is safe.

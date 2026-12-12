@@ -188,15 +188,27 @@ export class LocalStore implements FilesBackend {
     }
   }
 
-  async #readRefPath(path: string, verifyRootOnMissing = false): Promise<ObjectRef | undefined> {
+  async #readRefPath(path: string, verifyAbsence = false): Promise<ObjectRef | undefined> {
     try {
       const ref = parseRef(await readFile(path, "utf8"));
       if (!ref) throw new InvalidReference();
       return ref;
     } catch (error) {
       if (isCode(error, "ENOENT") || isCode(error, "ENOTDIR")) {
-        if (verifyRootOnMissing) await this.#requireRoot();
-        return undefined;
+        if (!verifyAbsence) return undefined;
+        await this.#requireRoot();
+        try {
+          await access(path);
+        } catch (missing) {
+          if (isCode(missing, "ENOENT") || isCode(missing, "ENOTDIR")) return undefined;
+          throw backendError(missing, "read");
+        }
+        throw backendError(
+          Object.assign(new Error("Files reference reappeared while checking absence"), {
+            code: "ESTALE",
+          }),
+          "read",
+        );
       }
       throw backendError(error, "read");
     }
@@ -343,8 +355,14 @@ export class LocalStore implements FilesBackend {
   async #reclaim(dir: string): Promise<void> {
     if (this.#uploads.has(dir)) return;
     try {
+      const entries = await readdir(dir);
       const ref = await this.#readRefPath(join(dir, REF_NAME));
-      for (const entry of await readdir(dir)) {
+      if (entries.includes(REF_NAME) && !ref)
+        throw Object.assign(
+          new Error("Files reference from the directory snapshot is unavailable"),
+          { code: "ESTALE" },
+        );
+      for (const entry of entries) {
         if (
           (PAYLOAD_PATTERN.test(entry) && entry !== ref?.payload) ||
           STAGING_REF_PATTERN.test(entry)
@@ -459,13 +477,14 @@ export class LocalStore implements FilesBackend {
     const found: { key: string; ref: ObjectRef }[] = [];
     let entries;
     try {
+      await this.#requireRoot();
       entries = await readdir(this.#root, { withFileTypes: true });
     } catch (error) {
       throw backendError(error, "list");
     }
     for (const entry of entries) {
       if (!entry.isDirectory() || !PHYSICAL_PATTERN.test(entry.name)) continue;
-      const ref = await this.#readRefPath(join(this.#root, entry.name, REF_NAME));
+      const ref = await this.#readRefPath(join(this.#root, entry.name, REF_NAME), true);
       if (ref) found.push({ key: ref.key, ref });
     }
     return found;
