@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { Readable } from "node:stream";
 import { test } from "node:test";
+import { z } from "zod";
 import { loadCatalog } from "../src/catalog/index.ts";
 import template from "../src/catalog/templates/fivetran.json" with { type: "json" };
 import { Extensions } from "../src/connections/extensions.ts";
@@ -35,7 +36,7 @@ async function run(
     },
   });
   assert.equal(calls, 1);
-  return result;
+  return z.json().parse(op.output.parse(result));
 }
 test("Fivetran installs scoped Basic template and explicit read operations", () => {
   assert.equal(loadCatalog([template]).length, 1);
@@ -188,4 +189,33 @@ test("Fivetran invalid envelopes and permission/rate errors fail without replay"
     code: "fivetran-rate-limited",
     retryAfterSeconds: 60,
   });
+});
+
+test("Fivetran connection reads preserve nullable schedule metadata", async () => {
+  for (const schedule of [
+    { sync_frequency: 60, daily_sync_time: null },
+    { sync_frequency: null, daily_sync_time: null },
+    { sync_frequency: 1440, daily_sync_time: "14:00" },
+    {},
+  ]) {
+    const connection = { id: "conn", ...schedule };
+    assert.deepEqual(
+      await run("connections.get", { connectionId: "conn" }, { code: "Success", data: connection }),
+      { code: "Success", data: connection },
+    );
+    assert.deepEqual(
+      await run("connections.list", {}, { code: "Success", data: { items: [connection] } }),
+      { code: "Success", data: { items: [connection] } },
+    );
+  }
+  for (const schedule of [{ sync_frequency: "60" }, { daily_sync_time: 14 }]) {
+    await assert.rejects(
+      run(
+        "connections.get",
+        { connectionId: "conn" },
+        { code: "Success", data: { id: "conn", ...schedule } },
+      ),
+      { code: "fivetran-invalid-response" },
+    );
+  }
 });

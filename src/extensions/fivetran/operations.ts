@@ -42,8 +42,8 @@ const connection = z.object({
   succeeded_at: z.string().nullable().optional(),
   failed_at: z.string().nullable().optional(),
   service_version: z.number().int().optional(),
-  sync_frequency: z.number().int().optional(),
-  daily_sync_time: z.string().optional(),
+  sync_frequency: z.number().int().nullable().optional(),
+  daily_sync_time: z.string().nullable().optional(),
   schedule_type: z.string().optional(),
   schedule: schedule.optional(),
   status: z
