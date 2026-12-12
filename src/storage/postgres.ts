@@ -8,6 +8,7 @@ import type {
 import { parse as parseArray } from "postgres-array";
 import { type DatabaseTls, openDatabase } from "../persistence/database.ts";
 import { ServiceError } from "../platform/errors.ts";
+import { statementFailure } from "./sql.ts";
 
 export const identifier = pg.escapeIdentifier;
 export const literal = pg.escapeLiteral;
@@ -151,7 +152,7 @@ export async function onScopedConnection<T>(
           error instanceof ServiceError ||
           (code && /^[0-9A-Z]{5}$/.test(code) && !code.startsWith("08"))
         )
-          throw error;
+          throw migrating ? statementFailure(error) : error;
         throw new ServiceError(
           503,
           "storage-commit-unknown",

@@ -358,6 +358,7 @@ The ID defaults to the filename stem and must contain 1 to 128 ASCII letters, di
 Committed IDs replay only with the original revision predecessor and identical UTF-8 file contents.
 A stale predecessor or altered committed file conflicts.
 A failed migration leaves the previous revision intact.
+PostgreSQL rejections, including deferred constraint failures at commit, return a SQL diagnostic so you can correct the migration.
 The runner rejects transaction and session administration statements and protocol-level `COPY`.
 Commands that require running outside a transaction, such as `CREATE INDEX CONCURRENTLY`, require a separate operator maintenance procedure.
 

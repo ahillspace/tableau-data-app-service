@@ -285,6 +285,42 @@ ${migrationSql(one.roles.editor, one.roles.reader)}
     },
     422,
   );
+  const deferred = await app(
+    `${w}/migrations`,
+    author.bearer,
+    "POST",
+    {
+      id: "deferred-failure",
+      predecessor: 1,
+      sql: `create table deferred_parent (id int primary key);
+        create table deferred_child (
+          parent_id int references deferred_parent(id) deferrable initially deferred
+        );
+        insert into deferred_child values (1);`,
+    },
+    422,
+  );
+  assert.equal(deferred.error.code, "storage-sql-rejected");
+  assert.ok(deferred.error.fields.some(({ rule }: { rule: string }) => rule === "sqlState:23503"));
+  assert.ok(
+    deferred.error.fields.some(
+      ({ rule }: { rule: string }) => rule === "constraint:deferred_child_parent_id_fkey",
+    ),
+  );
+  const afterDeferred = (await app(w)).workspace;
+  assert.equal(afterDeferred.revision, 1);
+  assert.equal(
+    afterDeferred.migrations.some(({ id }: { id: string }) => id === "deferred-failure"),
+    false,
+  );
+  assert.deepEqual(
+    (
+      await app(`${w}/query`, author.bearer, "POST", {
+        sql: "select to_regclass('deferred_parent') as parent, to_regclass('deferred_child') as child",
+      })
+    ).rows,
+    [{ parent: null, child: null }],
+  );
   const explored = await app(`${w}/query`, author.bearer, "POST", {
     sql: "select price from product where sku = $1",
     values: ["pencil"],
