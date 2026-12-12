@@ -721,6 +721,20 @@ export class IdentityService {
     return row?.mode;
   }
 
+  /** Cached names can request fresh verification, but only the Tableau callback binds a grant. */
+  async operatorVerificationRequired(session: SignInSession): Promise<boolean> {
+    if (await isOperator(this.#db, session.identity)) return false;
+    const named = await this.#db
+      .selectFrom("operators")
+      .select("id")
+      .where("deployment_id", "=", session.identity.deploymentId)
+      .where("site_id", "is", null)
+      .where(sql`lower(site_content_url)`, "=", session.siteContentUrl.toLowerCase())
+      .where(sql`lower(username)`, "=", session.userName.toLowerCase())
+      .executeTakeFirst();
+    return named !== undefined;
+  }
+
   /** Prepares the consent screen: the signed-in identity must be an operator. Returns a one-time consent token. */
   async prepareOperatorConsent(
     transactionId: string,

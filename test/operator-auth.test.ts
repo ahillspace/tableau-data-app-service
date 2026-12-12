@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { tableauSignIn } from "./support/identity.ts";
+import { addOperator } from "../src/identity/directory.ts";
+import { pkceChallenge, randomToken } from "../src/platform/secrets.ts";
+import { DEPLOYMENT, tableauSignIn } from "./support/identity.ts";
 import { intakeFixture } from "./support/intake.ts";
 
 class Browser {
@@ -249,6 +251,82 @@ test("overlapping console consent windows retain independent verifier cookies", 
       0,
     );
     assert.equal((await browser.admin("/v1/admin/session")).status, 200);
+  } finally {
+    await f.close();
+  }
+});
+
+test("existing viewer browsers verify a new operator grant before console and CLI consent", async () => {
+  const f = await intakeFixture(true);
+  try {
+    for (const mode of ["console", "loopback"] as const) {
+      const user = {
+        siteId: "site-a",
+        siteContentUrl: "alpha",
+        userId: `new-${mode}`,
+        userName: `new-${mode}@example.com`,
+      };
+      const signedIn = await tableauSignIn(f.h, f.tableau, user);
+      const browser = new Browser(f.origin);
+      browser.jar.set("__Host-tdas-sign-in", signedIn.cookie);
+      await addOperator(f.db, mode === "console" ? "operator" : "host-admin", {
+        deploymentId: DEPLOYMENT,
+        siteContentUrl: "alpha",
+        username: user.userName,
+      });
+      const verifier = randomToken();
+      const begin = await browser.request(
+        `/operator-sign-in?${new URLSearchParams({
+          mode,
+          redirect_uri: "http://127.0.0.1:54321/callback",
+          code_challenge: pkceChallenge(verifier),
+        })}`,
+      );
+      assert.equal(begin.status, 303);
+      const transactionPath = begin.headers.get("location") as string;
+      const fresh = await browser.request(transactionPath);
+      assert.equal(
+        fresh.status,
+        302,
+        "a cached viewer session must verify the new grant with Tableau",
+      );
+      const authorization = new URL(fresh.headers.get("location") as string);
+      assert.equal(authorization.origin, f.tableau.origin);
+      const query = f.tableau.authorize(authorization, user);
+      const callback = await browser.request(`/tableau/callback?${query}`);
+      assert.equal(callback.status, 303, await callback.clone().text());
+      assert.equal(callback.headers.get("location"), transactionPath);
+      assert.notEqual(browser.jar.get("__Host-tdas-sign-in"), signedIn.cookie);
+      const consentPage = await browser.request(transactionPath);
+      assert.equal(consentPage.status, 200);
+      const html = await consentPage.text();
+      assert.match(html, /Approve operator access/);
+      const field = (name: string) =>
+        new RegExp(`name="${name}" value="([^"]+)"`).exec(html)?.[1] as string;
+      const approved = await browser.request("/operator-sign-in", {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          transaction: field("transaction"),
+          consent: field("consent"),
+          decision: "approve",
+        }).toString(),
+      });
+      assert.equal(approved.status, 303, await approved.clone().text());
+      if (mode === "console") {
+        assert.equal((await browser.admin("/v1/admin/session")).status, 200);
+      } else {
+        const target = new URL(approved.headers.get("location") as string);
+        const redeemed = await f.h.identity.redeemOperatorCode({
+          code: target.searchParams.get("code"),
+          verifier,
+        });
+        assert.equal(
+          (await f.h.identity.authenticateOperator(redeemed.bearer)).identity.userId,
+          user.userId,
+        );
+      }
+    }
   } finally {
     await f.close();
   }

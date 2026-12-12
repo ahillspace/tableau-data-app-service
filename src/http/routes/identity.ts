@@ -276,7 +276,7 @@ export function identityRoutes(app: FastifyInstance, services: Services): void {
       }
       if (!isUuid(transaction)) throw invalid([{ path: "transaction", rule: "format:uuid" }]);
       const session = await interactiveSession(services, request);
-      if (!session)
+      if (!session || (await identity.operatorVerificationRequired(session)))
         return await toTableau(services, reply, `/operator-sign-in?transaction=${transaction}`);
       if (
         (await identity.operatorSignInMode(transaction)) === "console" &&
@@ -306,7 +306,7 @@ export function identityRoutes(app: FastifyInstance, services: Services): void {
       const form = objectBody(request);
       const transaction = typeof form.transaction === "string" ? form.transaction : "";
       const session = await interactiveSession(services, request);
-      if (!session)
+      if (!session || (await identity.operatorVerificationRequired(session)))
         return await toTableau(
           services,
           reply,
