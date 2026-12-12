@@ -14,7 +14,7 @@ function eventsOff(): ServiceError {
 export function eventRoutes(app: FastifyInstance, services: Services): void {
   app.get("/v1/events/stream", async (request, reply) => {
     const events = services.events;
-    if (!events) throw eventsOff();
+    if (!events) return reply.callNotFound();
     const principal = await caller(services.identity, request);
     const res = reply.raw;
     const definitions = queryList(request, "definitions");

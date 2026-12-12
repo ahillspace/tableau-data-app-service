@@ -323,6 +323,7 @@ export async function intakeHarness(provider: IntakeProvider, eventsEnabled = fa
     identity,
     lines,
     siteId: site.id,
+    signInCookie: signed.cookie,
     cookie: `__Host-tdas-sign-in=${signed.cookie}`,
     replica: () => replica(true),
     definition(id: string, override: Partial<DefinitionWrite> = {}): DefinitionWrite {

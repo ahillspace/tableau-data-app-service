@@ -17,6 +17,6 @@ export function healthRoutes(
     checks.schema = checks.database && (await schemaIsCurrent(services.db));
     if (services.events) checks.events = services.events.ready;
     const ready = Object.values(checks).every(Boolean);
-    return reply.status(ready ? 200 : 503).send({ status: ready ? "ready" : "not-ready", checks });
+    return reply.status(ready ? 200 : 503).send();
   });
 }

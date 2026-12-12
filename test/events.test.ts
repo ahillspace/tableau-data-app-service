@@ -4,10 +4,12 @@ import { createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { after, before, beforeEach, describe, test } from "node:test";
+import Fastify from "fastify";
 import { templates } from "../src/catalog/index.ts";
 import { createEvents } from "../src/events/index.ts";
 import { eventChannel, RedisEventBus } from "../src/events/redis.ts";
 import { EventService, STREAM_BUFFER, type StreamSink } from "../src/events/service.ts";
+import { healthRoutes } from "../src/http/routes/health.ts";
 import { addSite, listSites } from "../src/identity/directory.ts";
 import type { Principal, SignInSession } from "../src/identity/types.ts";
 import type { Db } from "../src/persistence/database.ts";
@@ -393,7 +395,7 @@ describe("events", () => {
     assert.equal(ids[0], "Ev10");
   });
 
-  test("V24 with Redis down only events stop, streams report loss, and fan-out resumes", async () => {
+  test("V24 with Redis down only events stop, streams report loss, and fan-out resumes", async (t) => {
     const port = await freePort();
     let server: ChildProcess | undefined;
     const startRedis = async () => {
@@ -408,6 +410,19 @@ describe("events", () => {
       // Starting with Redis unreachable does not fail.
       const r = await replica(`redis://127.0.0.1:${port}`);
       assert.equal(r.service.ready, false);
+      const health = Fastify();
+      t.after(() => health.close());
+      healthRoutes(health, { db, events: r.service });
+      const origin = await health.listen({ port: 0, host: "127.0.0.1" });
+      const readiness = async (expected: number) => {
+        const response = await fetch(`${origin}/health/ready`);
+        assert.equal(response.status, expected);
+        assert.equal(await response.text(), "");
+        const live = await fetch(`${origin}/health/live`);
+        assert.equal(live.status, 200);
+        assert.deepEqual(await live.json(), { status: "live" });
+      };
+      await readiness(503);
       const sink = new Sink();
       await r.service.open(a, ["slack-bot"], sink);
       assert.deepEqual(
@@ -422,6 +437,7 @@ describe("events", () => {
 
       await startRedis();
       await until(() => r.service.ready, "redis up", 10_000);
+      await readiness(200);
       await until(
         () => sink.frames().some((f) => f.data.reason === "fan-out-reconnected"),
         "reconnect loss",
@@ -434,6 +450,7 @@ describe("events", () => {
 
       server?.kill("SIGKILL");
       await until(() => !r.service.ready, "redis down", 10_000);
+      await readiness(503);
       const unavailable = () =>
         sink.frames().filter((f) => f.data.reason === "fan-out-unavailable").length;
       await until(() => unavailable() === 2, "down loss");

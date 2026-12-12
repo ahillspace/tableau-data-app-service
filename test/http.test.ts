@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, beforeEach, describe, test } from "node:test";
 import type { FastifyInstance } from "fastify";
+import { sql } from "kysely";
 import { templates } from "../src/catalog/index.ts";
 import { type CliDeps, tdas } from "../src/cli/tdas.ts";
 import type {
@@ -1644,7 +1645,9 @@ describe("http", () => {
   });
 
   test("health and the error shape", async () => {
-    assert.equal((await call("/health/live")).status, 200);
+    const live = await call("/health/live");
+    assert.equal(live.status, 200);
+    assert.deepEqual(await live.json(), { status: "live" });
     // The service sets no header size limit of its own.
     assert.equal(
       (await call("/health/live", { headers: { "x-big": "b".repeat(1024 * 1024) } })).status,
@@ -1652,11 +1655,7 @@ describe("http", () => {
     );
     const ready = await call("/health/ready");
     assert.equal(ready.status, 200);
-    assert.deepEqual(((await ready.json()) as { checks: Record<string, boolean> }).checks, {
-      database: true,
-      schema: true,
-      ...(events ? { events: events.ready } : {}),
-    });
+    assert.equal(await ready.text(), "");
     const missing = await call("/v1/nothing");
     assert.equal(missing.status, 404);
     assert.equal(await errorCode(missing), "not-found");
@@ -1668,5 +1667,27 @@ describe("http", () => {
     assert.equal(malformed.status, 400);
     assert.equal(await errorCode(malformed), "invalid-request");
     assert.ok(!lines.some((l) => l.includes("request failed")), lines.join("\n"));
+  });
+
+  test("public readiness hides schema and database failures while liveness stays available", async () => {
+    await sql`alter table schema_migrations rename to missing_schema_migrations`.execute(db);
+    try {
+      const unavailable = await call("/health/ready");
+      assert.equal(unavailable.status, 503);
+      assert.equal(await unavailable.text(), "");
+    } finally {
+      await sql`alter table missing_schema_migrations rename to schema_migrations`.execute(db);
+    }
+    const recovered = await call("/health/ready");
+    assert.equal(recovered.status, 200);
+    assert.equal(await recovered.text(), "");
+
+    await db.destroy();
+    const unavailable = await call("/health/ready");
+    assert.equal(unavailable.status, 503);
+    assert.equal(await unavailable.text(), "");
+    const live = await call("/health/live");
+    assert.equal(live.status, 200);
+    assert.deepEqual(await live.json(), { status: "live" });
   });
 });

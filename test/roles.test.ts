@@ -57,12 +57,11 @@ async function until(
   }
 }
 
-async function status(
-  url: string,
-): Promise<{ status: number; body: Record<string, unknown> } | undefined> {
+async function status(url: string): Promise<{ status: number; body: unknown } | undefined> {
   try {
     const response = await fetch(url);
-    return { status: response.status, body: (await response.json()) as Record<string, unknown> };
+    const text = await response.text();
+    return { status: response.status, body: text ? JSON.parse(text) : "" };
   } catch {
     return undefined;
   }
@@ -159,8 +158,7 @@ describe("roles", () => {
     running.push(api);
     const ready = `http://127.0.0.1:${env.PORT}/health/ready`;
     await until(async () => (await status(ready))?.status === 200, `api ready\n${api.output()}`);
-    const body = (await status(ready))?.body as { checks: Record<string, unknown> };
-    assert.deepEqual(Object.keys(body.checks).sort(), ["database", "events", "schema"]);
+    assert.equal((await status(ready))?.body, "");
     assert.equal((await status(`http://127.0.0.1:${env.PORT}/health/live`))?.status, 200);
     api.child.kill("SIGTERM");
     assert.equal(await api.exited, 0, api.output());
@@ -175,6 +173,10 @@ describe("roles", () => {
       async () => (await status(ready))?.status === 200,
       `worker ready\n${worker.output()}`,
     );
+    assert.deepEqual((await status(ready))?.body, {
+      status: "ready",
+      checks: { database: true, maintenance: true },
+    });
     worker.child.kill("SIGTERM");
     assert.equal(await worker.exited, 0, worker.output());
   });

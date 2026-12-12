@@ -9,6 +9,7 @@ import type {
   Definition,
   Placement,
 } from "../src/contracts/operator.ts";
+import { ServiceError } from "../src/sdk/index.ts";
 import {
   deferred,
   type IntakeHarness,
@@ -18,6 +19,7 @@ import {
   tokenResponse,
   verifyJwt,
 } from "./support/intake-providers.ts";
+import { restorableService } from "./support/sdk.ts";
 
 const CLIENT = "fixture-client";
 const SECRET = "synthetic-protocol-client-secret";
@@ -1056,6 +1058,63 @@ test("none and missing optional webhook secret leave native routing usable with 
   assert.equal(ingress.status, 404);
   assert.equal((await ingress.json()).error.code, "events-off");
   provider.assertComplete();
+});
+
+test("a disabled event stream is an ordinary missing route and ends the SDK subscription once", {
+  timeout: 20_000,
+}, async (t) => {
+  const { h } = await fixture(t);
+  for (const headers of [{}, { "Tableau-Service-Authorization": `Bearer ${h.app.bearer}` }]) {
+    const missing = await fetch(`${h.origin}/v1/missing`, { headers });
+    const stream = await fetch(`${h.origin}/v1/events/stream`, { headers });
+    assert.equal(stream.status, missing.status);
+    assert.equal(stream.status, 404);
+    assert.equal(stream.headers.get("tableau-service-error"), "1");
+    assert.equal(
+      stream.headers.get("tableau-service-error"),
+      missing.headers.get("tableau-service-error"),
+    );
+    assert.deepEqual(await stream.json(), await missing.json());
+  }
+
+  let streams = 0;
+  let streamSignal: AbortSignal | null | undefined;
+  const service = await restorableService(
+    {
+      origin: h.origin,
+      appId: "a",
+      attribution: {},
+      fetch: (input, init) => {
+        if (new URL(String(input)).pathname === "/v1/events/stream") {
+          streams++;
+          streamSignal = init?.signal;
+        }
+        return fetch(input, init);
+      },
+    },
+    h.signInCookie,
+  );
+  const ended: string[] = [];
+  const finished = Promise.withResolvers<ServiceError | undefined>();
+  const subscription = service.events.subscribe([], () => assert.fail("no event expected"), {
+    onEnd(reason, error) {
+      ended.push(reason);
+      finished.resolve(error);
+    },
+  });
+  t.after(() => subscription.close());
+  const error = await finished.promise;
+  assert.ok(error instanceof ServiceError);
+  assert.equal(error.code, "not-found");
+  assert.equal(error.status, 404);
+  assert.equal(streamSignal?.aborted, true);
+  subscription.close();
+  service.signOut();
+  assert.deepEqual(ended, ["not-found"]);
+  assert.equal(streams, 1);
+  const ready = await fetch(`${h.origin}/health/ready`);
+  assert.equal(ready.status, 200);
+  assert.equal(await ready.text(), "");
 });
 
 test("two independent pools coordinate acquisition, rotate cached client secrets, and keep disconnect authoritative", {
