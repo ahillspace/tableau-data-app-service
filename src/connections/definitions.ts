@@ -247,6 +247,13 @@ export class DefinitionStore {
       )
     )
       actions.push("set-credential");
+    const connectionCounts = { connected: 0, needsAuthorization: 0, disconnected: 0 };
+    for (const connection of connections) {
+      if (connection.status === "disconnected") connectionCounts.disconnected++;
+      else if (connectionNeedsAuthorization(d, connection, now))
+        connectionCounts.needsAuthorization++;
+      else connectionCounts.connected++;
+    }
     return {
       ...publicDefinition(d),
       retired: d.retired,
@@ -265,14 +272,7 @@ export class DefinitionStore {
         missing,
         actions,
       },
-      connectionCounts: {
-        connected: connections.filter(
-          (c) => c.status === "connected" && !connectionNeedsAuthorization(d, c, now),
-        ).length,
-        needsAuthorization: connections.filter((c) => connectionNeedsAuthorization(d, c, now))
-          .length,
-        disconnected: connections.filter((c) => c.status === "disconnected").length,
-      },
+      connectionCounts,
     };
   }
   async #writeSecrets(
