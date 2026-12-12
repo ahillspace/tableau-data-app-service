@@ -129,7 +129,8 @@ Any future row-write workflow needs its own explicitly bound write contract and 
 `test/postgrest-service.test.ts` exercises authenticated HTTP list/count input validation and row output using synthetic provider data.
 Coverage includes projected GET/profile headers, quoted filter grammar, ordering, actual-range continuation, estimated/unknown totals, exact empty pages, HEAD without a body, large counts, pre-request schema/table/column rejection, unsafe query shapes, 416/429/malformed failures, no replay and all four credential header formats.
 Additional checks verify reserved column filters alongside paging, unsafe numeric filter rejection, exact string filters and large row integers inside structured JSON.
-Run `node --test --test-global-setup=test/support/global.ts --test-concurrency=1 test/postgrest.test.ts test/postgrest-service.test.ts` with local Postgres and Redis available, then run `npm run typecheck`.
+Run `npm run build` first to prepare the release assets used by the HTTP fixture.
+Then run `node --test --test-global-setup=test/support/global.ts --test-concurrency=1 test/postgrest.test.ts test/postgrest-service.test.ts` with local Postgres and Redis available, followed by `npm run typecheck`.
 No live tenant, secret, database schema change, RLS policy or runtime authorization was tested.
 
 Numeric pagination returns `limitReached: true` and a null continuation when more pages may remain beyond the operation’s accepted page or offset range.
