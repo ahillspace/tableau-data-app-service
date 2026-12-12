@@ -88,6 +88,8 @@ Configured columns named `select`, `columns`, `on_conflict`, `order`, `limit`, `
 The helper quotes those filter parameter keys using the field-name grammar in the [PostgREST v16.8 query parser](https://github.com/PostgREST/postgrest/blob/v16.8/src/library/PostgREST/ApiRequest/QueryParams.hs).
 Use `is` with null/true/false/unknown instead of equality against SQL null.
 Scalar filters send the supplied text as the operator value.
+Numeric filters accept finite fractional values and safe integer numbers.
+Use strings for larger integer values, including elements of an `in` filter; unsafe integer numbers fail input validation before any provider request.
 Within an `in` filter, string elements are quoted and escaped before the complete parameter is URL encoded.
 No raw `or` expression, SQL string, arbitrary operator or function endpoint is accepted.
 The [tables/views reference](https://docs.postgrest.org/en/stable/references/api/tables_views.html) defines filter, selection and ordering behavior.

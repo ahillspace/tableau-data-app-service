@@ -47,7 +47,17 @@ const reservedParameters = new Set([
   "and",
   "or",
 ]);
-const scalar = z.union([z.string().max(4096), z.number().finite(), z.boolean()]);
+const scalar = z.union([
+  z.string().max(4096),
+  z
+    .number()
+    .finite()
+    .refine(
+      (value) => !Number.isInteger(value) || Number.isSafeInteger(value),
+      "Use a string for integers outside the safe numeric range",
+    ),
+  z.boolean(),
+]);
 const filter = z.discriminatedUnion("operator", [
   z.strictObject({
     column: identifier,
