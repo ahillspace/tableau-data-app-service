@@ -280,3 +280,43 @@ test("Redash cached reads retain safe numbers, native JSON and exact string iden
     );
   }
 });
+
+test("Redash dashboard discovery preserves unknown widgets and reaches the next page", async () => {
+  const operation = op("dashboards.list");
+  for (const [page, widgets, nextPage] of [
+    [1, null, 2],
+    [2, [], null],
+  ] as const) {
+    let calls = 0;
+    const output = await operation.run({
+      input: operation.input.parse({ page, page_size: 1 }),
+      options: operation.options.parse(config),
+      signal: AbortSignal.timeout(1000),
+      upstream: {
+        async request(req) {
+          calls++;
+          assert.equal(req.path, `/dashboards?page=${page}&page_size=1`);
+          return response({
+            count: 2,
+            page,
+            page_size: 1,
+            results: [{ ...dashboard, widgets }],
+          });
+        },
+      },
+    });
+    operation.output.parse(output);
+    assert.deepEqual(output, {
+      httpStatus: 200,
+      result: {
+        count: 2,
+        page,
+        page_size: 1,
+        results: [{ id: 1, name: "Business", slug: "business", widgets }],
+      },
+      nextPage,
+      limitReached: false,
+    });
+    assert.equal(calls, 1);
+  }
+});

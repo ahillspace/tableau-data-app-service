@@ -61,6 +61,7 @@ const dashboard = z.object({
       }),
     )
     .max(1000)
+    .nullable()
     .optional(),
 });
 function hasUnsafeInteger(value: z.JSONType): boolean {
