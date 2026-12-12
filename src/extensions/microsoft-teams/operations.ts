@@ -113,7 +113,10 @@ function page(next: string, path: string, parameters: URLSearchParams) {
     );
   }
   url.pathname = `/v1.0${path}`;
-  return continuation(url.href, path, parameters);
+  // Teams continuation tokens may carry the page size without echoing $top.
+  const expected = new URLSearchParams(parameters);
+  if (!url.searchParams.has("$top")) expected.delete("$top");
+  return continuation(url.href, path, expected);
 }
 async function read(context: ProviderContext, path: string) {
   return readProviderJson(

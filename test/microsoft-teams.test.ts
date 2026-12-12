@@ -211,3 +211,27 @@ test("Teams delivery errors and rate limits never replay or expose raw upstream 
     (error) => error instanceof ServiceError && error.confirmedResource?.id === parent,
   );
 });
+
+test("Teams message pages accept token-only native continuations", async () => {
+  for (const name of ["messages.list", "replies.list"]) {
+    const suffix = name === "replies.list" ? `/${parent}/replies` : "";
+    const input = { top: 3, ...(name === "replies.list" ? { messageId: parent } : {}) };
+    const next = `https://graph.microsoft.com/v1.0/teams/${teamId}/channels/${channelId}/messages${suffix}?$skiptoken=opaque%2B%2F%3D`;
+    const first = await run(name, input, { value: [{ id: reply }], "@odata.nextLink": next });
+    assert.deepEqual(first, { value: [{ id: reply }], next });
+    const captures: ProviderRequest[] = [];
+    assert.deepEqual(await run(name, { ...input, cursor: next }, { value: [] }, captures), {
+      value: [],
+      next: null,
+    });
+    assert.ok(captures[0]?.path.endsWith("?$skiptoken=opaque%2B%2F%3D"));
+    for (const cursor of [
+      next.replace(channelId, "other"),
+      next + "&$top=4",
+      next + "&$skiptoken=duplicate",
+      next + "&$expand=replies",
+    ]) {
+      await assert.rejects(run(name, { ...input, cursor }, { value: [] }));
+    }
+  }
+});
