@@ -133,19 +133,16 @@ export function identityRoutes(app: FastifyInstance, services: Services): void {
 
   app.get("/sign-in/:transactionId", async (request, reply) => {
     const transactionId = param(request, "transactionId");
-    const delivery = await identity.appSignInDelivery(transactionId);
-    if (!delivery)
-      return sendErrorPage(
-        reply,
-        new ServiceError(
+    try {
+      const delivery = await identity.appSignInDelivery(transactionId);
+      if (!delivery)
+        throw new ServiceError(
           400,
           "sign-in-transaction-invalid",
           "This sign-in has expired; start again from the Data App",
-        ),
-      );
-    try {
+        );
       const session = await interactiveSession(services, request);
-      if (!session) return toTableau(services, reply, `/sign-in/${transactionId}`);
+      if (!session) return await toTableau(services, reply, `/sign-in/${transactionId}`);
       if (delivery.mode === "loopback") {
         const code = await identity.issueCompletionCode(transactionId, session, delivery.mode);
         const target = new URL(delivery.redirectUri);
@@ -168,7 +165,7 @@ export function identityRoutes(app: FastifyInstance, services: Services): void {
     const transactionId = param(request, "transactionId");
     try {
       const session = await interactiveSession(services, request);
-      if (!session) return toTableau(services, reply, `/sign-in/${transactionId}`);
+      if (!session) return await toTableau(services, reply, `/sign-in/${transactionId}`);
       const code = await identity.issueCompletionCode(transactionId, session);
       return sendPage(reply, {
         title: "Signed in",

@@ -307,6 +307,10 @@ Each concurrent Tableau sign-in transaction uses its own browser-binding cookie,
 Finishing one window clears only its own transaction cookie.
 Console operator consent likewise binds its verifier cookie to the individual operator-sign-in transaction.
 Transactions expire after ten minutes, and a completion code can be redeemed once.
+If reading the app sign-in transaction, starting Tableau sign-in or completing the popup fails, the popup displays an error page and reports its stable code to its opener.
+An unexpected service failure reports `internal-error` without internal details.
+The SDK rejects `signIn()` with that code and closes the popup, so the app can offer another sign-in attempt.
+Without an opener, the error page stays visible.
 
 When the browser already has a valid, admitted sign-in session, the popup skips the Tableau sign-in prompt.
 

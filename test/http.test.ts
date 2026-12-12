@@ -525,6 +525,51 @@ describe("http", () => {
     }
   });
 
+  test("app sign-in popup reports transaction store failures and permits a fresh attempt", async (t) => {
+    for (const failure of [
+      { table: "app_sign_ins", method: "GET" },
+      { table: "sign_in_transactions", method: "GET" },
+      { table: "sign_in_transactions", method: "POST" },
+    ]) {
+      await t.test(`${failure.table} ${failure.method}`, async () => {
+        const browser = new Browser(alice);
+        const started = await call("/v1/app-sign-ins", {
+          method: "POST",
+          json: { appId: "popup-outage", proofHash: pkceChallenge(randomToken()) },
+        });
+        assert.equal(started.status, 201);
+        const { transactionId } = (await started.json()) as { transactionId: string };
+        await sql`alter table ${sql.id(failure.table)} rename to unavailable_transactions`.execute(
+          db,
+        );
+        try {
+          const response = await browser.request(`/sign-in/${transactionId}`, {
+            method: failure.method,
+          });
+          assert.equal(response.status, 500);
+          assert.match(response.headers.get("content-type") ?? "", /^text\/html/);
+          assert.equal(response.headers.get("access-control-allow-origin"), null);
+          assert.equal(response.headers.get("cache-control"), "no-store");
+          const page = await response.text();
+          assert.match(page, /<h1>That did not work<\/h1>/);
+          assert.match(page, /Close this window and try again/);
+          assert.ok(
+            page.includes(
+              'window.opener.postMessage({"type":"tableau-service:error","code":"internal-error"}, "*")',
+            ),
+          );
+          assert.equal(page.includes("unavailable_transactions"), false);
+        } finally {
+          await sql`alter table unavailable_transactions rename to ${sql.id(failure.table)}`.execute(
+            db,
+          );
+        }
+        const { bearer } = await appSignIn(browser);
+        assert.equal((await call("/v1/session", { bearer })).status, 200);
+      });
+    }
+  });
+
   test("two sign-in windows in one browser keep independent transaction cookies", async () => {
     const browser = new Browser(alice);
     const first = await browser.request("/tableau/sign-in");
