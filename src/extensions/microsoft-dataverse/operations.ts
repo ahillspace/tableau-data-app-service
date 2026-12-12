@@ -48,6 +48,13 @@ const decimal = z
   .string()
   .max(128)
   .regex(/^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/);
+const columnSchemas = {
+  decimal,
+  integer: z.string().regex(/^-?\d+$/),
+  boolean: z.boolean(),
+  string: z.string(),
+};
+const primaryId = z.guid();
 const scalar = z.union([z.string(), z.boolean(), z.null()]);
 const requirements = {
   authentication: ["client_credentials"],
@@ -252,17 +259,9 @@ export const microsoftDataverseProvider: ProviderPackage = {
                 if (column.name === options.primaryId) throw invalid();
                 return [column.name, null];
               }
-              const schema =
-                column.kind === "decimal"
-                  ? decimal
-                  : column.kind === "integer"
-                    ? z.string().regex(/^-?\d+$/)
-                    : column.kind === "boolean"
-                      ? z.boolean()
-                      : z.string();
-              const parsed = schema.safeParse(value);
+              const parsed = columnSchemas[column.kind].safeParse(value);
               if (!parsed.success) throw invalid();
-              if (column.name === options.primaryId && !z.guid().safeParse(parsed.data).success)
+              if (column.name === options.primaryId && !primaryId.safeParse(parsed.data).success)
                 throw invalid();
               return [column.name, parsed.data];
             }),
