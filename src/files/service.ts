@@ -454,34 +454,20 @@ export function filesDeployment(
     contractHref: CONTRACT,
     publicHref: FILES,
     async open(guards) {
-      if ("reason" in config) {
-        return {
-          routes(app) {
-            app.get(
-              "/v1/admin/files",
-              handle(guards.requireOperator, async () => ({
-                state: "unavailable",
-                reason: config.reason,
-              })),
-            );
-          },
-          discover: async () => ({ state: "unavailable", reason: "files-unavailable" }),
-        };
-      }
-      if ("unavailable" in authority) {
-        return {
-          routes(app) {
-            app.get(
-              "/v1/admin/files",
-              handle(guards.requireOperator, async () => ({
-                state: "unavailable",
-                reason: authority.unavailable,
-              })),
-            );
-          },
-          discover: async () => ({ state: "unavailable", reason: "files-unavailable" }),
-        };
-      }
+      const unavailable = (reason: string) => ({
+        routes(app: FastifyInstance) {
+          app.get(
+            "/v1/admin/files",
+            handle(guards.requireOperator, async () => ({ state: "unavailable", reason })),
+          );
+        },
+        discover: async (): Promise<ServiceDiscovery> => ({
+          state: "unavailable",
+          reason: "files-unavailable",
+        }),
+      });
+      if ("reason" in config) return unavailable(config.reason);
+      if ("unavailable" in authority) return unavailable(authority.unavailable);
       const store: FilesBackend =
         config.backend === "local" ? new LocalStore({ root: config.root }) : new S3Store(config);
       // Local links keep their original wire format and cannot authorize reads from a remote store.
