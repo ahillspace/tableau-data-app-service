@@ -98,6 +98,10 @@ test("GitHub pagination never exposes or follows arbitrary continuation URLs", a
     '<https://secret@api.github.com/repos/octocat/Hello-World/issues?page=2>; rel="next"',
     '<https://api.github.com/other?page=2>; rel="next"',
     '<https://api.github.com/repos/octocat/Hello-World/issues?page=NaN>; rel="next"',
+    '<https://api.github.com/repositories/1300192/pulls?page=2>; rel="next"',
+    '<https://api.github.com/repositories/not-a-number/issues?page=2>; rel="next"',
+    '<https://api.github.com/repositories/1300192/issues?page=1>; rel="next"',
+    '<https://evil.example/repositories/1300192/issues?page=2>; rel="next"',
     "malformed",
   ]) {
     const result = await method.run({
@@ -306,4 +310,37 @@ test("GitHub distinguishes forbidden access from limits and keeps error bodies o
       },
     );
   }
+});
+
+test("GitHub numeric repository next links retain page metadata and original request context", async () => {
+  const method = operation("issues.list");
+  const first = await method.run({
+    input: method.input.parse({ owner: "octocat", repo: "Spoon-Knife", page: 3, state: "all" }),
+    options: {},
+    signal: AbortSignal.timeout(1000),
+    upstream: {
+      async request(request) {
+        assert.equal(request.path, "/repos/octocat/Spoon-Knife/issues?page=3&state=all");
+        return response([{ number: 1 }], 200, [
+          ["Link", '<https://api.github.com/repositories/1300192/issues?page=4>; rel="next"'],
+        ]);
+      },
+    },
+  });
+  assert.deepEqual(method.output.parse(first), {
+    data: [{ number: 1 }],
+    pagination: { nextPage: 4 },
+  });
+  const last = await method.run({
+    input: method.input.parse({ owner: "octocat", repo: "Spoon-Knife", page: 4, state: "all" }),
+    options: {},
+    signal: AbortSignal.timeout(1000),
+    upstream: {
+      async request(request) {
+        assert.equal(request.path, "/repos/octocat/Spoon-Knife/issues?page=4&state=all");
+        return response([{ number: 2 }]);
+      },
+    },
+  });
+  assert.deepEqual(last, { data: [{ number: 2 }], pagination: {} });
 });

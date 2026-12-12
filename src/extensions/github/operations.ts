@@ -946,17 +946,21 @@ function nextPage(response: ProviderResponse, path: string): number | undefined 
     if (!match?.[1]) continue;
     try {
       const url = new URL(match[1]);
+      const currentUrl = new URL(path, "https://api.github.com");
+      const repositoryRoute = /^\/repos\/[^/]+\/[^/]+(\/.*)$/.exec(currentUrl.pathname);
+      const numericRoute = /^\/repositories\/[1-9]\d*(\/.*)$/.exec(url.pathname);
       if (
         url.origin !== "https://api.github.com" ||
         url.username ||
         url.password ||
         url.hash ||
-        url.pathname !== path.split("?")[0]
+        (url.pathname !== currentUrl.pathname &&
+          !(repositoryRoute && numericRoute && repositoryRoute[1] === numericRoute[1]))
       )
         continue;
       const pages = url.searchParams.getAll("page");
       const page = pages.length === 1 ? pages[0] : undefined;
-      const current = new URL(path, "https://api.github.com").searchParams.get("page") ?? "1";
+      const current = currentUrl.searchParams.get("page") ?? "1";
       if (
         page &&
         /^\d+$/.test(page) &&
