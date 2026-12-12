@@ -247,7 +247,11 @@ Base and optional SDK assets remain publicly downloadable regardless of HTML mod
 After app sign-in, `service.request("/v1/discovery")` returns the viewer's current service actions, provider definitions, connection readiness and attached operation contracts.
 Use the returned definition ID, qualified operation name and input contract to call `service.capability(definitionId, name, input)`.
 
-An exception from `onEvent` or `onLoss` ends the subscription with `onEnd("event-callback-failed", error)` after disposing its reader; callback failures never trigger transport reconnection.
+The SDK waits for a promise returned by `onEvent` or `onLoss` before delivering another frame.
+A synchronous exception or rejected promise ends the subscription with `onEnd("event-callback-failed", error)` after disposing its reader.
+Callback failures never trigger transport reconnection.
+Closing the subscription or signing out releases the reader without waiting for a pending callback and prevents further delivery.
+The SDK cannot cancel work already started by a callback.
 A disabled stream's ordinary 404 is terminal and calls `onEnd("not-found", error)` without reconnecting.
 Enabled but unavailable event transport remains retryable with backoff.
 

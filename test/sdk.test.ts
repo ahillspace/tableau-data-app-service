@@ -595,6 +595,180 @@ test("event callback failures dispose the old reader and terminate without recon
   subscription.close();
 });
 
+test("event subscriptions await callbacks and dispose pending work on failure or cancellation", {
+  timeout: 10_000,
+}, async (t) => {
+  const { file } = await buildSdk(mkdtempSync(join(tmpdir(), "tdas-sdk-callbacks-")));
+  const bundled = (await import(file)).createService as typeof createService;
+  for (const [label, factory] of [
+    ["source", createService],
+    ["bundle", bundled],
+  ] as const) {
+    const fixture = async (frames: string) => {
+      let cancelled = 0;
+      let streams = 0;
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode(frames));
+        },
+        cancel() {
+          cancelled++;
+        },
+      });
+      const service = await restorableService(
+        {
+          origin: "https://service.test",
+          appId: "a",
+          attribution: {},
+          fetch: async (url) => {
+            if (String(url).endsWith("/restore")) return sessionResponse();
+            streams++;
+            return new Response(body);
+          },
+        },
+        undefined,
+        factory,
+      );
+      await service.restore();
+      return { service, body, cancelled: () => cancelled, streams: () => streams };
+    };
+    const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
+    for (const kind of ["event", "possible-loss"] as const) {
+      await t.test(`${label}: rejected async ${kind} stops buffered delivery`, async () => {
+        const app = await fixture(
+          `event: ${kind}\ndata: {"id":"first","reason":"stream-start"}\n\nevent: event\ndata: {"id":"later"}\n\n`,
+        );
+        const pending = Promise.withResolvers<void>();
+        const started = Promise.withResolvers<void>();
+        const ended = Promise.withResolvers<{ reason: string; code?: string }>();
+        const delivered: string[] = [];
+        const callback = () => {
+          started.resolve();
+          return pending.promise;
+        };
+        const subscription = app.service.events.subscribe(
+          [],
+          (event) =>
+            kind === "event" && event.id === "first" ? callback() : delivered.push(event.id),
+          {
+            ...(kind === "possible-loss" ? { onLoss: callback } : {}),
+            onEnd(reason, error) {
+              assert.equal(app.cancelled(), 1);
+              assert.equal(app.body.locked, false);
+              ended.resolve({ reason, ...(error ? { code: error.code } : {}) });
+            },
+          },
+        );
+        try {
+          await started.promise;
+          await turn();
+          assert.deepEqual(delivered, [], "later frames wait for the callback");
+          pending.reject(new Error("refresh failed"));
+          assert.deepEqual(await ended.promise, {
+            reason: "event-callback-failed",
+            code: "event-callback-failed",
+          });
+          await turn();
+          assert.deepEqual(delivered, []);
+          assert.equal(app.streams(), 1);
+        } finally {
+          pending.resolve();
+          subscription.close();
+        }
+      });
+    }
+    for (const kind of ["event", "possible-loss"] as const) {
+      await t.test(
+        `${label}: successful async ${kind} precedes later events and service end`,
+        async () => {
+          const app = await fixture(
+            `event: ${kind}\ndata: {"id":"first","reason":"stream-start"}\n\nevent: event\ndata: {"id":"one"}\n\nevent: event\ndata: {"id":"two"}\n\nevent: end\ndata: {"reason":"service-stopping"}\n\n`,
+          );
+          const pending = Promise.withResolvers<void>();
+          const started = Promise.withResolvers<void>();
+          const ended = Promise.withResolvers<string>();
+          const delivered: string[] = [];
+          const callback = async () => {
+            started.resolve();
+            await pending.promise;
+            delivered.push("finished");
+          };
+          const subscription = app.service.events.subscribe(
+            [],
+            (event) =>
+              kind === "event" && event.id === "first" ? callback() : delivered.push(event.id),
+            {
+              ...(kind === "possible-loss" ? { onLoss: callback } : {}),
+              onEnd: ended.resolve,
+            },
+          );
+          try {
+            await started.promise;
+            await turn();
+            assert.deepEqual(delivered, []);
+            pending.resolve();
+            assert.equal(await ended.promise, "service-stopping");
+            assert.deepEqual(delivered, ["finished", "one", "two"]);
+            assert.equal(app.cancelled(), 1);
+            assert.equal(app.body.locked, false);
+            assert.equal(app.streams(), 1);
+          } finally {
+            pending.resolve();
+            subscription.close();
+          }
+        },
+      );
+    }
+    for (const kind of ["event", "possible-loss"] as const) {
+      for (const action of ["close", "sign-out"] as const) {
+        await t.test(
+          `${label}: ${action} releases the reader while async ${kind} is pending`,
+          async () => {
+            const app = await fixture(
+              `event: ${kind}\ndata: {"id":"first","reason":"stream-start"}\n\nevent: event\ndata: {"id":"later"}\n\n`,
+            );
+            const pending = Promise.withResolvers<void>();
+            const started = Promise.withResolvers<void>();
+            const delivered: string[] = [];
+            const endings: string[] = [];
+            const callback = () => {
+              delivered.push("first");
+              started.resolve();
+              return pending.promise;
+            };
+            const subscription = app.service.events.subscribe(
+              [],
+              (event) =>
+                kind === "event" && event.id === "first" ? callback() : delivered.push(event.id),
+              {
+                ...(kind === "possible-loss" ? { onLoss: callback } : {}),
+                onEnd: (reason) => endings.push(reason),
+              },
+            );
+            try {
+              await started.promise;
+              if (action === "close") subscription.close();
+              else app.service.signOut();
+              await turn();
+              assert.equal(app.cancelled(), 1);
+              assert.equal(app.body.locked, false, "cancellation does not await app work");
+              assert.deepEqual(delivered, ["first"]);
+              assert.deepEqual(endings, action === "close" ? [] : ["sign-in-required"]);
+              pending.reject(new Error("late app failure"));
+              await turn();
+              assert.deepEqual(endings, action === "close" ? [] : ["sign-in-required"]);
+              assert.equal(app.streams(), 1);
+            } finally {
+              pending.resolve();
+              subscription.close();
+            }
+          },
+        );
+      }
+    }
+  }
+});
+
 test("native metadata protocol failures cancel the carrier without replay", async () => {
   let sends = 0,
     cancelled = false;

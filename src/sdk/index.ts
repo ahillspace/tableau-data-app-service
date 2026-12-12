@@ -136,8 +136,11 @@ export type LossReason =
   | (string & {});
 
 export type SubscribeOptions = {
-  /** Called when events may have been missed; nothing before it is replayed. */
-  onLoss?(reason: LossReason): void;
+  /**
+   * Called when events may have been missed. Nothing before it is replayed.
+   * Returned promises settle before later frames.
+   */
+  onLoss?(reason: LossReason): unknown;
   /** Called when the stream stops for good: closed by the service, or refused. */
   onEnd?(reason: string, error?: ServiceError): void;
 };
@@ -907,11 +910,11 @@ export class Events {
   /**
    * Opens a live event stream for definitions. The stream reconnects after a dropped connection
    * and reports `possible-loss`; it stops for good when closed, when the service ends it, or when
-   * the service refuses it.
+   * the service refuses it. Returned callback promises settle before later frames are delivered.
    */
   subscribe(
     definitionIds: string[],
-    onEvent: (event: ServiceEvent) => void,
+    onEvent: (event: ServiceEvent) => unknown,
     options: SubscribeOptions = {},
   ): Subscription {
     const controller = new AbortController();
@@ -938,9 +941,10 @@ export class Events {
           if (finished !== undefined) return end(finished);
         } catch (error) {
           if (controller.signal.aborted) return;
-          if (error instanceof ServiceError && error.code === "event-callback-failed")
-            return end(error.code, error);
-          if (error instanceof ServiceError && error.status >= 400 && error.status < 500)
+          if (
+            error instanceof ServiceError &&
+            (error.code === "event-callback-failed" || (error.status >= 400 && error.status < 500))
+          )
             return end(error.code, error);
         }
         const delay = RECONNECT_MS[Math.min(attempt++, RECONNECT_MS.length - 1)] as number;
@@ -954,14 +958,12 @@ export class Events {
   /** Reads frames until the stream ends; returns the service's end reason, or undefined when it dropped. */
   async #read(
     response: Response,
-    onEvent: (event: ServiceEvent) => void,
+    onEvent: (event: ServiceEvent) => unknown,
     options: SubscribeOptions,
     signal: AbortSignal,
   ): Promise<string | undefined> {
     const reader = (response.body as ReadableStream<Uint8Array>).getReader();
-    const cancelled = () => {
-      void reader.cancel().catch(() => {});
-    };
+    const cancelled = () => reader.cancel().catch(() => {});
     signal.addEventListener("abort", cancelled, { once: true });
     try {
       signal.throwIfAborted();
@@ -997,19 +999,24 @@ export class Events {
           }
           if (name === "end") return String(parsed.reason);
           try {
-            if (name === "event") onEvent(parsed as ServiceEvent);
-            else if (name === "possible-loss") options.onLoss?.(String(parsed.reason));
+            const pending =
+              name === "event"
+                ? onEvent(parsed as ServiceEvent)
+                : name === "possible-loss"
+                  ? options.onLoss?.(String(parsed.reason))
+                  : undefined;
+            await abortable(Promise.resolve(pending), signal);
           } catch {
             throw new ServiceError(
               "event-callback-failed",
-              "An event callback failed; the subscription stopped",
+              "An event callback failed and stopped the stream",
             );
           }
         }
       }
     } finally {
       signal.removeEventListener("abort", cancelled);
-      await reader.cancel().catch(() => {});
+      await cancelled();
       reader.releaseLock();
     }
   }
