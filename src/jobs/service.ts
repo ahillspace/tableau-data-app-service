@@ -44,7 +44,13 @@ export function canonicalJson(value: unknown): { text: string; bytes: number } {
         text = undefined;
         break;
       }
-      if (item && typeof item === "object") {
+      if (Array.isArray(item)) {
+        // Array indexes need no validation, and parsed JSON primitives other than strings are safe.
+        for (const value of item) {
+          if (typeof value === "string" || (value !== null && typeof value === "object"))
+            pending.push(value);
+        }
+      } else if (item && typeof item === "object") {
         for (const [key, value] of Object.entries(item)) pending.push(key, value);
       }
     }

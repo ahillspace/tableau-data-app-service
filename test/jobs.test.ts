@@ -11,7 +11,7 @@ import type {
 import type { Admission } from "../src/identity/admission.ts";
 import { listSites, setSiteEnabled } from "../src/identity/directory.ts";
 import type { Principal } from "../src/identity/types.ts";
-import { JobService } from "../src/jobs/service.ts";
+import { canonicalJson, JobService } from "../src/jobs/service.ts";
 import type { JobLimits } from "../src/jobs/types.ts";
 import { JobWorker } from "../src/jobs/worker.ts";
 import { type Db, migrate, openDatabase } from "../src/persistence/database.ts";
@@ -158,6 +158,38 @@ test("the task settlement migration conservatively retains preexisting task iden
     .select(["external_task_id", "external_task_settled"])
     .executeTakeFirstOrThrow();
   assert.deepEqual(row, { external_task_id: "legacy-task", external_task_settled: false });
+});
+
+test("Job JSON validates canonicalized array values and keeps canonical bytes", () => {
+  const text = '[1,{"a":"\\\\u0000","z":"😀"},null]';
+  assert.deepEqual(canonicalJson({ toJSON: () => [1, { z: "😀", a: "\\u0000" }, undefined] }), {
+    text,
+    bytes: Buffer.byteLength(text),
+  });
+  assert.deepEqual(canonicalJson({ ["omitted\u0000key"]: undefined }), { text: "{}", bytes: 2 });
+  const cyclic: unknown[] = [];
+  cyclic.push(cyclic);
+  for (const value of [
+    ["bad\u0000value"],
+    [null, [{ ["bad\u0000key"]: 1 }]],
+    [{ toJSON: () => "bad\u0000value" }],
+    ["\ud800"],
+    [{ ["\udfff"]: 1 }],
+    [Number.NaN],
+    [Number.POSITIVE_INFINITY],
+    [1n],
+    cyclic,
+  ]) {
+    assert.throws(
+      () => canonicalJson(value),
+      (error) =>
+        error instanceof ServiceError &&
+        error.status === 400 &&
+        error.code === "invalid-request" &&
+        error.fields?.[0]?.path === "input" &&
+        error.fields[0].rule === "json",
+    );
+  }
 });
 
 describe("jobs", () => {
@@ -2247,6 +2279,33 @@ describe("jobs", () => {
     } finally {
       await w.stop();
     }
+  });
+
+  test("JSON arrays retain validation and caps through submission, progress, callbacks and results", async () => {
+    const numbers = Array.from({ length: 256 }, (_, i) => i);
+    const rows = Array.from({ length: 20 }, (_, i) => ({ id: i, label: `row-${i} 😀` }));
+    const oversized = Array.from({ length: 2000 }, (_, i) => i);
+    let verifier = "";
+    assert.equal(await code(submit(a, "echo", ["bad\u0000"], "bad-array")), "invalid-request");
+    assert.equal(await code(submit(a, "echo", oversized, "large-array")), "input-too-large");
+    behaviors.set("remote", async (ctx) => {
+      assert.deepEqual(ctx.input, numbers);
+      if (ctx.resume !== undefined) return { kind: "succeeded", result: [ctx.input, ctx.resume] };
+      assert.equal(await code(ctx.progress([numbers, { ["bad\u0000key"]: 1 }])), "invalid-request");
+      await ctx.progress(numbers);
+      verifier = (await ctx.callback()).verifier;
+      return { kind: "wait", externalTaskId: "array-report" };
+    });
+    const { job } = await submit(a, "remote", numbers, "array-report");
+    const w = worker();
+    await step(w);
+    assert.deepEqual((await jobs.get(a, job.id)).progress, numbers);
+    assert.equal(await code(jobs.callback(job.id, verifier, ["bad\u0000"])), "invalid-request");
+    assert.equal(await code(jobs.callback(job.id, verifier, oversized)), "input-too-large");
+    await jobs.callback(job.id, verifier, rows);
+    await step(w);
+    assert.equal((await jobs.get(a, job.id)).state, "succeeded");
+    assert.deepEqual(await jobs.result(a, job.id), [numbers, rows]);
   });
 
   test("a callback that arrives before the wait is recorded still resumes the Job", async () => {
