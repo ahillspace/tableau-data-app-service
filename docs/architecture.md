@@ -148,7 +148,8 @@ The process entry point in `src/main.ts` selects and wires the API, worker and h
 - **Owns:** native request forwarding, named provider operation admission, API host selection and streaming.
 - **Source:** `src/router`.
 - **Interface:** `NativeRouter.forward(request)` returning a streamed response, and `NativeRouter.capability(...)`.
-- **Invariants:** the router sets the credential and removes only hop-by-hop headers and the service's own headers and cookies; requests are never retried.
+- **Invariants:** the router sets the credential and applies the documented [request and response header rules](routing.md#what-the-router-changes).
+  It never retries provider requests.
 - **Failure:** a provider's own error returns its native status and body; a transport failure returns a service error that says whether the request may have reached the provider.
 - **Extension:** attached provider operations use the native transport through a scoped request function.
 - **Detail:** [routing](routing.md).

@@ -537,10 +537,12 @@ export class Service {
   }
 
   /**
-   * A service call with the bearer. When the service rejects the bearer itself with
-   * `sign-in-required`, nothing was sent to a provider, so the SDK tries one restore and resends,
-   * when the identity is unchanged and the body can be sent again; a failed restore throws `sign-in-required`. Any other 401,
-   * including a provider's, is never resent.
+   * A service call with the bearer.
+   * A marked `401 sign-in-required` means no provider request was sent.
+   * With a replayable body, the SDK attempts one restore and resends once only if the identity is unchanged.
+   * If restore resolves false, the request throws `sign-in-required`.
+   * Restore rejections propagate without replay, including outages and invalid session responses.
+   * Any other 401, including a provider's, is never resent.
    */
   async request(
     path: string,

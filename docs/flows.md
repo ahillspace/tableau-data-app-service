@@ -29,8 +29,8 @@ See [service admission](identity.md#service-admission).
 ## Return visit
 
 1. A new page or Service has no restore token, so its restore probe resolves false locally and the app offers a sign-in button (SDK).
-2. The viewer clicks sign in and the popup can reuse a valid first-party sign-in without another Tableau credential prompt (Identity).
-3. Later on the same Service, the SDK sends its private restore token with the app declaration and omitted credentials to `POST /v1/session/restore` (SDK).
+2. The viewer clicks sign in and the popup can reuse a valid first-party sign-in without another credential prompt (Identity).
+3. Later on the same Service, the SDK sends its private restore token with its app declaration and omitted credentials to `POST /v1/session/restore` (Identity).
 4. Identity checks the token, sign-in session, site trust, service admission and app location before returning a bearer without a prompt (Identity).
 
 ## Shared provider call

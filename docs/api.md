@@ -29,10 +29,10 @@ Provider event deliveries and external Job callbacks use their own verification.
 | `GET /v1/tools/sdk/storage.js` and `GET /v1/tools/sdk/storage.d.ts` | None | HTTP surface | Download the optional Storage module with GraphQL and Files, and its public types. |
 | `GET /v1/tools/sdk/files.d.ts` | None | HTTP surface | Download the Files types imported by the Storage declaration. |
 | `GET /v1/tools/contracts/operator.d.ts` | None | HTTP surface | Fetch the declaration used by the SDK's credential input type. |
-| `GET /v1/tools/example/index.html` | None | HTTP surface | Open the browser SDK discovery example. |
-| `GET /v1/tools/specification.html` | None | HTTP surface | Read the release's product and usage documentation. |
-| `GET /v1/tools/providers/slack.html` | None | HTTP surface | Browse the Slack capability index. |
-| `GET /v1/tools/providers/slack-reference.js` and `GET /v1/tools/providers/slack-reference.css` | None | HTTP surface | Load the script and stylesheet for the optional Slack reference page. |
+| `GET /v1/tools/example/index.html` | None | HTTP surface | Open the browser SDK discovery example when `TOOLS_HTML_ENABLED=true`. |
+| `GET /v1/tools/specification.html` | None | HTTP surface | Read the release's product and usage documentation when `TOOLS_HTML_ENABLED=true`. |
+| `GET /v1/tools/providers/slack.html` | None | HTTP surface | Open the Slack reference page when `TOOLS_HTML_ENABLED=true`, then sign in to browse its index. |
+| `GET /v1/tools/providers/slack-reference.js` and `GET /v1/tools/providers/slack-reference.css` | None | HTTP surface | Load the Slack reference script and stylesheet when `TOOLS_HTML_ENABLED=true`. |
 | `GET /v1/tools/providers/index.json` | App or operator bearer | HTTP surface | Browse released provider packages, named operations and their connection requirements. |
 | `GET /v1/tools/providers/slack.json` | App or operator bearer | HTTP surface | Download the release's Slack method and event index with named operation coverage. |
 

@@ -155,7 +155,11 @@ requestButton.addEventListener("click", async () => {
   When a later step fails after the provider allocated a resource, a supporting operation returns its kind and ID on the error in `confirmedResource`.
   On native and capability routes the service marks its own errors with `Tableau-Service-Error: 1`, and the router removes that header from provider responses, so a provider response is never taken for a service error.
 - If restoration changes the viewer identity, the SDK throws `viewer-changed` without resending; show the newly restored account and require a fresh viewer action.
-- When the service rejects an expired bearer with `sign-in-required`, which it does before any provider is called, the SDK tries `restore` once and resends, unless the body is a stream that cannot be sent twice or restoration changes the deployment, site or user; if that fails, calls throw `sign-in-required` and the app calls `signIn` from a user gesture.
+- A marked `401 sign-in-required` response means the service rejected the bearer before calling a provider.
+  For a request body that can be replayed, the SDK attempts one restore and resends once only after a successful restore with the same deployment, site and user.
+  If restore resolves `false`, the request throws `sign-in-required` and the app can offer sign-in from a viewer click.
+  If restore rejects, the request propagates that error without replay, including `503 admission-unavailable`, transport errors and `session-response-invalid`.
+  Handle those failures separately from interactive sign-in and allow a later retry.
   A provider's own 401 is returned to the app and never resent.
 - `restore` and `signIn` read the page's attribution (site content URL, workbook and view) from the page URL and referrer, and send it with the app ID.
 - SDK errors include `popup-blocked`, `popup-closed`, `sign-in-cancelled`, `session-response-invalid`, `connect-incomplete`, `invalid-path` and `invalid-options`.

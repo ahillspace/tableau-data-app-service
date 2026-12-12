@@ -28,7 +28,7 @@ It does not secure Data Apps, and it does not impose practices on how an app is 
   Operators enter them through write-only API fields, normal CLI input or the optional console.
   Reads expose only whether a value is set and when; logs and diagnostics never contain it.
   The host holds the sealing key and the credentials for its private database connections.
-- Builders and operators can start with the service URL and read `GET /v1/discovery` for the compatible CLI download, browser SDK and sign-in guidance.
+- Builders and operators can start with the service URL and read `GET /v1/discovery` for the compatible CLI download and browser SDK, with sign-in guidance when `TOOLS_HTML_ENABLED=true`.
   Signed-in callers learn the release versions, provider catalogs, installation resources and actions their existing Tableau grant can use.
   Optional HTML guides and examples require `TOOLS_HTML_ENABLED=true`, which is off by default.
 - Operators run the installation with the `tdas` command-line tool, which calls the operator API.
