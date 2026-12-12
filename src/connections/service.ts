@@ -1,5 +1,5 @@
 import { createHmac } from "node:crypto";
-import { sql } from "kysely";
+import { type Selectable, sql } from "kysely";
 import type { ConnectResult } from "../contracts/operator.ts";
 import { usesAwsCredentials } from "../contracts/operator.ts";
 import { type Admission, InstallationAdmission } from "../identity/admission.ts";
@@ -7,6 +7,7 @@ import { isOperator } from "../identity/directory.ts";
 import { actorOf, identityKey, type Principal, type SignInSession } from "../identity/types.ts";
 import { writeAudit } from "../persistence/audit.ts";
 import { type Db, type Tx, transaction } from "../persistence/database.ts";
+import type { Database } from "../persistence/schema.ts";
 import type { Clock } from "../platform/clock.ts";
 import { invalid, notFound, ServiceError } from "../platform/errors.ts";
 import type { Log } from "../platform/log.ts";
@@ -60,6 +61,47 @@ export type AppDefinition = {
   authorizedAt: string | null;
   scopes: string[];
 };
+function appDefinitionView(
+  d: ConnectionDefinition,
+  row:
+    | Pick<
+        Selectable<Database["connections"]>,
+        "status" | "authorized_at" | "credential_expires_at" | "account" | "account_name" | "scopes"
+      >
+    | undefined,
+  now: Date,
+): AppDefinition {
+  return {
+    id: d.id,
+    displayName: d.displayName,
+    method: d.authentication.method,
+    ownership: d.ownership,
+    setup: {
+      oauth: d.ownership === "personal" && d.authentication.method === "authorization_code",
+      credential:
+        d.ownership === "personal" &&
+        [
+          "static",
+          "jwt_bearer",
+          "signed_jwt_exchange",
+          "signed_jwt_direct",
+          "tableau_pat",
+        ].includes(d.authentication.method),
+    },
+    status:
+      d.authentication.method === "none"
+        ? "connected"
+        : row
+          ? connectionNeedsAuthorization(d, row, now)
+            ? "needs-authorization"
+            : "connected"
+          : "not-connected",
+    account: row?.account ? { id: row.account, name: row.account_name } : null,
+    authorizedAt: row?.authorized_at.toISOString() ?? null,
+    scopes: row?.scopes ?? [],
+  };
+}
+
 export type ConnectionRecord = {
   id: string;
   definitionId: string;
@@ -639,35 +681,7 @@ export class ConnectionService {
                 ? c.owner_identity_id === null
                 : c.owner_identity_id === principal.identityId),
           );
-          const view: AppDefinition = {
-            id: d.id,
-            displayName: d.displayName,
-            method: d.authentication.method,
-            ownership: d.ownership,
-            setup: {
-              oauth: d.ownership === "personal" && d.authentication.method === "authorization_code",
-              credential:
-                d.ownership === "personal" &&
-                [
-                  "static",
-                  "jwt_bearer",
-                  "signed_jwt_exchange",
-                  "signed_jwt_direct",
-                  "tableau_pat",
-                ].includes(d.authentication.method),
-            },
-            status:
-              d.authentication.method === "none"
-                ? "connected"
-                : row
-                  ? connectionNeedsAuthorization(d, row, now)
-                    ? "needs-authorization"
-                    : "connected"
-                  : "not-connected",
-            account: row?.account ? { id: row.account, name: row.account_name } : null,
-            authorizedAt: row?.authorized_at.toISOString() ?? null,
-            scopes: row?.scopes ?? [],
-          };
+          const view = appDefinitionView(d, row, now);
           const required = requiredApplicationSecret(d);
           const operatorSetupRequired =
             !!required &&
@@ -979,13 +993,13 @@ export class ConnectionService {
     principal: Principal,
     id: string,
     raw: unknown,
-  ): Promise<AppDefinition | undefined> {
+  ): Promise<AppDefinition> {
     const d = await this.#live(id);
     if (d.ownership !== "personal")
       throw new ServiceError(409, "shared-definition", "An operator sets shared credentials");
     if (!d.audience.includes(principal.trustedSiteId)) throw checkoutError("not-in-audience");
     const credential: StoredCredential = { input: normalizeCredential(d, raw, this.#clock.now()) };
-    const connection = await this.#publishSetup(principal, async (tx) => {
+    const committed = await this.#publishSetup(principal, async (tx) => {
       const live = await tx
         .selectFrom("definitions")
         .selectAll()
@@ -995,18 +1009,33 @@ export class ConnectionService {
       if (!live || !live.enabled || live.retired || live.generation !== d.generation)
         throw changed();
       if (!live.audience.includes(principal.trustedSiteId)) throw checkoutError("not-in-audience");
-      return replaceConnection(tx, this.#sealer, {
-        definition: d,
+      const definition = definitionFromRow(live);
+      const now = this.#clock.now();
+      const connectionId = await replaceConnection(tx, this.#sealer, {
+        definition,
         ownerIdentityId: principal.identityId,
         credential,
         account: null,
-        scopes: d.scopes,
-        now: this.#clock.now(),
+        scopes: definition.scopes,
+        now,
       });
+      const row = await tx
+        .selectFrom("connections")
+        .select([
+          "status",
+          "authorized_at",
+          "credential_expires_at",
+          "account",
+          "account_name",
+          "scopes",
+        ])
+        .where("id", "=", connectionId)
+        .executeTakeFirstOrThrow();
+      return { definition, connectionId, view: appDefinitionView(definition, row, now) };
     });
-    await this.#lookup(principal, d, connection);
-    const [updated] = await this.appDefinitions(principal, id);
-    return updated?.view;
+    const account = await this.#lookup(principal, committed.definition, committed.connectionId);
+    if (account) committed.view.account = account;
+    return committed.view;
   }
   /** Enrichment is optional after custody commits; it never changes the mutation's outcome. */
   async afterDefinitionMutation(
@@ -1033,7 +1062,7 @@ export class ConnectionService {
       version: number;
     },
     connectionId?: string,
-  ): Promise<void> {
+  ): Promise<Account | undefined> {
     try {
       const snapshot = await transaction(this.#db, async (tx) => {
         const stored = await tx
@@ -1086,7 +1115,7 @@ export class ConnectionService {
       );
       const account = firstText(body, accountLookup.id);
       if (!account) return;
-      await transaction(this.#db, async (tx) => {
+      return await transaction(this.#db, async (tx) => {
         const live = await tx
           .selectFrom("definitions")
           .selectAll()
@@ -1101,14 +1130,16 @@ export class ConnectionService {
           live.secret_generation !== d.secretGeneration
         )
           return;
-        await tx
+        const updated = await tx
           .updateTable("connections")
           .set({ account, account_name: firstText(body, accountLookup.name) ?? null })
           .where("id", "=", id)
           .where("generation", "=", d.generation)
           .where("credential_generation", "=", credentialGeneration)
           .where("status", "=", "connected")
-          .execute();
+          .returning(["account", "account_name"])
+          .executeTakeFirst();
+        return updated?.account ? { id: updated.account, name: updated.account_name } : undefined;
       });
     } catch {
       this.#log.info("account lookup failed", {

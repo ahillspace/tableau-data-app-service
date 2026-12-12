@@ -164,7 +164,7 @@ requestButton.addEventListener("click", async () => {
 | `capability(definitionId, name, input)` | Calls a named operation attached to the definition. |
 | `definitions()`, `definition(id)` | Definitions the viewer's site may use, with ownership, setup options, connection status and account. |
 | `connect(definitionId)` | Runs the OAuth connect popup for a personal definition; call from a user gesture. |
-| `setCredential(definitionId, credential)` | Stores a typed personal credential, including a token, signing credential, Tableau PAT or supported catalog JSON import. |
+| `setCredential(definitionId, credential)` | Stores a typed personal credential, including a token, signing credential, Tableau PAT or supported catalog JSON import. Returns the committed definition with optional account enrichment for that saved connection. |
 | `disconnect(definitionId)` | Disconnects the viewer's own connection. |
 | `jobs.submit(handler, input, { definition, key? })` | Admits a Job; a random UUID key is used when `key` is omitted. |
 | `jobs.list({ state?, limit?, before? })` | Lists owned Jobs; pass the last returned Job ID as `before` for the next page. |

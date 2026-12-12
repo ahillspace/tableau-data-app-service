@@ -108,6 +108,11 @@ The [SDK restore contract](identity.md#restore) describes token retention, error
 | `PUT /v1/definitions/{id}/credential` | Bearer | Connections | Validate and seal a typed personal credential, such as a token, key pair or Tableau PAT, or apply a configured JSON import. |
 | `DELETE /v1/definitions/{id}/connection` | Bearer | Connections | Disconnect the caller's personal connection. |
 
+A successful personal credential write returns `{definition}` with the definition and connection state captured when the credential commits.
+Optional account lookup may enrich that exact saved connection.
+Later edits, disconnects or replacement credentials do not change the committed result.
+Read `GET /v1/definitions` for current availability and connection state.
+
 ## Native routing and capabilities
 
 | Method and path | Auth | Owner | Purpose |

@@ -175,7 +175,7 @@ The service does not automatically resend the business request, and refresh neve
 ## Account lookup and disconnect
 
 Lookup and revocation are fixed typed requests using the shared outbound transport.
-Lookup failure is informational and cannot discard a valid credential or change the result of a committed definition/secret mutation.
+Lookup failure is informational and cannot discard a valid credential or change the result of a committed definition, secret or personal credential mutation.
 Post-mutation lookup runs only for an eligible shared static definition with usable authorization; disabled or incomplete staging skips it.
 Every lookup captures the definition configuration and matching sealed connection credential under short database locks, then releases those locks before contacting the provider.
 OAuth and personal credential setup select their exact committed connection; shared definition mutations retain the committed view authority.
