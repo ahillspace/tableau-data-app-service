@@ -107,17 +107,19 @@ export async function hostAudit(db: Queryer, id: string, event: string) {
 }
 
 /** Names are deterministic. Only a recorded role identity on this database proves ownership. */
-export async function checkOwned(db: Queryer, id: string, ownership: HostRoles) {
+async function ownsLogins(db: Queryer, id: string, ownership: HostRoles) {
   const names = workspaceNames(id);
   const { rows } = await db.query<{ name: string; id: string }>(
     "select rolname as name, oid::text as id from pg_roles where rolname=any($1::name[])",
     [ROLES.map((role) => names[role])],
   );
-  if (
-    ROLES.some(
-      (role) => !rows.some((row) => row.name === names[role] && row.id === ownership[role]),
-    )
-  )
+  return ROLES.every((role) =>
+    rows.some((row) => row.name === names[role] && row.id === ownership[role]),
+  );
+}
+
+export async function checkOwned(db: Queryer, id: string, ownership: HostRoles) {
+  if (!(await ownsLogins(db, id, ownership)))
     throw conflict("The host login identities no longer match this workspace");
 }
 
@@ -229,7 +231,9 @@ export class Automation {
     id: string,
     creationDigest: string,
     input: CreateWorkspace,
-  ): Promise<{ credentials: Record<Role, SealedJson> } | PendingEnrollment> {
+  ): Promise<
+    { credentials: Record<Role, SealedJson>; mode: "managed" } | PendingEnrollment | ServiceError
+  > {
     // Most polls only need a snapshot; they must not wait behind an external mutation.
     const {
       rows: [prior],
@@ -267,8 +271,11 @@ export class Automation {
           if (row.operation !== "create" || row.expired) throw ended(row);
           if (!row.credentials || row.state !== "ready")
             throw conflict("Enrollment changed during verification");
-          await checkOwned(db, id, row.ownership);
-          return { credentials: row.credentials };
+          if (!(await ownsLogins(db, id, row.ownership)))
+            return this.blockEnrollment(db, id, "ownership-conflict");
+          // Retain the locked grant if the final identity check must undo schema publication.
+          await db.query("savepoint before_provision");
+          return { credentials: row.credentials, mode: "managed" };
         }
         if (prior.state === "completed")
           throw conflict("The workspace request has already completed");
@@ -325,11 +332,32 @@ export class Automation {
     };
   }
 
+  // The activation transaction still holds the workspace and operation locks. Revoke any
+  // outstanding ready-state lease so a delayed worker cannot restore the failed enrollment.
+  async blockEnrollment(
+    db: Queryer,
+    id: string,
+    reason: "ownership-conflict" | "verification-failed",
+  ) {
+    await db.query(
+      `update storage_control.host_operations set state='blocked', reason=$2, credentials=null,
+        lease=null, lease_until=null, observed_at=clock_timestamp() where id=$1`,
+      [id, reason],
+    );
+    await hostAudit(db, id, "pause");
+    return conflict(
+      "The host enrollment could not be verified. Ask a Storage operator to check the logins.",
+    );
+  }
+
   async activate(db: pg.PoolClient, id: string) {
     const row = await locked(db, id);
     if (row.operation !== "create" || row.state !== "ready")
       throw conflict("Host enrollment is not ready");
-    await checkOwned(db, id, row.ownership);
+    if (!(await ownsLogins(db, id, row.ownership))) {
+      await db.query("rollback to savepoint before_provision");
+      return this.blockEnrollment(db, id, "ownership-conflict");
+    }
     const result = await db.query(
       `update storage_control.host_operations set operation='active',state='completed',credentials=null,
       lease=null,lease_until=null,observed_at=clock_timestamp(),step='activated'

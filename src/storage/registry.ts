@@ -583,7 +583,11 @@ export class Registry {
     id: string,
     creationDigest: string,
     input: CreateWorkspace,
-  ): Promise<AwaitingLogins | { credentials: Record<Role, SealedJson>; managed: boolean }> {
+  ): Promise<
+    | AwaitingLogins
+    | ServiceError
+    | { credentials: Record<Role, SealedJson>; mode: "manual" | "managed" }
+  > {
     // Pending operator enrollments predate automation. Their original path remains authoritative.
     const {
       rows: [manual],
@@ -591,10 +595,8 @@ export class Registry {
       "select * from storage_control.login_requests where id=$1 for update",
       [id],
     );
-    if (!manual && this.automation) {
-      const result = await this.automation.request(db, principal, id, creationDigest, input);
-      return "request" in result ? result : { credentials: result.credentials, managed: true };
-    }
+    if (!manual && this.automation)
+      return this.automation.request(db, principal, id, creationDigest, input);
     if (input.restartGeneration !== undefined)
       throw conflict("Only a canceled or expired host request can restart");
     if (manual) {
@@ -605,7 +607,7 @@ export class Registry {
         throw workspaceNotFound();
       if (manual.creation_digest !== creationDigest)
         throw conflict("Creation key has different input");
-      if (manual.credentials) return { credentials: manual.credentials, managed: false };
+      if (manual.credentials) return { credentials: manual.credentials, mode: "manual" };
     } else {
       await db.query(
         `insert into storage_control.login_requests
@@ -626,6 +628,7 @@ export class Registry {
     const id = workspaceId(principal.identityId, input.creationKey);
     const automation = this.automation;
     let activate = false;
+    let publicationFailure: ServiceError | undefined;
 
     // Do the slow login proofs and any lock waits first. Verify the bearer again, then hold
     // current site trust and admission until this transaction publishes the workspace.
@@ -640,7 +643,7 @@ export class Registry {
       if (!this.#authorize)
         throw new ServiceError(503, "storage-unavailable", "Storage authorization is unavailable");
       await this.#authorize(actor.identityId, actor.trustedSiteId, async () => {
-        if (activate) await automation.activate(db, id);
+        if (activate) publicationFailure = await automation.activate(db, id);
         await commit();
       });
     };
@@ -651,7 +654,7 @@ export class Registry {
         input.attribution?.workbook ?? null,
       ]),
     );
-    return transaction(
+    const result = await transaction(
       this.#pool,
       async (db) => {
         const provisioning = await installedProvisioning(db, this.provisioning, this.automation);
@@ -684,27 +687,24 @@ export class Registry {
         let sealed: Record<Role, SealedJson>;
         if (provisioning === "supplied") {
           const enrolled = await this.#requestLogins(db, principal, id, creationDigest, input);
-          if ("request" in enrolled) return enrolled;
-          activate = enrolled.managed;
+          if (enrolled instanceof ServiceError || "request" in enrolled) return enrolled;
           const open = (role: Role) =>
             this.#sealer.open("storage-role", `${id}:${role}`, enrolled.credentials[role]);
           const logins = { model: open("model"), reader: open("reader"), editor: open("editor") };
           // The host may have changed the accounts since enrollment.
           try {
-            sealed = await this.verifyLogins(
-              db,
-              id,
-              logins,
-              "new",
-              enrolled.managed ? "managed" : "manual",
-            );
+            sealed = await this.verifyLogins(db, id, logins, "new", enrolled.mode);
           } catch (error) {
-            if (activate && error instanceof ServiceError && error.code === "storage-login-refused")
-              throw conflict(
-                "The host enrollment could not be verified. Ask a Storage operator to check the logins.",
-              );
+            if (
+              automation &&
+              enrolled.mode === "managed" &&
+              error instanceof ServiceError &&
+              error.code === "storage-login-refused"
+            )
+              return automation.blockEnrollment(db, id, "verification-failed");
             throw error;
           }
+          activate = enrolled.mode === "managed";
           if (!activate)
             await db.query("delete from storage_control.login_requests where id=$1", [id]);
         } else {
@@ -749,6 +749,10 @@ export class Registry {
       },
       this.provisioning === "supplied" ? publish : undefined,
     );
+    // Commit the blocked operation and its safe audit entry before reporting the conflict.
+    if (result instanceof ServiceError) throw result;
+    if (publicationFailure) throw publicationFailure;
+    return result;
   }
 
   secret(workspace: Workspace, kind: Role | "proof"): string {

@@ -459,3 +459,72 @@ test("Interrupted login proofs retry enrollment, activation and rotation without
   );
   assert.equal(host.mutations.length, 6);
 });
+
+test("Rejected ready credentials block activation until the worker verifies the same owned identities", async (t) => {
+  const { begin, request, status, host, pool, control, worker, finish } = await configured(t);
+  const id = await begin();
+  const name = workspaceNames(id).model;
+  await finish();
+  const original = host.credentials.get(name)!;
+  await host.rotate(name, original.id);
+  await assert.rejects(request(), { status: 409 });
+  const blocked = (await status()).operations[0];
+  assert.equal(blocked.state, "blocked");
+  assert.equal(blocked.reason, "verification-failed");
+  const { rows } = await pool.query(
+    "select detail from storage_control.audit where action='workspace.host.pause' and target=$1",
+    [id],
+  );
+  assert.equal(rows[0].detail.reason, blocked.reason);
+  await pool.query("update storage_control.host_operations set due_at=clock_timestamp()");
+  await worker().runOnce();
+  await assert.rejects(request(), { status: 409 });
+  await control(id, "retry");
+  await worker().runOnce();
+  assert.equal((await status()).operations[0].state, "ready");
+  assert.equal(host.mutations.length, 4);
+  const result = await request();
+  assert.ok("id" in result && result.id === id);
+
+  const next = await request("second");
+  assert.ok("request" in next);
+  await finish();
+  const other = next.request.id;
+  const editor = workspaceNames(other).editor;
+  await host.destroy(editor, host.credentials.get(editor)!.id);
+  const replacement = await host.create(editor);
+  await assert.rejects(request("second"), { status: 409 });
+  assert.equal(
+    (await status()).operations.find((op) => op.id === other).reason,
+    "ownership-conflict",
+  );
+  await control(other, "retry");
+  await worker().runOnce();
+  await assert.rejects(request("second"), { status: 409 });
+  assert.equal(host.credentials.get(editor)?.id, replacement.id);
+});
+
+test("A replaced role discovered at publication rolls back the schema but records the refusal", async (t) => {
+  const { begin, registry, request, finish, status, pool, host } = await configured(t);
+  const id = await begin();
+  await finish();
+  const { editor, namespace } = workspaceNames(id);
+  const verify = registry.verifyLogins.bind(registry);
+  t.mock.method(registry, "verifyLogins", async (...args: Parameters<typeof verify>) => {
+    const sealed = await verify(...args);
+    await host.destroy(editor, host.credentials.get(editor)!.id);
+    await host.create(editor);
+    return sealed;
+  });
+  await assert.rejects(request(), { status: 409 });
+  assert.equal((await status()).operations[0].reason, "ownership-conflict");
+  assert.equal(
+    (await pool.query("select to_regnamespace($1) as schema", [namespace])).rows[0].schema,
+    null,
+  );
+  assert.equal(
+    (await pool.query("select from storage_control.audit where action='workspace.create'"))
+      .rowCount,
+    0,
+  );
+});
