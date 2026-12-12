@@ -1,3 +1,5 @@
+const DATABASE = "tdas.restore.v1";
+
 /** Private, best-effort reload proof. The browser owns origin, tab and partition isolation. */
 export class ReloadProof {
   readonly #window: Window | undefined;
@@ -6,7 +8,7 @@ export class ReloadProof {
 
   constructor(window: Window | undefined, origin: string, appId: string) {
     this.#window = window;
-    this.#scope = JSON.stringify(["tdas.restore.v1", origin, appId]);
+    this.#scope = JSON.stringify([DATABASE, origin, appId]);
   }
 
   #storage(): Storage | undefined {
@@ -15,10 +17,10 @@ export class ReloadProof {
     return w?.origin && w.origin !== "null" ? w.sessionStorage : undefined;
   }
 
-  remove(): void {
+  remove(record = this.#record): void {
     try {
       const storage = this.#storage();
-      if (storage?.getItem(this.#scope) === this.#record) storage?.removeItem(this.#scope);
+      if (storage?.getItem(this.#scope) === record) storage?.removeItem(this.#scope);
     } catch {
       // Persistence is optional, including when storage access itself is denied.
     }
@@ -27,6 +29,7 @@ export class ReloadProof {
   /** Loads a proof or replaces it with a validated interactive token, within one second. */
   async exchange(current: () => boolean, token?: string): Promise<string | undefined> {
     let active = true;
+    let pending: string | undefined;
     let database: IDBDatabase | undefined;
     let transaction: IDBTransaction | undefined;
     let timer: ReturnType<typeof setTimeout> | number | undefined;
@@ -34,15 +37,22 @@ export class ReloadProof {
     try {
       const storage = this.#storage();
       if (!storage) return;
-      const record = !token ? storage.getItem(this.#scope) : undefined;
-      if (!token && !record) return;
+      const w = this.#window as Window;
+      if (token) storage.removeItem(this.#scope);
+      const cryptography = w.crypto;
+      const record = token
+        ? JSON.stringify([Array.from(cryptography.getRandomValues(new Uint8Array(12)))])
+        : storage.getItem(this.#scope);
+      if (!record) return;
       if (token) {
-        storage.removeItem(this.#scope);
+        // The IV reserves the selection across Service instances and SDK module copies.
+        this.#record = pending = record;
+        storage.setItem(this.#scope, record);
       }
       const work = async () => {
-        const w = this.#window as Window;
+        const subtle = cryptography.subtle;
         database = await new Promise<IDBDatabase>((resolve, reject) => {
-          const request = w.indexedDB.open("tdas.restore.v1", 1);
+          const request = w.indexedDB.open(DATABASE, 1);
           request.onupgradeneeded = () => {
             if (valid()) request.result.createObjectStore("key");
             else request.transaction?.abort();
@@ -58,7 +68,7 @@ export class ReloadProof {
         });
         const candidate = !token
           ? undefined
-          : await w.crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, [
+          : await subtle.generateKey({ name: "AES-GCM", length: 256 }, false, [
               "encrypt",
               "decrypt",
             ]);
@@ -85,30 +95,24 @@ export class ReloadProof {
         });
         if (!key || key.extractable || !valid()) return;
         const encoder = new TextEncoder();
-        const [iv, ciphertext] = !token
-          ? (JSON.parse(record as string) as [number[], number[]])
-          : [Array.from(w.crypto.getRandomValues(new Uint8Array(12))), []];
+        const [iv, ciphertext] = JSON.parse(record) as [number[], number[]];
         if (iv?.length !== 12) return;
         const parameters = {
           name: "AES-GCM",
           iv: new Uint8Array(iv),
           additionalData: encoder.encode(this.#scope),
         };
-        const value = !token
-          ? new TextDecoder().decode(
-              await w.crypto.subtle.decrypt(parameters, key, new Uint8Array(ciphertext)),
-            )
-          : JSON.stringify([
-              iv,
-              Array.from(
-                new Uint8Array(
-                  await w.crypto.subtle.encrypt(parameters, key, encoder.encode(token)),
-                ),
-              ),
-            ]);
-        if (!valid() || !value || (!token && storage.getItem(this.#scope) !== record)) return;
+        const result = await subtle[token ? "encrypt" : "decrypt"](
+          parameters,
+          key,
+          token ? encoder.encode(token) : new Uint8Array(ciphertext),
+        );
+        const value = token
+          ? JSON.stringify([iv, Array.from(new Uint8Array(result))])
+          : new TextDecoder().decode(result);
+        if (!valid() || !value || storage.getItem(this.#scope) !== record) return;
         if (token) storage.setItem(this.#scope, value);
-        this.#record = record ?? value;
+        this.#record = token ? value : record;
         return token ?? value;
       };
       return await Promise.race([
@@ -121,6 +125,8 @@ export class ReloadProof {
       // Storage and cryptography failures leave interactive and in-memory sign-in available.
     } finally {
       active = false;
+      // A failed or superseded save may remove its marker, never a later selection.
+      if (pending) this.remove(pending);
       clearTimeout(timer);
       try {
         transaction?.abort();

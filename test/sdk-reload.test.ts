@@ -122,7 +122,7 @@ function browser() {
             queueMicrotask(() => {
               for (const listener of listeners)
                 listener({
-                  origin: "https://service.test",
+                  origin: new URL(_url).origin,
                   source: popup,
                   data: {
                     type: "tableau-service:sign-in",
@@ -173,11 +173,12 @@ function client(
     appId?: string;
     origin?: string;
     reply?: () => Response | Promise<Response>;
+    factory?: typeof createService;
   } = {},
 ) {
   const tokens: string[] = [];
   const appId = options.appId ?? "a";
-  const service = createService({
+  const service = (options.factory ?? createService)({
     origin: options.origin ?? "https://service.test",
     appId,
     window: host.window,
@@ -196,7 +197,10 @@ function client(
           session: { appId },
         });
       assert.equal(path, "/v1/app-sign-ins");
-      return Response.json({ transactionId: "tx", url: "https://service.test/sign-in/tx" });
+      return Response.json({
+        transactionId: "tx",
+        url: `${new URL(String(input)).origin}/sign-in/tx`,
+      });
     },
   });
   return { service, tokens };
@@ -553,5 +557,147 @@ test("missing keys and malformed or unauthenticated records resolve locally with
     const fresh = client(host);
     assert.equal(await fresh.service.restore(), false);
     assert.deepEqual(fresh.tokens, []);
+  }
+});
+
+const independentModule = "../dist/sdk/index.js?reload-coordination";
+const independentSdk = (await import(independentModule)) as typeof import("../src/sdk/index.ts");
+
+for (const independentCopy of [false, true]) {
+  for (const olderFirst of [false, true]) {
+    for (const failedReplacement of [false, true]) {
+      test(`latest accepted selection survives cross-Service saves: separate module ${independentCopy}, older finishes first ${olderFirst}, replacement fails ${failedReplacement}`, async () => {
+        const host = browser();
+        const olderGate = cryptoGate(host, "encrypt");
+        const older = client(host, { token: "older" });
+        const oldSignIn = older.service.signIn();
+        await olderGate.entered;
+        const newerGate = cryptoGate(host, "encrypt");
+        const newer = client(host, {
+          token: "newer",
+          factory: independentCopy ? independentSdk.createService : createService,
+        });
+        const newSignIn = newer.service.signIn();
+        await newerGate.entered;
+        assert.equal(
+          await client(host).service.restore(),
+          false,
+          "a pending selection is not an issued proof",
+        );
+        if (olderFirst) {
+          olderGate.release();
+          await oldSignIn;
+        }
+        host.failure = failedReplacement ? "save" : "";
+        newerGate.release();
+        await newSignIn;
+        host.failure = "";
+        if (!olderFirst) {
+          olderGate.release();
+          await oldSignIn;
+        }
+        assert.equal(older.service.signedIn, true);
+        assert.equal(newer.service.signedIn, true);
+        older.service.signOut();
+        newer.service.signOut();
+        assert.equal(await older.service.restore(), true);
+        assert.equal(await newer.service.restore(), true);
+        assert.deepEqual(older.tokens, ["older"]);
+        assert.deepEqual(newer.tokens, ["newer"]);
+        const fresh = client(host);
+        assert.equal(await fresh.service.restore(), !failedReplacement);
+        assert.deepEqual(fresh.tokens, failedReplacement ? [] : ["newer"]);
+        if (failedReplacement) assert.equal(host.values.size, 0);
+      });
+    }
+  }
+}
+
+for (const status of [401, 403]) {
+  test(`a restore ${status} during a redemption save cannot produce a signed-out signIn success`, async () => {
+    const host = browser();
+    const gate = cryptoGate(host, "encrypt");
+    let denied = true;
+    const selected = client(host, {
+      reply: () => (denied ? new Response(null, { status }) : sessionResponse()),
+    });
+    const signIn = selected.service.signIn().then(
+      (value) => value,
+      (error: unknown) => error,
+    );
+    await gate.entered;
+    assert.equal(await selected.service.restore(), false);
+    assert.equal(selected.service.signedIn, false);
+    gate.release();
+    const result = await signIn;
+    assert.ok(
+      result instanceof Error,
+      "a signIn cannot resolve successfully after its active credentials were cleared",
+    );
+    assert.equal(selected.service.signedIn, false);
+    assert.equal(host.values.size, status === 403 ? 1 : 0);
+    denied = false;
+    assert.equal(await selected.service.restore(), status === 403);
+    const fresh = client(host);
+    assert.equal(await fresh.service.restore(), status === 403);
+    assert.deepEqual(fresh.tokens, status === 403 ? ["private-token"] : []);
+  });
+
+  test(`late save cleanup after restore ${status} leaves a subsequent sign-in intact`, async () => {
+    const host = browser();
+    const gate = cryptoGate(host, "encrypt");
+    const options = { token: "old", reply: () => new Response(null, { status }) };
+    const selected = client(host, options);
+    const oldSignIn = selected.service.signIn();
+    const rejected = assert.rejects(oldSignIn, { code: "sign-in-cancelled" });
+    await gate.entered;
+    assert.equal(await selected.service.restore(), false);
+    options.token = "new";
+    await selected.service.signIn();
+    const saved = record(host);
+    gate.release();
+    await rejected;
+    assert.equal(selected.service.signedIn, true);
+    assert.deepEqual(record(host), saved);
+    const fresh = client(host);
+    assert.equal(await fresh.service.restore(), true);
+    assert.deepEqual(fresh.tokens, ["new"]);
+  });
+}
+
+test("an immediate replacement storage failure cannot republish an older pending save", async () => {
+  const host = browser();
+  const gate = cryptoGate(host, "encrypt");
+  const older = client(host, { token: "older" });
+  const pending = older.service.signIn();
+  await gate.entered;
+  host.failure = "save";
+  await client(host, { token: "newer" }).service.signIn();
+  host.failure = "";
+  gate.release();
+  await pending;
+  assert.equal(older.service.signedIn, true);
+  const fresh = client(host);
+  assert.equal(await fresh.service.restore(), false);
+  assert.deepEqual(fresh.tokens, []);
+  assert.equal(host.values.size, 0);
+});
+
+test("a pending save remains independent of other app and service selections", async () => {
+  for (const options of [{ appId: "other" }, { origin: "https://other.test" }]) {
+    const host = browser();
+    const gate = cryptoGate(host, "encrypt");
+    const first = client(host, { token: "first" });
+    const pending = first.service.signIn();
+    await gate.entered;
+    await client(host, { ...options, token: "other" }).service.signIn();
+    gate.release();
+    await pending;
+    const fresh = client(host);
+    assert.equal(await fresh.service.restore(), true);
+    assert.deepEqual(fresh.tokens, ["first"]);
+    const isolated = client(host, options);
+    assert.equal(await isolated.service.restore(), true);
+    assert.deepEqual(isolated.tokens, ["other"]);
   }
 });

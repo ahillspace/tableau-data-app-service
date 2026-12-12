@@ -197,6 +197,10 @@ function base64url(bytes: Uint8Array): string {
   return btoa(text).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
+function jsonBody(body: unknown): RequestInit {
+  return { headers: { "content-type": "application/json" }, body: JSON.stringify(body) };
+}
+
 async function errorFrom(response: Response): Promise<ServiceError> {
   let body:
     | {
@@ -233,7 +237,7 @@ async function errorFrom(response: Response): Promise<ServiceError> {
         : {}),
       ...(error?.fields ? { fields: error.fields } : {}),
       ...(error?.upstream ? { upstream: error.upstream } : {}),
-      ...(typeof error?.upstreamStatus === "number" &&
+      ...(error?.upstreamStatus &&
       Number.isInteger(error.upstreamStatus) &&
       error.upstreamStatus >= 100 &&
       error.upstreamStatus <= 599
@@ -503,10 +507,10 @@ export class Service {
         this.#restoring = undefined;
         this.#stopBackground();
         await this.#reload.exchange(
-          () => revision === this.#authenticationRevision,
+          () => revision === this.#authenticationRevision && !!this.#restoreToken,
           this.#restoreToken as string,
         );
-        this.#checkSignIn(revision);
+        this.#checkSignIn(revision, !this.#bearer);
         return session;
       } finally {
         if (this.#signInPopup === popup) this.#signInPopup = undefined;
@@ -515,8 +519,8 @@ export class Service {
     })();
   }
 
-  #checkSignIn(revision: number): void {
-    if (revision !== this.#authenticationRevision)
+  #checkSignIn(revision: number, signedOut = false): void {
+    if (revision !== this.#authenticationRevision || signedOut)
       throw new ServiceError("sign-in-cancelled", "This sign-in was superseded or signed out");
   }
 
@@ -665,8 +669,7 @@ export class Service {
       method: "POST",
       credentials: "omit",
       redirect: "error",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
+      ...jsonBody(body),
     });
   }
 
@@ -675,11 +678,11 @@ export class Service {
     path: string,
     options: { body?: unknown; signal?: AbortSignal } = {},
   ): Promise<T> {
-    const init: RequestInit = { method, signal: options.signal ?? null };
-    if (options.body !== undefined) {
-      init.headers = { "content-type": "application/json" };
-      init.body = JSON.stringify(options.body);
-    }
+    const init: RequestInit = {
+      method,
+      signal: options.signal ?? null,
+      ...(options.body === undefined ? {} : jsonBody(options.body)),
+    };
     return (await (await this.request(path, init)).json()) as T;
   }
 
