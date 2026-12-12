@@ -206,6 +206,7 @@ const descriptors: Descriptor[] = [
 ];
 function operation(d: Descriptor) {
   const pathFields = [...d.path.matchAll(/\{([^}]+)\}/g)].map((m) => m[1]);
+  const output = z.object({ code: z.literal("Success"), data: d.output });
   return defineOperation({
     name: `fivetran.${d.name}`,
     contractMajor: 1,
@@ -213,7 +214,7 @@ function operation(d: Descriptor) {
     requirements: { apiHosts: [host], authentication: ["static"], connection: true },
     options: z.strictObject({}),
     input: d.input,
-    output: z.object({ code: z.literal("Success"), data: d.output }),
+    output,
     example: d.example,
     errors: [
       "fivetran-http-error",
@@ -236,7 +237,7 @@ function operation(d: Descriptor) {
         headers: [["accept", d.version2 ? "application/json;version=2" : "application/json"]],
       });
       const raw = await readProviderJson(response, "Fivetran");
-      const parsed = z.object({ code: z.literal("Success"), data: d.output }).safeParse(raw);
+      const parsed = output.safeParse(raw);
       if (!parsed.success)
         throw new ServiceError(
           502,
