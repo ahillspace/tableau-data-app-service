@@ -99,12 +99,22 @@ function validateMessage(
 }
 // Graph can vary percent-encoding of channel IDs. Compare the decoded fixed path, then reuse
 // the existing Graph query/token guard with the canonical bound path.
-function page(next: string, path: string, parameters: URLSearchParams) {
-  let url: URL;
+function page(
+  next: string,
+  path: string,
+  parameters: URLSearchParams,
+  source: "input" | "response" = "input",
+) {
   try {
-    url = new URL(next);
+    const url = new URL(next);
     if (decodeURIComponent(url.pathname) !== decodeURIComponent(`/v1.0${path}`)) throw Error();
+    url.pathname = `/v1.0${path}`;
+    // Teams continuation tokens may carry the page size without echoing $top.
+    const expected = new URLSearchParams(parameters);
+    if (!url.searchParams.has("$top")) expected.delete("$top");
+    return continuation(url.href, path, expected);
   } catch {
+    if (source === "response") throw invalid();
     throw new ServiceError(
       400,
       "invalid-input",
@@ -112,11 +122,6 @@ function page(next: string, path: string, parameters: URLSearchParams) {
       { upstream: "not-sent" },
     );
   }
-  url.pathname = `/v1.0${path}`;
-  // Teams continuation tokens may carry the page size without echoing $top.
-  const expected = new URLSearchParams(parameters);
-  if (!url.searchParams.has("$top")) expected.delete("$top");
-  return continuation(url.href, path, expected);
 }
 async function read(context: ProviderContext, path: string) {
   return readProviderJson(
@@ -243,7 +248,7 @@ function messages(replies: boolean) {
         );
       const next = parsed.data["@odata.nextLink"] ?? null;
       if (next) {
-        page(next, `/teams${path}`, params);
+        page(next, `/teams${path}`, params, "response");
         if (next === context.input.cursor) throw invalid();
       }
       return { value: parsed.data.value, next };
@@ -331,7 +336,7 @@ export const microsoftTeamsProvider: ProviderPackage = {
         if (!parsed.success) throw invalid();
         const next = parsed.data["@odata.nextLink"] ?? null;
         if (next) {
-          page(next, `/teams${path}`, params);
+          page(next, `/teams${path}`, params, "response");
           if (next === context.input.cursor) throw invalid();
         }
         return { value: parsed.data.value, next };
