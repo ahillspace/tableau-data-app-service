@@ -395,6 +395,7 @@ export class JobService {
       .selectFrom("job_results")
       .select(["result", "expires_at"])
       .where("job_id", "=", id)
+      .where("expires_at", ">", this.#clock.now())
       .executeTakeFirst();
     if (!row || row.expires_at.getTime() <= this.#clock.now().getTime())
       throw new ServiceError(410, "result-expired", "The Job's result is no longer kept");

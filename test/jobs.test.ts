@@ -2629,6 +2629,52 @@ describe("jobs", () => {
     }
   });
 
+  test("expired result reads reject without loading retained payloads before cleanup", async () => {
+    let payloadBytes = 0;
+    const observedDb = db.withPlugin({
+      transformQuery: ({ node }) => node,
+      async transformResult({ result }) {
+        for (const row of result.rows) {
+          if (Object.hasOwn(row, "result"))
+            payloadBytes += Buffer.byteLength(JSON.stringify(row.result));
+        }
+        return result;
+      },
+    });
+    jobs = new JobService({
+      db: observedDb,
+      connections: c.connections,
+      limits: { ...LIMITS, resultBytes: 1024 * 1024 },
+      publicOrigin: "https://service.test",
+      clock: h.clock,
+      log: new Log(() => {}),
+    });
+    const report = Array.from({ length: 2000 }, (_, id) => ({ id, value: "x".repeat(40) }));
+    behaviors.set("echo", async () => ({ kind: "succeeded", result: report }));
+    const { job } = await submit(a, "echo", null, "expired-payload");
+    const w = worker();
+    await step(w);
+    assert.deepEqual(await jobs.result(a, job.id), report);
+    assert.ok(payloadBytes > 100_000);
+    payloadBytes = 0;
+    assert.equal(await code(jobs.result(b, job.id)), "job-not-found");
+    assert.equal(payloadBytes, 0);
+
+    h.clock.offsetMs += LIMITS.resultRetentionSeconds * 1000 + 1000;
+    for (let i = 0; i < 4; i++) assert.equal(await code(jobs.result(a, job.id)), "result-expired");
+    assert.equal(payloadBytes, 0, "expired payloads must not reach the database client");
+    assert.equal((await jobs.get(a, job.id)).result?.available, false);
+    const retained = await db
+      .selectFrom("job_results")
+      .select("job_id")
+      .where("job_id", "=", job.id)
+      .execute();
+    assert.equal(retained.length, 1, "the result has not yet been removed by cleanup");
+    assert.equal((await w.cleanup()).results, 1);
+    assert.equal(await code(jobs.result(a, job.id)), "result-expired");
+    assert.equal(payloadBytes, 0);
+  });
+
   test("V23 caps and retention windows are enforced", async () => {
     assert.equal(await code(submit(a, "small", "x".repeat(80), "cap-1")), "input-too-large");
     assert.equal(await code(submit(a, "echo", "x".repeat(5000), "cap-2")), "input-too-large");
