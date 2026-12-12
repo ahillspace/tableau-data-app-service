@@ -121,6 +121,15 @@ const aggregationInput = z
   .refine(
     (v) => new Set(v.metrics.map((m) => m.name)).size === v.metrics.length,
     "Metric names must be unique",
+  )
+  .refine(
+    (v) => {
+      if (!v.bucket) return true;
+      const reserved = ["key", "key_as_string", "doc_count"];
+      if (v.bucket.kind === "terms") reserved.push("doc_count_error_upper_bound");
+      return v.metrics.every((m) => !reserved.includes(m.name));
+    },
+    { message: "Metric names must not replace native bucket fields", path: ["metrics"] },
   );
 const fieldInput = z.strictObject({
   fields: z.array(field).min(1).max(100),

@@ -60,6 +60,9 @@ Use native PIT/search-after lifecycle with explicit cleanup when a consistent sn
 ## Aggregations and result quality
 
 Supply 1-10 uniquely named metrics with kinds sum, avg, min, max or value_count and a mapped field.
+Grouped reports return `invalid-request` before sending if a metric is named `key`, `key_as_string` or `doc_count`.
+Terms reports also reject `doc_count_error_upper_bound`.
+These names remain valid metrics when no bucket is supplied.
 An optional terms bucket accepts a field and size 1-100; a date histogram accepts a field, day/week/month/quarter/year calendar interval, time zone and ordered ISO timestamp bounds spanning at most 90 days.
 The bounds become histogram `hard_bounds` and restrict buckets; they are not a substitute for a document range filter when selecting the report's data.
 For example, a terms report can use `{ "metrics": [{ "name": "revenue", "kind": "sum", "field": "amount" }], "bucket": { "kind": "terms", "field": "category.keyword", "size": 20 } }`.

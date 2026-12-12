@@ -8,7 +8,10 @@ import { defineOperation } from "../src/extensions/provider.ts";
 import type { OutboundRequest } from "../src/platform/outbound.ts";
 import { intakeFixture } from "./support/intake.ts";
 
-async function fixture(t: TestContext) {
+async function fixture(
+  t: TestContext,
+  aggregations: Record<string, unknown> = { total: { value: 0 } },
+) {
   const f = await intakeFixture(false, [
     elasticsearchProvider,
     opensearchProvider,
@@ -92,7 +95,13 @@ async function fixture(t: TestContext) {
       status: 200,
       headers: [],
       body: Readable.from([
-        '{"took":1,"timed_out":false,"_shards":{"total":1,"successful":1,"failed":0},"hits":{"hits":[]},"aggregations":{"total":{"value":0}}}',
+        JSON.stringify({
+          took: 1,
+          timed_out: false,
+          _shards: { total: 1, successful: 1, failed: 0 },
+          hits: { hits: [] },
+          aggregations,
+        }),
       ]),
     };
   });
@@ -251,4 +260,123 @@ test("opted-in HTTP operations validate scalar input integers at the input prope
     assert.equal(f.sent.at(-1), JSON.stringify(Number(literal)));
   }
   assert.equal(f.sent.length, 8);
+});
+
+test("grouped report HTTP rejects metric names that replace native bucket fields before sending", {
+  timeout: 25000,
+}, async (t) => {
+  const f = await fixture(t, {
+    buckets: {
+      buckets: [{ key: { value: 12 }, doc_count: 10 }],
+    },
+  });
+  const bucketKinds = [
+    {
+      bucket: { kind: "terms", field: "category.keyword" },
+      names: ["key", "key_as_string", "doc_count", "doc_count_error_upper_bound"],
+    },
+    {
+      bucket: {
+        kind: "date_histogram",
+        field: "time",
+        calendarInterval: "day",
+        start: "2026-01-01T00:00:00Z",
+        end: "2026-01-02T00:00:00Z",
+      },
+      names: ["key", "key_as_string", "doc_count"],
+    },
+  ];
+  for (const namespace of ["elasticsearch", "opensearch"]) {
+    for (const { bucket, names } of bucketKinds) {
+      for (const name of names) {
+        const response = await f.callBody(
+          namespace,
+          `${namespace}.aggregations.query`,
+          JSON.stringify({
+            input: { metrics: [{ name, kind: "sum", field: "amount" }], bucket },
+          }),
+        );
+        assert.equal(response.status, 400, await response.clone().text());
+        assert.equal((await response.json()).error.code, "invalid-request");
+        assert.deepEqual(f.sent, []);
+      }
+    }
+  }
+});
+
+test("ungrouped report HTTP retains native bucket field names as metric names", {
+  timeout: 25000,
+}, async (t) => {
+  const names = ["key", "key_as_string", "doc_count", "doc_count_error_upper_bound"];
+  const aggregations = Object.fromEntries(names.map((name) => [name, { value: 12 }]));
+  const f = await fixture(t, aggregations);
+  for (const namespace of ["elasticsearch", "opensearch"]) {
+    const response = await f.callBody(
+      namespace,
+      `${namespace}.aggregations.query`,
+      JSON.stringify({
+        input: { metrics: names.map((name) => ({ name, kind: "sum", field: "amount" })) },
+      }),
+    );
+    assert.equal(response.status, 200, await response.clone().text());
+    assert.deepEqual((await response.json()).result.result.aggregations, aggregations);
+    assert.deepEqual(
+      JSON.parse(f.sent.at(-1)!).aggs,
+      Object.fromEntries(names.map((name) => [name, { sum: { field: "amount" } }])),
+    );
+  }
+  assert.equal(f.sent.length, 2);
+});
+
+test("grouped report HTTP preserves distinct metrics and native bucket metadata", async (t) => {
+  for (const kind of ["terms", "date_histogram"] as const) {
+    await t.test(kind, { timeout: 25000 }, async (t) => {
+      const name = kind === "terms" ? "sum_other_doc_count" : "doc_count_error_upper_bound";
+      const bucket =
+        kind === "terms"
+          ? { kind, field: "category.keyword" }
+          : {
+              kind,
+              field: "time",
+              calendarInterval: "day",
+              start: "2026-01-01T00:00:00Z",
+              end: "2026-01-02T00:00:00Z",
+            };
+      const aggregations = {
+        buckets: {
+          ...(kind === "terms" ? { doc_count_error_upper_bound: 0, sum_other_doc_count: 4 } : {}),
+          buckets: [
+            {
+              key: kind === "terms" ? "book" : 1767225600000,
+              key_as_string: kind === "terms" ? "book" : "2026-01-01T00:00:00.000Z",
+              doc_count: 10,
+              ...(kind === "terms" ? { doc_count_error_upper_bound: 0 } : {}),
+              total: { value: 12 },
+              [name]: { value: 12 },
+            },
+          ],
+        },
+      };
+      const f = await fixture(t, aggregations);
+      for (const namespace of ["elasticsearch", "opensearch"]) {
+        const response = await f.callBody(
+          namespace,
+          `${namespace}.aggregations.query`,
+          JSON.stringify({
+            input: {
+              metrics: ["total", name].map((name) => ({ name, kind: "sum", field: "amount" })),
+              bucket,
+            },
+          }),
+        );
+        assert.equal(response.status, 200, await response.clone().text());
+        assert.deepEqual((await response.json()).result.result.aggregations, aggregations);
+        assert.deepEqual(JSON.parse(f.sent.at(-1)!).aggs.buckets.aggs, {
+          total: { sum: { field: "amount" } },
+          [name]: { sum: { field: "amount" } },
+        });
+      }
+      assert.equal(f.sent.length, 2);
+    });
+  }
 });

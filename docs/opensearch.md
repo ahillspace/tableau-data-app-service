@@ -70,6 +70,9 @@ OpenSearch's PIT endpoints differ from Elasticsearch's, which is another reason 
 ## Aggregations and partial results
 
 Supply 1-10 uniquely named metrics with kinds sum, avg, min, max or value_count on mapped fields.
+Grouped reports return `invalid-request` before sending if a metric is named `key`, `key_as_string` or `doc_count`.
+Terms reports also reject `doc_count_error_upper_bound`.
+These names remain valid metrics when no bucket is supplied.
 Optional terms buckets have size 1-100 and expose top values rather than exhaustive distinct-value pagination.
 Optional date histograms use calendar day/week/month/quarter/year intervals, time zones and ISO bounds of at most 90 days.
 Histogram bounds become `hard_bounds`, restricting emitted buckets; use a separate range filter when the report must constrain matching documents.
