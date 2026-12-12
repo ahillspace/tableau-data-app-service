@@ -283,7 +283,20 @@ export class NativeRouter {
                 : "aws-signature-required",
           },
         ]);
-      body = await lease.prepareRequest(chosen.url, outgoing, body, signal);
+      const upload =
+        body instanceof Readable
+          ? this.#outbound.watchUpload(
+              body,
+              new ServiceError(504, "upstream-timeout", "The request upload timed out", {
+                upstream: "not-sent",
+              }),
+            )
+          : body;
+      try {
+        body = await lease.prepareRequest(chosen.url, outgoing, upload, signal);
+      } finally {
+        if (upload instanceof Readable) upload.destroy();
+      }
       // A signed request can spend the entire admission lifetime reading a client upload.
       if (request.body instanceof Readable) await this.#connections.admission.require(principal);
       signal.throwIfAborted();

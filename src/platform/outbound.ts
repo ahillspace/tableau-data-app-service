@@ -249,6 +249,44 @@ export class Outbound {
     return agent;
   }
 
+  /** Monitors upload progress without taking ownership of the caller's input stream. */
+  watchUpload(
+    source: Readable,
+    timeoutError: Error = Object.assign(new Error("upload stalled"), { code: "TDAS_STALLED" }),
+  ): Readable {
+    const pass = new PassThrough({ highWaterMark: 64 * 1024 });
+    let last = performance.now();
+    const idle = this.#options.idleTimeoutMs;
+    // Activity is read from the source; a listener on the pass-through would drain it.
+    const activity = () => {
+      last = performance.now();
+    };
+    const sourceError = (error: Error) => pass.destroy(error);
+    source.on("data", activity);
+    source.once("error", sourceError);
+    source.pipe(pass);
+    const stall = setInterval(
+      () => {
+        if (pass.writableEnded || pass.destroyed) return;
+        if (performance.now() - last >= idle) {
+          pass.destroy(timeoutError);
+          source.unpipe(pass);
+          source.pause();
+        }
+      },
+      Math.max(10, Math.min(1000, Math.floor(idle / 4))),
+    );
+    stall.unref();
+    pass.once("close", () => {
+      clearInterval(stall);
+      source.unpipe(pass);
+      source.pause();
+      source.removeListener("data", activity);
+      source.removeListener("error", sourceError);
+    });
+    return pass;
+  }
+
   /** Sends one request. The caller owns the response body and must consume or destroy it. */
   async request(url: URL, init: OutboundRequest): Promise<OutboundResponse> {
     const host = url.host;
@@ -263,41 +301,8 @@ export class Outbound {
       });
 
     let body: Readable | Buffer | string | undefined;
-    let stall: NodeJS.Timeout | undefined;
     if (init.body && typeof init.body === "object" && "pipe" in init.body) {
-      const source = init.body;
-      const pass = new PassThrough({ highWaterMark: 64 * 1024 });
-      let last = performance.now();
-      const idle = this.#options.idleTimeoutMs;
-      // Activity is read from the source; a listener on the pass-through would drain it.
-      const activity = () => {
-        last = performance.now();
-      };
-      const sourceError = (error: Error) => pass.destroy(error);
-      source.on("data", activity);
-      source.once("error", sourceError);
-      source.pipe(pass);
-      stall = setInterval(
-        () => {
-          if (pass.writableEnded || pass.destroyed) return;
-          if (performance.now() - last >= idle) {
-            const error = Object.assign(new Error("upload stalled"), { code: "TDAS_STALLED" });
-            pass.destroy(error);
-            source.unpipe(pass);
-            source.pause();
-          }
-        },
-        Math.max(10, Math.min(1000, Math.floor(idle / 4))),
-      );
-      stall.unref();
-      pass.once("close", () => {
-        clearInterval(stall);
-        source.unpipe(pass);
-        source.pause();
-        source.removeListener("data", activity);
-        source.removeListener("error", sourceError);
-      });
-      body = pass;
+      body = this.watchUpload(init.body);
     } else if (init.body !== null && init.body !== undefined) {
       body = init.body as Buffer | string;
     }
@@ -324,7 +329,6 @@ export class Outbound {
       result.body.once("error", () => {});
       return { status: result.statusCode, headers: pairs, body: result.body };
     } catch (error) {
-      if (stall) clearInterval(stall);
       if (body && typeof body === "object" && "destroy" in body) (body as Readable).destroy();
       if (init.signal?.aborted) throw init.signal.reason ?? error;
       throw classifyFailure(error, host);
