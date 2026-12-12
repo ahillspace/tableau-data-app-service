@@ -3,7 +3,12 @@ import { createHash } from "node:crypto";
 import { type TestContext, test } from "node:test";
 import { sql } from "kysely";
 import { templates } from "../src/catalog/index.ts";
-import type { Authentication, ClientAuthentication, Placement } from "../src/contracts/operator.ts";
+import type {
+  Authentication,
+  ClientAuthentication,
+  Definition,
+  Placement,
+} from "../src/contracts/operator.ts";
 import {
   deferred,
   type IntakeHarness,
@@ -24,6 +29,77 @@ async function fixture(t: TestContext) {
   const h = await intakeHarness(provider);
   t.after(() => h.close());
   return { provider, h };
+}
+
+for (const removed of ["webhook", "credentialImport"] as const) {
+  test(`redefinition validates writes against the new configuration without ${removed}`, async (t) => {
+    const { provider, h } = await fixture(t);
+    const key = signingKey();
+    const base = h.definition("redefined-input", {
+      authentication: scopedGeneration(provider, "signed_jwt_direct"),
+      ownership: "shared",
+    });
+    const optional: Partial<Definition> =
+      removed === "webhook"
+        ? {
+            webhook: {
+              verification: {
+                kind: "hmac",
+                algorithm: "sha256",
+                header: "X-Signature",
+                prefix: "sha256=",
+                encoding: "hex",
+                parts: [{ rawBody: true }],
+              },
+              event: { type: { literal: "event" }, account: [{ literal: "fixture" }] },
+            },
+          }
+        : {
+            credentialImport: {
+              format: "json",
+              fields: {
+                privateKey: ["privateKey"],
+                issuer: ["issuer"],
+                keyId: ["keyId"],
+              },
+            },
+          };
+    const before = await h.create({ ...base, ...optional });
+    const write =
+      removed === "webhook"
+        ? { secrets: { signingSecret: "synthetic-signing-secret" } }
+        : {
+            credential: {
+              kind: "import",
+              value: JSON.stringify({
+                privateKey: key.privateKey,
+                issuer: "fixture-issuer",
+                keyId: "fixture-key",
+              }),
+            },
+          };
+    const response = await h.request("/v1/admin/definitions/redefined-input", {
+      method: "PUT",
+      json: { ...base, expectedVersion: before.version, ...write },
+    });
+    assert.equal(response.status, 400, await response.clone().text());
+    assert.deepEqual(
+      (await response.json()).error.fields,
+      removed === "webhook"
+        ? [{ path: "secrets.signingSecret", rule: "webhook-not-configured" }]
+        : [{ path: "credential.kind", rule: "import-not-configured" }],
+    );
+    assert.deepEqual(await h.view("redefined-input"), before);
+    const accepted = await h.request("/v1/admin/definitions/redefined-input", {
+      method: "PUT",
+      json: { ...base, expectedVersion: before.version },
+    });
+    assert.equal(accepted.status, 200, await accepted.clone().text());
+    const after = await h.view("redefined-input");
+    assert.equal(after.generation, before.generation + 1);
+    assert.equal(Object.hasOwn(after, removed), false);
+    assert.equal(after.credential.set, false);
+  });
 }
 
 function authorization(

@@ -559,7 +559,7 @@ export class DefinitionStore {
       );
       const now = this.#clock.now();
       const generation = existing.generation + 1;
-      await tx
+      const updated = await tx
         .updateTable("definitions")
         .set({
           ...columns({ ...d, operations }),
@@ -568,10 +568,11 @@ export class DefinitionStore {
           updated_at: now,
         })
         .where("id", "=", id)
-        .execute();
+        .returningAll()
+        .executeTakeFirstOrThrow();
       const connectionsEnded = await endConnections(tx, id, "redefined", now);
       await failPendingConnects(tx, id);
-      const redefined = { ...existing, ...d, operations, generation };
+      const redefined = definitionFromRow(updated);
       await this.#writeSecrets(tx, redefined, write, actor);
       if (write.credential !== null) await this.#initializeMachine(tx, redefined);
       await bumpRevision(tx);
