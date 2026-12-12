@@ -1776,7 +1776,10 @@ describe("jobs", () => {
         await w.sweep();
         const claim = await w.claim();
         assert.ok(claim);
-        claim.deadline_at = new Date(h.clock.now().getTime() + 60_000);
+        // Freeze wall time before setup so its duration cannot expire the handler's deadline.
+        // Keep native timers intact, then advance the fixture clock only inside the handler.
+        t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+        claim.deadline_at = new Date(h.clock.now().getTime() + 50);
         await db
           .updateTable("jobs")
           .set({ deadline_at: claim.deadline_at, earlier_effects_unknown: priorUncertainty })
@@ -1784,12 +1787,17 @@ describe("jobs", () => {
           .execute();
         behaviors.set("settlement", async ({ signal, externalTaskId }) => {
           assert.equal(externalTaskId, "settled-late-task");
-          h.clock.offsetMs += 61_000;
-          if (dispatched) t.mock.timers.tick(60_000);
+          h.clock.offsetMs += 100;
+          if (dispatched)
+            await within(
+              new Promise<void>((resolve) =>
+                signal.addEventListener("abort", () => resolve(), { once: true }),
+              ),
+              1000,
+            );
           assert.equal(signal.aborted, dispatched);
           return { kind: "failed", code: "provider-rejected", message: "The task was rejected" };
         });
-        t.mock.timers.enable({ apis: ["setTimeout"] });
         try {
           await w.execute(claim);
         } finally {
