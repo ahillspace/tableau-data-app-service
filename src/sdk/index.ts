@@ -251,6 +251,20 @@ function replayable(body: BodyInit | null | undefined): boolean {
   );
 }
 
+/** Waits for a retry or poll, releasing the timer immediately when its owner stops. */
+function pause(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const finish = () => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", finish);
+      resolve();
+    };
+    const timer = setTimeout(finish, ms);
+    signal.addEventListener("abort", finish, { once: true });
+    if (signal.aborted) finish();
+  });
+}
+
 export class Service {
   readonly origin: string;
   readonly appId: string;
@@ -259,6 +273,7 @@ export class Service {
   readonly #fetch: typeof fetch;
   readonly #window: Window | undefined;
   readonly #attribution: Attribution | undefined;
+  #background = new AbortController();
   #bearer: string | undefined;
   #session: Session | undefined;
   #restoring: Promise<boolean> | undefined;
@@ -307,8 +322,19 @@ export class Service {
     return body.session;
   }
 
+  /** @internal Captures the lifetime of background work for the current explicit sign-in. */
+  backgroundSignal(): AbortSignal {
+    return this.#background.signal;
+  }
+
+  #stopBackground(): void {
+    this.#background.abort(this.#signInRequired());
+    this.#background = new AbortController();
+  }
+
   /** Forgets the bearer in memory. The restore cookie is kept, so a later restore still works. */
   signOut(): void {
+    this.#stopBackground();
     this.#signInPopup?.close();
     this.#signInPopup = undefined;
     this.#signOutRevision++;
@@ -385,6 +411,7 @@ export class Service {
    */
   signIn(): Promise<Session> {
     const popup = this.#openPopup();
+    this.#stopBackground();
     this.#signInPopup?.close();
     this.#signInPopup = popup;
     const revision = ++this.#authenticationRevision;
@@ -787,25 +814,14 @@ export class Jobs {
     options: { intervalMs?: number; signal?: AbortSignal } = {},
   ): Promise<Job> {
     const interval = options.intervalMs ?? 2_000;
+    const background = this.#service.backgroundSignal();
+    const signal = options.signal ? AbortSignal.any([options.signal, background]) : background;
     for (;;) {
-      options.signal?.throwIfAborted();
-      const job = await this.get(id, options);
-      options.signal?.throwIfAborted();
+      signal.throwIfAborted();
+      const job = await this.get(id, { signal });
+      signal.throwIfAborted();
       if (FINISHED.includes(job.state)) return job;
-      await new Promise<void>((resolve, reject) => {
-        const finish = () => {
-          options.signal?.removeEventListener("abort", aborted);
-          resolve();
-        };
-        const aborted = () => {
-          clearTimeout(timer);
-          options.signal?.removeEventListener("abort", aborted);
-          reject(options.signal?.reason);
-        };
-        const timer = setTimeout(finish, interval);
-        options.signal?.addEventListener("abort", aborted, { once: true });
-        if (options.signal?.aborted) aborted();
-      });
+      await pause(interval, signal);
     }
   }
 }
@@ -827,19 +843,26 @@ export class Events {
     options: SubscribeOptions = {},
   ): Subscription {
     const controller = new AbortController();
+    const background = this.#service.backgroundSignal();
     let attempt = 0;
     const path = `/v1/events/stream?definitions=${encodeURIComponent(definitionIds.join(","))}`;
     const end = (reason: string, error?: ServiceError) => {
       if (controller.signal.aborted) return;
-      controller.abort();
+      close();
       options.onEnd?.(reason, error);
     };
+    const close = () => {
+      background.removeEventListener("abort", signedOut);
+      controller.abort();
+    };
+    const signedOut = () => end("sign-in-required", background.reason as ServiceError);
+    background.addEventListener("abort", signedOut, { once: true });
     const run = async () => {
       while (!controller.signal.aborted) {
         try {
           const response = await this.#service.request(path, { signal: controller.signal });
           attempt = 0;
-          const finished = await this.#read(response, onEvent, options);
+          const finished = await this.#read(response, onEvent, options, controller.signal);
           if (finished !== undefined) return end(finished);
         } catch (error) {
           if (controller.signal.aborted) return;
@@ -849,11 +872,11 @@ export class Events {
             return end(error.code, error);
         }
         const delay = RECONNECT_MS[Math.min(attempt++, RECONNECT_MS.length - 1)] as number;
-        await new Promise((resolve) => setTimeout(resolve, delay));
+        await pause(delay, controller.signal);
       }
     };
     void run();
-    return { close: () => controller.abort() };
+    return { close };
   }
 
   /** Reads frames until the stream ends; returns the service's end reason, or undefined when it dropped. */
@@ -861,17 +884,25 @@ export class Events {
     response: Response,
     onEvent: (event: ServiceEvent) => void,
     options: SubscribeOptions,
+    signal: AbortSignal,
   ): Promise<string | undefined> {
     const reader = (response.body as ReadableStream<Uint8Array>).getReader();
+    const cancelled = () => {
+      void reader.cancel().catch(() => {});
+    };
+    signal.addEventListener("abort", cancelled, { once: true });
     try {
+      signal.throwIfAborted();
       const decoder = new TextDecoder();
       let buffer = "";
       for (;;) {
         const { value, done } = await reader.read();
+        signal.throwIfAborted();
         if (done) return undefined;
         buffer += decoder.decode(value, { stream: true }).replace(/\r\n?/g, "\n");
         let boundary = buffer.indexOf("\n\n");
         while (boundary >= 0) {
+          signal.throwIfAborted();
           const block = buffer.slice(0, boundary);
           buffer = buffer.slice(boundary + 2);
           boundary = buffer.indexOf("\n\n");
@@ -905,6 +936,7 @@ export class Events {
         }
       }
     } finally {
+      signal.removeEventListener("abort", cancelled);
       await reader.cancel().catch(() => {});
       reader.releaseLock();
     }

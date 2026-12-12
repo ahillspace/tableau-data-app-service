@@ -329,7 +329,7 @@ test("Job polling removes delay listeners and passes cancellation into its in-fl
     attribution: {},
     fetch: (async (url, init) => {
       if (String(url).endsWith("/restore")) return Response.json({ bearer: "b", session: {} });
-      assert.equal(init?.signal, controller.signal);
+      assert.equal(init?.signal?.aborted, false);
       if (block) {
         started.resolve();
         return new Promise((_resolve, reject) =>
@@ -710,4 +710,101 @@ test("superseded popups cannot issue late redemptions or replace a newer restore
     assert.equal(await service.restore(), true);
     assert.equal(service.session?.userName, "new");
   }
+});
+
+test("sign-out stops a delayed Job poll without restoring the page", async () => {
+  const { createService } = await import("../src/sdk/index.ts");
+  let restores = 0;
+  let polls = 0;
+  const service = createService({
+    origin: "https://service.test",
+    appId: "a",
+    attribution: {},
+    fetch: async (url) => {
+      if (String(url).endsWith("/restore")) {
+        restores++;
+        return Response.json({ bearer: "b", session: {} });
+      }
+      polls++;
+      return Response.json({ job: { state: "running" } });
+    },
+  });
+  await service.restore();
+  const waiting = service.jobs.wait("job", { intervalMs: 20, signal: AbortSignal.timeout(100) });
+  const stopped = assert.rejects(waiting, { code: "sign-in-required" });
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  service.signOut();
+  await stopped;
+  assert.equal(service.signedIn, false);
+  assert.equal(polls, 1);
+  assert.equal(restores, 1);
+  assert.equal(await service.restore(), true);
+});
+
+test("sign-out stops an event reconnect scheduled before sign-out", async () => {
+  const { createService } = await import("../src/sdk/index.ts");
+  let restores = 0;
+  let streams = 0;
+  const ended = Promise.withResolvers<string>();
+  const service = createService({
+    origin: "https://service.test",
+    appId: "a",
+    attribution: {},
+    fetch: async (url) => {
+      if (String(url).endsWith("/restore")) {
+        restores++;
+        return Response.json({ bearer: "b", session: {} });
+      }
+      streams++;
+      return new Response("");
+    },
+  });
+  await service.restore();
+  const sub = service.events.subscribe([], () => {}, { onEnd: ended.resolve });
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  service.signOut();
+  await new Promise((resolve) => setTimeout(resolve, 1_050));
+  sub.close();
+  assert.equal(service.signedIn, false);
+  assert.equal(restores, 1);
+  assert.equal(streams, 1);
+  assert.equal(await ended.promise, "sign-in-required");
+});
+
+test("a new interactive sign-in disposes an already open event reader", async () => {
+  const { createService } = await import("../src/sdk/index.ts");
+  let cancelled = false;
+  let delivered = 0;
+  let stream!: ReadableStreamDefaultController<Uint8Array>;
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      stream = controller;
+    },
+    cancel() {
+      cancelled = true;
+    },
+  });
+  const service = createService({
+    origin: "https://service.test",
+    appId: "a",
+    attribution: {},
+    window: { open: () => ({ closed: false, close() {}, location: {} }) } as unknown as Window,
+    fetch: async (url) => {
+      if (String(url).endsWith("/restore")) return Response.json({ bearer: "b", session: {} });
+      if (String(url).endsWith("/v1/app-sign-ins")) throw new Error("popup setup failed");
+      return new Response(body);
+    },
+  });
+  await service.restore();
+  const sub = service.events.subscribe([], () => {
+    delivered++;
+  });
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  await assert.rejects(service.signIn(), /popup setup failed/);
+  if (!cancelled) stream.enqueue(new TextEncoder().encode('event: event\ndata: {"id":"old"}\n\n'));
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  sub.close();
+  assert.equal(cancelled, true);
+  assert.equal(body.locked, false);
+  assert.equal(delivered, 0);
 });
