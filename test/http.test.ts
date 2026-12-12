@@ -964,6 +964,25 @@ describe("http", () => {
         bearer,
         json: { handler: "remote", definitionId: "work", input: { n: 1 }, submissionKey: "k1" },
       });
+    const tooLarge = await call("/v1/jobs", {
+      method: "POST",
+      bearer,
+      json: {
+        handler: "remote",
+        definitionId: "work",
+        input: "x".repeat(4097),
+        submissionKey: "large",
+      },
+    });
+    assert.equal(tooLarge.status, 413);
+    assert.equal(await errorCode(tooLarge), "input-too-large");
+    const transportTooLarge = await call("/v1/jobs", {
+      method: "POST",
+      bearer,
+      json: { input: "x".repeat(128 * 1024) },
+    });
+    assert.equal(transportTooLarge.status, 413);
+    assert.equal(await errorCode(transportTooLarge), "request-too-large");
     const first = await submit();
     assert.equal(first.status, 201);
     const job = ((await first.json()) as { job: { id: string; state: string } }).job;

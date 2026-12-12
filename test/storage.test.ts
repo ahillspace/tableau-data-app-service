@@ -142,6 +142,8 @@ test("opt-in relational Storage serves two Tableau identities and workspace role
           DATABASE_CA_CERT: caCert(),
           SEALING_KEYS: sealingKeysEnv(keys),
           PORT: "0",
+          JOB_INPUT_CAP: "32768",
+          JOB_RESULT_CAP: "32768",
           STORAGE_DATABASE_URL: storage,
           ...(storage
             ? { STORAGE_DATABASE_CA_CERT: caCert(), STORAGE_WORKSPACE_CONNECTIONS: "2" }
@@ -162,7 +164,11 @@ test("opt-in relational Storage serves two Tableau identities and workspace role
     });
   const ownerSignIn = await signIn("op@example.com");
   const op = await operatorSignIn(identity, ownerSignIn.cookie);
-  const author = await appSignIn(identity, ownerSignIn.cookie, "same-app-id");
+  const author = await appSignIn(
+    identity,
+    (await signIn("author@example.com")).cookie,
+    "same-app-id",
+  );
   const second = await appSignIn(
     identity,
     (await signIn("editor@example.com")).cookie,
@@ -245,7 +251,8 @@ test("opt-in relational Storage serves two Tableau identities and workspace role
   const sql = {
     id: "001",
     predecessor: 0,
-    sql: `${migrationSql(one.roles.editor, one.roles.reader)}
+    sql: `-- ${"migration comment ".repeat(8192)}
+${migrationSql(one.roles.editor, one.roles.reader)}
     create function peer_probe() returns int language plpgsql stable as $$begin
       return (select count(*)::int from ${identifier(two.namespace)}.product); end$$;
     grant execute on function peer_probe() to ${one.roles.editor};`,

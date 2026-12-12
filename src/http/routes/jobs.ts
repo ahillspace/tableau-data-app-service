@@ -5,8 +5,10 @@ import type { Services } from "../services.ts";
 
 export function jobRoutes(app: FastifyInstance, services: Services): void {
   const { jobs, identity } = services;
+  // Job payload settings must not constrain other services on the shared HTTP server.
+  const bodyLimit = Math.max(jobs.limits.inputBytes, jobs.limits.resultBytes) + 64 * 1024;
 
-  app.post("/v1/jobs", async (request, reply) => {
+  app.post("/v1/jobs", { bodyLimit }, async (request, reply) => {
     const principal = await caller(identity, request);
     const body = objectBody(request);
     const { job, created } = await jobs.submit(principal, {
@@ -45,7 +47,7 @@ export function jobRoutes(app: FastifyInstance, services: Services): void {
   }));
 
   // The external task presents the verifier the service issued for this wait, in the service's bearer header.
-  app.post("/v1/jobs/callbacks/:id", async (request, reply) => {
+  app.post("/v1/jobs/callbacks/:id", { bodyLimit }, async (request, reply) => {
     await jobs.callback(param(request, "id"), readBearer(request), request.body ?? null);
     return reply.status(202).send({ accepted: true });
   });

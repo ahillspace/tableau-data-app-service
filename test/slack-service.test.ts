@@ -273,7 +273,7 @@ test("Slack report uploads route preparation and completion with a sealed token,
   assert.equal(create.status, 201, await create.clone().text());
   const calls: string[] = [];
   let mode: "success" | "bad-url" | "transfer-limit" | "completion-mismatch" = "success";
-  const text = "Stage,Count\nÅpen,3\n";
+  let text = "Stage,Count\nÅpen,3\n";
   const original = f.h.outbound.request.bind(f.h.outbound);
   t.mock.method(f.h.outbound, "request", async (url: URL, init: OutboundRequest) => {
     if (!["files.slack.com", "slack.com"].includes(url.hostname)) return original(url, init);
@@ -349,6 +349,26 @@ test("Slack report uploads route preparation and completion with a sealed token,
     }),
     { file_id: "F123", title: "Pipeline" },
   );
+  for (const encoding of ["utf8", "base64"] as const) {
+    // The operation accepts 2 MiB decoded, independent of the fixture's small Job caps.
+    // Escaped UTF-8 and base64 both need more JSON bytes than the file itself.
+    text = "\t".repeat(2 * 1024 * 1024);
+    const data = encoding === "utf8" ? text : Buffer.from(text).toString("base64");
+    assert.deepEqual(
+      await service.capability("reporting", name, { ...common, content: { encoding, data } }),
+      { file_id: "F123", title: "Pipeline" },
+    );
+  }
+  calls.length = 0;
+  await assert.rejects(
+    service.capability("reporting", name, {
+      ...common,
+      content: { encoding: "utf8", data: "é".repeat(1024 * 1024 + 1) },
+    }),
+    { status: 413, code: "slack-upload-too-large" },
+  );
+  assert.equal(calls.length, 0);
+  text = input.content.data;
   for (const [failure, count, code] of [
     ["bad-url", 1, "slack-upload-destination-invalid"],
     ["transfer-limit", 2, "slack-upload-transfer-unconfirmed"],

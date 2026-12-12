@@ -14,8 +14,8 @@ import { jobRoutes } from "./routes/jobs.ts";
 import { nativeRoutes } from "./routes/native.ts";
 import type { Services } from "./services.ts";
 
-/** Room for JSON framing around the largest Job input or result the service accepts. */
-const JSON_OVERHEAD = 64 * 1024;
+// Preserve the default JSON budget independently of optional service and Job settings.
+const JSON_BODY_BYTES = 100 * 1024 * 1024 + 64 * 1024;
 export const API_DRAIN_GRACE_MS = 10_000;
 
 function pathOf(url: string | undefined): string {
@@ -27,7 +27,6 @@ function pathOf(url: string | undefined): string {
 /** Routes whose service errors carry `Tableau-Service-Error: 1`, so the SDK can tell them from a provider's. */
 /** The API role's HTTP server: every route group, CORS for API routes, and one error shape. */
 export async function createApi(services: Services): Promise<FastifyInstance> {
-  const limits = services.jobs.limits;
   const app = Fastify({
     serverFactory: (handler) =>
       createServer(
@@ -40,7 +39,7 @@ export async function createApi(services: Services): Promise<FastifyInstance> {
           handler(request, response);
         },
       ),
-    bodyLimit: Math.max(limits.inputBytes, limits.resultBytes) + JSON_OVERHEAD,
+    bodyLimit: JSON_BODY_BYTES,
     routerOptions: { maxParamLength: 2000 },
     logger: false,
     trustProxy: false,
