@@ -1,4 +1,15 @@
-import { link, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import {
+  link,
+  lstat,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  rmdir,
+  writeFile,
+} from "node:fs/promises";
 import { basename, dirname, extname, join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
@@ -123,28 +134,134 @@ async function readConfig(file: string, optional: boolean): Promise<Config | und
   return { ...(value as Config), service };
 }
 
-async function writeConfig(file: string, config: Config): Promise<void> {
-  const staging = await mkdtemp(join(dirname(file), ".tdas-storage-"));
+function fileError(error: unknown) {
+  return (error as NodeJS.ErrnoException).code;
+}
+
+// A nonempty directory can be installed by rename but cannot be replaced by
+// another writer. Only remove the unique owner's files, even during recovery.
+async function releaseConfig(file: string, owner: string, published: boolean) {
+  let saved: string | undefined;
+  const previous = join(owner, "previous");
+  if (!published) {
+    try {
+      await link(previous, file);
+    } catch (error) {
+      if (fileError(error) === "EEXIST") {
+        // A checkout won. Preserve both versions if the displaced file was
+        // itself a replacement, or a process died before checking it.
+        saved = await mkdtemp(join(dirname(file), ".tdas-recovered-"));
+        await rename(previous, join(saved, configName));
+      } else if (fileError(error) !== "ENOENT") throw error;
+    }
+  }
+  await rm(previous, { force: true });
+  await rm(join(owner, "next"), { force: true });
   try {
-    const staged = join(staging, configName);
-    await writeFile(staged, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
-    if (!config.workspaceId) return await link(staged, file);
-    // A delayed completion can arrive after another command has attached or replaced this project.
-    const current = await readConfig(file, false);
-    if (
-      current?.service !== config.service ||
-      !isDeepStrictEqual(current.creation, config.creation) ||
-      (current.workspaceId && current.workspaceId !== config.workspaceId)
-    )
-      throw new UsageError(`The Storage workspace setup in ${file} changed while waiting`);
-    if (
-      current.workspaceId === config.workspaceId &&
-      isDeepStrictEqual(current.roles, config.roles)
-    )
+    await rmdir(owner);
+  } catch (error) {
+    if (fileError(error) !== "ENOENT") throw error;
+  }
+  try {
+    await rmdir(dirname(owner));
+  } catch (error) {
+    if (fileError(error) !== "ENOENT" && fileError(error) !== "ENOTEMPTY") throw error;
+  }
+  if (saved)
+    throw new Error(
+      `Storage config changed. Kept ${file} and saved its previous contents in ${saved}`,
+    );
+}
+
+async function recoverConfig(file: string, owner: string) {
+  if (!(await lstat(dirname(owner))).isDirectory() || !(await lstat(owner)).isDirectory())
+    throw new Error(`Invalid Storage update in ${owner}`);
+  // A process can exit after publication but before lock cleanup.
+  let published = false;
+  try {
+    const [next, current] = await Promise.all([lstat(join(owner, "next")), lstat(file)]);
+    published = next.dev === current.dev && next.ino === current.ino;
+  } catch (error) {
+    if (fileError(error) !== "ENOENT") throw error;
+  }
+  await releaseConfig(file, owner, published);
+}
+
+async function waitForConfig(file: string) {
+  const lock = `${file}.attaching`;
+  const deadline = performance.now() + 5000;
+  for (;;) {
+    let name: string | undefined;
+    try {
+      [name] = await readdir(lock);
+    } catch (error) {
+      if (fileError(error) === "ENOENT") return;
+      throw error;
+    }
+    if (!name) return;
+    const pid = /^(\d+)-[\w-]{43}$/.exec(name)?.[1];
+    if (!pid) throw new Error(`Unexpected contents in ${lock}`);
+    try {
+      process.kill(Number(pid), 0);
+    } catch (error) {
+      if (fileError(error) !== "ESRCH") throw error;
+      try {
+        await recoverConfig(file, join(lock, name));
+      } catch (error) {
+        // Another creator can recover the same interrupted write first.
+        if (fileError(error) !== "ENOENT") throw error;
+      }
       return;
-    await rename(staged, file);
-  } finally {
+    }
+    if (performance.now() > deadline) throw new Error(`Another process is updating ${file}`);
+    await wait(15);
+  }
+}
+
+async function writeConfig(file: string, config: Config, expected?: Config): Promise<Config> {
+  const staging = await mkdtemp(join(dirname(file), ".tdas-storage-"));
+  const lock = `${file}.attaching`;
+  const name = `${process.pid}-${randomToken()}`;
+  const owner = join(lock, name);
+  try {
+    await mkdir(join(staging, name));
+    await writeFile(join(staging, name, "next"), `${JSON.stringify(config, null, 2)}\n`, {
+      mode: 0o600,
+    });
+    for (;;) {
+      try {
+        await rename(staging, lock);
+        break;
+      } catch (error) {
+        if (fileError(error) !== "ENOTEMPTY" && fileError(error) !== "EEXIST") throw error;
+        await waitForConfig(file);
+      }
+    }
+  } catch (error) {
     await rm(staging, { recursive: true, force: true });
+    throw error;
+  }
+
+  let published = false;
+  try {
+    const current = await readConfig(file, !expected);
+    if (current && (!expected || isDeepStrictEqual(current, config))) return current;
+    if (expected) {
+      const changed = new UsageError(
+        `The Storage workspace setup in ${file} changed while waiting`,
+      );
+      if (!isDeepStrictEqual(current, expected)) throw changed;
+      // Validate the actual file moved aside, then publish without replacing
+      // anything that appeared at the project path since the move.
+      const previous = join(owner, "previous");
+      await rename(file, previous);
+      if (!isDeepStrictEqual(await readConfig(previous, false), current)) throw changed;
+    }
+    await link(join(owner, "next"), file);
+    published = true;
+    return config;
+  } finally {
+    await releaseConfig(file, owner, published);
   }
 }
 
@@ -274,13 +391,7 @@ async function createWorkspace(
       creation: { label, key: `create-${randomToken()}`, creator },
     };
     // Persist the key before the request so a lost response can be recovered from this directory.
-    try {
-      await writeConfig(file, proposed);
-      config = proposed;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-      config = await readConfig(file, false);
-    }
+    config = await writeConfig(file, proposed);
   }
   const creation = config?.creation;
   if (
@@ -296,7 +407,7 @@ async function createWorkspace(
   const { id, roles } = result.workspace;
   if (config.workspaceId && config.workspaceId !== id)
     throw new Error("The creation result did not match the workspace in the local config");
-  await writeConfig(file, { ...config, workspaceId: id, ...(roles ? { roles } : {}) });
+  await writeConfig(file, { ...config, workspaceId: id, ...(roles ? { roles } : {}) }, config);
   return result;
 }
 
@@ -452,6 +563,7 @@ export async function storageCommand(
     throw new UsageError("--workspace selects an existing workspace in place of the config");
   if (action === "list" && !options.has("config"))
     return print(await (await signedIn(deps, options, "viewer")).call("GET", storage));
+  if (action === "create") await waitForConfig(file);
   const config = id
     ? undefined
     : await readConfig(file, !options.has("config") || action === "create");

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import fs, { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
@@ -321,6 +322,135 @@ test("a delayed workspace result cannot replace a different project's binding", 
     0,
   );
   assert.deepEqual(JSON.parse(await readFile(file, "utf8")), other);
+});
+
+test("a project replacement at final publication wins over the delayed completion", async (test) => {
+  const temp = await mkdtemp(join(tmpdir(), "tdas-storage-conflict-"));
+  test.after(() => rm(temp, { recursive: true, force: true }));
+  const file = join(temp, "tdas-storage.json");
+  const other = JSON.stringify({ service: origin, workspaceId: "another-project" });
+  const replacement = join(temp, "checkout.json");
+  await writeFile(replacement, other);
+  let completing = false;
+  const t = cli(async (request) => {
+    if (String(request) === `${origin}/v1/session`) return Response.json(session);
+    completing = true;
+    return Response.json({ workspace: { id } });
+  });
+  t.credentials.set(`viewer:${origin}`, "viewer-token");
+  const { rename, link } = fs;
+  const checkout = async (to: unknown) => {
+    if (completing && to === file) {
+      completing = false;
+      await rename(replacement, file);
+    }
+  };
+  fs.rename = async (from, to) => {
+    await checkout(to);
+    await rename(from, to);
+  };
+  fs.link = async (from, to) => {
+    await checkout(to);
+    await link(from, to);
+  };
+  syncBuiltinESMExports();
+  try {
+    const result = await t.run(
+      "storage",
+      "create",
+      "--service",
+      origin,
+      "--name",
+      "Purchasing",
+      "--config",
+      file,
+    );
+    assert.equal(await readFile(file, "utf8"), other);
+    assert.notEqual(result, 0);
+    assert.match(t.err.join("\n"), /saved its previous contents/);
+    assert.equal(
+      (await fs.readdir(temp)).some((name) => name.endsWith(".attaching")),
+      false,
+    );
+  } finally {
+    Object.assign(fs, { rename, link });
+    syncBuiltinESMExports();
+  }
+});
+
+test("Storage resumes the same key after a writer exits during attachment", async (test) => {
+  const temp = await mkdtemp(join(tmpdir(), "tdas-storage-interrupted-"));
+  test.after(() => rm(temp, { recursive: true, force: true }));
+  const file = join(temp, "tdas-storage.json");
+  const keys: string[] = [];
+  const t = cli(async (request, init) => {
+    if (String(request) === `${origin}/v1/session`) return Response.json(session);
+    keys.push(body(init).creationKey);
+    if (keys.length === 1) throw new Error("Lost response");
+    return Response.json({ workspace: { id } });
+  });
+  t.credentials.set(`viewer:${origin}`, "viewer-token");
+  const create = () =>
+    t.run("storage", "create", "--service", origin, "--name", "Purchasing", "--config", file);
+  assert.equal(await create(), 1);
+  // Reproduce the on-disk state after the pending config was moved aside.
+  const pid = execFileSync(process.execPath, ["-p", "process.pid"], { encoding: "utf8" }).trim();
+  const owner = join(`${file}.attaching`, `${pid}-${"a".repeat(43)}`);
+  await mkdir(owner, { recursive: true });
+  await writeFile(join(owner, "next"), "unpublished");
+  await fs.rename(file, join(owner, "previous"));
+  assert.equal(await create(), 0, t.err.join("\n"));
+  assert.deepEqual(keys, [keys[0], keys[0]]);
+  assert.equal(JSON.parse(await readFile(file, "utf8")).workspaceId, id);
+});
+
+test("concurrent Storage creators persist and attach one request", async (test) => {
+  const temp = await mkdtemp(join(tmpdir(), "tdas-storage-concurrent-"));
+  test.after(() => rm(temp, { recursive: true, force: true }));
+  const file = join(temp, "tdas-storage.json");
+  const keys = new Set<string>();
+  async function create() {
+    const t = cli(async (request, init) => {
+      if (String(request) === `${origin}/v1/session`) return Response.json(session);
+      keys.add(body(init).creationKey);
+      return Response.json({ workspace: { id } });
+    });
+    t.credentials.set(`viewer:${origin}`, "viewer-token");
+    assert.equal(
+      await t.run(
+        "storage",
+        "create",
+        "--service",
+        origin,
+        "--name",
+        "Purchasing",
+        "--config",
+        file,
+      ),
+      0,
+      t.err.join("\n"),
+    );
+  }
+  const { link } = fs;
+  let publications = 0;
+  fs.link = async (from, to) => {
+    if (to === file && JSON.parse(await readFile(from, "utf8")).workspaceId) publications++;
+    await link(from, to);
+  };
+  syncBuiltinESMExports();
+  try {
+    await Promise.all(Array.from({ length: 5 }, create));
+    assert.equal(publications, 1);
+  } finally {
+    fs.link = link;
+    syncBuiltinESMExports();
+  }
+  const config = JSON.parse(await readFile(file, "utf8"));
+  assert.deepEqual([...keys], [config.creation.key]);
+  assert.equal(config.workspaceId, id);
+  const before = await stat(file);
+  await create();
+  assert.equal((await stat(file)).ino, before.ino);
 });
 
 test("automated login commands require operator confirmation and the reviewed revision", async () => {
