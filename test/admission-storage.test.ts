@@ -7,6 +7,7 @@ import { load, runApi, runWorker } from "../src/main.ts";
 import { Log } from "../src/platform/log.ts";
 import { HerokuStorageHost } from "../src/storage/heroku.ts";
 import { WORKSPACES } from "../src/storage/service.ts";
+import { groupAdmission } from "./support/connections.ts";
 import { caCert, freshDatabase, sealingKeysEnv, testKeys } from "./support/db.ts";
 import {
   appSignIn,
@@ -81,7 +82,20 @@ async function automatedRoles(t: TestContext) {
       },
       body: JSON.stringify({ label: "Purchasing", creationKey: "purchases" }),
     });
-  return { core, author, host, pool, registry, lines, log, env, create, worker };
+  return {
+    principal,
+    clock: auth.clock,
+    core,
+    author,
+    host,
+    pool,
+    registry,
+    lines,
+    log,
+    env,
+    create,
+    worker,
+  };
 }
 
 test("worker shutdown stops Jobs synchronously and leaves work submitted during a host probe unclaimed", async (t) => {
@@ -208,4 +222,52 @@ test("an author removed after enrollment cannot publish and the worker removes a
   assert.equal((await pool.query("select from storage_control.workspaces")).rowCount, 0);
   assert.equal(host.mutations.filter((x) => x.startsWith("destroy:")).length, 3);
   assert.doesNotMatch(lines.join(" "), /test-only-host-token|test-owner/);
+});
+
+test("a pending host create allows a concurrent group denial and cleanup after readmission", async (t) => {
+  const { principal, clock, core, host, pool, registry, log, env, create } =
+    await automatedRoles(t);
+  const { admission, expire, policy } = await groupAdmission(core.db, clock, principal);
+  await admission.require(principal);
+  const settings = { ...load(env, log), policy };
+  const reply = Promise.withResolvers<void>();
+  t.mock.method(
+    HerokuStorageHost.prototype,
+    "create",
+    async (...[name, dispatch]: Parameters<HerokuStorageHost["create"]>) =>
+      host.create(name, (inventory, send) =>
+        dispatch(inventory, async () => {
+          const created = await send();
+          await reply.promise;
+          return created;
+        }),
+      ),
+  );
+  const api = await runApi(settings);
+  try {
+    const worker = await runWorker(settings);
+    try {
+      await until(async () => (await registry.automation!.status(pool)).ready, "host probe");
+      const accepted = await create(api.port);
+      assert.equal(accepted.status, 202, await accepted.text());
+      await until(async () => host.credentials.size === 1, "first login");
+      await expire("deny");
+      await assert.rejects(admission.require(principal), {
+        status: 403,
+        code: "admission-denied",
+      });
+      // Restore membership before the next tick. The old request must still be canceled.
+      await expire("allow");
+      await admission.require(principal);
+      reply.resolve();
+      await until(async () => host.credentials.size === 0, "cleanup after group denial");
+      assert.equal(host.mutations.filter((x) => x.startsWith("create:")).length, 1);
+      assert.equal((await pool.query("select from storage_control.workspaces")).rowCount, 0);
+    } finally {
+      reply.resolve();
+      await worker.stop();
+    }
+  } finally {
+    await api.stop();
+  }
 });

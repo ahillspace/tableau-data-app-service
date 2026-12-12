@@ -16,6 +16,7 @@ import {
   type Logins,
   type Registry,
   type Role,
+  requireFreshAdmission,
   type StorageAuthorization,
   transaction,
   type Workspace,
@@ -72,11 +73,6 @@ function failure(row: HostOperation, armed: boolean, error: unknown) {
   if (error instanceof ServiceError && (error.status === 409 || error.status === 422))
     return { state: "blocked", reason: "verification-failed", keepIntent: false };
   return { state: "retrying", reason: "host-check-failed", keepIntent: false };
-}
-
-function requireFreshAdmission(until?: Date) {
-  if (until && !(until.getTime() > Date.now()))
-    throw new ServiceError(503, "admission-unavailable", "Admission expired during verification");
 }
 
 async function recordInventory(
@@ -298,6 +294,7 @@ export class StorageProvisioner {
     const { pool } = this.#options;
     return async <T>(inventory: string[], send: () => Promise<T>) => {
       this.#requireRunning();
+      let settlement: Promise<unknown> | undefined;
       const issue = async (until?: Date) => {
         if (row.operation === "create") await hostCapacity(db, inventory);
         this.#requireRunning();
@@ -313,16 +310,26 @@ export class StorageProvisioner {
         requireFreshAdmission(until);
         this.#requireRunning();
         claim.dispatched = true;
-        return send();
+        // Start the command under the grant, but release the core locks before waiting
+        // for Heroku. Observe an early rejection even while the core transaction commits.
+        const response = send();
+        settlement = Promise.allSettled([response]);
+        return { response };
       };
-      if (row.operation !== "create") return issue();
+      if (row.operation !== "create") return (await issue()).response;
       // Publish the observation under the same row lock as new reservations. A later
       // reservation must charge this inventory too, even when this dispatch pauses.
       const {
         rows: [{ started }],
       } = await db.query("select transaction_timestamp()::text as started");
       await recordInventory(pool, inventory, started);
-      return this.#authorized(row, issue);
+      try {
+        return (await this.#authorized(row, issue)).response;
+      } catch (error) {
+        // If commit failed after dispatch, keep the Storage lock until the call settles.
+        await settlement;
+        throw error;
+      }
     };
   }
 

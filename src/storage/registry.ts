@@ -279,6 +279,11 @@ export type StorageAuthorization = <T>(
   action: (delegationId: string, admittedUntil?: Date) => Promise<T>,
 ) => Promise<T>;
 
+export function requireFreshAdmission(until?: Date) {
+  if (until && !(until.getTime() > Date.now()))
+    throw new ServiceError(503, "admission-unavailable", "Admission expired during verification");
+}
+
 export type RegistryOptions = {
   tls: DatabaseTls;
   provisioning: RoleProvisioning;
@@ -652,8 +657,9 @@ export class Registry {
       if (!automation) return commit();
       if (!this.#authorize)
         throw new ServiceError(503, "storage-unavailable", "Storage authorization is unavailable");
-      await this.#authorize(actor.identityId, actor.trustedSiteId, async (delegation) => {
+      await this.#authorize(actor.identityId, actor.trustedSiteId, async (delegation, until) => {
         if (activate) publicationFailure = await automation.activate(db, id, delegation);
+        requireFreshAdmission(until);
         await commit();
       });
     };

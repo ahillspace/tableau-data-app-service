@@ -4,6 +4,7 @@ import { type TestContext, test } from "node:test";
 import Fastify from "fastify";
 import { caller, operator } from "../src/http/auth.ts";
 import { ServiceError } from "../src/platform/errors.ts";
+import { Automation } from "../src/storage/automation.ts";
 import { HostError } from "../src/storage/host.ts";
 import { assertStorageReady, installStorage } from "../src/storage/install.ts";
 import { workspaceNames } from "../src/storage/login-requests.ts";
@@ -20,7 +21,7 @@ import {
 import { storageHostHarness } from "./support/storage-host.ts";
 import { TableauStandIn } from "./support/tableau.ts";
 
-async function automationApi(t: TestContext) {
+async function automationApi(t: TestContext, deadline?: () => Date) {
   const { pool, url, tls, sealer, host, binding, worker, finish } = await storageHostHarness(t);
   const core = await freshDatabase();
   t.after(core.close);
@@ -47,7 +48,7 @@ async function automationApi(t: TestContext) {
     assert.equal(creator, principal.identityId);
     assert.equal(site, principal.trustedSiteId);
     if (!admitted) throw new ServiceError(503, "admission-unavailable", "Access unavailable");
-    return action(creator);
+    return action(creator, deadline?.());
   };
   const mount = async () => {
     const deployment = storageDeployment(
@@ -385,6 +386,42 @@ test("opting in preserves an outstanding manual request without adopting its cre
     { status: 409 },
   );
   assert.deepEqual((await registry.automation!.status(pool)).operations, []);
+});
+
+test("group admission expiring during activation rolls back publication and permits a fresh retry", async (t) => {
+  const lifetime = 5 * 60_000;
+  const { api, author, request, finish, pool, id, status } = await automationApi(
+    t,
+    () => new Date(Date.now() + lifetime),
+  );
+  await finish();
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const activate = Automation.prototype.activate;
+  t.mock.method(
+    Automation.prototype,
+    "activate",
+    async function (this: Automation, ...args: Parameters<typeof activate>) {
+      const result = await activate.apply(this, args);
+      t.mock.timers.tick(lifetime);
+      return result;
+    },
+    { times: 1 },
+  );
+  const expired = await api("POST", WORKSPACES, author, request, 503);
+  assert.equal(expired.error.code, "admission-unavailable");
+  assert.equal((await status()).state, "ready");
+  assert.deepEqual((await api("GET", WORKSPACES, author)).workspaces, []);
+  const { namespace } = workspaceNames(id);
+  assert.equal(
+    (await pool.query("select to_regnamespace($1) as schema", [namespace])).rows[0].schema,
+    null,
+  );
+  assert.equal(
+    (await pool.query("select from storage_control.audit where action='workspace.create'"))
+      .rowCount,
+    0,
+  );
+  assert.equal((await api("POST", WORKSPACES, author, request)).workspace.id, id);
 });
 
 test("activation needs a fresh viewer and the same verified login generation", async (t) => {

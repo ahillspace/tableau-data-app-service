@@ -37,6 +37,7 @@ export async function groupAdmission(db: Db, clock: MovableClock, owner: Princip
     },
   });
   return {
+    policy,
     admission,
     async expire(next: Decision) {
       result = next;
