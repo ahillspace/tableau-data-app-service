@@ -1,0 +1,109 @@
+import assert from "node:assert/strict";
+import { Readable } from "node:stream";
+import { type TestContext, test } from "node:test";
+import { ckanProvider } from "../src/extensions/ckan/operations.ts";
+import type { OutboundRequest } from "../src/platform/outbound.ts";
+import { intakeFixture } from "./support/intake.ts";
+
+async function fixture(t: TestContext) {
+  const f = await intakeFixture(false, [ckanProvider]);
+  t.after(() => f.close());
+  const name = "ckan.datastore.search";
+  const create = await f.call("/v1/admin/definitions", {
+    body: {
+      id: "catalog",
+      displayName: "Catalog",
+      ownership: "shared",
+      authentication: { method: "none" },
+      credentialPlacement: { kind: "bearer" },
+      apiHosts: ["https://ckan.invalid"],
+      audience: [f.siteId],
+      scopes: [],
+      enabled: true,
+      operations: {
+        [name]: {
+          enabled: true,
+          contractMajor: 1,
+          options: { catalogOrigin: "https://ckan.invalid" },
+        },
+      },
+    },
+  });
+  assert.equal(create.status, 201, await create.clone().text());
+  const call = (filters: string) =>
+    fetch(`${f.origin}/v1/capabilities/catalog/${name}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "Tableau-Service-Authorization": `Bearer ${f.app.bearer}`,
+      },
+      body: `{"input":{"resourceId":"r","fields":["_id","value"],"filters":${filters}}}`,
+    });
+  return { ...f, callRaw: call };
+}
+
+test("CKAN HTTP rejects rounded numeric equality filters and transmits exact text IDs", {
+  timeout: 25000,
+}, async (t) => {
+  const f = await fixture(t);
+  const sent: string[] = [];
+  const original = f.h.outbound.request.bind(f.h.outbound);
+  t.mock.method(f.h.outbound, "request", async (url: URL, init: OutboundRequest) => {
+    if (url.hostname !== "ckan.invalid") return original(url, init);
+    sent.push(url.searchParams.get("filters")!);
+    return {
+      status: 200,
+      headers: [],
+      body: Readable.from([
+        '{"success":true,"result":{"resource_id":"r","fields":[],"records":[],"total":0}}',
+      ]),
+    };
+  });
+  for (const literal of ["9007199254740993", "-9007199254740993", "1e30"]) {
+    const invalid = await f.callRaw(`{"_id":${literal}}`);
+    assert.equal(invalid.status, 400, await invalid.clone().text());
+    assert.deepEqual(sent, []);
+  }
+  const filters =
+    '{"_id":"9007199254740993","value":1.25,"safe":9007199254740991,"active":false,"missing":null}';
+  const valid = await f.callRaw(filters);
+  assert.equal(valid.status, 200, await valid.clone().text());
+  assert.deepEqual(sent, [filters]);
+});
+
+test("CKAN HTTP keeps distinct DataStore integers including structured record values", {
+  timeout: 25000,
+}, async (t) => {
+  const f = await fixture(t);
+  const original = f.h.outbound.request.bind(f.h.outbound);
+  let calls = 0;
+  t.mock.method(f.h.outbound, "request", async (url: URL, init: OutboundRequest) => {
+    if (url.hostname !== "ckan.invalid") return original(url, init);
+    calls++;
+    return {
+      status: 200,
+      headers: [],
+      body: Readable.from([
+        '{"success":true,"result":{"resource_id":"r","fields":[{"id":"_id","type":"int8"}],"records":[{"_id":9007199254740992,"value":{"nested":[9007199254740993,-9007199254740993],"fraction":1.25,"safe":42,"flag":true,"empty":null}},{"_id":9007199254740993,"value":"text"}],"total":2}}',
+      ]),
+    };
+  });
+  const result = await f.callRaw("{}");
+  assert.equal(result.status, 200, await result.clone().text());
+  const body = (await result.json()).result;
+  assert.deepEqual(body.records, [
+    {
+      _id: "9007199254740992",
+      value: {
+        nested: ["9007199254740993", "-9007199254740993"],
+        fraction: 1.25,
+        safe: 42,
+        flag: true,
+        empty: null,
+      },
+    },
+    { _id: "9007199254740993", value: "text" },
+  ]);
+  assert.equal(body.total, 2);
+  assert.equal(calls, 1);
+});

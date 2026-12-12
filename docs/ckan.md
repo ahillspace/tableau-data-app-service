@@ -36,6 +36,10 @@ if (resource) {
 
 Dataset search is ordered by `id asc`; keep query and rows unchanged and advance start by rows while below count.
 DataStore requests are ordered by `_id asc`, use explicit fields and JSON-encoded equality filters, and cap limit at 1,000 and offset at 100,000.
+Equality filters accept finite fractional numbers and safe integer numbers; send larger integer identifiers as strings.
+Unsafe integer numbers fail input validation before any provider request.
+DataStore record numbers that decode as integers outside JavaScript's safe integer range are returned as their original JSON numeric text, including inside structured values.
+Safe integers and ordinary fractional numbers remain numbers.
 Choose field API names from the catalog data dictionary or a native `datastore_search` schema request with `limit=0` before selecting the needed data fields.
 Advance offset by the returned row count, stopping on a short/empty page or a confirmed exact total.
 `total_was_estimated` is retained when supplied; an estimated total is not a completeness guarantee.

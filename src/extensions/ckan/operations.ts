@@ -23,7 +23,18 @@ const dataset = z.object({
   resources: z.array(resource),
   metadata_modified: z.string().optional(),
 });
-const value = z.union([z.string(), z.number(), z.boolean(), z.null()]);
+const value = z.union([
+  z.string(),
+  z
+    .number()
+    .finite()
+    .refine(
+      (value) => !Number.isInteger(value) || Number.isSafeInteger(value),
+      "Use a string for integers outside the safe numeric range",
+    ),
+  z.boolean(),
+  z.null(),
+]);
 function operation<I extends z.ZodType, O extends z.ZodType>(c: {
   name: string;
   input: I;
@@ -55,6 +66,8 @@ function operation<I extends z.ZodType, O extends z.ZodType>(c: {
           method: "GET",
           headers: [["accept", "application/json"]],
         }),
+        "Provider",
+        { preserveUnsafeIntegers: c.action === "datastore_search" },
       );
       const envelope = z
         .object({ success: z.boolean(), result: z.unknown().optional() })
