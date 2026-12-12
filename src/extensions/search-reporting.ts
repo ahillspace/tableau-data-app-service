@@ -168,6 +168,11 @@ const searchEnvelope = z.object({
   }),
   aggregations: z.record(z.string(), z.json()).optional(),
 });
+const termsAggregations = z.object({
+  buckets: z.object({
+    buckets: z.array(z.object({ key: z.json().refine((value) => !hasUnsafeInteger(value)) })),
+  }),
+});
 const capabilities = z.object({
   indices: z.array(z.string()),
   fields: z.record(
@@ -303,6 +308,13 @@ export function createIndexReportingProvider(
         const result = parsed.data;
         if (aggregate && result.aggregations === undefined)
           throw failure(`${product} omitted the requested aggregations`);
+        if (
+          aggregate &&
+          "bucket" in input &&
+          input.bucket?.kind === "terms" &&
+          !termsAggregations.safeParse(result.aggregations).success
+        )
+          throw failure(`${product} returned invalid or imprecise terms bucket keys`);
         if (!aggregate) {
           const allowed = new Set((input as z.output<typeof searchInput>).fields);
           for (const item of result.hits.hits) {
