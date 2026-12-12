@@ -114,7 +114,7 @@ test("ordinary edits retain generation while every destination or interpretation
   }
 });
 
-test("provider name edits preserve omitted, empty and literal header prefixes", async () => {
+test("provider edits preserve header prefixes and explain genuine redefinitions", async () => {
   const savedDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
   const savedFetch = globalThis.fetch;
   const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
@@ -142,13 +142,19 @@ test("provider name edits preserve omitted, empty and literal header prefixes", 
         },
         credential: { set: true, setAt: null },
         setup: { state: "ready", missing: [], actions: [] },
-        connectionCounts: { connected: 1, needsAuthorization: 0, disconnected: 0 },
+        connectionCounts: {
+          connected: prefix === undefined ? 0 : 1,
+          needsAuthorization: 0,
+          disconnected: 0,
+        },
+        operations: { "synthetic/read": { enabled: true, contractMajor: 1, options: {} } },
       };
       // Only DOM mechanics are stubbed; mount, detail, editor, classification and submission are real.
       class ConsoleNode {
         value = "";
         checked = false;
         hidden = false;
+        textContent = "";
         selectedOptions: { value: string }[] = [];
         onclick: ((event?: unknown) => void) | null = null;
         addEventListener(): void {}
@@ -188,11 +194,15 @@ test("provider name edits preserve omitted, empty and literal header prefixes", 
         oninput: undefined,
         onsubmit: undefined,
       } as unknown as HTMLFormElement;
+      let editorBody = "";
       const dialogs = {
         modal: { open: true, addEventListener() {}, close() {} },
         peek: { open: true },
         showPeek() {},
-        open: () => form,
+        open: (_title: string, body: string) => {
+          editorBody = body;
+          return form;
+        },
       } as unknown as Dialogs;
       const writes: { method: string; body: unknown }[] = [];
       globalThis.fetch = (async (url, init) => {
@@ -233,10 +243,6 @@ test("provider name edits preserve omitted, empty and literal header prefixes", 
       control("displayName").value = "Renamed";
       form.oninput!({ target: control("displayName") } as unknown as InputEvent);
       assert.equal(node("generationConfirm").hidden, true);
-      await form.onsubmit!({ preventDefault() {} } as SubmitEvent);
-      assert.deepEqual(writes, [
-        { method: "PATCH", body: { displayName: "Renamed", expectedVersion: 3 } },
-      ]);
       control("placementPrefix").value = "Different ";
       form.oninput!({ target: control("placementPrefix") } as unknown as InputEvent);
       assert.equal(
@@ -244,6 +250,22 @@ test("provider name edits preserve omitted, empty and literal header prefixes", 
         false,
         "a genuine prefix change still requires redefinition",
       );
+      assert.match(node("generationNotice").textContent, /Enabled operations will be disabled/);
+      assert.match(
+        node("generationNotice").textContent,
+        /review and re-enable.*Manage operations/i,
+      );
+      assert.match(
+        editorBody,
+        /I understand existing connections will be disconnected and enabled operations will be disabled/,
+      );
+      control("placementPrefix").value = prefix ?? "";
+      form.oninput!({ target: control("placementPrefix") } as unknown as InputEvent);
+      assert.equal(node("generationConfirm").hidden, true);
+      await form.onsubmit!({ preventDefault() {} } as SubmitEvent);
+      assert.deepEqual(writes, [
+        { method: "PATCH", body: { displayName: "Renamed", expectedVersion: 3 } },
+      ]);
     }
   } finally {
     globalThis.fetch = savedFetch;

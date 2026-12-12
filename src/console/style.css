@@ -537,6 +537,9 @@ code {
   font-size: 13px;
   margin: 16px 0;
 }
+.inline-check input {
+  flex-shrink: 0;
+}
 .right {
   text-align: right;
 }
