@@ -18,7 +18,7 @@ import {
   SERVICE_ORIGIN,
   tableauSignIn,
 } from "./support/identity.ts";
-import { storageHostHarness } from "./support/storage-host.ts";
+import { readDirectly, sendDirectly, storageHostHarness } from "./support/storage-host.ts";
 import { TableauStandIn } from "./support/tableau.ts";
 
 async function automationApi(t: TestContext, deadline?: () => Date) {
@@ -230,14 +230,17 @@ test("a delayed retry cannot clear a later unresolved role in the same generatio
   const names = workspaceNames(id);
   const create = host.create.bind(host);
   const calls: string[] = [];
-  host.create = async (target, dispatch) => {
+  host.create = async (target, dispatch, check) => {
     assert.ok(dispatch);
-    return create(target, (inventory, send) =>
-      dispatch(inventory, async () => {
-        calls.push(target);
-        if (calls.length !== 2) throw new HostError("unknown");
-        return send();
-      }),
+    return create(
+      target,
+      (inventory, send) =>
+        dispatch(inventory, async () => {
+          calls.push(target);
+          if (calls.length !== 2) throw new HostError("unknown");
+          return send();
+        }),
+      check,
     );
   };
   const retry = `${ADMIN}/workspaces/${id}/logins/retry`;
@@ -414,9 +417,9 @@ test("opting in preserves an outstanding manual request without adopting its cre
   await installStorage(pool, "supplied", undefined, binding);
   assert.deepEqual(await registry.create(actor, input, async () => actor), original);
   const passwords = {
-    model: (await host.create(logins.model)).password,
-    reader: (await host.create(logins.reader)).password,
-    editor: (await host.create(logins.editor)).password,
+    model: (await host.create(logins.model, sendDirectly, readDirectly)).password,
+    reader: (await host.create(logins.reader, sendDirectly, readDirectly)).password,
+    editor: (await host.create(logins.editor, sendDirectly, readDirectly)).password,
   };
   await registry.setLogins(operator, id, passwords, async () => operator);
   const created = await registry.create(actor, input, async () => actor);

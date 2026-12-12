@@ -12,6 +12,7 @@ import {
   type HostCredential,
   type HostDispatch,
   HostError,
+  type HostInventoryCheck,
   hostRoleId,
   type StorageHost,
 } from "./host.ts";
@@ -174,8 +175,10 @@ export class HerokuStorageHost implements StorageHost {
     return { id, password };
   }
 
-  async inventory(): Promise<string[]> {
-    return this.#onHost(READ_TIMEOUT_MS, async (run) => [...(await this.#inventory(run)).keys()]);
+  async inventory(check: HostInventoryCheck): Promise<string[]> {
+    return this.#onHost(READ_TIMEOUT_MS, (run) =>
+      check(async () => [...(await this.#inventory(run)).keys()]),
+    );
   }
 
   async inspect(name: string): Promise<HostCredential | undefined> {
@@ -188,13 +191,17 @@ export class HerokuStorageHost implements StorageHost {
     });
   }
 
-  async create(name: string, dispatch: HostDispatch): Promise<HostCredential> {
+  async create(
+    name: string,
+    dispatch: HostDispatch,
+    check: HostInventoryCheck,
+  ): Promise<HostCredential> {
     requireWorkspaceLogin(name);
     return this.#onHost(MUTATION_TIMEOUT_MS, async (run) => {
-      const inventory = await this.#inventory(run);
-      if (inventory.has(name) || (await hostRoleId(this.#pool, name)))
+      const inventory = await check(async () => [...(await this.#inventory(run)).keys()]);
+      if (inventory.includes(name) || (await hostRoleId(this.#pool, name)))
         throw new HostError("conflict");
-      await dispatch([...inventory.keys()], () => run("pg:credentials:create", "--name", name));
+      await dispatch(inventory, () => run("pg:credentials:create", "--name", name));
       return this.#read(run, name);
     });
   }

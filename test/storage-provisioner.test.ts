@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import pg from "pg";
 import { ServiceError } from "../src/platform/errors.ts";
 import { HostError } from "../src/storage/host.ts";
 import { workspaceNames } from "../src/storage/login-requests.ts";
 import { storagePool } from "../src/storage/postgres.ts";
 import { Registry, type StorageAuthorization } from "../src/storage/registry.ts";
-import { storageHostHarness } from "./support/storage-host.ts";
+import { readDirectly, sendDirectly, storageHostHarness } from "./support/storage-host.ts";
 
 async function configured(t: TestContext) {
   const fixture = await storageHostHarness(t);
@@ -39,9 +40,9 @@ async function configured(t: TestContext) {
 test("Host capacity is reserved atomically and a stale or failed probe only blocks new requests", async (t) => {
   const { host, worker, request, pool, status, logs } = await configured(t);
   await assert.rejects(request(), { status: 503 });
-  const inventory = host.inventory.bind(host);
+  const inventory = host.readInventory.bind(host);
   const external = Array.from({ length: 113 }, (_, i) => `external-${i}`);
-  host.inventory = async () => [...external, ...(await inventory())];
+  host.readInventory = async () => [...external, ...(await inventory())];
   const active = worker();
   await active.runOnce();
   const competing = await Promise.allSettled([request("one"), request("two")]);
@@ -67,7 +68,7 @@ test("Host capacity is reserved atomically and a stale or failed probe only bloc
   assert.equal((await status()).ready, false);
   await assert.rejects(request("third"), { status: 503 });
   assert.ok("request" in (await request(key)));
-  host.inventory = async () => {
+  host.readInventory = async () => {
     throw Error("synthetic-private-token");
   };
   await worker().runOnce();
@@ -84,7 +85,10 @@ test("A delayed create failure preserves a newer successful host verification", 
   await begin();
   const entered = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
-  host.create = async () => {
+  const inventory = host.readInventory.bind(host);
+  let reads = 0;
+  host.readInventory = async () => {
+    if (++reads !== 1) return inventory();
     entered.resolve();
     await release.promise;
     throw new HostError("unavailable");
@@ -100,13 +104,54 @@ test("A delayed create failure preserves a newer successful host verification", 
   assert.deepEqual(host.mutations, []);
 });
 
+test("An inventory failure after a workspace lock wait withdraws the earlier concurrent probe", async (t) => {
+  const { begin, worker, host, status, request, pool } = await configured(t);
+  const active = worker();
+  await active.runOnce();
+  const id = await begin();
+  const inventory = host.readInventory.bind(host);
+  let fail = false;
+  host.readInventory = async () => {
+    if (fail) throw new HostError("unavailable");
+    return inventory();
+  };
+  const lock = await pool.connect();
+  let delayed: Promise<void> | undefined;
+  try {
+    await lock.query("begin");
+    await lock.query("select pg_advisory_xact_lock(storage_control.workspace_lock_key($1))", [id]);
+    delayed = active.runOnce();
+    const deadline = Date.now() + 10_000;
+    for (;;) {
+      const { rows } = await pool.query<{ waiting: boolean }>(
+        "select exists(select from pg_locks where locktype='advisory' and not granted) as waiting",
+      );
+      if (rows[0]!.waiting) break;
+      assert.ok(Date.now() < deadline, "The worker did not wait for the workspace lock");
+      await delay(10);
+    }
+    await worker().runOnce();
+    assert.equal((await status()).ready, true);
+    fail = true;
+  } finally {
+    await lock.query("rollback");
+    lock.release();
+    await delayed;
+  }
+  assert.equal((await status()).operations[0].reason, "host-unavailable");
+  assert.equal((await status()).ready, false);
+  await assert.rejects(request("second"), { status: 503, code: "storage-host-unavailable" });
+  assert.ok("request" in (await request()));
+  assert.deepEqual(host.mutations, []);
+});
+
 test("shutdown during host preflight releases the unsent operation for immediate retry", async (t) => {
   const { begin, worker, host, pool, finish } = await configured(t);
   await begin();
   const w = worker();
-  const inventory = host.inventory.bind(host);
+  const inventory = host.readInventory.bind(host);
   let reads = 0;
-  host.inventory = async () => {
+  host.readInventory = async () => {
     if (++reads === 2) await w.stop();
     return inventory();
   };
@@ -166,9 +211,9 @@ test("Role creation stops if the grant expires or the lease is lost during prefl
   const active = worker();
   await active.runOnce();
   await begin();
-  const inventory = host.inventory.bind(host);
+  const inventory = host.readInventory.bind(host);
   const change = async (column: "lease_until" | "expires_at") => {
-    host.inventory = async () => {
+    host.readInventory = async () => {
       await pool.query(
         `update storage_control.host_operations set ${column}=clock_timestamp()-interval '1 second'`,
       );
@@ -202,15 +247,15 @@ test("Owner admission follows inventory and login proof, and never gates cleanup
   assert.equal(paused.pendingRole, null);
   assert.deepEqual(host.mutations, []);
   await pool.query("update storage_control.host_operations set due_at=clock_timestamp()");
-  const inventory = host.inventory.bind(host);
-  host.inventory = async () => {
+  const inventory = host.readInventory.bind(host);
+  host.readInventory = async () => {
     allowed = false;
     return inventory();
   };
   await active.runOnce();
   assert.deepEqual(host.mutations, []);
   assert.equal((await status()).operations[0].disposition, "canceled");
-  host.inventory = inventory;
+  host.readInventory = inventory;
   await finish();
   allowed = true;
   await request("next");
@@ -341,8 +386,8 @@ test("A lost create response cannot confer ownership or release its reserved slo
   const id = await begin();
   const create = host.create.bind(host);
   const name = workspaceNames(id).model;
-  host.create = async (target, dispatch) => {
-    await create(target, dispatch);
+  host.create = async (target, dispatch, check) => {
+    await create(target, dispatch, check);
     throw new HostError("unknown");
   };
   await worker().runOnce();
@@ -521,7 +566,7 @@ test("Cleanup stops when an owned login name now belongs to a different role", a
   const name = workspaceNames(id).model;
   const original = host.credentials.get(name)!;
   await host.destroy(name, original.id);
-  const other = await host.create(name);
+  const other = await host.create(name, sendDirectly, readDirectly);
   assert.notEqual(original.id, other.id);
   await registry.setCreatorSite(operator, actor.trustedSiteId, false);
   await worker().runOnce();
@@ -633,7 +678,7 @@ test("Rejected ready credentials block activation until the worker verifies the 
   const other = next.request.id;
   const editor = workspaceNames(other).editor;
   await host.destroy(editor, host.credentials.get(editor)!.id);
-  const replacement = await host.create(editor);
+  const replacement = await host.create(editor, sendDirectly, readDirectly);
   await assert.rejects(request("second"), { status: 409 });
   assert.equal(
     (await status()).operations.find((op) => op.id === other).reason,
@@ -654,7 +699,7 @@ test("A replaced role discovered at publication rolls back the schema but record
   t.mock.method(registry, "verifyLogins", async (...args: Parameters<typeof verify>) => {
     const sealed = await verify(...args);
     await host.destroy(editor, host.credentials.get(editor)!.id);
-    await host.create(editor);
+    await host.create(editor, sendDirectly, readDirectly);
     return sealed;
   });
   await assert.rejects(request(), { status: 409 });

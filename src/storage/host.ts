@@ -6,10 +6,13 @@ export type HostCredential = { id: string; password: string };
 /** After read-only preflight, let Storage authorize and fence the actual command. */
 export type HostDispatch = <T>(inventory: string[], send: () => Promise<T>) => Promise<T>;
 
+/** Observe only the inventory read, after host targeting and before dispatch. */
+export type HostInventoryCheck = (read: () => Promise<string[]>) => Promise<string[]>;
+
 export type StorageHost = {
-  inventory(): Promise<string[]>;
+  inventory(check: HostInventoryCheck): Promise<string[]>;
   inspect(name: string): Promise<HostCredential | undefined>;
-  create(name: string, dispatch: HostDispatch): Promise<HostCredential>;
+  create(name: string, dispatch: HostDispatch, check: HostInventoryCheck): Promise<HostCredential>;
   rotate(name: string, expectedId: string, dispatch: HostDispatch): Promise<HostCredential>;
   destroy(name: string, expectedId: string, dispatch: HostDispatch): Promise<void>;
 };

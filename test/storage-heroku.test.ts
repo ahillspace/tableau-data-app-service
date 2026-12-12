@@ -11,7 +11,7 @@ import { Log } from "../src/platform/log.ts";
 import { HerokuStorageHost } from "../src/storage/heroku.ts";
 import { HostError } from "../src/storage/host.ts";
 import { StorageProvisioner } from "../src/storage/provisioner.ts";
-import { sendDirectly, storageHostHarness } from "./support/storage-host.ts";
+import { readDirectly, sendDirectly, storageHostHarness } from "./support/storage-host.ts";
 
 const role = "w_cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd_reader";
 
@@ -41,6 +41,7 @@ async function fixture(t: TestContext) {
     owner: new URL(url),
     extraRows: "",
     beforeInventory: async () => {},
+    beforeTarget: async () => {},
     loseResponse: false,
     calls: 0,
     creates: 0,
@@ -51,6 +52,7 @@ async function fixture(t: TestContext) {
     const headers = new Headers(init?.headers);
     assert.equal(headers.get("authorization"), `Bearer ${config.token}`);
     assert.equal(headers.get("accept"), "application/vnd.heroku+json; version=3");
+    await state.beforeTarget();
     return Response.json(state.status === 200 ? addon : { message: config.token }, {
       status: state.status,
     });
@@ -78,7 +80,8 @@ async function fixture(t: TestContext) {
     }
     const [option, name, ...rest] = flags;
     assert.equal(option, "--name");
-    assert.ok(name === "default" || name === role);
+    assert.ok(name);
+    assert.ok(name === "default" || /^w_[0-9a-f]{32}_(?:model|reader|editor)$/.test(name));
     const current = host.credentials.get(name);
     if (cmd === "pg:credentials:url") {
       assert.deepEqual(rest, []);
@@ -91,10 +94,10 @@ async function fixture(t: TestContext) {
       }
       return `Connection information for ${name} credential.\nConnection info string:\n  "sensitive"\nConnection URL:\n  ${db.href}\n\n`;
     }
-    assert.equal(name, role);
+    assert.match(name, /^w_[0-9a-f]{32}_(?:model|reader|editor)$/);
     if (cmd === "pg:credentials:create") {
       assert.deepEqual(rest, []);
-      await host.create(name);
+      await host.create(name, sendDirectly, readDirectly);
     } else {
       assert.ok(current);
       if (cmd === "pg:credentials:rotate") {
@@ -215,51 +218,156 @@ test("A failed create inventory closes new reservations until the host is verifi
   assert.deepEqual(host.mutations, []);
   assert.equal(state.creates, 0);
 
+  // Keep this recovery probe separate from the paused operation's retry deadline.
+  await pool.query(
+    "update storage_control.host_operations set due_at=clock_timestamp()+interval '1 hour'",
+  );
   state.extraRows = "";
   await worker.runOnce();
   assert.equal((await status()).ready, true);
   assert.ok("request" in (await request("second")));
 });
 
+test("Host failures before inventory and after dispatch retain the verified observation", async (t) => {
+  const { binding, pool, registry, adapter, actor, operator, authorization, state, host } =
+    await fixture(t);
+  const worker = new StorageProvisioner({
+    ...binding,
+    pool,
+    registry,
+    host: adapter,
+    authorization,
+    log: new Log(() => {}),
+  });
+  const status = () => registry.automation!.status(pool);
+  await registry.setCreatorSite(operator, actor.trustedSiteId, true);
+  await worker.runOnce();
+  await registry.create(actor, { label: "Purchases", creationKey: "purchase" }, async () => actor);
+  const verified = await status();
+  const calls = state.calls;
+  state.status = 401;
+  await worker.runOnce();
+  const preflight = await status();
+  assert.equal(preflight.operations[0].reason, "host-unavailable");
+  assert.equal(preflight.ready, true);
+  assert.deepEqual(preflight.lastVerifiedAt, verified.lastVerifiedAt);
+  assert.equal(state.calls, calls);
+  assert.deepEqual(host.mutations, []);
+
+  state.status = 200;
+  state.loseResponse = true;
+  await pool.query("update storage_control.host_operations set due_at=clock_timestamp()");
+  await worker.runOnce();
+  const dispatched = await status();
+  assert.equal(dispatched.ready, true);
+  assert.equal(dispatched.operations[0].state, "blocked");
+  assert.equal(dispatched.operations[0].reason, "outcome-unknown");
+  assert.equal(state.creates, 1);
+  assert.equal(host.credentials.size, 1);
+});
+
+test("A probe delayed during target resolution orders its later inventory failure after a create", async (t) => {
+  const { binding, pool, registry, adapter, actor, operator, authorization, state, host } =
+    await fixture(t);
+  const worker = () =>
+    new StorageProvisioner({
+      ...binding,
+      pool,
+      registry,
+      host: adapter,
+      authorization,
+      log: new Log(() => {}),
+    });
+  const active = worker();
+  const status = () => registry.automation!.status(pool);
+  await registry.setCreatorSite(operator, actor.trustedSiteId, true);
+  await active.runOnce();
+  await registry.create(actor, { label: "Purchases", creationKey: "purchase" }, async () => actor);
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  let targets = 0;
+  state.beforeTarget = async () => {
+    if (++targets !== 1) return;
+    entered.resolve();
+    await release.promise;
+  };
+  const probing = worker().runOnce();
+  await entered.promise;
+  try {
+    await active.runOnce();
+    assert.equal(host.credentials.size, 1);
+    assert.equal((await status()).ready, true);
+    state.extraRows = "other rotating";
+  } finally {
+    release.resolve();
+    await probing;
+  }
+  assert.equal((await status()).ready, false);
+  await assert.rejects(
+    registry.create(actor, { label: "Second", creationKey: "second" }, async () => actor),
+    { status: 503, code: "storage-host-unavailable" },
+  );
+});
+
+test("A failed periodic target verification withdraws readiness before reading inventory", async (t) => {
+  const { binding, pool, registry, adapter, authorization, state } = await fixture(t);
+  const worker = () =>
+    new StorageProvisioner({
+      ...binding,
+      pool,
+      registry,
+      host: adapter,
+      authorization,
+      log: new Log(() => {}),
+    });
+  await worker().runOnce();
+  assert.equal((await registry.automation!.status(pool)).ready, true);
+  const calls = state.calls;
+  state.status = 401;
+  await worker().runOnce();
+  assert.equal((await registry.automation!.status(pool)).ready, false);
+  assert.equal(state.calls, calls);
+});
+
 test("Heroku rejects unverified targets, incomplete host inventory and arbitrary roles", async (t) => {
   const { adapter, state, addon, host, url } = await fixture(t);
-  await assert.rejects(adapter.create("default", sendDirectly), fails("conflict"));
+  await assert.rejects(adapter.create("default", sendDirectly, readDirectly), fails("conflict"));
   await assert.rejects(adapter.destroy("--help", "3", sendDirectly), fails("conflict"));
   state.status = 401;
-  await assert.rejects(adapter.inventory(), fails("unavailable"));
+  await assert.rejects(adapter.inventory(readDirectly), fails("unavailable"));
   state.status = 200;
   addon.plan.name = "heroku-postgresql:essential-0";
-  await assert.rejects(adapter.inventory(), fails("unavailable"));
+  await assert.rejects(adapter.inventory(readDirectly), fails("unavailable"));
   addon.plan.name = "heroku-postgresql:standard-0";
   addon.app.name = "--other";
-  await assert.rejects(adapter.inventory(), fails("unavailable"));
+  await assert.rejects(adapter.inventory(readDirectly), fails("unavailable"));
   addon.app.name = "fixture-tdas";
   const appId = addon.app.id;
   addon.app.id = addon.id;
-  await assert.rejects(adapter.create(role, sendDirectly), fails("conflict"));
+  await assert.rejects(adapter.create(role, sendDirectly, readDirectly), fails("conflict"));
   assert.equal(state.calls, 0);
   addon.app.id = appId;
   state.owner.pathname = "/core";
-  await assert.rejects(adapter.create(role, sendDirectly), fails("conflict"));
+  await assert.rejects(adapter.create(role, sendDirectly, readDirectly), fails("conflict"));
   state.owner = new URL(url);
   state.owner.password = "different";
-  await assert.rejects(adapter.create(role, sendDirectly), fails("conflict"));
+  await assert.rejects(adapter.create(role, sendDirectly, readDirectly), fails("conflict"));
   state.owner = new URL(url);
   for (const row of ["unrelated inactive", "default active", "truncat… active"]) {
     state.extraRows = row;
-    await assert.rejects(adapter.create(role, sendDirectly), fails("unavailable"));
+    await assert.rejects(adapter.create(role, sendDirectly, readDirectly), fails("unavailable"));
   }
   assert.deepEqual(host.mutations, []);
 });
 
 test("Heroku verifies the same database role across create, inspect, rotation and deletion", async (t) => {
   const { adapter, state, host, hostDb } = await fixture(t);
-  assert.deepEqual(await adapter.inventory(), ["default"]);
-  const created = await adapter.create(role, sendDirectly);
+  assert.deepEqual(await adapter.inventory(readDirectly), ["default"]);
+  const created = await adapter.create(role, sendDirectly, readDirectly);
   assert.deepEqual(created, host.credentials.get(role));
-  assert.deepEqual(await adapter.inventory(), ["default", role]);
+  assert.deepEqual(await adapter.inventory(readDirectly), ["default", role]);
   assert.deepEqual(await adapter.inspect(role), created);
-  await assert.rejects(adapter.create(role, sendDirectly), fails("conflict"));
+  await assert.rejects(adapter.create(role, sendDirectly, readDirectly), fails("conflict"));
   const rotated = await adapter.rotate(role, created.id, sendDirectly);
   assert.equal(rotated.id, created.id);
   assert.notEqual(rotated.password, created.password);
@@ -271,7 +379,7 @@ test("Heroku verifies the same database role across create, inspect, rotation an
   await adapter.destroy(role, created.id, sendDirectly);
   assert.deepEqual(host.mutations, [`create:${role}`, `rotate:${role}`, `destroy:${role}`]);
 
-  const replacement = await host.create(role);
+  const replacement = await host.create(role, sendDirectly, readDirectly);
   await assert.rejects(adapter.destroy(role, created.id, sendDirectly), fails("conflict"));
   await assert.rejects(adapter.rotate(role, created.id, sendDirectly), fails("conflict"));
   assert.deepEqual(await host.inspect(role), replacement);
@@ -286,8 +394,8 @@ test("Heroku verifies the same database role across create, inspect, rotation an
 test("A lost create response never authorizes adoption by name and never leaks CLI diagnostics", async (t) => {
   const { adapter, state, host } = await fixture(t);
   state.loseResponse = true;
-  await assert.rejects(adapter.create(role, sendDirectly), fails("unknown"));
+  await assert.rejects(adapter.create(role, sendDirectly, readDirectly), fails("unknown"));
   assert.ok(await host.inspect(role));
-  await assert.rejects(adapter.create(role, sendDirectly), fails("conflict"));
+  await assert.rejects(adapter.create(role, sendDirectly, readDirectly), fails("conflict"));
   assert.deepEqual(host.mutations, [`create:${role}`]);
 });

@@ -30,13 +30,7 @@ type Options = HostBinding & {
   log: Log;
 };
 type Intent = NonNullable<HostOperation["intent"]>;
-type Claim = {
-  row: HostOperation;
-  lease: string;
-  intent: Intent | null;
-  dispatched: boolean;
-  started: string;
-};
+type Claim = { row: HostOperation; lease: string; intent: Intent | null; dispatched: boolean };
 
 // Preserve the stop signal across the host adapter's error boundary.
 class Shutdown extends HostError {
@@ -81,16 +75,21 @@ function failure(row: HostOperation, armed: boolean, error: unknown) {
   return { state: "retrying", reason: "host-check-failed", keepIntent: false };
 }
 
+async function inventoryStarted(db: pg.Pool | pg.PoolClient) {
+  const { rows } = await db.query<{ started: string }>("select clock_timestamp()::text as started");
+  return rows[0]!.started;
+}
+
 async function recordInventory(
   db: pg.Pool | pg.PoolClient,
   inventory: string[] | null,
-  started?: string,
+  started: string,
 ) {
   await db.query(
     `update storage_control.host_status set heartbeat_at=clock_timestamp(),
-    checked_at=coalesce($2::timestamptz,transaction_timestamp()),inventory=$1,
+    checked_at=$2::timestamptz,inventory=$1,
     verified_at=case when $1::text[] is not null then clock_timestamp() else verified_at end
-    where checked_at is null or checked_at <= coalesce($2::timestamptz,transaction_timestamp())`,
+    where checked_at is null or checked_at <= $2::timestamptz`,
     [inventory, started],
   );
 }
@@ -144,6 +143,24 @@ export class StorageProvisioner {
     if (this.#stopping) throw new Shutdown();
   }
 
+  async #checkInventory(db: pg.Pool | pg.PoolClient, read: () => Promise<string[]>) {
+    // Start each observation on the database clock immediately before the read.
+    // Concurrent checks publish in start order, independent of locks and completion.
+    const started = await inventoryStarted(db);
+    let inventory: string[];
+    try {
+      inventory = await read();
+      if (!inventory.includes("default") || new Set(inventory).size !== inventory.length)
+        throw new HostError("unavailable");
+    } catch (error) {
+      await recordInventory(db, null, started);
+      this.#nextProbe = 0;
+      throw error;
+    }
+    await recordInventory(db, inventory, started);
+    return inventory;
+  }
+
   async #probe() {
     const { pool, host } = this.#options;
     await transaction(pool, async (db) => {
@@ -154,14 +171,20 @@ export class StorageProvisioner {
           where heartbeat_at<clock_timestamp()-interval '10 seconds'`);
         return;
       }
+      const started = await inventoryStarted(db);
+      let checked = false;
       let inventory: string[] | null = null;
       try {
-        const list = await host.inventory();
-        if (list.includes("default") && new Set(list).size === list.length) inventory = list;
+        inventory = await host.inventory((read) => {
+          checked = true;
+          return this.#checkInventory(db, read);
+        });
       } catch {
+        // Unlike a create preflight, a periodic probe verifies the whole target.
+        // Preserve withdrawal when target resolution fails before the inventory read.
+        if (!checked) await recordInventory(db, null, started);
         this.#options.log.warn("Storage host verification failed");
       }
-      await recordInventory(db, inventory);
       this.#qualified = !!inventory;
       this.#nextProbe = Date.now() + (inventory ? 30000 : 10000);
     });
@@ -171,9 +194,8 @@ export class StorageProvisioner {
     return transaction(this.#options.pool, async (db) => {
       const {
         rows: [row],
-      } = await db.query<HostOperation & { expired: boolean; started: string }>(
-        `select *,expires_at<=clock_timestamp() as expired,transaction_timestamp()::text as started
-         from storage_control.host_operations
+      } = await db.query<HostOperation & { expired: boolean }>(
+        `select *,expires_at<=clock_timestamp() as expired from storage_control.host_operations
          where operation in ('create','rotate','cleanup') and (lease is null or lease_until<=clock_timestamp())
            and ((operation='create' and expires_at<=clock_timestamp()) or
              ($1 and state<>'blocked' and due_at<=clock_timestamp()))
@@ -192,7 +214,7 @@ export class StorageProvisioner {
         observed_at=clock_timestamp(), state=case when state='ready' then state else 'running' end where id=$1`,
         [row.id, lease],
       );
-      return { row, lease, intent, dispatched: false, started: row.started };
+      return { row, lease, intent, dispatched: false };
     });
   }
 
@@ -324,12 +346,6 @@ export class StorageProvisioner {
         return { response };
       };
       if (row.operation !== "create") return (await issue()).response;
-      // Publish the observation under the same row lock as new reservations. A later
-      // reservation must charge this inventory too, even when this dispatch pauses.
-      const {
-        rows: [{ started }],
-      } = await db.query("select transaction_timestamp()::text as started");
-      await recordInventory(pool, inventory, started);
       try {
         return (await this.#authorized(row, issue)).response;
       } catch (error) {
@@ -371,7 +387,9 @@ export class StorageProvisioner {
         if (await host.inspect(name)) throw new HostError("conflict");
         throw new HostError("unknown");
       }
-      const credential = await host.create(name, dispatch);
+      const credential = await host.create(name, dispatch, (read) =>
+        this.#checkInventory(this.#options.pool, read),
+      );
       await db.query(
         `update storage_control.host_operations set ownership=ownership || $2::jsonb where id=$1`,
         [row.id, { [role]: credential.id }],
@@ -476,18 +494,6 @@ export class StorageProvisioner {
 
   async #fail(claim: Claim, error: unknown) {
     const { row, lease } = claim;
-    if (
-      claim.intent?.action === "create" &&
-      !row.intent &&
-      error instanceof HostError &&
-      error.kind === "unavailable" &&
-      !(error instanceof Shutdown)
-    ) {
-      // A failed create preflight withdraws older capacity evidence. A newer successful
-      // probe or dispatch still wins, including when this lease has been revoked.
-      await recordInventory(this.#options.pool, null, claim.started);
-      this.#nextProbe = 0;
-    }
     await transaction(this.#options.pool, async (db) => {
       const {
         rows: [current],

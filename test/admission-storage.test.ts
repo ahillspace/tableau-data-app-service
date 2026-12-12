@@ -102,10 +102,14 @@ test("worker shutdown stops Jobs synchronously and leaves work submitted during 
   const { host, pool, log, env, create, worker } = await automatedRoles(t);
   await worker().runOnce(); // A previous worker left a fresh heartbeat.
   const probe = Promise.withResolvers<void>();
-  const inventory = t.mock.method(HerokuStorageHost.prototype, "inventory", async () => {
-    await probe.promise;
-    return host.inventory();
-  });
+  const inventory = t.mock.method(
+    HerokuStorageHost.prototype,
+    "inventory",
+    async (...[check]: Parameters<HerokuStorageHost["inventory"]>) => {
+      await probe.promise;
+      return host.inventory(check);
+    },
+  );
   const jobs = t.mock.method(JobWorker.prototype, "stop");
   const settings = load(env, log);
   const api = await runApi(settings);
@@ -234,13 +238,16 @@ test("a pending host create allows a concurrent group denial and cleanup after r
   t.mock.method(
     HerokuStorageHost.prototype,
     "create",
-    async (...[name, dispatch]: Parameters<HerokuStorageHost["create"]>) =>
-      host.create(name, (inventory, send) =>
-        dispatch(inventory, async () => {
-          const created = await send();
-          await reply.promise;
-          return created;
-        }),
+    async (...[name, dispatch, check]: Parameters<HerokuStorageHost["create"]>) =>
+      host.create(
+        name,
+        (inventory, send) =>
+          dispatch(inventory, async () => {
+            const created = await send();
+            await reply.promise;
+            return created;
+          }),
+        check,
       ),
   );
   const api = await runApi(settings);

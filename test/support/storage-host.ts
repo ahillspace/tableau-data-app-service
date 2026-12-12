@@ -11,6 +11,7 @@ import {
   type HostCredential,
   type HostDispatch,
   HostError,
+  type HostInventoryCheck,
   type StorageHost,
 } from "../../src/storage/host.ts";
 import { installStorage } from "../../src/storage/install.ts";
@@ -21,6 +22,7 @@ import { testKeys } from "./db.ts";
 import { makeCertificates, startPostgres, stopPostgres } from "./postgres.ts";
 
 export const sendDirectly: HostDispatch = (_inventory, send) => send();
+export const readDirectly: HostInventoryCheck = (read) => read();
 
 /** Only the host can create login roles. TDAS exercises the same SCRAM and TLS proof as production. */
 export class SimulatedHost implements StorageHost {
@@ -30,15 +32,18 @@ export class SimulatedHost implements StorageHost {
   constructor(db: pg.Pool) {
     this.#db = db;
   }
-  async inventory() {
+  async readInventory() {
     return ["default", ...this.credentials.keys()];
+  }
+  async inventory(check: HostInventoryCheck) {
+    return check(() => this.readInventory());
   }
   async inspect(name: string) {
     return this.credentials.get(name);
   }
-  async create(name: string, dispatch: HostDispatch = sendDirectly) {
+  async create(name: string, dispatch: HostDispatch, check: HostInventoryCheck) {
     if (this.credentials.has(name)) throw new HostError("conflict");
-    return dispatch(await this.inventory(), async () => {
+    return dispatch(await this.inventory(check), async () => {
       this.mutations.push(`create:${name}`);
       const password = randomBytes(24).toString("base64url");
       const role = identifier(name);
@@ -56,7 +61,7 @@ export class SimulatedHost implements StorageHost {
   }
   async rotate(name: string, id: string, dispatch: HostDispatch = sendDirectly) {
     if (this.credentials.get(name)?.id !== id) throw new HostError("conflict");
-    return dispatch(await this.inventory(), async () => {
+    return dispatch(await this.readInventory(), async () => {
       this.mutations.push(`rotate:${name}`);
       const password = randomBytes(24).toString("base64url");
       await this.#db.query(`alter role ${identifier(name)} password ${literal(password)}`);
@@ -67,7 +72,7 @@ export class SimulatedHost implements StorageHost {
   }
   async destroy(name: string, id: string, dispatch: HostDispatch = sendDirectly) {
     if (this.credentials.get(name)?.id !== id) throw new HostError("conflict");
-    return dispatch(await this.inventory(), async () => {
+    return dispatch(await this.readInventory(), async () => {
       this.mutations.push(`destroy:${name}`);
       await this.#db.query(`revoke connect on database storage from ${identifier(name)};
       drop role ${identifier(name)}`);
