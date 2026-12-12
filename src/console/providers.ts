@@ -446,7 +446,9 @@ export class Providers {
                     ? {
                         kind,
                         name: input<HTMLInputElement>("placementName").value,
-                        ...(input<HTMLInputElement>("placementPrefix").value
+                        ...(input<HTMLInputElement>("placementPrefix").value ||
+                        (draft.credentialPlacement.kind === "header" &&
+                          draft.credentialPlacement.prefix !== undefined)
                           ? { prefix: input<HTMLInputElement>("placementPrefix").value }
                           : {}),
                       }

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { buildConsole } from "../scripts/build-console.ts";
-import { AdminApi } from "../src/console/dom.ts";
+import { AdminApi, type Dialogs } from "../src/console/dom.ts";
 import {
   clientAuthenticationReader,
   defaultAuthentication,
@@ -13,6 +13,7 @@ import {
   newDefinition,
   serializeSecret,
 } from "../src/console/model.ts";
+import { Providers } from "../src/console/providers.ts";
 import { Status } from "../src/console/status.ts";
 import type { ClientAuthentication, DefinitionView } from "../src/contracts/operator.ts";
 
@@ -110,6 +111,144 @@ test("ordinary edits retain generation while every destination or interpretation
     { credentialPlacement: { kind: "query" as const, name: "key" } },
   ]) {
     assert.equal(definitionChanges(before, { ...before, ...change }).redefine, true);
+  }
+});
+
+test("provider name edits preserve omitted, empty and literal header prefixes", async () => {
+  const savedDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
+  const savedFetch = globalThis.fetch;
+  const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
+  try {
+    for (const prefix of [undefined, "", "Token "]) {
+      const definition: DefinitionView = {
+        ...newDefinition({
+          id: "header-provider",
+          displayName: "Original",
+          apiHosts: ["https://provider.test"],
+          authentication: { method: "static" },
+          credentialPlacement: {
+            kind: "header",
+            name: "X-Api-Key",
+            ...(prefix !== undefined ? { prefix } : {}),
+          },
+        }),
+        generation: 2,
+        version: 3,
+        retired: false,
+        secrets: {
+          clientSecret: { set: false, setAt: null },
+          signingPrivateKey: { set: false, setAt: null },
+          signingSecret: { set: false, setAt: null },
+        },
+        credential: { set: true, setAt: null },
+        setup: { state: "ready", missing: [], actions: [] },
+        connectionCounts: { connected: 1, needsAuthorization: 0, disconnected: 0 },
+      };
+      // Only DOM mechanics are stubbed; mount, detail, editor, classification and submission are real.
+      class ConsoleNode {
+        value = "";
+        checked = false;
+        hidden = false;
+        selectedOptions: { value: string }[] = [];
+        onclick: ((event?: unknown) => void) | null = null;
+        addEventListener(): void {}
+        closest(): this {
+          return this;
+        }
+      }
+      const nodes = new Map<string, ConsoleNode>();
+      const node = (id: string): ConsoleNode => {
+        if (!nodes.has(id)) nodes.set(id, new ConsoleNode());
+        return nodes.get(id)!;
+      };
+      Object.defineProperty(globalThis, "document", {
+        configurable: true,
+        value: { getElementById: node },
+      });
+      const controls = new Map<string, ConsoleNode>();
+      const control = (name: string): ConsoleNode => {
+        if (!controls.has(name)) controls.set(name, new ConsoleNode());
+        return controls.get(name)!;
+      };
+      for (const [name, value] of Object.entries({
+        id: definition.id,
+        displayName: definition.displayName,
+        ownership: "shared",
+        apiHosts: "https://provider.test",
+        placement: "header",
+        placementName: "X-Api-Key",
+        placementPrefix: prefix ?? "",
+      }))
+        control(name).value = value;
+      control("enabled").checked = true;
+      const submit = { disabled: false, isConnected: true };
+      const form = {
+        elements: { namedItem: control },
+        querySelector: () => submit,
+        oninput: undefined,
+        onsubmit: undefined,
+      } as unknown as HTMLFormElement;
+      const dialogs = {
+        modal: { open: true, addEventListener() {}, close() {} },
+        peek: { open: true },
+        showPeek() {},
+        open: () => form,
+      } as unknown as Dialogs;
+      const writes: { method: string; body: unknown }[] = [];
+      globalThis.fetch = (async (url, init) => {
+        const path = String(url);
+        if (init?.method !== "GET") {
+          writes.push({ method: init!.method!, body: JSON.parse(String(init!.body)) });
+          return Response.json({ definition });
+        }
+        return Response.json(
+          path.endsWith("/sites")
+            ? { sites: [] }
+            : path.endsWith("/definitions")
+              ? { definitions: [definition] }
+              : { definition },
+        );
+      }) as typeof fetch;
+      const providers = new Providers(
+        new AdminApi(),
+        dialogs,
+        () => {},
+        () => {},
+      );
+      providers.mount();
+      await providers.load();
+      node("providerContent").onclick!({
+        target: {
+          closest: () => ({ dataset: { peek: definition.id }, hasAttribute: () => false }),
+        },
+      });
+      await settle();
+      node("editProvider").onclick!();
+      await settle();
+      assert.equal(
+        node("generationConfirm").hidden,
+        true,
+        `unchanged prefix ${JSON.stringify(prefix)}`,
+      );
+      control("displayName").value = "Renamed";
+      form.oninput!({ target: control("displayName") } as unknown as InputEvent);
+      assert.equal(node("generationConfirm").hidden, true);
+      await form.onsubmit!({ preventDefault() {} } as SubmitEvent);
+      assert.deepEqual(writes, [
+        { method: "PATCH", body: { displayName: "Renamed", expectedVersion: 3 } },
+      ]);
+      control("placementPrefix").value = "Different ";
+      form.oninput!({ target: control("placementPrefix") } as unknown as InputEvent);
+      assert.equal(
+        node("generationConfirm").hidden,
+        false,
+        "a genuine prefix change still requires redefinition",
+      );
+    }
+  } finally {
+    globalThis.fetch = savedFetch;
+    if (savedDocument) Object.defineProperty(globalThis, "document", savedDocument);
+    else Reflect.deleteProperty(globalThis, "document");
   }
 });
 
