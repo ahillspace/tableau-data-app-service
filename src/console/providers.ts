@@ -623,6 +623,7 @@ export class Providers {
     const workflow = ++this.#workflow;
     const destination = form.elements.namedItem("destination") as HTMLSelectElement;
     const render = () => {
+      (form.elements.namedItem("clear") as HTMLInputElement).checked = false;
       const key = destination.value as SecretField | "credential";
       element("secretMetadata").textContent =
         `Current value: ${meta(key === "credential" ? d.credential : d.secrets[key])}. Values can be replaced, never read back.`;

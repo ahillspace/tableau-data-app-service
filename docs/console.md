@@ -41,6 +41,7 @@ Pressing Enter in the search field opens the sole matching template.
 The From scratch action opens the same definition form with blank setup.
 Explain redefinition consequences and the number of connections affected before submitting PUT.
 Secret inputs start empty and are never hydrated from reads; blank fields are omitted, clearing is a separate explicit action, and inputs reset after success or dismissal.
+Changing the secret destination resets the explicit clearing selection along with the replacement inputs.
 The status view uses a service summary, compact process/state tables, a small request chart, histogram-derived percentile labels and a filterable audit table.
 Use neutral typography, generous whitespace, compact database tables and subtle frosted navigation/dialogs, with opaque and reduced-motion fallbacks.
 Prototype data is synthetic and clearly labeled; production assets never contain a fallback dataset.
