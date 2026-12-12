@@ -42,7 +42,9 @@ test("Tableau sign-in accepts bootstrap pod origins with or without a trailing s
   });
   for (const suffix of ["", "/"]) {
     const bootstrap = parseBootstrap({
-      deployments: [{ id: "cloud", kind: "tableau-cloud", podOrigin: `${tableau.origin}${suffix}` }],
+      deployments: [
+        { id: "cloud", kind: "tableau-cloud", podOrigin: `${tableau.origin}${suffix}` },
+      ],
       firstSite: { deploymentId: "cloud", contentUrl: "alpha" },
       firstOperator: {
         deploymentId: "cloud",
