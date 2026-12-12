@@ -172,3 +172,52 @@ test("Business Central projection failure, page cap and upstream errors do not r
         (status !== 429 || e.retryAfterSeconds === 5),
     );
 });
+
+test("Business Central accepts native GUID company and record identifiers", async () => {
+  const companyId = "824820a2-508c-ed11-aada-000d3a298ab3";
+  const itemId = "fca5738a-44e3-ea11-bb43-000d3a2feca1";
+  const nativeBinding = { ...binding, companyId };
+  assert.deepEqual(
+    await run(
+      "companies.list",
+      { value: [{ id: companyId, name: "Reporting" }] },
+      { tenantId: id, environment: "Production" },
+    ),
+    { value: [{ id: companyId, name: "Reporting" }], next: null },
+  );
+  for (const name of [
+    "company.get",
+    "accounts.list",
+    "general-ledger-entries.list",
+    "currencies.list",
+    "items.list",
+  ]) {
+    assert.equal(op(name).options.safeParse(nativeBinding).success, true);
+    assert.equal(
+      op(name).options.safeParse({ ...binding, companyId: "not-a-guid" }).success,
+      false,
+    );
+  }
+  assert.deepEqual(await run("company.get", { id: companyId, name: "Reporting" }, nativeBinding), {
+    id: companyId,
+    name: "Reporting",
+  });
+  assert.deepEqual(
+    await run(
+      "items.list",
+      {
+        value: [
+          { id: itemId, number: "SKU-1", itemCategoryId: itemId, baseUnitOfMeasureId: itemId },
+        ],
+      },
+      nativeBinding,
+    ),
+    {
+      value: [{ id: itemId, number: "SKU-1", itemCategoryId: itemId, baseUnitOfMeasureId: itemId }],
+      next: null,
+    },
+  );
+  await assert.rejects(
+    run("items.list", { value: [{ id: "not-a-guid", number: "SKU-1" }] }, nativeBinding),
+  );
+});

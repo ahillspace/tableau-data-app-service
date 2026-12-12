@@ -8,9 +8,9 @@ import {
   type ProviderPackage,
 } from "../provider.ts";
 
-const id = z.uuid();
+const id = z.guid();
 const base = z.strictObject({
-  tenantId: id,
+  tenantId: z.uuid(),
   environment: z
     .string()
     .min(1)
