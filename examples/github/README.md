@@ -1,6 +1,8 @@
 # GitHub repository explorer
 
-This Data App restores a Tableau session, lists the repositories available to the connected GitHub token, and browses branches, commits, and pull requests.
+This Data App starts Tableau sign-in from a viewer click, lists the repositories available to the connected GitHub token, and browses branches, commits, and pull requests.
+Each new page needs that click, while the popup can reuse a valid first-party sign-in.
+The same Service can later restore its bearer using its private in-memory token.
 Pull request details show check runs and commit statuses for the head SHA, with separate results and errors for each.
 The viewer can approve, request changes, close a pull request, or perform a direct merge.
 

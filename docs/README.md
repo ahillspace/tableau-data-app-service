@@ -5,7 +5,10 @@ Use the [system map](specification.html#system) to follow calls between componen
 Both views work offline when you download and open `docs/specification.html` in a browser.
 
 On a running installation, open `/v1/discovery`.
-Follow `links.documentation` for that release's interactive guide when HTML is enabled, or `links.providerCatalog` for its public package index.
+Follow `links.documentation` for that release's interactive guide when `TOOLS_HTML_ENABLED=true`.
+HTML tools are disabled by default.
+After signing in, request discovery through the SDK or CLI and follow `links.providerCatalog` with the same bearer for the package index.
+A browser tab without a bearer receives only bootstrap information, regardless of its sign-in cookies.
 For a first Data App, follow the Slack example in the repository and adapt the [Slack request recipes](slack-recipes.md) to your view.
 The [provider catalog](presets.md) describes editable connection templates and optional named operations.
 See [public preview verification](verification.md#public-preview-verification) for live provider coverage.

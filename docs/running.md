@@ -63,13 +63,34 @@ For Files, configure its backend on the API after preparing Storage.
 Deploy a single API instance when the Files backend uses a local directory.
 To run on Heroku, use the included Procfile and follow the [Heroku guide](heroku.md).
 
+## Upgrade the server and browser clients
+
+Upgrade the server and bundled SDK together because app redemption now returns a private `restoreToken` and restore requires that explicit JSON field.
+Older SDK copies that rely on a restore cookie do not implement this contract.
+Refresh any self-hosted or bundled base SDK copies and their declarations from the same release.
+For Storage and Files, also update `storage.js`, `storage.d.ts` and `files.d.ts`, retaining the relative `./index.js` import and the declaration dependencies alongside them.
+Use a viewer click to start sign-in on each new page or Service and retain that Service for subsequent calls.
+Keep tokens in SDK memory only.
+Optional HTML guides and examples now require `TOOLS_HTML_ENABLED=true`.
+Provider catalog and Slack index clients must send a valid app or operator bearer regardless of HTML mode.
+Public readiness consumers must use HTTP 200 or 503 without parsing a body.
+Check the [HTTPS hostname requirements](operations.md#https-response-policy) before rollout.
+Updating public release artifacts is separate from deploying an installation.
+Regenerate and distribute matching artifacts when publishing a release, then follow the installation rollout procedure for deployment.
+
 ## Operate
 
 Start at `https://<service>/v1/discovery` and resolve `cli.href` against that origin.
-Download the CLI archive into a directory where you want to install the client, keeping the versioned filename.
-Verify its size and SHA-256 against discovery, then run the command shown in `cli.install` from that directory.
+Download the CLI archive as `tdas-cli.tgz` into the directory where you want to install the client.
+The public URL is stable at `/v1/tools/tdas-cli.tgz`.
+The versioned archive filename is internal release metadata.
+Verify its size and SHA-256 against `cli.bytes` and `cli.sha256`, then run `npm install ./tdas-cli.tgz` from that directory as shown in `cli.install`.
+Anonymous discovery supplies installation prerequisites and runtime compatibility without release versions.
+Use `tdas discover --operator` or `tdas discover --viewer` after sign-in for release versions, catalogs and authorized installation details.
 The archive requires the Node range shown in discovery and access to the npm registry for its runtime keyring dependency.
 Viewer and operator sign-in require a working system credential store, such as an unlocked Secret Service keyring on Linux.
+The CLI saves viewer and operator bearers in separate entries.
+It does not save or display the restore token returned by viewer redemption.
 Run `./node_modules/.bin/tdas --help` for command usage.
 You can also run the CLI from the service checkout with `node dist/cli/tdas.js`.
 The separate `tdas-admin` executable is available on the service host.

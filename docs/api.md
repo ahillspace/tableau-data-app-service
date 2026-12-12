@@ -3,10 +3,14 @@
 All routes are under the service's public origin.
 JSON routes accept and return `application/json`, and errors use the [error shape](contracts.md#errors).
 Authenticated app and CLI routes take `Tableau-Service-Authorization: Bearer <token>`.
-App bearer routes answer CORS for any origin, echo the requested method and headers on preflight with a ten-minute max age, allow private network access, and expose every response header.
+Data App API routes use `Access-Control-Allow-Origin: *` for every origin, including `Origin: null`, without origin reflection or `Access-Control-Allow-Credentials`.
+Preflight echoes the requested method and headers with a ten-minute max age and allows requested private network access.
+Responses expose every readable response header.
 Cookie-authenticated admin routes are same-origin only and do not enable credentialed cross-origin admin CORS.
-App routes marked credentialed echo the request's `Origin`, including `null`, and allow credentials; every other app API route is called without credentials.
+Every Data App API call uses `credentials: "omit"`, including app sign-in redemption and session restore.
+First-party cookies remain confined to top-level service pages and the same-origin operator API.
 Responses other than native streams carry a no-store cache policy and `X-Content-Type-Options: nosniff`.
+Every API response carries the fixed [HSTS policy](operations.md#https-response-policy), `Strict-Transport-Security: max-age=63072000; includeSubDomains; preload`.
 Pages are top-level service windows that read the sign-in cookie; they are served with no-store, no-referrer and a restrictive content security policy.
 
 Protected viewer and operator requests require [service admission](identity.md#service-admission) in addition to the grants listed below.
@@ -19,8 +23,8 @@ Provider event deliveries and external Job callbacks use their own verification.
 
 | Method and path | Auth | Owner | Purpose |
 | --- | --- | --- | --- |
-| `GET /v1/discovery` | Optional bearer | HTTP surface | Discover product versions, installer and SDK links, with installation details authorized by the bearer. |
-| `GET /v1/tools/tdas-cli-{version}.tgz` | None | HTTP surface | Download the CLI archive identified by discovery. |
+| `GET /v1/discovery` | Optional bearer | HTTP surface | Read CLI and base SDK bootstrap anonymously. A valid bearer adds release metadata and authorized installation details. |
+| `GET /v1/tools/tdas-cli.tgz` | None | HTTP surface | Download the CLI archive identified by discovery. |
 | `GET /v1/tools/sdk/index.js` and `GET /v1/tools/sdk/index.d.ts` | None | HTTP surface | Download the base browser SDK and its public types. |
 | `GET /v1/tools/sdk/storage.js` and `GET /v1/tools/sdk/storage.d.ts` | None | HTTP surface | Download the optional Storage module with GraphQL and Files, and its public types. |
 | `GET /v1/tools/sdk/files.d.ts` | None | HTTP surface | Download the Files types imported by the Storage declaration. |
@@ -29,13 +33,30 @@ Provider event deliveries and external Job callbacks use their own verification.
 | `GET /v1/tools/specification.html` | None | HTTP surface | Read the release's product and usage documentation. |
 | `GET /v1/tools/providers/slack.html` | None | HTTP surface | Browse the Slack capability index. |
 | `GET /v1/tools/providers/slack-reference.js` and `GET /v1/tools/providers/slack-reference.css` | None | HTTP surface | Load the script and stylesheet for the optional Slack reference page. |
-| `GET /v1/tools/providers/index.json` | None | HTTP surface | Browse released provider packages, named operations and their connection requirements. |
-| `GET /v1/tools/providers/slack.json` | None | HTTP surface | Download the release's Slack method and event index with named operation coverage. |
+| `GET /v1/tools/providers/index.json` | App or operator bearer | HTTP surface | Browse released provider packages, named operations and their connection requirements. |
+| `GET /v1/tools/providers/slack.json` | App or operator bearer | HTTP surface | Download the release's Slack method and event index with named operation coverage. |
 
-Anonymous discovery advertises mounted service entry points in `publicServices`; provider definitions, workspace inventory and caller permissions require sign-in.
-Its `links` name the base and Storage SDKs and their declaration files, including `filesSdkTypes`, `providerCatalog` and `slackCapabilities`, and the HTML pages `sdkExample`, `documentation`, `slackReference`, `viewerSignIn` and `operatorSignIn`; `assetSha256` holds the hash of each served asset.
-With `TOOLS_HTML_ENABLED=false` the three HTML pages and the Slack reference script and style are not served and return 404, and the release may omit their files.
-Discovery then omits the five HTML links and their hashes, omits a service `contractHref` that points into the documentation, and serves the provider catalog without its `guide` and `reference` links.
+Anonymous discovery returns only `cli` and `links` for pre-login setup.
+`cli` contains `href`, `bytes`, `sha256`, `nodeRange`, `prerequisites` and `install`, with the stable archive URL `/v1/tools/tdas-cli.tgz` and install filename `tdas-cli.tgz`.
+Its `links` include `sdk`, `sdkTypes` and `sdkContractTypes`.
+When HTML is explicitly enabled, those links also include `sdkExample`, `documentation`, `viewerSignIn` and `operatorSignIn`.
+Anonymous discovery contains no release version, provider or service inventory, optional service state, supported modes or asset digest map.
+Cookies never select an authenticated discovery view.
+
+Authenticated discovery additionally includes `discoveryVersion`, `apiMajor`, `serverVersion`, `supported`, `cli.version`, `assetSha256` and the authorized installation view.
+Its links also name `storageSdk`, `storageSdkTypes`, `filesSdkTypes`, `providerCatalog` and `slackCapabilities`, plus `slackReference` when HTML is enabled.
+Mounted public service entry points can appear in its `publicServices` field.
+The server validates the versioned archive and its manifest internally, but serves the public CLI download under the stable name.
+
+`TOOLS_HTML_ENABLED` defaults to `false`.
+In that mode the three HTML pages and the Slack reference script and style return 404, and the release may omit their files.
+Discovery omits HTML links and hashes, omits a service `contractHref` that points into the documentation, and serves the provider catalog without its `guide` and `reference` links.
+Set `TOOLS_HTML_ENABLED=true` to serve the optional pages and assets.
+This setting leaves first-party sign-in, OIDC, the console setting, public SDK assets and the CLI download independent.
+Both JSON indexes require an app or operator bearer in either HTML mode, with the same admission and current operator checks as authenticated discovery and no cookie fallback.
+They return `Vary: Tableau-Service-Authorization` and `Cache-Control: private, no-store`.
+The optional Slack reference page uses a click to sign in, loads its index through the signed-in SDK, supports retry after a failed load and downloads only the already authorized JSON bytes.
+
 A browser app bearer sees visible definitions and native links, caller connection readiness, attached operations with typed contracts and relevant service actions.
 An operator bearer sees the installed package versions, safe definitions, attachment states, available presets and deployed service states.
 The service checks current operator membership.
@@ -50,9 +71,14 @@ Authenticated discovery can require Tableau group verification but does not esta
 | `POST /v1/app-sign-ins` | None | Identity | Start an app sign-in with app ID, attribution and proof hash; the viewer CLI also supplies a loopback destination and state. |
 | `GET /sign-in/{transactionId}` | Cookie | Identity | Sign in with Tableau if needed, then complete through the SDK opener or return a one-time code and state to the viewer CLI loopback. |
 | `POST /sign-in/{transactionId}` | Cookie | Identity | Issues the completion code and posts it to the opener. |
-| `POST /v1/app-sign-ins/{transactionId}/redeem` | Credentialed | Identity | Redeem completion code and proof for a bearer; sets the restore cookie. |
-| `POST /v1/session/restore` | Credentialed, restore cookie | Identity | Restore an app session with no prompt. |
+| `POST /v1/app-sign-ins/{transactionId}/redeem` | Completion code and proof | Identity | Accept `{code, proof}` and return `{bearer, restoreToken, session}` without cookies. |
+| `POST /v1/session/restore` | Explicit restore token | Identity | Accept `{restoreToken, appId, attribution?}` and return `{bearer, session}` without cookies. |
 | `GET /v1/session` | Bearer | Identity | Current identity, app ID and expiry. |
+
+Restore has no ambient cookie fallback.
+With a valid app declaration, a missing, malformed, unknown, expired or revoked token returns `401 sign-in-required`.
+Admission can return `403 admission-denied` or `503 admission-unavailable`.
+The [SDK restore contract](identity.md#restore) describes token retention, errors and retry behavior.
 
 ## Tableau sign-in
 
@@ -107,7 +133,9 @@ Authenticated discovery can require Tableau group verification but does not esta
 | `GET /v1/events/stream?definitions=a,b` | App bearer | Events | Server-sent event stream. |
 | `POST /v1/events/ingest/{definitionId}` | Source verification | Events | Provider event delivery. |
 
-With events off, both answer `events-off` with status 404.
+With events off, the stream uses the ordinary `404 not-found` response (`{"error":{"code":"not-found","message":"No such route"}}`), and ingestion retains `404 events-off`.
+With events enabled, a Redis outage produces loss indications on streams and preserves ingestion acknowledgment behavior.
+A stopping replica can refuse a new stream with `503 service-stopping`.
 
 ## Operator API
 
@@ -168,9 +196,12 @@ Catalog returns templates, audit returns entries, and status/metrics use the exa
 | Method and path | Auth | Owner | Purpose |
 | --- | --- | --- | --- |
 | `GET /health/live` | None | HTTP surface | Process is up. |
-| `GET /health/ready` | None | HTTP surface | The database answers, the schema is current and, with events on, the event bus is connected. |
+| `GET /health/ready` | None | HTTP surface | Empty body with 200 when the database answers, the schema is current and, with events on, the event bus is connected. Empty body with 503 otherwise. |
 
-The worker role serves the same two routes on `WORKER_HEALTH_PORT`, where readiness checks the database and that maintenance ran recently; other methods answer 405.
+Public readiness returns no check names or dependency details.
+The internal worker listener serves the same two paths on `WORKER_HEALTH_PORT` and retains its detailed database and recent-maintenance checks.
+Other methods answer 405.
+Operators can read protected observations through `GET /v1/admin/status`.
 
 ## Storage routes
 

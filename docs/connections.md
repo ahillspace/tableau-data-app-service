@@ -5,7 +5,8 @@ Its operator interface creates, patches, redefines and retires definitions, sets
 Its app interface lists usable definitions, connects a personal account, sets an owner-bound credential and returns one request-scoped credential lease.
 Shared types are in [contracts](contracts.md) and the finite protocol schema is in [provider protocol data](provider-protocol.md).
 
-To choose a provider, start with the release's machine-readable catalog at `GET /v1/tools/providers/index.json` or the [provider guides](presets.md#templates).
+To choose a provider, use the release's machine-readable catalog at `GET /v1/tools/providers/index.json` with a valid app or operator bearer, or read the [provider guides](presets.md#templates).
+A signed-in Service can request the catalog with `service.request("/v1/tools/providers/index.json")` in either HTML mode.
 An operator can inspect a template with `tdas catalog show <id>`, search installed operations with `tdas packages search <terms>` and read one contract with `tdas packages operation <qualified-name>`.
 The Data App uses authenticated discovery to see which of those operations are attached to its definitions and whether a shared setup or personal connection is required.
 

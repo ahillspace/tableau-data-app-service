@@ -22,7 +22,8 @@ Operator CLI / console ────┘       │    │
 ```
 
 The generated [offline specification](specification.html) includes the current interactive system map.
-Relational Storage uses a dedicated PostgreSQL database, and Files uses one configured S3-compatible, GCS or local directory backend; both are optional and report their state through discovery.
+Relational Storage uses a dedicated PostgreSQL database, and Files uses one configured S3-compatible, GCS or local directory backend.
+Both are optional and report their state through authenticated discovery.
 The API and worker roles are one codebase started with a role argument.
 API and worker replicas scale independently.
 Deploy one API replica when Files uses a local directory.
@@ -41,7 +42,7 @@ Redis carries live events only and is absent when events are off.
 
 | Boundary | What crosses it | What the service relies on |
 | --- | --- | --- |
-| Data App frame to API | Restore cookie on restore and redeem only; bearer on everything else. | The restore cookie or the bearer; the calling origin is never trusted and is usually opaque. |
+| Data App frame to API | Proof-bound redemption, explicit restore token or bearer, with cookies omitted. | The proof, token or bearer and current admitted identity. The calling origin is never trusted and is usually opaque. |
 | Popup to API | First-party sign-in cookie, form posts, OAuth redirects. | The cookie on the service origin, and PKCE and `state` for every redirect. |
 | Operator tools to API | CLI bearer or same-origin console operator cookie. | Tableau identity, explicit consent and a current operator grant; cookie mutations additionally require exact Origin and session-bound CSRF proof. |
 | TDAS to Tableau | Sign-in, session lookup and optional group queries in the verified user's identity. | Signed identity and verified TLS, plus a matching site, account and query result. |
@@ -212,7 +213,10 @@ The process entry point in `src/main.ts` selects and wires the API, worker and h
 - **Owns:** Fastify routes, request parsing, error shapes, CORS, cookies and service pages.
 - **Source:** `src/http`, `src/contracts`, `src/reference`.
 - **Interface:** the routes in [API](api.md).
-- **Invariants:** app bearer routes allow any origin; restore/redeem accept app cookies, while console cookies are same-origin admin transport only; pages use no-store, no-referrer and restrictive CSP.
+- **Invariants:** Data App routes use wildcard CORS and omit cookies, including restore and redemption.
+  Console cookies are same-origin admin transport only.
+  Pages use no-store, no-referrer and restrictive CSP.
+  Every API response carries the fixed service HSTS policy.
 - **Failure:** service errors use a stable code and message.
   Native provider responses retain their status and body.
 - **Extension:** mount a service through the existing route, guard and discovery interfaces.
@@ -223,7 +227,8 @@ The process entry point in `src/main.ts` selects and wires the API, worker and h
 - **Owns:** the Data App SDK, operator CLI tdas, optional console assets and host command tdas-admin.
 - **Source:** `src/sdk`, `src/cli`, `src/console`, `src/admin`.
 - **Interface:** described in [events and SDK](events-sdk.md) and [running](running.md).
-- **Invariants:** the browser SDK keeps its bearer in memory. The CLI keeps viewer and operator bearers in separate system credential-store entries.
+- **Invariants:** the browser SDK keeps its bearer and private restore token in one Service instance in memory.
+  The CLI keeps viewer and operator bearers in separate system credential-store entries.
 - **Failure:** an expired or revoked session requires a fresh bearer before the caller can access protected routes.
 - **Extension:** add a client action alongside its HTTP contract and retain the shared authentication flow.
 - **Detail:** [running](running.md).
@@ -284,10 +289,14 @@ Service code owns its configuration validation, dependencies, routes and caller-
 When a dependency becomes unavailable, the service contributes that state and its route can return a typed 503.
 The host closes opened services in reverse startup order.
 Operators receive state for deployed disabled services, while viewers receive links and actions from services exposed to them.
-Storage and Files are mounted this way, and their state and links appear in discovery according to their exposure.
+Storage and Files are mounted this way, and their state and links appear in authenticated discovery according to their exposure.
 
-The discovery endpoint serves the compatible release assets and projects authenticated state at request time.
-It uses current definition and owner connection data without refreshing credentials or probing provider endpoints.
+Anonymous discovery provides CLI installation details and the base SDK bootstrap, with sign-in guidance when optional HTML is enabled.
+It exposes no release version, catalog, service availability or installation inventory.
+Authenticated discovery adds compatible release metadata and projects authorized state at request time.
+The provider and Slack JSON indexes independently require an app or operator bearer.
+Optional HTML tools default off and do not control public SDK assets, CLI downloads or first-party sign-in pages.
+Authenticated discovery uses current definition and owner connection data without refreshing credentials or probing provider endpoints.
 Provider package code is installed at deployment, while attachment and typed options live with each runtime definition and its ordinary version.
 An admitted operation captures its options and definition generation.
 Every provider send rechecks credential authority for that generation and releases database locks before the provider business request.

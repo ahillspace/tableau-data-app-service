@@ -217,7 +217,7 @@ The connected app for group checks is separate.
 
 ## Sessions
 
-Three records carry a sign-in, each held in a different place.
+Three records carry a sign-in through first-party cookies and explicit Data App tokens.
 
 **Sign-in session.**
 Held by the browser as the `__Host-tdas-sign-in` cookie on the service's own origin: `Secure`, `HttpOnly`, `SameSite=Lax`, host-only.
@@ -231,10 +231,13 @@ Authorization and reported bearer expiry use the earliest of that credential's e
 Restoring from a shorter-lived restore token never extends that token's original expiry.
 Nothing but a new Tableau sign-in moves that time.
 
-**Restore cookie.**
-Held by the browser for Data App frames as the `__Host-tdas-restore` cookie: `Secure`, `HttpOnly`, `SameSite=None`, `Partitioned`.
-Browsers keep a partitioned cookie per top-level site, so every Data App shown under the same Tableau host shares one restore cookie.
-It points to the sign-in session and expires with it.
+**Restore token.**
+Returned as `restoreToken` only by successful proof-bound app sign-in redemption and held privately in that SDK Service instance.
+It points to the sign-in session.
+Postgres stores only its hash and its issued expiry.
+The SDK never exposes a token accessor, writes it to browser storage or sends it in a URL or message.
+A new page, new tab or replacement Service has no token.
+The service never reads or sets the former restore cookie and never falls back to another cookie for restore.
 
 **App session.**
 Held by one Data App page as a bearer in memory.
@@ -242,35 +245,49 @@ It records the identity, app ID and attribution, and expires when the sign-in se
 Its bearer is a random value; Postgres stores only its hash.
 Closing the page discards the bearer and ends nothing on the server.
 
-An operator can revoke every session for an identity.
+An operator can revoke every session for an identity, including its restore tokens.
+SDK `signOut()` drops the active page credentials and cancels pending authentication and retries, while retaining the private restore token.
+A later `restore()` or authenticated request on that same Service can reuse the token.
+Replacing the Service loses the token.
+Local sign-out does not revoke server sessions or sign out of Tableau.
 
 ## App sign-in
 
-Every Data App can reuse a viewer's sign-in while the session, site trust and admission remain valid.
+Every new Data App page or SDK Service requires a viewer click to start sign-in.
+Its top-level popup can reuse the viewer's first-party sign-in while the session, site trust and admission remain valid.
 TDAS applies the active rules to protected requests even when the session predates activation.
 
 ### Restore
 
-On load, the SDK calls `POST /v1/session/restore` with credentials included, sending the app ID and the attribution the app declares (site content URL, workbook and view, read from the page).
-For a valid session on a trusted site, the service checks admission, runs [verify app location](#verify-app-location), records the app and returns a bearer without a prompt.
-Missing or expired sessions return `401 sign-in-required`.
-The [SDK](events-sdk.md#behavior) also handles a denied restore so a newly listed user can sign in interactively.
+Without an in-memory restore token, `service.restore()` resolves `false` locally and sends no request.
+With a token, it calls `POST /v1/session/restore` using `credentials: "omit"` and JSON `{restoreToken, appId, attribution}`.
+Attribution contains the declared site content URL, workbook and view read from the page.
+For a valid token and sign-in session on a trusted site, the service checks admission, runs [verify app location](#verify-app-location), records the app and returns `{bearer, session}` without a prompt.
+With a valid app declaration, missing, malformed, unknown, expired or revoked tokens return `401 sign-in-required`.
+An admission refusal returns `403 admission-denied`.
+Unavailable admission returns `503 admission-unavailable`.
+The SDK resolves `false` on 401 or 403 and clears active page credentials.
+HTTP 401 also clears the restore token, while 403 retains it.
+Other failures reject and leave the token available for a later attempt.
+Concurrent restores on one Service share one request.
+The [SDK](events-sdk.md#behavior) lets the app offer interactive sign-in when restore returns `false`.
 
 ### First sign-in
 
-Browsers open popups only from a user gesture, so the first sign-in in a browser starts from a viewer action such as a click.
+Call `signIn()` directly from a viewer action such as a click for every fresh page or Service.
+The SDK opens a blank popup synchronously before asynchronous proof creation or network calls, then navigates it to the returned sign-in URL.
 
 1. The SDK creates a random proof and asks the service to start an app sign-in, sending the proof's hash, the app ID and the declared attribution.
 2. The service stores a short-lived app sign-in transaction and returns its ID.
-3. The SDK opens a popup at the service's app sign-in page for that transaction.
+3. The SDK navigates the already opened popup to the service's app sign-in page for that transaction.
 4. If the browser has no admitted sign-in session, the popup runs [Tableau Cloud sign-in](#tableau-cloud-sign-in).
 5. The service issues a one-time completion code bound to the transaction, and the popup posts it to its opener and closes.
-6. The SDK redeems the completion code together with its proof, with credentials included.
-   The response carries the bearer and sets the restore cookie for the frame's partition.
+6. The SDK redeems the completion code together with its proof, using `credentials: "omit"`.
+   The JSON response carries `{bearer, restoreToken, session}` for that Service instance.
 
-The completion code is useless without the proof, which never leaves the SDK instance that started the transaction.
+The completion code is useless without the proof, which the SDK sends only to the service during redemption.
 The popup posts the code only to the window that opened it, and refuses to run a transaction when it has no opener, so a link sent to a viewer cannot complete someone else's sign-in.
-The bearer never appears in a URL or a cross-window message.
+Neither the bearer nor the restore token appears in a URL or a cross-window message.
 Each concurrent Tableau sign-in transaction uses its own browser-binding cookie, selected by a hash of its OAuth state.
 Finishing one window clears only its own transaction cookie.
 Console operator consent likewise binds its verifier cookie to the individual operator-sign-in transaction.
@@ -278,18 +295,19 @@ Transactions expire after ten minutes, and a completion code can be redeemed onc
 
 When the browser already has a valid, admitted sign-in session, the popup skips the Tableau sign-in prompt.
 
-### Credentialed routes
+### Data App transport
 
-Restore and redeem are the only routes that read or set a cookie from a Data App frame.
-They answer CORS by echoing the request's `Origin`, including `null`, with `Access-Control-Allow-Credentials: true`.
-Every other Data App API route is called without credentials.
+All Data App API calls omit credentials, including redemption and restore.
+CORS uses `Access-Control-Allow-Origin: *`, never reflects the request origin and never sends `Access-Control-Allow-Credentials`, including for an opaque `Origin: null`.
+Top-level sign-in, connection and download windows retain their first-party cookies.
 The separate operator console cookie is accepted only by same-origin admin routes.
 
 ### What restore trusts
 
-A restore cookie exists only in the partition of a Tableau host where the viewer signed in, so a page outside Tableau cannot use it.
-Any Data App shown under that same Tableau host can restore an admitted viewer's session, including an app on another site of the same pod whose administrators allow the service's origin.
-This follows from [verify app location](#verify-app-location), which does not prove the calling app's site.
+Restore trusts the explicit token and the current admitted Tableau identity on its parent sign-in session.
+The SDK isolates its token within one Service instance.
+The server does not bind that token to a declared app ID or prove the calling app's site.
+App ID, site and workbook remain attribution under [verify app location](#verify-app-location).
 
 ### Verify app location
 
@@ -363,7 +381,7 @@ After that, trusted sites and operators are runtime data and bootstrap entries f
 | Popup blocked | The SDK reports `popup-blocked` so the app can ask for another click. |
 | Popup closed before completion | The SDK reports `popup-closed`; the transaction expires. |
 | Sign-in limit reached | Restore and the next request return `sign-in-required`; the app calls `signIn` again from a viewer action. |
-| Browser blocks partitioned cookies | Restore returns `sign-in-required` on each load and the viewer signs in from a click; the popup closes at once while the sign-in session is valid. |
+| Page reload or replacement Service | No restore token remains, so restore resolves false locally. Start sign-in from a click and let the popup reuse a valid first-party sign-in. |
 | Every operator locked out | [Restore an operator and check admission](#recovery) on the host. |
 
 ## Extension

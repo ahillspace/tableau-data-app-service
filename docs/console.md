@@ -22,6 +22,9 @@ For cookie-authenticated reads require same-origin request context; permit no cr
 For every cookie mutation require an exact configured Origin and session-bound CSRF token in `X-TDAS-CSRF`, with JSON content type where a body exists.
 Bearer-authenticated CLI requests keep their existing explicit credential transport and do not require a browser Origin or CSRF token.
 Console JS never receives or stores a bearer, and no credential goes into localStorage/sessionStorage.
+Data App redemption and restore use explicit tokens with omitted credentials and wildcard CORS.
+They cannot reuse the console cookie or the first-party sign-in cookie as API authentication.
+The console and first-party sign-in pages remain independent of the default-off `TOOLS_HTML_ENABLED` setting.
 `GET /v1/admin/session` returns `{operator:{displayName:string},expiresAt:string,csrfToken:string}` with no-store.
 `POST /v1/admin/session/logout` revokes the session and expires the cookie, requiring the same mutation checks.
 A non-operator page explains that Tableau sign-in succeeded but operator access is absent, without returning protected data.

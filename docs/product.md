@@ -29,7 +29,8 @@ It does not secure Data Apps, and it does not impose practices on how an app is 
   Reads expose only whether a value is set and when; logs and diagnostics never contain it.
   The host holds the sealing key and the credentials for its private database connections.
 - Builders and operators can start with the service URL and read `GET /v1/discovery` for the compatible CLI download, browser SDK and sign-in guidance.
-  Signed-in callers learn the installation resources and actions their existing Tableau grant can use.
+  Signed-in callers learn the release versions, provider catalogs, installation resources and actions their existing Tableau grant can use.
+  Optional HTML guides and examples require `TOOLS_HTML_ENABLED=true`, which is off by default.
 - Operators run the installation with the `tdas` command-line tool, which calls the operator API.
   The optional console uses the same API and operator grant through a same-origin protected cookie.
   Other tools can use an operator bearer from the existing sign-in flow.
@@ -101,17 +102,25 @@ It does not secure Data Apps, and it does not impose practices on how an app is 
 
 ### Sign-in and return visits
 
-- A viewer signs in once, and every Data App reuses that sign-in across reloads, new tabs and return visits, while the session is valid and the viewer remains admitted.
+- Each new page or SDK Service instance starts sign-in explicitly from a viewer click.
+  Its popup can reuse a valid first-party Tableau sign-in on the service origin without asking the viewer to enter Tableau credentials again.
 - Tableau Cloud sign-in uses OAuth authorization code with PKCE against Tableau's sign-in service, validates the OpenID Connect response, then asks Tableau's REST API for the current session to obtain the site and user IDs.
-- The service keeps a sign-in session as a cookie on its own origin, and a partitioned restore cookie lets Data App frames restore that session with no prompt.
+- The service keeps a sign-in session as a first-party cookie on its own origin for top-level page flows.
+  Data App API calls omit cookies, including sign-in redemption and restore.
 - A new Tableau sign-in is required once the last one is more than seven days old.
   The limit is configurable, and restoring a session never moves it.
-- The Data App holds its bearer in memory only; on load the SDK restores one from the restore cookie.
-- The first sign-in in a browser opens a popup from a viewer action, which returns a one-time completion code that the SDK redeems together with a proof only that SDK instance holds.
-  The bearer never appears in a URL or a cross-window message.
+- The SDK holds its bearer and private `restoreToken` in memory in one Service instance.
+  That instance can restore a bearer without a prompt while the token, sign-in session, trust and admission remain valid.
+  A reload, new tab or replacement Service loses the token and requires another explicit sign-in click.
+- Interactive sign-in opens a popup from a viewer action, which returns a one-time completion code that the SDK redeems together with its proof.
+  The proof is sent only to the service during redemption.
+  Neither the bearer nor the restore token appears in a URL or a cross-window message.
 - Restored and app sessions never carry operator authority; operator bearers come only from the operator sign-in page.
-- Any Data App shown under the same Tableau host can restore a viewer's session, because the service records the app's declared site and workbook but does not verify which Tableau site the app runs on.
-- Data App API responses allow any calling origin, including the opaque origins that Cloud and Desktop present.
+- The service requires an explicit restore token and never restores from ambient cookies.
+  The token carries identity authority, not an app ID restriction.
+  The declared app ID, site and workbook remain attribution.
+- Data App API responses use wildcard CORS without origin reflection or `Access-Control-Allow-Credentials`, including for `Origin: null`.
+  All Data App calls use `credentials: "omit"`.
   Cookie-authenticated operator requests remain same-origin only.
 
 ### Hosts
@@ -211,7 +220,7 @@ It does not secure Data Apps, and it does not impose practices on how an app is 
 | Journey | What happens |
 | --- | --- |
 | First use | A viewer opens a Data App, clicks sign in, and signs in with Tableau in the popup. |
-| Return visit | The viewer reloads, opens a new tab or opens another Data App, and is signed in with no prompt while the last Tableau sign-in is less than seven days old. |
+| Return visit | A new page or Service asks the viewer to click sign in. The popup can reuse a valid first-party sign-in. An existing Service can renew its bearer with its in-memory restore token. |
 | Shared provider | A viewer on a site in a shared definition's audience calls the provider's native API with no provider sign-in. |
 | Personal provider | A viewer connects their own provider account once in the popup, then calls the native API as themselves from any Data App. |
 | Static token | A Data App sends a viewer's API key through the SDK, however it obtained the key, and later calls the provider as that viewer. |

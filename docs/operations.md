@@ -29,7 +29,7 @@ These tables belong to the core database.
 | `identities` | Identity | Identity, display name, last verified Tableau sign-in. |
 | `sign_in_transactions` | Identity | Tableau sign-in state, PKCE verifier, nonce, expiry. |
 | `sign_in_sessions` | Identity | Sign-in cookie hash, identity, expiry. |
-| `restore_tokens` | Identity | Restore cookie hash, sign-in session, expiry. |
+| `restore_tokens` | Identity | Explicit restore token hash, sign-in session, expiry. |
 | `app_sign_ins` | Identity | App sign-in transaction, proof hash, completion code hash, expiry. |
 | `app_sessions` | Identity | Bearer hash, kind (`app` or `operator`), identity, app ID, attribution, location, expiry. |
 | `operator_sign_ins` | Identity | Operator sign-in transactions for the CLI loopback, browser popup and console, with proof and consent fields. |
@@ -62,6 +62,14 @@ A binary rollback after schema migration requires restoring a compatible databas
 For relational Storage, `storage-init` initializes or upgrades the dedicated database's control schema and checks its role provisioning mode.
 Workspace owners apply their own SQL migrations separately through the Storage API or CLI.
 See the [Storage upgrade procedure](storage.md#upgrade-an-existing-storage-installation) and [workspace migration rules](storage.md#roles-and-revisions).
+
+## HTTPS response policy
+
+Every API response carries `Strict-Transport-Security: max-age=63072000; includeSubDomains; preload`, including errors, streams, native responses and mounted service routes.
+TDAS removes provider HSTS fields from native responses and carrier metadata so they cannot override this policy.
+After a browser receives HSTS over valid HTTPS, it requires secure connections to that host for two years, including its subdomains under `includeSubDomains`, as defined by [RFC 6797](https://www.rfc-editor.org/rfc/rfc6797#section-6.1).
+Choose an HTTPS hostname whose subdomains can all support HTTPS before using it for TDAS.
+The `preload` directive does not submit the hostname to a browser preload list or establish that it has been accepted.
 
 ## Postgres TLS
 
@@ -135,8 +143,12 @@ Its separate maintenance pass runs at startup and every 60 seconds, deleting exp
 ## Health
 
 `GET /health/live` reports the process is up.
-`GET /health/ready` reports the database is reachable, the schema is current and, with events on, the event bus is connected; any failing check answers 503.
-The worker role serves the same two routes on its own port, `WORKER_HEALTH_PORT`, and reports ready when the database is reachable and maintenance has run within the last three intervals plus 30 seconds.
+`GET /health/ready` returns an empty body with HTTP 200 when the database is reachable, the schema is current and, with events on, the event bus is connected.
+Any failing check answers 503 with an empty body.
+Public readiness reveals no individual checks or dependency details.
+Use the authenticated operator status API for observations.
+The internal worker listener serves the same two paths on `WORKER_HEALTH_PORT` and retains detailed readiness checks.
+It reports ready when the database is reachable and maintenance has run within the last three intervals plus 30 seconds.
 For optional services, use `tdas storage status` to check Storage readiness and signed-in discovery to check Files availability.
 When [Heroku automation](heroku.md) is configured, check the worker heartbeat, last verified inventory, remaining capacity and blocked operations separately.
 A healthy Jobs worker alone does not establish that the host can provision new logins.
@@ -176,7 +188,7 @@ An empty value counts as unset.
 | `TDAS_ADMISSION_VDS` | Unset | Secret JSON with the Tableau connected app and data source for each group-enabled site. |
 | `PUBLIC_ORIGIN` | From bootstrap | The service's own HTTPS origin; HTTP is allowed on loopback. When it is set in both places the two must match. |
 | `CONSOLE_ENABLED` | false | Serve the optional same-origin operator console. |
-| `TOOLS_HTML_ENABLED` | true | Serve the HTML documentation pages under `/v1/tools` (see [API](api.md#discovery-and-release-assets)); `false` omits them, their discovery links and the catalog's guide links. |
+| `TOOLS_HTML_ENABLED` | false | Opt in with `true` to serve the HTML documentation pages under `/v1/tools` (see [API](api.md#discovery-and-release-assets)). Otherwise omit them, their discovery links and the catalog's guide links. |
 | `REDIS_URL` | None | Redis for events, `redis://` or `rediss://`; events are off when unset. |
 | `PORT` | 3000 | API role listening port. |
 | `WORKER_HEALTH_PORT` | 3001 | Worker health routes port. |

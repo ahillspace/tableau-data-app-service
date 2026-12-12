@@ -17,7 +17,7 @@ If you are setting up Slack for the first time, follow [Set up the service](#set
    SERVICE_ORIGIN=https://service.example BOT_DEFINITION=slack-bot npm run example
    ```
 
-2. Open the printed loopback URL, select **Sign in with Tableau** if prompted, and select the connected definition under **Native request**.
+2. Open the printed loopback URL, click **Sign in with Tableau**, and select the connected definition under **Native request**.
    If you are using a personal definition instead, set `USER_DEFINITION` when starting the example and select **Connect** to authorize your Slack account.
 3. Select **POST**, enter `/auth.test` as the path and `{}` as the body, and choose **Send request**.
    Look for `"ok": true` and the expected Slack workspace and identity in the JSON response.
@@ -32,7 +32,9 @@ For the method contracts, see [auth.test](https://docs.slack.dev/reference/metho
 
 ## What it shows
 
-- Restoring an existing session on load with no prompt, and signing in with Tableau from a click when there is none.
+- Starting sign-in from a viewer click on each new page, with a popup that can reuse a valid first-party Tableau sign-in.
+- Restoring a bearer on the same Service using its private in-memory restore token.
+  A fresh page's restore probe resolves false locally.
 - Listing both definitions with their ownership and this user's connection status.
 - Connecting, reconnecting and disconnecting the personal definition through the service's OAuth popup, with a static definition offering write-only token entry instead when configured that way.
 - Sending any native Slack request, such as `POST /auth.test` or `POST /chat.postMessage`, and showing Slack's own response with its status and headers.
@@ -79,7 +81,8 @@ To package it as a Data App, bundle `app.ts` with the same configuration and inc
 
 ## Notes
 
-- The SDK keeps the service bearer in memory only; the example stores nothing in the browser.
+- The SDK keeps the service bearer and private restore token in one Service instance in memory only.
+  The example stores nothing in the browser.
 - A pasted token is cleared from the page as soon as it is submitted, and the service never returns it.
 - Native errors are Slack's own responses and are shown as they arrived; only the service's own errors are reported as SDK errors.
 - Closing the page leaves connections and Jobs in place.

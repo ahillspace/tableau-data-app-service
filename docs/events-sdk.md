@@ -7,7 +7,8 @@ Shared types are in [contracts](contracts.md).
 
 Events are optional and off by default.
 Setting `REDIS_URL` turns them on.
-With events off, the service creates no Redis client and needs no Redis, and the event routes answer `events-off` with status 404.
+With events off, the service creates no Redis client and needs no Redis.
+The stream returns the ordinary `404 not-found` response, while ingestion returns `404 events-off`.
 
 ### Event sources
 
@@ -77,27 +78,33 @@ If admission is denied or cannot be verified, the stream closes with `session-en
 ### Failure
 
 A Redis failure stops event fan-out, and streams report `possible-loss` with `fan-out-unavailable`, then `fan-out-reconnected` when it recovers.
-API readiness reports the event bus, so a replica without Redis reads as not ready while events are on.
+Public API readiness returns empty HTTP 503 when the event bus is disconnected while events are on, without naming its checks.
+The operator status API retains dependency observations.
 Native requests, Jobs, sign-in and the operator API do not depend on Redis.
 
 ## Browser SDK
 
 The base SDK is an ES module with no runtime dependencies, served at `/v1/tools/sdk/index.js`.
-It holds the bearer in memory and never stores it.
+It holds the bearer and private restore token in memory in one Service instance and never persists them.
+Every new page or Service needs an explicit sign-in click.
+Its popup can reuse the first-party sign-in on the service origin.
 The build fails if the minified base module reaches 15 KiB.
 
 ```ts
 const service = createService({ origin: "https://service.example", appId: "sales-notes" });
 
-await service.restore();                      // on load; no prompt; false if sign-in is needed
-await service.signIn();                       // first sign-in; call from a user gesture
-const res = await service.fetch("crm", "/v2/contacts", { method: "POST", body });
-const defs = await service.definitions();     // ownership, setup options, connection status
-await service.connect("crm");                 // OAuth popup; user gesture
-await service.setCredential("my-api", { kind: "token", value: key }); // owner-bound input
-await service.disconnect("crm");
-const job = await service.jobs.submit("handler", input, { definition: "my-api", key });
-const sub = service.events.subscribe(["chat"], onEvent, { onLoss, onEnd });
+signInButton.addEventListener("click", async () => {
+  await service.signIn();
+  const definitions = await service.definitions();
+  // Show the definitions and their setup options in your app.
+});
+
+// Enable these controls after sign-in and select a definition the viewer can use.
+connectButton.addEventListener("click", () => service.connect("crm"));
+requestButton.addEventListener("click", async () => {
+  const response = await service.fetch("crm", "/v2/contacts");
+  // Render the provider response in your app.
+});
 ```
 
 ### Surface
@@ -105,11 +112,11 @@ const sub = service.events.subscribe(["chat"], onEvent, { onLoss, onEnd });
 | Member | Does |
 | --- | --- |
 | `createService({ origin, appId, attribution?, fetch?, window? })` | Creates the client; `attribution` overrides what is read from the page. |
-| `restore()` | Restores a session without a prompt and resolves `false` on HTTP 401 or 403. |
-| `signIn()` | Runs the first sign-in in a popup; call from a user gesture. |
+| `restore()` | Uses this Service's private token without a prompt. Resolves `false` locally without a token, or on HTTP 401 or 403. Other failures reject. |
+| `signIn()` | Opens a popup synchronously from a user gesture for this Service, then completes proof-bound sign-in. |
 | `session`, `signedIn` | The current session and whether one is held. |
 | `attribution()` | The site content URL, workbook and view the SDK declares. |
-| `signOut()` | Discards the bearer in this page and invalidates pending sign-ins, restores and automatic retries. A new explicit restore can still use the server cookie. |
+| `signOut()` | Drops active page credentials and invalidates pending sign-ins, restores and automatic retries. Retains the private token for a later restore or authenticated request on the same Service. Does not revoke server or Tableau sessions. |
 | `request(path, init?)` | Call a rooted route on the service origin with the current bearer and receive a `Response`. |
 | `fetch(definitionId, path, init)` | A native request; `path` starts with `/`. |
 | `capability(definitionId, name, input)` | Calls a named operation attached to the definition. |
@@ -125,12 +132,22 @@ const sub = service.events.subscribe(["chat"], onEvent, { onLoss, onEnd });
 
 ### Behavior
 
+- A fresh Service has no restore token, so `restore()` resolves `false` without a network request.
+  Offer a sign-in button whose click calls `signIn()` directly.
+  Successful redemption supplies a private `restoreToken`.
+  Successful restore supplies a bearer without replacing that token.
+  Reloading, opening another tab or replacing the Service loses the token.
 - If `restore()` returns `false`, offer interactive sign-in so Tableau can verify a newly listed account.
   On a protected call, `403 admission-denied` means the account cannot use this installation.
   A `503 admission-unavailable` error means verification failed and may succeed later.
   Neither error triggers automatic replay of the protected call.
+  Restore clears active page credentials on 401 or 403.
+  Only 401 clears the restore token.
+  A 503 or transport failure rejects and permits a later restore attempt with the retained token.
+  Concurrent restores share one attempt.
 - `fetch` returns the provider’s status, headers and streamed body as a `Response`; a versioned browser carrier makes redirects inspectable and permits GET/HEAD bodies without replay.
-- Calls that carry the bearer use `redirect: "error"`, so an unexpected front-door redirect fails without forwarding the bearer.
+- All SDK API calls use `credentials: "omit"`, including redemption and restore.
+  Calls that carry the bearer use `redirect: "error"`, so an unexpected front-door redirect fails without forwarding the bearer.
   Provider redirects use a physical 200 carrier and reconstruct an inspectable native Response; they are not followed.
 - Service errors are thrown as `ServiceError` with the stable code, the status, any field errors and an `upstream` field that says whether the provider may have received the request.
   A named operation can report the original provider HTTP status in `upstreamStatus`, including an expired sync cursor (410).
@@ -141,22 +158,28 @@ const sub = service.events.subscribe(["chat"], onEvent, { onLoss, onEnd });
 - When the service rejects an expired bearer with `sign-in-required`, which it does before any provider is called, the SDK tries `restore` once and resends, unless the body is a stream that cannot be sent twice or restoration changes the deployment, site or user; if that fails, calls throw `sign-in-required` and the app calls `signIn` from a user gesture.
   A provider's own 401 is returned to the app and never resent.
 - `restore` and `signIn` read the page's attribution (site content URL, workbook and view) from the page URL and referrer, and send it with the app ID.
-- SDK errors of its own are `popup-blocked`, `popup-closed`, `connect-incomplete`, `invalid-path` and `invalid-options`.
+- SDK errors include `popup-blocked`, `popup-closed`, `sign-in-cancelled`, `session-response-invalid`, `connect-incomplete`, `invalid-path` and `invalid-options`.
+  A malformed session envelope is rejected before the SDK adopts its credentials.
 
 The SDK validates only what it needs to talk to the service.
 
 ### Discover an installation
 
 From the service URL, fetch `/v1/discovery` for the built browser SDK and its types.
-Installations serving HTML tools also link a working example and Tableau sign-in guidance.
+Installations with `TOOLS_HTML_ENABLED=true` also link a working example and Tableau sign-in guidance.
+HTML tools default off.
+Anonymous discovery has no catalogs, optional service availability or release version.
+Base and optional SDK assets remain publicly downloadable regardless of HTML mode.
 After app sign-in, `service.request("/v1/discovery")` returns the viewer's current service actions, provider definitions, connection readiness and attached operation contracts.
 Use the returned definition ID, qualified operation name and input contract to call `service.capability(definitionId, name, input)`.
 
 An exception from `onEvent` or `onLoss` ends the subscription with `onEnd("event-callback-failed", error)` after disposing its reader; callback failures never trigger transport reconnection.
+A disabled stream's ordinary 404 is terminal and calls `onEnd("not-found", error)` without reconnecting.
+Enabled but unavailable event transport remains retryable with backoff.
 
 ### Work with a Storage workspace
 
-Read `links.storageSdk`, `links.storageSdkTypes` and `links.filesSdkTypes` in discovery for the matching optional module and its declarations.
+After sign-in, read `links.storageSdk`, `links.storageSdkTypes` and `links.filesSdkTypes` in authenticated discovery for the matching optional module and its declarations.
 After sign-in, use the same service instance and the workspace ID supplied by the author.
 
 ```ts

@@ -31,8 +31,8 @@ V17 measures bytes in flight on each leg rather than process memory, which tells
 | V4 | Identity equality uses deployment, site ID and user ID; same username on two sites are two identities. | `test/identity.test.ts` |
 | V5 | Bootstrap operator and trusted site bind to IDs on first sign-in and never match by name afterwards. | `test/identity.test.ts` |
 | V6 | No Tableau role grants operator status. | `test/identity.test.ts` |
-| V7 | First sign-in needs a matching proof and a single-use completion code, and a popup without an opener refuses. Restore issues a bearer from a valid restore cookie, and refuses after the sign-in limit or once the site is untrusted. | `test/identity.test.ts`, `test/http.test.ts` |
-| V7a | Every operator route refuses a restored or app bearer. | `test/identity.test.ts`, `test/http.test.ts` |
+| V7 | First sign-in needs a matching proof and a single-use completion code, and a popup without an opener refuses. Redemption returns an explicit restore token. Restore requires that token and refuses expired or revoked credentials and untrusted sites without any cookie fallback. | `test/identity.test.ts`, `test/identity-transport.test.ts`, `test/http.test.ts`, `test/sdk.test.ts` |
+| V7a | Every operator route refuses a restored or app bearer. App calls omit cookies and use wildcard CORS, including opaque origins. Same-origin admin cookie checks remain separate. | `test/identity.test.ts`, `test/identity-transport.test.ts`, `test/http.test.ts`, `test/operator-auth.test.ts` |
 | V8 | The sign-in limit is enforced and nothing but a Tableau sign-in moves it. | `test/identity.test.ts` |
 | V9 | Sealed values open only with matching purpose and record ID. | `test/sealing.test.ts` |
 | V10 | Definitions validate as a whole and report every failing field. | `test/connections.test.ts` |
@@ -41,7 +41,7 @@ V17 measures bytes in flight on each leg rather than process memory, which tells
 | V13 | Personal checkout never returns a shared connection. | `test/connections.test.ts` |
 | V14 | Concurrent refreshes on two replicas call the token endpoint once. | `test/connections.test.ts` |
 | V15 | A connect page refuses a sign-in cookie whose identity does not match the transaction. | `test/connections.test.ts`, `test/http.test.ts` |
-| V16 | Native requests and responses pass through unchanged apart from the documented headers, and a provider response cannot pass for a service error or cause the SDK to resend. | `test/router.test.ts`, `test/http.test.ts` |
+| V16 | Native requests and responses pass through unchanged apart from the documented headers. Provider fields cannot override TDAS HSTS, pass for a service error or cause the SDK to resend. Checks cover HSTS on errors, streams and mounted routes, and remove provider HSTS from carrier metadata. | `test/router.test.ts`, `test/http.test.ts`, `test/http-transport.test.ts`, `test/storage.test.ts`, `test/files-local.test.ts` |
 | V17 | Large uploads and downloads stream through the router without being buffered: bytes in flight on each leg stay bounded far below the body size. | `test/router.test.ts` |
 | V18 | Destination checks refuse private and metadata addresses at socket time, including after DNS change. | `test/outbound.test.ts` |
 | V19 | The router never retries and reports whether the provider may have received a request. | `test/outbound.test.ts` |
@@ -49,10 +49,10 @@ V17 measures bytes in flight on each leg rather than process memory, which tells
 | V21 | An expired lease ends the attempt with unknown remote effects, including for a replay-safe handler. The worker exits on unconfirmed lease renewal or when an aborted handler fails to settle. | `test/jobs.test.ts`, `test/job-process.test.ts` |
 | V22 | Waiting Jobs release their slot and resume on a verified callback. | `test/jobs.test.ts`, `test/http.test.ts` |
 | V23 | Job caps and retention windows are enforced; a success committed at or after the runtime deadline is not published, and a cancel recorded before an attempt's commit wins over its outcome, including an attempt that worker shutdown interrupts or lease recovery settles, and a success whose result cannot be stored. | `test/jobs.test.ts` |
-| V24 | With events off, no Redis client is created; with Redis down, everything except events works. | `test/events.test.ts` |
+| V24 | Events off creates no Redis client. Disabled streams return ordinary 404 and end SDK subscriptions without reconnecting, while ingestion retains events-off. Redis outages preserve unrelated routes. Public readiness keeps 200/503 with empty bodies, and internal worker readiness retains detailed checks. | `test/events.test.ts`, `test/http.test.ts`, `test/intake-protocol.test.ts`, `test/roles.test.ts` |
 | V25 | Configured event signatures are verified on original bytes; age checks apply only when the configured protocol supplies timestamps. | `test/slack.test.ts`, `test/events.test.ts` |
 | V26 | The tested log, error and startup paths redact the supplied secret values. | `test/platform.test.ts`, `test/roles.test.ts`, `test/http.test.ts` |
-| V27 | The minified base browser SDK stays under 15 KiB. | `test/sdk.test.ts` |
+| V27 | The minified base browser SDK stays under 15 KiB. Private per-Service restore tokens, fresh-instance sign-in, malformed responses, cancellation and account-aware retry behavior have regression coverage. | `test/sdk.test.ts`, `test/example-viewer.test.ts`, `test/github-example.test.ts` |
 
 ## Provider intake and console gates
 
@@ -81,10 +81,16 @@ No live provider keys, cloud IAM changes or unrelated credentials are needed for
 
 The service composition fixture starts the API with no providers, checks the enabled service's authenticated route and discovery action, and exercises the disabled state, an unavailable dependency and host cleanup.
 The provider integration compiles a separate package against the public entry point, uses TLS provider fixtures and real Postgres, and checks per-definition options, credential ownership and detach and redefine races across two API instances.
-The discovery checks cover public asset links, viewer filtering, operator removal, revoked or expired credentials and download bytes matching the public SHA-256.
-`test/tools-html.test.ts` starts the API with `TOOLS_HTML_ENABLED=false` and the released HTML files removed, checks that the pages return 404 and discovery advertises none of them, and requests every path in anonymous, viewer and operator discovery and the provider catalog to confirm none answers with HTML.
-A clean Linux client downloaded the CLI over test HTTPS, installed the archive with npm, ran help and used an isolated Secret Service keyring for the existing operator loopback sign-in.
-The browser SDK and its declarations were downloaded and compiled outside the checkout, and the existing SDK popup test reads the viewer discovery projection after sign-in to the Tableau stand-in.
+The discovery checks cover the minimal anonymous bootstrap, stable CLI download URL, byte count and SHA-256, public SDK imports, authenticated release metadata, viewer filtering, operator removal and rejected revoked or expired credentials.
+They check that provider and Slack JSON inventories require an app or operator bearer independently of HTML mode, with admission enforcement and no cookie fallback.
+`test/tools-html.test.ts` covers the default-off setting, explicit HTML opt-in and disabled HTML with released pages removed.
+It checks bootstrap link restrictions, 404 responses for omitted pages and authenticated catalog transformations.
+`test/identity-transport.test.ts` and `test/http-transport.test.ts` exercise the token and response policies through listening HTTP paths.
+Earlier release evidence includes a clean Linux client downloading the CLI over test HTTPS, installing the archive with npm, running help and using an isolated Secret Service keyring for operator loopback sign-in.
+That historical check does not establish acceptance of the current download and sign-in changes.
+Earlier browser SDK and declaration checks downloaded and compiled them outside the checkout.
+The retained SDK popup fixture reads the viewer discovery projection after explicit sign-in to the Tableau stand-in.
+Live Cloud and Desktop acceptance of the current flow remains outstanding.
 
 ## Slack coverage
 
@@ -108,9 +114,9 @@ Record the revision and environment with any acceptance results.
 
 Live evidence for the following scenarios is still outstanding.
 
-- First use, then a silent return visit, a new tab and a second Data App on Tableau Cloud.
+- First use and return visits on Tableau Cloud, with an explicit sign-in click on a fresh page, new tab or second Data App and popup reuse of a valid first-party sign-in.
 - The same journeys from Tableau Desktop.
-- The restore cookie in a Cloud Data App frame, partitioned by the Tableau host, across two sites on one pod and a site on another pod.
+- Same-Service in-memory renewal, local sign-out followed by restore or a protected request, and fresh-instance token isolation in Cloud Data App frames across sites and pods.
 - Shared and personal calls to the same provider from one Data App.
 - Each catalog definition against its provider, including the particular configured webhook primitives.
 - Adding, redefining and retiring a definition with no redeploy.
@@ -144,7 +150,8 @@ Live evidence for the following scenarios is still outstanding.
 `test/storage-privileges.test.ts` checks fresh installation and readiness against host schema permissions in both provisioning modes.
 `test/storage-installation-mode.test.ts` exercises mode selection, upgrades from existing workspace IDs, concurrent initialization and direct API requests to a misconfigured replica.
 `test/storage-supplied.test.ts` runs a SCRAM PostgreSQL host whose database owner lacks `CREATEROLE` and exercises operator enrollment, password verification, rotation, workspace access and purge.
-`test/storage-toolkit.test.ts` covers viewer CLI handoff, operator login entry, workspace configuration and replay, request contracts, discovery artifacts, and the optional browser helper.
+`test/storage-toolkit.test.ts` covers viewer CLI handoff, separate operator credentials, workspace configuration and replay, request contracts, stable CLI bootstrap and public optional SDK imports.
+Its browser helper checks use an explicitly signed-in Service for workspace calls.
 `test/storage-automation.test.ts` and `test/storage-provisioner.test.ts` exercise PostgreSQL login proofs, capacity, retries, activation, rotation and cleanup with a simulated credential host.
 `test/storage-heroku.test.ts` checks the host adapter against local command and HTTP fixtures.
 The automated workspace journeys use synthetic Tableau identities.

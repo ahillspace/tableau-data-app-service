@@ -1,13 +1,16 @@
 # Slack capability index
 
-Open `/v1/tools/providers/slack.html` or follow `links.slackReference` in discovery to browse the searchable index without signing in.
-An installation with `TOOLS_HTML_ENABLED=false` serves no such page; the JSON index below stays available.
+When an installation opts in with `TOOLS_HTML_ENABLED=true`, open `/v1/tools/providers/slack.html` and click **Sign in with Tableau** to browse the searchable index.
+Authenticated discovery includes `links.slackReference` in that mode.
+HTML tools are disabled by default.
+The JSON index below requires an app or operator bearer in either mode.
+The page offers retry after a failed index load and downloads the already authorized JSON with its download button.
 Search supports method names, operation names, scopes and argument names.
 Select a section or filter to named operations, then open a result for details and its Slack documentation.
 The page URL preserves the filters for sharing.
 
-Fetch `/v1/discovery` on the service and follow `links.slackCapabilities` for the release's machine-readable Slack index.
-The public index is useful before installing a Slack app or selecting a definition.
+Fetch `/v1/discovery` with a valid app or operator bearer and follow `links.slackCapabilities` with the same bearer for the release's machine-readable Slack index.
+It requires Tableau sign-in but no Slack connection, so it is useful before installing a Slack app or selecting a definition.
 It includes links to Slack's original documentation so a builder can check a method's business rules, plan requirements, token eligibility and rate tier.
 
 The [Data App recipes](slack-recipes.md) cover messages, alerts, threads, search, canvases, lists, charts and report sharing.
@@ -16,8 +19,11 @@ The [organization reporting guide](slack-enterprise.md) covers daily analytics e
 
 ## Find a method or event
 
+Use the optional reference page's download button to save the authorized index as `slack.json`.
+Without HTML, the app's existing signed-in Service can read the same index with `service.request("/v1/tools/providers/slack.json")` and save that response body as `slack.json`.
+Then inspect the downloaded file locally.
+
 ```sh
-curl -fsS "$SERVICE_ORIGIN/v1/tools/providers/slack.json" > slack.json
 jq '.methods[] | select(.name == "chat.postMessage")' slack.json
 jq -r '.methods[] | select(.operation != null) | .operation' slack.json
 jq '.events[] | select(.name == "message.channels")' slack.json

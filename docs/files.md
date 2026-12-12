@@ -133,17 +133,14 @@ Transport or response-decoding failures use `files-request-failed` with status 0
 
 The optional Storage SDK module is served at `/v1/tools/sdk/storage.js` with `/v1/tools/sdk/storage.d.ts`.
 Because the Storage SDK includes Files types, also fetch `/v1/tools/sdk/files.d.ts` alongside the Storage declaration for out-of-repo typechecking.
+Keep all self-hosted SDK modules and declarations on the same release as the server and retain the relative base-module import.
+See [upgrade guidance](running.md#upgrade-the-server-and-browser-clients).
 
 
 ```ts
-import { createService } from "/v1/tools/sdk/index.js";
 import { workspace } from "/v1/tools/sdk/storage.js";
 
-const service = createService({
-  appId: "example.data-app",
-  origin: "https://service.example.com",
-});
-
+// Reuse the Service instance signed in by the app's sign-in button.
 const files = workspace(service, workspaceId).files;
 await files.createBucket("assets");
 const bucket = files.from("assets");

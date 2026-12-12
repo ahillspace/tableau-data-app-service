@@ -23,8 +23,9 @@ The runtime connection definition is the source of authority after creation.
 
 ## Inspect the installed catalog
 
-Start at `GET /v1/discovery` and follow `links.providerCatalog` for the built-in package versions, operation descriptions and connection requirements shipped with the release.
-This JSON reference is public even when the installation disables HTML documentation.
+After sign-in, request `GET /v1/discovery` with the app or operator bearer and follow `links.providerCatalog` with that same bearer for the package versions, operation descriptions and connection requirements shipped with the release.
+A signed-in Service can use `service.request("/v1/tools/providers/index.json")`.
+The JSON reference requires a bearer in either HTML mode and does not require a provider connection.
 After operator sign-in, use the CLI to inspect available setup templates and the deployed packages' operation schemas.
 
 ```sh
@@ -226,9 +227,12 @@ Use `tdas catalog list` to see the individual template IDs, including separate c
 | Hugging Face Hub | [Public model and dataset metadata](huggingface-hub.md) |
 | Confluence Cloud | [Spaces, pages and CQL search](confluence.md) |
 
-```sh
-curl -fsS "$SERVICE_ORIGIN/v1/tools/providers/index.json" |
-  jq -r '.packages[] | select(.id == "jira") | .operations[].name'
+Using the app's existing signed-in Service, read the package operations.
+
+```js
+const catalog = await (await service.request("/v1/tools/providers/index.json")).json();
+const jiraOperations = catalog.packages.find((pkg) => pkg.id === "jira")?.operations;
+console.log(jiraOperations?.map((operation) => operation.name));
 ```
 
 The [Slack capability index](slack-capabilities.md) lists native API facts and the operation bindings available to a Data App.

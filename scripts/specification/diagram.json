@@ -49,7 +49,7 @@
     {"id": "postgres", "x": 860, "y": 452, "w": 164, "h": 66, "title": "Core Postgres", "kind": "SERVICE RECORDS", "store": "Postgres", "doc": "docs/operations.md#stores", "match": ["\\bcommitted\\b", "\\b[Oo]ne transaction\\b", "\\bstores the definition\\b", "\\bwrites an operator record\\b"], "via": "persistence"}
   ],
   "edges": [
-    {"from": "dataapp", "to": "http", "path": "M344 100 V176", "label": "bearer ·\nrestore cookie", "labelX": 352, "labelY": 134, "anchor": "start"},
+    {"from": "dataapp", "to": "http", "path": "M344 100 V176", "label": "bearer ·\nrestore token", "labelX": 352, "labelY": 134, "anchor": "start"},
     {"from": "popup", "to": "http", "path": "M526 100 V176", "label": "sign-in cookie ·\nredirects", "labelX": 534, "labelY": 134, "anchor": "start"},
     {"from": "tdas", "to": "http", "path": "M708 100 V176", "label": "operator session", "labelX": 716, "labelY": 140, "anchor": "start"},
     {"from": "sdk", "to": "http", "path": "M98 100 V209 H260", "label": ""},

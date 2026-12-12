@@ -63,7 +63,10 @@ git push heroku main
 heroku ps:scale web=1 worker=1 -a <app>
 ```
 
-Check that `GET /health/ready` returns HTTP 200 on the public origin and that `/v1/discovery` lists the expected installation resources.
+Check that `GET /health/ready` returns HTTP 200 with an empty body on the public origin.
+Sign in with the CLI and use `tdas discover --operator` to check the expected installation resources.
+Anonymous `/v1/discovery` supplies only bootstrap installation information.
+Follow the [server and browser client upgrade guidance](running.md#upgrade-the-server-and-browser-clients) for matching SDK copies and HTML opt-in.
 The [release log](https://devcenter.heroku.com/articles/release-phase) records the core migration result.
 
 ## Releases and migrations

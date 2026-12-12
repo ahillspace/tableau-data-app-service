@@ -26,10 +26,12 @@ On the request, the router:
 - removes hop-by-hop headers (`Connection` and the headers it names, `Keep-Alive`, `Proxy-*`, `TE`, `Trailer`, `Transfer-Encoding`, `Upgrade`, `Expect`) and `Host`, which the outgoing connection sets;
 - applies the definition's credential placement to the outbound request, replacing the fields that placement owns.
 
-On the response, the router removes hop-by-hop headers, `Proxy-*` headers, the provider's own `Access-Control-*` headers and any `Tableau-Service-*` header, and adds CORS headers that expose every response header to the app.
+On the response, the router removes hop-by-hop headers, `Proxy-*` headers, the provider's own `Access-Control-*` and `Strict-Transport-Security` headers and any `Tableau-Service-*` header, and adds CORS headers that expose every response header to the app.
 The `Tableau-Service-` namespace belongs to the service, so a provider response can never pass for a service error.
 Authenticated native responses override provider cache directives with `Cache-Control: private, no-store` to prevent reuse across viewers and selected provider hosts.
 Provider `CDN-Cache-Control`, targeted `*-CDN-Cache-Control` and `Surrogate-Control` directives are removed, and delivery sets `CDN-Cache-Control: no-store` at the intermediary boundary.
+TDAS supplies its own [HSTS policy](operations.md#https-response-policy), including on physical carrier responses.
+Provider HSTS is absent from reconstructed native metadata.
 Status, other headers, content type and body pass through.
 
 The router sets no size limit on bodies or headers, no limit on method names, no content-type rule, and no cap on concurrent outgoing connections.

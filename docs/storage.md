@@ -142,8 +142,10 @@ Use the [automated recovery steps](#recover-an-automated-operation) for those re
 From a fresh project directory, fetch `GET /v1/discovery` on the service origin.
 Resolve `cli.href` against that origin, verify the download against `cli.bytes` and `cli.sha256`, and install it with the command in `cli.install`.
 Use its matching Node range and set up your system credential store for CLI sign-in.
-When Storage is enabled, `publicServices` advertises the entry point and signed-in `services` reports whether this site allows creation.
-`links.storageSdk` and `links.storageSdkTypes` locate the optional browser module and its declaration.
+After viewer or operator sign-in, authenticated discovery reports the Storage entry point and caller actions.
+For a viewer, `services` reports whether the site allows creation.
+Its `links.storageSdk`, `links.storageSdkTypes` and `links.filesSdkTypes` locate the optional browser module and its declarations.
+These static assets are publicly downloadable even though anonymous discovery omits optional service links and state.
 
 An explicitly named TDAS operator signs in with `tdas login --service https://service.example`, finds the trusted site record `id` with `tdas sites list` and runs `tdas storage enable <siteId>` with that record ID.
 Trusting a site alone leaves creation disabled.
@@ -321,14 +323,11 @@ If the installation offers Files, check the separate [signed download link rules
 Use the app's existing signed-in SDK service and the optional Storage module served from the same origin.
 
 ```js
-import { createService } from "https://service.example/v1/tools/sdk/index.js";
 import { workspace } from "https://service.example/v1/tools/sdk/storage.js";
 
-const service = createService({ origin: "https://service.example", appId: "purchasing" });
-const data = workspace(service, workspaceId);
-
-export async function products() {
-  // Call after the app's normal Tableau sign-in or session restore.
+// Pass the same Service instance that the app signed in from its button click.
+export async function products(service, workspaceId) {
+  const data = workspace(service, workspaceId);
   return data.graphql(`query Products($count: Int!) {
     allProducts(first: $count) { nodes { sku title price } }
   }`, { count: 25 });
@@ -492,7 +491,7 @@ See [Resume creation](#resume-creation) for error handling.
 
 | Method and route | Purpose |
 | --- | --- |
-| `GET /v1/discovery` | Find the matched toolkit and signed-in Storage availability and actions. |
+| `GET /v1/discovery` | Read CLI and base SDK bootstrap anonymously. Use a bearer for the matched optional toolkit and authorized Storage availability and actions. |
 | `GET /v1/storage/workspaces` | List accessible workspaces. |
 | `POST /v1/storage/workspaces` | Request, resume or activate a private workspace. |
 | `GET /v1/storage/workspaces/:id` | Return one accessible workspace. |

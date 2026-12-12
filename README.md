@@ -28,8 +28,9 @@ Open the [architecture guide](docs/architecture.md) for the running roles, compo
 Download and open [the interactive guide](docs/specification.html) in a browser, or open `/v1/tools/specification.html` on an installation that serves HTML documentation.
 Choose [System map](docs/specification.html#system) to trace a request through the deployment or [Modules](docs/specification.html#modules) to see what each component owns.
 
-From an installation, open `/v1/discovery` to find the matching CLI, browser SDK and public provider catalog.
-Authenticated discovery shows which connections, operations and services the caller can use.
+From an installation, open `/v1/discovery` to find CLI installation details, the browser SDK and sign-in guidance when HTML tools are enabled.
+Use a signed-in SDK or CLI to read authenticated discovery for the provider catalog and the connections, operations and services the caller can use.
+Opening discovery in a browser tab returns bootstrap information even after a browser sign-in.
 See the [documentation index](docs/README.md) for provider guides, API contracts and end-to-end flows.
 
 ## Run your own installation
@@ -46,7 +47,8 @@ Run the `migrate` role before starting `api` and `worker`.
 By default, anyone who signs in through a trusted Tableau site can use TDAS.
 To limit the installation to named Tableau Cloud users or groups, [activate a policy](docs/identity.md#service-admission) before starting either process.
 To enable the same-server operator console, set `CONSOLE_ENABLED=true` and open `/console`.
-The service serves HTML guides by default and omits them when `TOOLS_HTML_ENABLED=false`.
+Set `TOOLS_HTML_ENABLED=true` to serve optional HTML guides and examples.
+They are disabled by default.
 
 The API and worker use Node 26, Fastify, Kysely and Postgres.
 Deployments can register durable Jobs, enable provider events with Redis, or offer relational Storage and Files workspaces.

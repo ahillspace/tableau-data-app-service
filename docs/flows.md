@@ -5,13 +5,13 @@ Each step names its owner; detail lives in the linked component document.
 
 ## First use of a Data App
 
-1. Viewer clicks a button in the Data App; the SDK calls `POST /v1/app-sign-ins` (Identity).
-2. SDK opens the popup at `/sign-in/{transactionId}` (Identity).
+1. Viewer clicks a button in the Data App and the SDK opens a blank popup synchronously, then creates the proof and calls `POST /v1/app-sign-ins` (Identity).
+2. SDK navigates the popup to `/sign-in/{transactionId}` (Identity).
 3. The popup has no sign-in cookie, so it redirects to Tableau; the viewer signs in (Identity, Tableau).
 4. `/tableau/callback` checks the verified identity, site trust and installation access before setting the sign-in cookie (Identity).
 5. Back on the sign-in page, which has an opener, the page submits itself, and the service issues the completion code (Identity).
 6. The popup posts the completion code to the opener and closes (Identity).
-7. SDK redeems the code with its proof; the response carries the bearer and sets the restore cookie (Identity).
+7. SDK redeems the code with its proof and omitted credentials, then receives a JSON response carrying the bearer, restore token and session for this Service instance (Identity).
 8. App calls `service.definitions()` and shows what it chooses (Connections).
 
 See [app sign-in](identity.md#app-sign-in).
@@ -28,9 +28,10 @@ See [service admission](identity.md#service-admission).
 
 ## Return visit
 
-1. On load, the SDK calls `POST /v1/session/restore` with credentials (Identity).
-2. Identity checks the sign-in session, site trust, service admission and app location before returning a bearer (Identity).
-3. The viewer sees no prompt (SDK).
+1. A new page or Service has no restore token, so its restore probe resolves false locally and the app offers a sign-in button (SDK).
+2. The viewer clicks sign in and the popup can reuse a valid first-party sign-in without another Tableau credential prompt (Identity).
+3. Later on the same Service, the SDK sends its private restore token with the app declaration and omitted credentials to `POST /v1/session/restore` (SDK).
+4. Identity checks the token, sign-in session, site trust, service admission and app location before returning a bearer without a prompt (Identity).
 
 ## Shared provider call
 
