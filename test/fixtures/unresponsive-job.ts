@@ -9,6 +9,10 @@ import { freshDatabase, testKeys } from "../support/db.ts";
 import { appSignIn, identityHarness, tableauSignIn } from "../support/identity.ts";
 import { TableauStandIn } from "../support/tableau.ts";
 
+const renewalFailure = process.env.TDAS_JOB_FIXTURE_MODE === "renewal-failure";
+const handlerStarted = Promise.withResolvers<void>();
+const siblingStarted = Promise.withResolvers<void>();
+
 const tableau = await new TableauStandIn().start();
 const { db } = await freshDatabase();
 const h = await identityHarness(db, tableau);
@@ -22,10 +26,12 @@ const c = connectionsHarness(db, {
       name: "unresponsive",
       retrySafe: false,
       appliesTo: () => true,
-      limits: { runtimeSeconds: 1 },
+      // The parent bounds renewal failure at ten seconds; only deadline mode uses this short cap.
+      limits: { runtimeSeconds: renewalFailure ? 60 : 1 },
       run: async (context) => {
         process.stdout.write("handler-started\n");
         context.signal.addEventListener("abort", () => process.stdout.write("handler-aborted\n"));
+        handlerStarted.resolve();
         return await new Promise(() => {});
       },
     },
@@ -35,6 +41,7 @@ const c = connectionsHarness(db, {
       appliesTo: () => true,
       run: async () => {
         process.stdout.write("sibling-started\n");
+        siblingStarted.resolve();
         return await new Promise(() => {});
       },
     },
@@ -82,14 +89,6 @@ for (const handler of ["unresponsive", "sibling"])
     input: null,
     submissionKey: handler,
   });
-if (process.env.TDAS_JOB_FIXTURE_MODE === "renewal-failure") {
-  await sql`create function reject_lease_renewal() returns trigger language plpgsql as $$ begin raise exception 'lease renewal unavailable'; end $$`.execute(
-    db,
-  );
-  await sql`create trigger reject_lease_renewal before update on jobs for each row when (old.state = 'running' and new.state = 'running' and old.lease_expires_at is distinct from new.lease_expires_at) execute function reject_lease_renewal()`.execute(
-    db,
-  );
-}
 const worker = new JobWorker({
   db,
   connections: c.connections,
@@ -102,3 +101,13 @@ const worker = new JobWorker({
   renewMs: 50,
 });
 worker.start();
+if (renewalFailure) {
+  // Renewals run during admission and checkout. Fail only the live target, with its sibling alive.
+  await Promise.all([handlerStarted.promise, siblingStarted.promise]);
+  await sql`create function reject_lease_renewal() returns trigger language plpgsql as $$ begin raise exception 'lease renewal unavailable'; end $$`.execute(
+    db,
+  );
+  await sql`create trigger reject_lease_renewal before update on jobs for each row when (old.handler = 'unresponsive' and old.state = 'running' and new.state = 'running' and old.lease_expires_at is distinct from new.lease_expires_at) execute function reject_lease_renewal()`.execute(
+    db,
+  );
+}
