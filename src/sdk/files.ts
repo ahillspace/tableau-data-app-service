@@ -52,7 +52,7 @@ export function filesApi(service: Pick<Service, "request">, workspaceId: string)
         options: UploadOptions = {},
       ): FilesResult<FilesObject> {
         return asResult(async () => {
-          const url = `${bucketBase}/objects?path=${encodeURIComponent(path)}&upsert=${options.upsert ? "true" : "false"}${options.contentType ? `&contentType=${encodeURIComponent(options.contentType)}` : ""}${options.cacheControl ? `&cacheControl=${encodeURIComponent(options.cacheControl)}` : ""}`;
+          const url = `${bucketBase}/objects?path=${encodeURIComponent(path)}&upsert=${options.upsert === true ? "true" : "false"}${options.contentType ? `&contentType=${encodeURIComponent(options.contentType)}` : ""}${options.cacheControl ? `&cacheControl=${encodeURIComponent(options.cacheControl)}` : ""}`;
           const response = await service.request(url, {
             method: "POST",
             headers: options.contentType ? { "content-type": options.contentType } : {},
