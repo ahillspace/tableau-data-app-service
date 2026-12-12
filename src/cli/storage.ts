@@ -14,6 +14,7 @@ import {
 import { basename, dirname, extname, join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
+import { inexactJsonIntegers } from "../platform/json-integers.ts";
 import { hashToken, randomToken } from "../platform/secrets.ts";
 import { canonicalOrigin } from "../platform/settings.ts";
 import { ApiError, type CliDeps, type Client, type Options, signedIn, UsageError } from "./auth.ts";
@@ -642,6 +643,10 @@ export async function storageCommand(
       const values = input === undefined ? undefined : json(input, "--values");
       if (values !== undefined && !Array.isArray(values))
         throw new UsageError("--values requires a JSON array");
+      if (input !== undefined && inexactJsonIntegers(input).length)
+        throw new UsageError(
+          "--values contains an integer changed by JSON parsing. Use a quoted decimal string.",
+        );
       return print(await client.call("POST", `${path}/query`, { sql, values }));
     }
     case "schema": {

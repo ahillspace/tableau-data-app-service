@@ -1,5 +1,23 @@
-import type { FastifyRequest } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 import { invalid } from "../platform/errors.ts";
+
+/** Retain original JSON text within a route scope using the default JSON parser. */
+export function captureJsonBodies(
+  scope: FastifyInstance,
+): (request: FastifyRequest) => string | undefined {
+  const bodies = new WeakMap<FastifyRequest, string>();
+  const parseJson = scope.getDefaultJsonParser("error", "error");
+  scope.removeContentTypeParser("application/json");
+  scope.addContentTypeParser<string>(
+    "application/json",
+    { parseAs: "string" },
+    (request, body, done) => {
+      bodies.set(request, body);
+      parseJson(request, body, done);
+    },
+  );
+  return (request) => bodies.get(request);
+}
 
 /** The JSON object body of a request. A missing body is an empty object. */
 export function objectBody(request: FastifyRequest): Record<string, unknown> {

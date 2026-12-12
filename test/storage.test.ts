@@ -390,6 +390,65 @@ ${migrationSql(one.roles.editor, one.roles.reader)}
   });
   assert.deepEqual(explored.rows, [{ price: "123456789012345678.125000000001" }]);
   assert.equal(explored.visibility, "model-owner");
+  const lookupSql = `select id::text from (values
+    (9007199254740992::bigint), (9007199254740993::bigint),
+    (-9007199254740992::bigint), (-9007199254740993::bigint)) purchase(id)
+    where id = $1::bigint`;
+  const rawQuery = (values: string) =>
+    fetch(`${first}${w}/query`, {
+      method: "POST",
+      headers: {
+        "tableau-service-authorization": `Bearer ${author.bearer}`,
+        "content-type": "application/json",
+      },
+      body: `{"sql":${JSON.stringify(lookupSql)},"values":${values}}`,
+    });
+  for (const literal of [
+    "9007199254740993",
+    "-9007199254740993",
+    "9007199254740993.0",
+    "90071992547409930e-1",
+  ]) {
+    const response = await rawQuery(`[${literal}]`);
+    const result = await response.json();
+    assert.equal(response.status, 400, JSON.stringify(result));
+    assert.equal(result.error.code, "invalid-request");
+    assert.deepEqual(result.error.fields, [{ path: "values.0", rule: "integer:lossless" }]);
+  }
+  const nestedInteger = await rawQuery('[{"ids":[9007199254740993]}]');
+  assert.equal(nestedInteger.status, 400);
+  assert.deepEqual((await nestedInteger.json()).error.fields, [
+    { path: "values.0.ids.0", rule: "integer:lossless" },
+  ]);
+  const malformedQuery = await rawQuery("[}");
+  assert.equal(malformedQuery.status, 400);
+  assert.equal((await malformedQuery.json()).error.code, "invalid-request");
+  for (const [literal, expected] of [
+    ['"9007199254740993"', "9007199254740993"],
+    ['"-9007199254740993"', "-9007199254740993"],
+    ["9007199254740992", "9007199254740992"],
+    ["-9007199254740992", "-9007199254740992"],
+    ["9007199254740992.0", "9007199254740992"],
+  ]) {
+    const response = await rawQuery(`[${literal}]`);
+    assert.equal(response.status, 200);
+    assert.deepEqual((await response.json()).rows, [{ id: expected }]);
+  }
+  assert.deepEqual(
+    (
+      await app(`${w}/query`, author.bearer, "POST", {
+        sql: "select $1::numeric as fraction, $2::numeric as large, $3::jsonb as nested",
+        values: [1.25, 1e30, { ids: ["9007199254740993"], flag: true, empty: null }],
+      })
+    ).rows,
+    [
+      {
+        fraction: "1.25",
+        large: "1000000000000000000000000000000",
+        nested: { ids: ["9007199254740993"], flag: true, empty: null },
+      },
+    ],
+  );
   const lossless = await app(`${w}/query`, author.bearer, "POST", {
     sql: "select 'NaN'::float8 as nan, 'Infinity'::float8 as inf, null::float8 as empty, timestamp '2026-01-01 01:02:03.123987' as stamp",
   });

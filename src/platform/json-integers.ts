@@ -21,12 +21,14 @@ function integerText(source: string): string | undefined {
   return `${parts[1]}${digits}`;
 }
 
-/** Check only the input subtree of an already accepted JSON capability envelope. */
-export function inexactInputIntegers(json: string): FieldError[] {
+/** Check integer spellings in accepted JSON, optionally limited to one envelope field. */
+export function inexactJsonIntegers(json: string, field?: string): FieldError[] {
   const inexact = new WeakMap<object, Set<string>>();
+  let root: object | undefined;
   const body: unknown = JSON.parse(
     json.charCodeAt(0) === 0xfeff ? json.slice(1) : json,
     function (this: object, key: string, value: unknown, context?: { source?: string }) {
+      if (key === "") root = this;
       if (
         typeof value === "number" &&
         Number.isFinite(value) &&
@@ -58,10 +60,12 @@ export function inexactInputIntegers(json: string): FieldError[] {
     if (value === null || typeof value !== "object") return;
     for (const childKey of Object.keys(value)) {
       if (errors.length >= 30) break;
-      visit(value, childKey, `${path}.${childKey}`);
+      visit(value, childKey, path ? `${path}.${childKey}` : childKey);
     }
   };
-  if (body !== null && typeof body === "object" && Object.hasOwn(body, "input"))
-    visit(body, "input", "input");
+  if (field === undefined) {
+    if (root !== undefined) visit(root, "", "");
+  } else if (body !== null && typeof body === "object" && Object.hasOwn(body, field))
+    visit(body, field, field);
   return errors;
 }

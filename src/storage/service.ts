@@ -1,11 +1,13 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type pg from "pg";
 import { z } from "zod";
+import { captureJsonBodies } from "../http/request.ts";
 import type { ServiceDeployment, ServiceDiscovery, ServiceGuards } from "../http/services.ts";
 import { trustedSiteFor } from "../identity/directory.ts";
 import type { Principal } from "../identity/types.ts";
 import { type Db, LOCK_TIMEOUT_MS, STATEMENT_TIMEOUT_MS } from "../persistence/database.ts";
 import { invalid, ServiceError } from "../platform/errors.ts";
+import { inexactJsonIntegers } from "../platform/json-integers.ts";
 import { fieldErrors } from "../platform/validation.ts";
 import type { Sealer } from "../sealing/sealer.ts";
 import type { StorageConfiguration } from "./config.ts";
@@ -389,38 +391,50 @@ class Storage {
         ),
       ),
     );
-    app.post(
-      `${byId}/query`,
-      caller(async (request, _reply, principal) => {
-        const w = await admitted(request, principal);
-        owner(w);
-        const input = parse(exploration, request.body);
-        await explorationStatement(input.sql);
-        return this.#model(w, true, principal.identityId, async (client) => {
-          try {
-            const result = await exploreStatement(client, input.sql, input.values);
-            if (new Set(result.fields.map((field) => field.name)).size !== result.fields.length)
-              throw new ServiceError(
-                422,
-                "storage-query-duplicate-columns",
-                "Exploration columns must have distinct names. Alias duplicate columns in the SELECT.",
+    app.register(async (scope) => {
+      const jsonBody = captureJsonBodies(scope);
+      scope.post(
+        `${byId}/query`,
+        caller(async (request, _reply, principal) => {
+          const w = await admitted(request, principal);
+          owner(w);
+          const input = parse(exploration, request.body);
+          const json = jsonBody(request);
+          if (json !== undefined) {
+            const errors = inexactJsonIntegers(json, "values");
+            if (errors.length)
+              throw invalid(
+                errors,
+                "A query integer changed during JSON parsing. Use a quoted decimal string.",
               );
-            return {
-              columns: result.fields.map(({ name, dataTypeID }) => ({
-                name,
-                dataTypeId: dataTypeID,
-              })),
-              rows: result.rows,
-              truncated: result.truncated,
-              visibility: "model-owner",
-            };
-          } catch (error) {
-            if (error instanceof ServiceError) throw error;
-            throw statementFailure(error);
           }
-        });
-      }),
-    );
+          await explorationStatement(input.sql);
+          return this.#model(w, true, principal.identityId, async (client) => {
+            try {
+              const result = await exploreStatement(client, input.sql, input.values);
+              if (new Set(result.fields.map((field) => field.name)).size !== result.fields.length)
+                throw new ServiceError(
+                  422,
+                  "storage-query-duplicate-columns",
+                  "Exploration columns must have distinct names. Alias duplicate columns in the SELECT.",
+                );
+              return {
+                columns: result.fields.map(({ name, dataTypeID }) => ({
+                  name,
+                  dataTypeId: dataTypeID,
+                })),
+                rows: result.rows,
+                truncated: result.truncated,
+                visibility: "model-owner",
+              };
+            } catch (error) {
+              if (error instanceof ServiceError) throw error;
+              throw statementFailure(error);
+            }
+          });
+        }),
+      );
+    });
     app.put(
       `${byId}/access`,
       caller(async (request, _reply, principal) => {

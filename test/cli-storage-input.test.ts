@@ -113,6 +113,11 @@ test("Storage exploration rejects the other command's parameter options before s
         pathname: `/v1/storage/workspaces/${workspace}/graphql`,
         payload: { query, variables: { price: "9.99" }, operationName: "Price" },
       });
+      assert.equal(await run("graphql", "--variables", '{"id":9007199254740993}'), 0);
+      assert.deepEqual(sent.pop(), {
+        pathname: `/v1/storage/workspaces/${workspace}/graphql`,
+        payload: { query, variables: { id: 9007199254740992 } },
+      });
       for (const action of ["query", "graphql"])
         assert.equal(await run(action), 0, errors.join("\n"));
       assert.deepEqual(sent, [
@@ -145,5 +150,43 @@ test("Storage exploration rejects invalid UTF-8 SQL before submission and preser
       assert.deepEqual(sent, [
         { pathname: `/v1/storage/workspaces/${workspace}/query`, payload: { sql } },
       ]);
+    });
+});
+
+test("Storage query rejects changed integer parameters and preserves other JSON values", async (t) => {
+  const { root, entries } = await commands(t);
+  const file = join(root, "lookup.sql");
+  const sql = "select $1::bigint as id";
+  await writeFile(file, sql);
+  for (const entry of entries)
+    await t.test(entry.name, async () => {
+      const { deps, sent, errors } = dependencies();
+      const run = (values: string) =>
+        entry.run(
+          ["storage", "query", "--workspace", workspace, "--file", file, "--values", values],
+          deps,
+        );
+      for (const literal of [
+        "9007199254740993",
+        "-9007199254740993",
+        "9007199254740993.0",
+        "90071992547409930e-1",
+      ]) {
+        errors.length = 0;
+        assert.equal(await run(`[${literal}]`), 2, errors.join("\n"));
+        assert.match(errors.join("\n"), /integer.*decimal string/i);
+        assert.deepEqual(sent, []);
+      }
+      const input =
+        '["9007199254740993","-9007199254740993",1.25,9007199254740992,-9007199254740992,9.007199254740994e15,1e30,null,true,{"id":"9007199254740993"}]';
+      assert.equal(await run(input), 0, errors.join("\n"));
+      assert.deepEqual(sent, [
+        {
+          pathname: `/v1/storage/workspaces/${workspace}/query`,
+          payload: { sql, values: JSON.parse(input) },
+        },
+      ]);
+      assert.equal(await run('[{"ids":[9007199254740993]}]'), 2);
+      assert.equal(sent.length, 1);
     });
 });

@@ -380,6 +380,9 @@ Commands that require running outside a transaction, such as `CREATE INDEX CONCU
 
 `tdas storage query --file explore.sql --values '["pen"]'` binds parameters to a single read-only `SELECT`.
 The SQL file must contain valid UTF-8, and the CLI rejects invalid bytes before submission.
+The CLI and query API reject integer parameters whose value changes during JSON parsing.
+Use a quoted decimal string for those identifiers, including inside JSON objects or arrays.
+Fractions and large numbers whose decimal value survives parsing remain accepted.
 The owner model login can see owner-visible data, including rows ordinary viewers cannot read.
 Exploration column names must be distinct.
 Alias duplicate labels in a join.
