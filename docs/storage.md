@@ -354,6 +354,7 @@ Any app with the same verified person's session has that person's workspace righ
 
 An owner migration uses the workspace as the unqualified creation target and runs with only that workspace's model privileges.
 The file and migration journal commit together.
+Save migration SQL as valid UTF-8; the CLI rejects invalid bytes before submitting a migration.
 The ID defaults to the filename stem and must contain 1 to 128 ASCII letters, digits, periods, underscores or hyphens, starting with a letter or digit.
 Committed IDs replay only with the original revision predecessor and identical UTF-8 file contents.
 A stale predecessor or altered committed file conflicts.

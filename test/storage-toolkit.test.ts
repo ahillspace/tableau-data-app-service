@@ -605,6 +605,35 @@ test("only the operator supplies Storage login URLs and the creator resumes the 
   }
 });
 
+test("CLI rejects invalid UTF-8 migration bytes before submitting SQL and preserves valid Unicode", async (test) => {
+  const temp = await mkdtemp(join(tmpdir(), "tdas-storage-utf8-"));
+  test.after(() => rm(temp, { recursive: true, force: true }));
+  const sqlFile = join(temp, "001.sql");
+  const submitted: unknown[] = [];
+  const t = cli(async (_request, init) => {
+    submitted.push(body(init));
+    return Response.json({ revision: 1 });
+  });
+  t.credentials.set("viewer-current-service", origin);
+  t.credentials.set(`viewer:${origin}`, "viewer-token");
+  const migrate = () =>
+    t.run("storage", "migrate", "--workspace", id, "--file", sqlFile, "--predecessor", "0");
+  for (const invalid of [
+    Buffer.from("select 'Café';", "latin1"),
+    Buffer.from("select 'Cafè';", "latin1"),
+    Buffer.from([0x73, 0x65, 0x6c, 0x65, 0x63, 0x74, 0x20, 0xe2, 0x82]),
+  ]) {
+    await writeFile(sqlFile, invalid);
+    assert.equal(await migrate(), 2);
+    assert.match(t.err.join("\n"), /UTF-8/);
+    assert.deepEqual(submitted, []);
+  }
+  const sql = "\ufeffselect 'Café', '東京', '�';\n";
+  await writeFile(sqlFile, sql);
+  assert.equal(await migrate(), 0, t.err.join("\n"));
+  assert.deepEqual(submitted, [{ id: "001", predecessor: 0, sql }]);
+});
+
 test("CLI forwards revision and access preconditions and separates Storage operator commands", async (test) => {
   const temp = await mkdtemp(join(tmpdir(), "tdas-storage-commands-"));
   test.after(() => rm(temp, { recursive: true, force: true }));

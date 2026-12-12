@@ -1,3 +1,4 @@
+import { isUtf8 } from "node:buffer";
 import {
   link,
   lstat,
@@ -442,7 +443,9 @@ async function migrate(
       "Use --migration-id with 1 to 128 letters, digits, dots, underscores or hyphens, starting with a letter or digit",
     );
   const specified = options.get("predecessor")?.at(-1);
-  const sql = await readFile(file, "utf8");
+  const bytes = await readFile(file);
+  if (!isUtf8(bytes)) throw new UsageError("Migration SQL must be valid UTF-8");
+  const sql = bytes.toString("utf8");
   let predecessor: number;
   if (specified !== undefined) {
     predecessor = Number(specified);
