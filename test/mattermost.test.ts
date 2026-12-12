@@ -141,3 +141,31 @@ test("Mattermost reports local traversal truncation without an unusable page", a
       );
   }
 });
+
+test("Mattermost ordered replies retain paging when the map includes older thread context", async () => {
+  const rootId = "r".repeat(26);
+  const root = { ...post, id: rootId, create_at: 0 };
+  const reply = { ...post, root_id: rootId };
+  const body = { order: [postId], posts: { [postId]: reply, [rootId]: root } };
+  const { result, requests } = await run("posts.list", { page: 2, per_page: 1 }, {}, body);
+  assert.equal(result.nextPage, 3);
+  assert.equal(result.posts.length, 1);
+  assert.equal(result.posts[0].id, postId);
+  assert.equal(result.posts[0].root_id, rootId);
+  assert.doesNotMatch(JSON.stringify(result), /private|message|user_id|props/);
+  assert.equal(requests.length, 2);
+  await assert.rejects(
+    run("posts.list", { per_page: 1 }, {}, { ...body, order: [postId, rootId] }),
+  );
+  await assert.rejects(
+    run("posts.list", { per_page: 1 }, {}, { ...body, order: [postId, postId] }),
+  );
+  await assert.rejects(
+    run(
+      "posts.list",
+      { per_page: 1 },
+      {},
+      { ...body, posts: { [postId]: reply, [rootId]: { ...root, channel_id: teamId } } },
+    ),
+  );
+});

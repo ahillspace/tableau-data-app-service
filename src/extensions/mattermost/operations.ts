@@ -144,7 +144,6 @@ function operation(kind: "channel.get" | "posts.list" | "report.send") {
         .safeParse(raw);
       if (
         !r.success ||
-        Object.keys(r.data.posts).length > v.per_page! ||
         new Set(r.data.order).size !== r.data.order.length ||
         Object.entries(r.data.posts).some(
           ([key, p]) => key !== p.id || p.channel_id !== options.channelId,
