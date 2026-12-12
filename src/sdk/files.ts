@@ -57,6 +57,9 @@ export function filesApi(service: Pick<Service, "request">, workspaceId: string)
             method: "POST",
             headers: options.contentType ? { "content-type": options.contentType } : {},
             body,
+            ...(typeof ReadableStream !== "undefined" && body instanceof ReadableStream
+              ? { duplex: "half" }
+              : {}),
           });
           const result = await readJson<{ data: FilesObject }>(response);
           return result.data;
