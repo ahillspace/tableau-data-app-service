@@ -209,6 +209,7 @@ test("DATABASE_SCHEMA upgrades only its installation when the URL contains timez
   t.after(() => upgrading.destroy());
   assert.deepEqual(await migrate(upgrading, { schema: "tdas_named" }), [
     "0006-session-child-indexes",
+    "0007-oauth-renewal-metadata",
   ]);
   await assertSchemaCurrent(upgrading);
   const indexes = await sql<{ schemaname: string; indexname: string }>`
@@ -300,7 +301,10 @@ test("default migration retains existing history later in the server search path
   }
   const db = openDatabase({ url: url.href, tls, applicationName: "later-history" }).db;
   t.after(() => db.destroy());
-  assert.deepEqual(await migrate(db), ["0006-session-child-indexes"]);
+  assert.deepEqual(await migrate(db), [
+    "0006-session-child-indexes",
+    "0007-oauth-renewal-metadata",
+  ]);
   await assertSchemaCurrent(db);
   assert.deepEqual(await migrate(db), []);
   const where = await sql`
@@ -362,6 +366,7 @@ test("table-creating upgrades stay with existing history later in the search pat
       assert.deepEqual(await migrate(upgrading), [
         "0005-service-admission",
         "0006-session-child-indexes",
+        "0007-oauth-renewal-metadata",
       ]);
       assert.deepEqual(await migrate(upgrading), []);
       await assertSchemaCurrent(original);

@@ -1,7 +1,6 @@
 import { createHmac } from "node:crypto";
 import { type Selectable, sql } from "kysely";
 import type { ConnectResult } from "../contracts/operator.ts";
-import { usesAwsCredentials } from "../contracts/operator.ts";
 import { type Admission, InstallationAdmission } from "../identity/admission.ts";
 import { isOperator } from "../identity/directory.ts";
 import { actorOf, identityKey, type Principal, type SignInSession } from "../identity/types.ts";
@@ -28,6 +27,7 @@ import {
 import { firstText } from "./selectors.ts";
 import {
   type ConnectionSlot,
+  connectionAuthorizationReason,
   connectionNeedsAuthorization,
   invalidatePendingSetup,
   leaseFor,
@@ -66,7 +66,13 @@ function appDefinitionView(
   row:
     | Pick<
         Selectable<Database["connections"]>,
-        "status" | "authorized_at" | "credential_expires_at" | "account" | "account_name" | "scopes"
+        | "status"
+        | "authorized_at"
+        | "credential_expires_at"
+        | "oauth_nonrenewable"
+        | "account"
+        | "account_name"
+        | "scopes"
       >
     | undefined,
   now: Date,
@@ -288,17 +294,13 @@ export class ConnectionService {
       if (!row?.sealed) throw checkoutError("not-connected");
       const now = this.#clock.now();
       if (row.status === "needs-authorization") throw checkoutError("needs-authorization");
-      if (connectionNeedsAuthorization(d, row, now)) {
+      const reason = connectionAuthorizationReason(d, row, now);
+      if (reason) {
         await tx
           .updateTable("connections")
           .set({
             status: "needs-authorization",
-            disconnect_reason:
-              usesAwsCredentials(d.credentialPlacement) &&
-              row.credential_expires_at &&
-              row.credential_expires_at <= now
-                ? "credential-expired"
-                : "reauthorization-interval",
+            disconnect_reason: reason,
             updated_at: now,
           })
           .where("id", "=", row.id)
@@ -534,6 +536,7 @@ export class ConnectionService {
             scopes: JSON.stringify(scopes),
             ...(account ? { account: account.id, account_name: account.name } : {}),
             credential_expires_at: credential.expiresAt ? new Date(credential.expiresAt) : null,
+            oauth_nonrenewable: auth.method === "authorization_code" && !credential.refreshToken,
             updated_at: this.#clock.now(),
           })
           .where("id", "=", row.id)
@@ -646,6 +649,7 @@ export class ConnectionService {
             "account_name",
             "authorized_at",
             "credential_expires_at",
+            "oauth_nonrenewable",
             "scopes",
           ])
           .where(
@@ -1025,6 +1029,7 @@ export class ConnectionService {
           "status",
           "authorized_at",
           "credential_expires_at",
+          "oauth_nonrenewable",
           "account",
           "account_name",
           "scopes",
@@ -1312,6 +1317,7 @@ export class ConnectionService {
         "c.scopes",
         "c.authorized_at",
         "c.credential_expires_at",
+        "c.oauth_nonrenewable",
         "c.disconnected_at",
         "c.disconnect_reason",
         "d.configuration",

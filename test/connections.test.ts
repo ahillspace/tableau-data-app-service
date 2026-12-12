@@ -13,6 +13,7 @@ import {
   setSiteEnabled,
 } from "../src/identity/directory.ts";
 import type { Principal, SignInSession } from "../src/identity/types.ts";
+import { Operations } from "../src/operations/status.ts";
 import type { Db } from "../src/persistence/database.ts";
 import { ServiceError } from "../src/platform/errors.ts";
 import { Log } from "../src/platform/log.ts";
@@ -1269,6 +1270,143 @@ describe("connections", () => {
         ["crm-mine", "personal", "not-connected"],
         ["crm-shared", "shared", "connected"],
       ],
+    );
+  });
+
+  for (const ownership of ["shared", "personal"] as const) {
+    for (const renewal of ["unmapped", "omitted", "renewable", "nonexpiring"] as const) {
+      test(`${ownership} OAuth readiness follows actual expiry with ${renewal} renewal`, async (t) => {
+        const op = await person(operatorUser, true);
+        const viewer = await person(alice);
+        const owner = ownership === "shared" ? op : viewer;
+        const authentication = oauthAuthentication(provider);
+        if (renewal === "unmapped") delete authentication.response.mapping.refreshToken;
+        if (renewal === "omitted" || renewal === "nonexpiring") provider.issuesRefreshToken = false;
+        if (renewal === "nonexpiring") delete authentication.response.mapping.expiresIn;
+        provider.expiresIn = 30;
+        await c.definitions.create("test", oauthDefinition({ ownership, authentication }));
+        await setClientSecret(op, "crm");
+        await connect(owner, "crm", ownership);
+        const stored = await db.selectFrom("connections").selectAll().executeTakeFirstOrThrow();
+        const expiry = stored.credential_expires_at?.getTime() ?? h.clock.now().getTime() + 30_000;
+        let time = expiry - 1;
+        t.mock.method(h.clock, "now", () => new Date(time));
+        const observations = new Operations({
+          db,
+          clock: h.clock,
+          log: new Log(() => {}),
+          instanceId: "oauth-readiness",
+          role: "api",
+          startedAt: h.clock.now(),
+          eventsEnabled: false,
+          eventsReady: () => false,
+          version: "test",
+        });
+        async function assertReadiness(needsAuthorization: boolean) {
+          const opening = t.mock.method(c.sealer, "open", () => {
+            assert.fail("safe reads must not open credentials");
+          });
+          try {
+            const status = needsAuthorization ? "needs-authorization" : "connected";
+            assert.equal((await c.connections.listForApp(viewer.principal))[0]?.status, status);
+            const definition = await c.definitions.viewForOperators("crm");
+            assert.equal(
+              definition.setup.state,
+              ownership === "shared" && needsAuthorization ? "needs-setup" : "ready",
+            );
+            assert.deepEqual(definition.connectionCounts, {
+              connected: needsAuthorization ? 0 : 1,
+              needsAuthorization: needsAuthorization ? 1 : 0,
+              disconnected: 0,
+            });
+            assert.deepEqual(
+              (await c.definitions.listForOperators())[0]?.connectionCounts,
+              definition.connectionCounts,
+            );
+            assert.equal((await c.connections.listConnections())[0]?.status, status);
+            assert.equal((await c.connections.listConnections({ status })).length, 1);
+            assert.equal(
+              (
+                await c.connections.listConnections({
+                  status: needsAuthorization ? "connected" : "needs-authorization",
+                })
+              ).length,
+              0,
+            );
+            assert.deepEqual((await observations.status()).connections.value, {
+              connected: needsAuthorization ? 0 : 1,
+              "needs-authorization": needsAuthorization ? 1 : 0,
+              disconnected: 0,
+            });
+          } finally {
+            opening.mock.restore();
+          }
+        }
+        await assertReadiness(false);
+        if (renewal !== "renewable")
+          assert.equal(
+            applied(await c.connections.checkout(viewer.principal, "crm")).headers[0]?.[1],
+            "Bearer a-1",
+          );
+        time = expiry;
+        const needsAuthorization = renewal === "unmapped" || renewal === "omitted";
+        const requests = provider.tokenRequests.length;
+        await assertReadiness(needsAuthorization);
+        assert.equal(
+          provider.tokenRequests.length,
+          requests,
+          "safe reads do not contact the provider",
+        );
+        assert.equal(
+          (await db.selectFrom("connections").select("status").executeTakeFirstOrThrow()).status,
+          "connected",
+          "safe reads do not mutate custody",
+        );
+        if (needsAuthorization) {
+          assert.equal(
+            await code(c.connections.checkout(viewer.principal, "crm")),
+            "needs-authorization",
+          );
+          assert.equal(
+            (
+              await db
+                .selectFrom("connections")
+                .select("disconnect_reason")
+                .executeTakeFirstOrThrow()
+            ).disconnect_reason,
+            "expired",
+          );
+          assert.equal(provider.tokenRequests.length, requests);
+        } else {
+          provider.issuesRefreshToken = false;
+          const lease = await c.connections.checkout(viewer.principal, "crm");
+          assert.equal(
+            applied(lease).headers[0]?.[1],
+            renewal === "renewable" ? "Bearer a-2" : "Bearer a-1",
+          );
+          await assertReadiness(false);
+        }
+      });
+    }
+  }
+
+  test("OAuth interval expiry keeps its reason when nonrenewable token expiry overlaps", async () => {
+    const op = await person(operatorUser, true);
+    const viewer = await person(alice);
+    provider.issuesRefreshToken = false;
+    provider.expiresIn = 60;
+    await c.definitions.create("test", oauthDefinition({ reauthorizationInterval: 60 }));
+    await setClientSecret(op, "crm");
+    await connect(viewer, "crm");
+    h.clock.offsetMs += 61_000;
+    assert.equal(
+      await code(c.connections.checkout(viewer.principal, "crm")),
+      "needs-authorization",
+    );
+    assert.equal(
+      (await db.selectFrom("connections").select("disconnect_reason").executeTakeFirstOrThrow())
+        .disconnect_reason,
+      "reauthorization-interval",
     );
   });
 

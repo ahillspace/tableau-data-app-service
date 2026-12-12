@@ -33,6 +33,7 @@ export class OAuthStandIn {
   }[] = [];
   /** Access token lifetime in seconds for issued tokens. */
   expiresIn = 3600;
+  issuesRefreshToken = true;
   #codes = new Map<string, Grant>();
   #refresh = new Map<string, number>();
   #issued = 0;
@@ -45,6 +46,7 @@ export class OAuthStandIn {
     this.tokenRequests = [];
     this.apiRequests = [];
     this.expiresIn = 3600;
+    this.issuesRefreshToken = true;
     this.apiHandler = undefined;
     this.#codes.clear();
     this.#refresh.clear();
@@ -101,7 +103,7 @@ export class OAuthStandIn {
       access_token: `a-${this.#issued}`,
       token_type: "Bearer",
       expires_in: this.expiresIn,
-      refresh_token: refresh,
+      ...(this.issuesRefreshToken ? { refresh_token: refresh } : {}),
       scope,
     };
   }

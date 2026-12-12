@@ -238,6 +238,7 @@ export async function runMigrate(loaded: Loaded): Promise<void> {
   try {
     const applied = await migrate(database(settings, "migrate", resources), {
       schema: settings.databaseSchema,
+      sealer: new Sealer(settings.sealingKeys),
     });
     log.info("migrations complete", { applied });
   } finally {

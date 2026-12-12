@@ -202,6 +202,7 @@ export class DefinitionStore {
       .select([
         "status",
         "credential_expires_at",
+        "oauth_nonrenewable",
         "credential_set_at",
         "owner_identity_id",
         "authorized_at",

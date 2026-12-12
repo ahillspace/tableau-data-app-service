@@ -176,6 +176,8 @@ export interface Database {
     scopes: Json<string[]>;
     authorized_at: Timestamp;
     credential_expires_at: Timestamp | null;
+    /** OAuth grant has no stored refresh token; relevant only with a known expiry. */
+    oauth_nonrenewable: Generated<boolean>;
     credential_generation: Generated<number>;
     credential_set_at: ColumnType<Date, Date | string | undefined, Date | string>;
     disconnected_at: Timestamp | null;

@@ -39,26 +39,41 @@ export function requiredApplicationSecret(
   }
 }
 
-/** Known authorization state and the configured interval agree in checkout and safe reads. */
+type AuthorizationMetadata = {
+  status: "connected" | "needs-authorization" | "disconnected";
+  authorized_at: Date;
+  credential_expires_at: Date | null;
+  oauth_nonrenewable: boolean;
+};
+
+/** Current metadata determines readiness without opening credentials or renewing authority. */
+export function connectionAuthorizationReason(
+  definition: Pick<Definition, "reauthorizationInterval" | "credentialPlacement">,
+  connection: AuthorizationMetadata,
+  now: Date,
+): "credential-expired" | "reauthorization-interval" | "expired" | undefined {
+  if (connection.status !== "connected") return undefined;
+  const expired =
+    connection.credential_expires_at != null && connection.credential_expires_at <= now;
+  if (usesAwsCredentials(definition.credentialPlacement) && expired) return "credential-expired";
+  if (
+    definition.reauthorizationInterval !== undefined &&
+    connection.authorized_at.getTime() + definition.reauthorizationInterval * 1000 <= now.getTime()
+  )
+    return "reauthorization-interval";
+  if (connection.oauth_nonrenewable && expired) return "expired";
+  return undefined;
+}
+
+/** Known authorization state and current metadata agree in checkout and safe reads. */
 export function connectionNeedsAuthorization(
   definition: Pick<Definition, "reauthorizationInterval" | "credentialPlacement">,
-  connection: {
-    status: "connected" | "needs-authorization" | "disconnected";
-    authorized_at: Date;
-    credential_expires_at: Date | null;
-  },
+  connection: AuthorizationMetadata,
   now: Date,
 ): boolean {
   return (
     connection.status === "needs-authorization" ||
-    (connection.status === "connected" &&
-      usesAwsCredentials(definition.credentialPlacement) &&
-      connection.credential_expires_at != null &&
-      connection.credential_expires_at.getTime() <= now.getTime()) ||
-    (connection.status === "connected" &&
-      definition.reauthorizationInterval !== undefined &&
-      connection.authorized_at.getTime() + definition.reauthorizationInterval * 1000 <=
-        now.getTime())
+    connectionAuthorizationReason(definition, connection, now) !== undefined
   );
 }
 
@@ -243,6 +258,8 @@ export async function replaceConnection(
       generation: definition.generation,
       owner_identity_id: ownerIdentityId,
       status: "connected",
+      oauth_nonrenewable:
+        definition.authentication.method === "authorization_code" && !input.credential.refreshToken,
       sealed: JSON.stringify(sealCredential(sealer, id, input.credential)),
       account: input.account?.id ?? null,
       account_name: input.account?.name ?? null,

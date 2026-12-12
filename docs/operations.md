@@ -57,6 +57,11 @@ The core migration initializes the trusted-site default.
 For restricted access, [activate the host policy](identity.md#activate-or-roll-back-a-policy) before resuming traffic.
 Every API and worker needs settings matching the active revision.
 Started pending provider setups lacking a requested-scope snapshot are invalidated by migration and must be restarted.
+Supply the sealing keys for existing stored credentials to the migrate role.
+The OAuth renewal metadata migration reads connected OAuth grants with a known expiry in bounded batches and preserves their authorization time and credentials.
+An unreadable relevant credential fails the entire migration transaction without recording the migration or keeping partial changes.
+Resolve the stored-credential or sealing-key failure and rerun the migration before restarting replicas.
+Existing connected grants do not need reauthorization for this upgrade.
 A binary rollback after schema migration requires restoring a compatible database backup; starting an older binary against the migrated database is unsupported.
 
 For relational Storage, `storage-init` initializes or upgrades the dedicated database's control schema and checks its role provisioning mode.

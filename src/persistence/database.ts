@@ -4,6 +4,7 @@ import { type Migration, Migrator } from "kysely/migration";
 import pg from "pg";
 import { ServiceError } from "../platform/errors.ts";
 import { isSchemaName } from "../platform/settings.ts";
+import type { Sealer } from "../sealing/sealer.ts";
 import { migrations } from "./migrations/index.ts";
 import type { Database } from "./schema.ts";
 
@@ -98,7 +99,7 @@ const MIGRATION_TABLE = "schema_migrations";
  * installations in other schemas of the same database are never mistaken for this one, and it
  * creates that schema before the first migration.
  */
-export async function migrator(db: Db, schema?: string): Promise<Migrator> {
+export async function migrator(db: Db, schema?: string, sealer?: Sealer): Promise<Migrator> {
   let migrationSchema = schema;
   if (migrationSchema === undefined) {
     // Keep visible history even when it is later in a multi-schema search path.
@@ -130,7 +131,7 @@ export async function migrator(db: Db, schema?: string): Promise<Migrator> {
                 await sql`select pg_catalog.set_config(
                   'search_path', pg_catalog.quote_ident(${migrationSchema}), true
                 )`.execute(db);
-                await migration.up(db);
+                await migration.up(db, sealer);
               },
             } satisfies Migration,
           ]),
@@ -145,10 +146,10 @@ export async function migrator(db: Db, schema?: string): Promise<Migrator> {
 /** Applies pending migrations; `schema` must match the one the connections were opened with. */
 export async function migrate(
   db: Db,
-  options: { schema?: string | undefined } = {},
+  options: { schema?: string | undefined; sealer?: Sealer | undefined } = {},
 ): Promise<string[]> {
   try {
-    const runner = await migrator(db, options.schema);
+    const runner = await migrator(db, options.schema, options.sealer);
     const result = await runner.migrateToLatest();
     if (result.error) throw result.error;
     return (result.results ?? []).filter((r) => r.status === "Success").map((r) => r.migrationName);

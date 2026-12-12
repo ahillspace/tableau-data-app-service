@@ -128,10 +128,17 @@ export class Operations {
             "c.status",
             "c.authorized_at",
             "c.credential_expires_at",
+            "c.oauth_nonrenewable",
             "d.configuration",
             sql<string>`count(*)::text`.as("count"),
           ])
-          .groupBy(["c.status", "c.authorized_at", "c.credential_expires_at", "d.configuration"])
+          .groupBy([
+            "c.status",
+            "c.authorized_at",
+            "c.credential_expires_at",
+            "c.oauth_nonrenewable",
+            "d.configuration",
+          ])
           .execute();
         const counts = { connected: 0, "needs-authorization": 0, disconnected: 0 };
         for (const row of rows) {

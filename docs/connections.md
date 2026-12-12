@@ -135,6 +135,9 @@ Shared authorization_code and client_credentials definitions support connect, in
 Stored credential metadata can remain set while shared authorization requires setup after a known rejected grant or the configured reauthorization interval.
 Operator setup and connection counts, app status and checkout use the same inclusive interval boundary measured from authorizedAt.
 An expiring access token with automatic refresh or exchange does not itself require operator setup, and safe reads never poll the provider.
+An OAuth grant without a stored renewal token requires authorization once its access token reaches its known expiry.
+Operator setup, connection counts, app status, the connection roster and checkout apply this same expiry boundary.
+The grant remains usable until that instant, including within the automatic refresh lead time.
 Setup reads use stored metadata without opening secrets or changing connection authority.
 For a personal definition this describes application prerequisites, not every viewer's connection state.
 For a shared definition it also describes the shared credential prerequisites.
