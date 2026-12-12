@@ -140,8 +140,9 @@ Native routing preserves ServiceNow's original statuses, headers, error text and
 Other tables, OAuth acquisition endpoints or scripted REST APIs need their own deliberate saved destination and authorization setup.
 A returned reference URL does not widen the current definition's authority.
 
-`node --test test/servicenow.test.ts` passes 18 synthetic registry/template/wire tests.
-They verify Basic/Bearer placement, exact host/table bounds, all four routes, v2 statuses, encoded queries, paging/display parameters, field restrictions, ACL omissions, response projection, safe HTTP failures, confirmed IDs and uncertain mutations without replay.
+`test/servicenow.test.ts` exercises synthetic registry/template/wire behavior and authenticated HTTP writes.
+The checks verify Basic/Bearer placement, exact host/table bounds, all four routes, v2 statuses, encoded queries, paging/display parameters, field restrictions, ACL omissions, response projection, safe HTTP failures, confirmed IDs and uncertain mutations without replay.
+HTTP write checks also verify unsafe numeric identifier rejection before sending, exact string identifiers and ordinary fractional values.
 Typecheck and targeted Biome checks passed for the addition.
 No live instance authentication, private records, real inserts/updates or paid operations were used.
 Instance dictionaries, authentication policies, ACL/business-rule behavior and live mutation acceptance remain untested.

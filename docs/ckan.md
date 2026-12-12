@@ -49,4 +49,5 @@ Named JSON decoding is bounded at 8 MiB, including responses that exceed the row
 
 On 2026-11-24 a no-key public GET to `https://demo.ckan.org/api/3/action/package_search?rows=1` independently returned HTTP 200 and `success:true` with one dataset.
 Fixture tests cover all four GET wire paths, filtering/encoding, projection, HTTP-200 action failures, malformed responses and rate limits.
+`test/ckan-service.test.ts` exercises authenticated HTTP DataStore requests with synthetic provider data, including unsafe numeric filter rejection, exact string filters and distinct large record integers inside structured values.
 This does not verify every deployment, extension, permission or DataStore resource.
