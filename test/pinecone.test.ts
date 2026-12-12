@@ -240,3 +240,47 @@ test("Pinecone HTTP429 and malformed responses never retry or imply successful u
     { code: "provider-invalid-response" },
   );
 });
+
+test("Pinecone dense queries omit values while preserving empty-value matches and rank", async () => {
+  const name = "pinecone.vectors.query";
+  const matches = [
+    { id: "one", score: 0.9, values: [], metadata: { category: "finance" } },
+    { id: "two", score: 0.8 },
+    { id: "three", score: 0.7, values: [1, 2] },
+  ];
+  let calls = 0;
+  const output = await invoke(
+    name,
+    { values: [1, 2] },
+    { matches, namespace: "reports" },
+    (request) => {
+      calls++;
+      assert.equal(JSON.parse(String(request.body)).includeValues, false);
+    },
+  );
+  assert.equal(calls, 1);
+  assert.deepEqual(output, {
+    matches: [
+      { id: "one", score: 0.9, metadata: { category: "finance" } },
+      { id: "two", score: 0.8 },
+      { id: "three", score: 0.7 },
+    ],
+    namespace: "reports",
+  });
+  op(name).output.parse(output);
+  assert.equal(op(name).input.safeParse({ values: [] }).success, false);
+  assert.equal(
+    op("pinecone.vectors.upsert").input.safeParse({ vectors: [{ id: "one", values: [] }] }).success,
+    false,
+  );
+  const fetched = await invoke(
+    "pinecone.vectors.fetch",
+    { ids: ["one"] },
+    { vectors: { one: { id: "one", values: [1, 2] } } },
+  );
+  assert.deepEqual(fetched, {
+    vectors: { one: { id: "one", values: [1, 2] } },
+    requestedIds: ["one"],
+    missingIds: [],
+  });
+});

@@ -214,7 +214,7 @@ export const pineconeProvider: ProviderPackage = {
       }),
       options: dataOptions,
       output: z.object({
-        matches: z.array(record.extend({ score: z.number().optional() })),
+        matches: z.array(record.omit({ values: true }).extend({ score: z.number().optional() })),
         namespace: z.string().optional(),
         usage: z.record(z.string(), z.json()).optional(),
       }),
