@@ -25,6 +25,8 @@ export type Faults = {
   userinfoSubject?: boolean;
   sessionStatus?: number;
   tokenStatus?: number;
+  jwksStatus?: number;
+  userinfoStatus?: number;
 };
 
 type Pending = {
@@ -132,7 +134,8 @@ export class TableauStandIn {
     res: import("node:http").ServerResponse,
   ): Promise<void> {
     const url = new URL(req.url ?? "/", this.origin);
-    if (url.pathname === "/oauth2/jwks") return json(res, 200, { keys: [this.#jwk] });
+    if (url.pathname === "/oauth2/jwks")
+      return json(res, this.faults.jwksStatus ?? 200, { keys: [this.#jwk] });
     if (url.pathname === "/oauth2/token" && req.method === "POST") {
       this.tokenCalls++;
       const form = new URLSearchParams((await readBody(req)).toString());
@@ -178,6 +181,7 @@ export class TableauStandIn {
     const bearer = (req.headers.authorization ?? "").replace(/^Bearer /, "");
     const token = this.#tokens.get(bearer);
     if (url.pathname === "/userinfo") {
+      if (this.faults.userinfoStatus) return json(res, this.faults.userinfoStatus, {});
       if (!token) return json(res, 401, {});
       return json(res, 200, {
         sub: this.faults.userinfoSubject ? "other" : token.sub,

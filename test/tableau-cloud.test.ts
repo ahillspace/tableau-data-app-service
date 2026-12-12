@@ -62,3 +62,30 @@ test("Tableau sign-in accepts bootstrap pod origins with or without a trailing s
     assert.deepEqual(await complete(adapter, tableau), { ...viewer, email: undefined });
   }
 });
+
+test("Tableau outages retain their retryable classification at every sign-in step", async (t) => {
+  const tableau = await new TableauStandIn().start();
+  const outbound = testOutbound();
+  t.after(async () => {
+    await outbound.close();
+    await tableau.close();
+  });
+  for (const fault of ["tokenStatus", "jwksStatus", "userinfoStatus", "sessionStatus"] as const) {
+    await t.test(fault, async () => {
+      const adapter = new TableauCloudAdapter({
+        deploymentId: "cloud",
+        podOrigin: tableau.origin,
+        clientId: tableau.clientId,
+        fetch: outbound.fetcher(true),
+        metadata: tableau.metadata,
+      });
+      tableau.faults = { [fault]: 503 };
+      await assert.rejects(complete(adapter, tableau), {
+        code: "tableau-unavailable",
+        status: 503,
+      });
+      tableau.faults = {};
+      assert.deepEqual(await complete(adapter, tableau), { ...viewer, email: undefined });
+    });
+  }
+});

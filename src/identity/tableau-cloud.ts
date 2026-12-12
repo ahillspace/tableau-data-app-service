@@ -112,7 +112,14 @@ export class TableauCloudAdapter implements DeploymentAdapter {
     this.deploymentId = options.deploymentId;
     this.#podOrigin = new URL(options.podOrigin).origin;
     this.#client = { client_id: options.clientId, id_token_signed_response_alg: "ES256" };
-    this.#fetch = options.fetch;
+    this.#fetch = async (input, init) => {
+      const response = await options.fetch(input, init);
+      if (response.status >= 500) {
+        void response.body?.cancel().catch(() => {});
+        throw unavailable();
+      }
+      return response;
+    };
     this.#as = options.metadata ?? TABLEAU_CLOUD_METADATA;
   }
 
@@ -150,8 +157,6 @@ export class TableauCloudAdapter implements DeploymentAdapter {
         return await fn();
       } catch (error) {
         if (error instanceof ServiceError && UNAVAILABLE.has(error.code)) throw unavailable(error);
-        if (error instanceof oauth.ResponseBodyError && error.status >= 500)
-          throw unavailable(error);
         if (error instanceof ServiceError) throw error;
         throw failed(step);
       }
@@ -167,7 +172,6 @@ export class TableauCloudAdapter implements DeploymentAdapter {
         options,
       ),
     );
-    if (response.status >= 500) throw unavailable();
     const tokens = await call("id-token", () =>
       oauth.processAuthorizationCodeResponse(this.#as, this.#client, response, {
         expectedNonce: input.nonce,
@@ -192,7 +196,6 @@ export class TableauCloudAdapter implements DeploymentAdapter {
         headers: { authorization: `Bearer ${tokens.access_token}`, accept: "application/json" },
         ...(input.signal ? { signal: input.signal } : {}),
       });
-      if (r.status >= 500) throw unavailable();
       if (!r.ok) throw failed("session");
       return currentSession.parse(await r.json()).session;
     });
