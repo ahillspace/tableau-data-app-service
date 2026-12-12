@@ -203,14 +203,16 @@ async function run(
         outcome: "unknown",
         message: "ServiceNow returned a different record identity",
       };
-    const project = (value: Record<string, z.JSONType>) =>
-      record.safeParse(
-        Object.fromEntries(
-          fields.filter((name) => Object.hasOwn(value, name)).map((name) => [name, value[name]]),
+    const records = z
+      .array(record)
+      .safeParse(
+        (Array.isArray(native) ? native : [native]).map((value) =>
+          Object.fromEntries(
+            fields.filter((name) => Object.hasOwn(value, name)).map((name) => [name, value[name]]),
+          ),
         ),
       );
-    const records = (Array.isArray(native) ? native : [native]).map(project);
-    if (records.some((value) => !value.success))
+    if (!records.success)
       return {
         ...known,
         ...confirmed,
@@ -218,10 +220,6 @@ async function run(
         outcome: "unknown",
         message: "ServiceNow selected fields could not be verified",
       };
-    const projected = records.map((value) => {
-      if (!value.success) throw new Error();
-      return value.data;
-    });
     const rawTotal = response.headers.find(([name]) => name.toLowerCase() === "x-total-count")?.[1];
     const total = rawTotal && /^\d+$/.test(rawTotal) ? Number(rawTotal) : undefined;
     const totalHint = total !== undefined && Number.isSafeInteger(total) ? { total } : {};
@@ -232,7 +230,7 @@ async function run(
       ...totalHint,
       httpStatus,
       outcome: input.method === "POST" && !identity.success ? "unknown" : "success",
-      result: multiple ? projected : projected[0],
+      result: multiple ? records.data : records.data[0],
       message:
         input.method === "POST" && !identity.success
           ? "ServiceNow reported creation but returned no readable sys_id"
