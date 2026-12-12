@@ -30,7 +30,16 @@ export async function createApi(services: Services): Promise<FastifyInstance> {
   const limits = services.jobs.limits;
   const app = Fastify({
     serverFactory: (handler) =>
-      createServer({ requestTimeout: 0, maxHeaderSize: UNLIMITED_HEADER_BYTES }, handler),
+      createServer(
+        { requestTimeout: 0, maxHeaderSize: UNLIMITED_HEADER_BYTES },
+        (request, response) => {
+          response.setHeader(
+            "strict-transport-security",
+            "max-age=63072000; includeSubDomains; preload",
+          );
+          handler(request, response);
+        },
+      ),
     bodyLimit: Math.max(limits.inputBytes, limits.resultBytes) + JSON_OVERHEAD,
     routerOptions: { maxParamLength: 2000 },
     logger: false,

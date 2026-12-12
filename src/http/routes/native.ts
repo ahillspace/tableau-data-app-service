@@ -215,17 +215,28 @@ async function sendNative(
   const flat: string[] = [];
   for (const [name, value] of outgoing) flat.push(name, value);
   if (expose) flat.push("access-control-expose-headers", expose);
+  const initialHeaders = res.getHeaders();
   try {
     res.writeHead(status, flat);
   } catch (error) {
     body.destroy();
     services.log.warn("native response headers not sendable", { status, error });
     if (!res.headersSent) {
+      // Node can stage a prefix of the provider's fields before writeHead throws.
+      // Restore the web edge's fields before constructing the service error.
+      for (const name of res.getHeaderNames()) res.removeHeader(name);
+      for (const [name, value] of Object.entries(initialHeaders))
+        if (value !== undefined) res.setHeader(name, value);
       res.writeHead(502, {
         "content-type": "application/json",
         "tableau-service-error": "1",
         "cache-control": "private, no-store",
         ...cors,
+        "access-control-expose-headers": exposeHeader([
+          "content-type",
+          "tableau-service-error",
+          "cache-control",
+        ]),
       });
       res.end(
         JSON.stringify(

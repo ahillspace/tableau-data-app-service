@@ -191,6 +191,11 @@ test("opt-in relational Storage serves two Tableau identities and workspace role
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
     const result = await response.json();
+    assert.equal(
+      response.headers.get("strict-transport-security"),
+      "max-age=63072000; includeSubDomains; preload",
+      href,
+    );
     assert.equal(response.status, status, JSON.stringify(result).slice(0, 1000));
     return result;
   };

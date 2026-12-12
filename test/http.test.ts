@@ -68,6 +68,7 @@ const operatorUser: TableauUser = {
 };
 const SIGNING_SECRET = "http-signing-secret";
 const BEARER = "Tableau-Service-Authorization";
+const HSTS = "max-age=63072000; includeSubDomains; preload";
 
 let waitVerifier: string | undefined;
 const remote: JobHandlerDefinition = {
@@ -111,6 +112,7 @@ describe("http", () => {
       if (this.jar.size)
         headers.set("cookie", [...this.jar].map(([n, v]) => `${n}=${v}`).join("; "));
       const response = await fetch(`${origin}${path}`, { ...init, headers, redirect: "manual" });
+      assert.equal(response.headers.get("strict-transport-security"), HSTS, path);
       for (const cookie of response.headers.getSetCookie()) {
         const [pair, ...attributes] = cookie.split(";").map((p) => p.trim());
         const [name, value] = (pair as string).split("=") as [string, string];
@@ -149,16 +151,21 @@ describe("http", () => {
     }
   }
 
-  const call = (path: string, init: RequestInit & { bearer?: string; json?: unknown } = {}) => {
+  const call = async (
+    path: string,
+    init: RequestInit & { bearer?: string; json?: unknown } = {},
+  ) => {
     const headers = new Headers(init.headers);
     if (init.bearer) headers.set(BEARER, `Bearer ${init.bearer}`);
     if (init.json !== undefined) headers.set("content-type", "application/json");
-    return fetch(`${origin}${path}`, {
+    const response = await fetch(`${origin}${path}`, {
       ...init,
       headers,
       ...(init.json !== undefined ? { body: JSON.stringify(init.json) } : {}),
       redirect: "manual",
     });
+    assert.equal(response.headers.get("strict-transport-security"), HSTS, path);
+    return response;
   };
 
   /** V26: no log line from any component holds a secret value seen during the test. */

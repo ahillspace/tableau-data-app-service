@@ -315,6 +315,11 @@ test("Files local service supports the full HTTP and SDK flow against isolated P
       },
     });
     const text = await response.text();
+    assert.equal(
+      response.headers.get("strict-transport-security"),
+      "max-age=63072000; includeSubDomains; preload",
+      path,
+    );
     const body = text ? JSON.parse(text) : undefined;
     assert.equal(response.status, status, text.slice(0, 1000));
     return { response, body };
@@ -402,6 +407,10 @@ test("Files local service supports the full HTTP and SDK flow against isolated P
     headers: { "tableau-service-authorization": `Bearer ${author.bearer}` },
   });
   assert.equal(download.status, 200);
+  assert.equal(
+    download.headers.get("strict-transport-security"),
+    "max-age=63072000; includeSubDomains; preload",
+  );
   assert.equal(await download.text(), "replaced");
   assert.equal(download.headers.get("cache-control"), "no-store");
   assert.equal(download.headers.get("content-type"), "text/csv");
