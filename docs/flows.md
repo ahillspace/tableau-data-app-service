@@ -12,7 +12,8 @@ Each step names its owner; detail lives in the linked component document.
 5. The popup page checks that it has an opener and submits `POST /sign-in/{transactionId}` so the service issues a completion code (Identity).
 6. The popup posts the completion code to the SDK and closes (SDK).
 7. The SDK calls `POST /v1/app-sign-ins/{transactionId}/redeem` with the completion code, its proof and omitted credentials, then receives the bearer, restore token and session for this Service instance (Identity).
-8. App calls `service.definitions()` using `GET /v1/definitions` and shows what it chooses (Connections).
+8. The SDK keeps the bearer in memory and attempts a bounded encrypted token save where browser storage works before sign-in resolves (SDK).
+9. The app calls `service.definitions()` using `GET /v1/definitions` after showing the selected account, and shows the definitions it chooses (Connections).
 
 See [app sign-in](identity.md#app-sign-in).
 
@@ -28,10 +29,19 @@ See [service admission](identity.md#service-admission).
 
 ## Return visit
 
-1. A new page or Service has no restore token, so its restore probe resolves false locally and the app offers a sign-in button (SDK).
-2. The viewer clicks sign in and the popup can reuse a valid first-party sign-in without another credential prompt (Identity).
-3. Later on the same Service, the SDK sends its private restore token with its app declaration and omitted credentials to `POST /v1/session/restore` (Identity).
-4. Identity checks the token, sign-in session, site trust, service admission and app location before returning a bearer without a prompt (Identity).
+1. On startup, the app calls `service.restore()` and a fresh Service tries its saved encrypted token within the current browser storage scope, normalized TDAS origin and app ID (SDK).
+2. With a saved or in-memory token, the SDK sends it with its app declaration and omitted credentials to `POST /v1/session/restore` (Identity).
+3. Identity checks the token, sign-in session, expiry, revocation, site trust, service admission and [app location](identity.md#verify-app-location) before returning a bearer without a prompt (Identity).
+4. On success, the app shows the selected account before enabling protected actions (SDK).
+5. With no usable token, or on HTTP 401 or 403, restore resolves `false` and the app offers a direct sign-in click.
+   An admission denial still requires access to be corrected (SDK).
+6. Availability, transport and malformed-response failures reject, and the app offers retry (SDK).
+
+A normal same-tab reload or replacement Service can use the saved token.
+Opaque frames, unavailable storage and independent tabs start without one, though a window opened from another tab may initially inherit a sessionStorage copy.
+A Service that already selected a token never loads another viewer from storage.
+Local sign-out clears active credentials and pending work but retains restore ability.
+See [SDK behavior](events-sdk.md#behavior) for storage boundaries and account-aware request replay.
 
 ## Shared provider call
 

@@ -52,7 +52,7 @@ V17 measures bytes in flight on each leg rather than process memory, which tells
 | V24 | Events off creates no Redis client. Disabled streams return ordinary 404 and end SDK subscriptions without reconnecting, while ingestion retains events-off. Redis outages preserve unrelated routes. Public readiness keeps 200/503 with empty bodies, and internal worker readiness retains detailed checks. | `test/events.test.ts`, `test/http.test.ts`, `test/intake-protocol.test.ts`, `test/roles.test.ts` |
 | V25 | Configured event signatures are verified on original bytes; age checks apply only when the configured protocol supplies timestamps. | `test/slack.test.ts`, `test/events.test.ts` |
 | V26 | The tested log, error and startup paths redact the supplied secret values. | `test/platform.test.ts`, `test/roles.test.ts`, `test/http.test.ts` |
-| V27 | The minified base browser SDK stays under 15 KiB. Private per-Service restore tokens, fresh-instance sign-in, malformed responses, cancellation and account-aware retry behavior have regression coverage. | `test/sdk.test.ts`, `test/example-viewer.test.ts`, `test/github-example.test.ts` |
+| V27 | The minified base browser SDK stays under 15 KiB. Encrypted fresh-Service restore, non-exportable browser keys, storage scope and failures, opaque frames, 401/403 outcomes, cancellation and account-aware retry behavior have regression coverage. | `test/sdk.test.ts`, `test/sdk-reload.test.ts`, `test/example-viewer.test.ts`, `test/github-example.test.ts` |
 
 ## Provider intake and console gates
 
@@ -114,9 +114,10 @@ Record the revision and environment with any acceptance results.
 
 Live evidence for the following scenarios is still outstanding.
 
-- First use and return visits on Tableau Cloud, with an explicit sign-in click on a fresh page, new tab or second Data App and popup reuse of a valid first-party sign-in.
+- First use and return visits on Tableau Cloud, including a direct sign-in click when needed, silent same-tab reload and replacement-Service restore where storage works, and popup reuse of a valid first-party sign-in.
 - The same journeys from Tableau Desktop.
-- Same-Service in-memory renewal, local sign-out followed by restore or a protected request, and fresh-instance token isolation in Cloud Data App frames across sites and pods.
+- Storage partition and app-origin isolation in Cloud Data App frames across sites and pods, independent tabs and opener-inherited sessionStorage.
+- Opaque or storage-unavailable frames with explicit sign-in clicks, same-Service in-memory renewal, and local sign-out followed by restore or a protected request.
 - Shared and personal calls to the same provider from one Data App.
 - Each catalog definition against its provider, including the particular configured webhook primitives.
 - Adding, redefining and retiring a definition with no redeploy.

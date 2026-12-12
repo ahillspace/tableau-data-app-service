@@ -88,21 +88,60 @@ Native requests, Jobs, sign-in and the operator API do not depend on Redis.
 ## Browser SDK
 
 The base SDK is an ES module with no runtime dependencies, served at `/v1/tools/sdk/index.js`.
-It holds the bearer and private restore token in memory in one Service instance and never persists them.
-Every new page or Service needs an explicit sign-in click.
-Its popup can reuse the first-party sign-in on the service origin.
+It keeps the active bearer in memory.
+Where browser storage works, a normal same-tab reload or replacement Service can restore from an encrypted token without a prompt.
+First use and pages without a usable token need an explicit sign-in click.
+The popup can reuse the first-party sign-in on the service origin.
 The build fails if the minified base module reaches 15 KiB.
 
+The following example expects buttons with IDs `sign-in`, `retry`, `connect` and `request`, plus text elements `identity` and `session-status`.
+
 ```ts
+import { createService } from "https://service.example/v1/tools/sdk/index.js";
+
 const service = createService({ origin: "https://service.example", appId: "sales-notes" });
+const signInButton = document.querySelector<HTMLButtonElement>("#sign-in")!;
+const retryButton = document.querySelector<HTMLButtonElement>("#retry")!;
+const connectButton = document.querySelector<HTMLButtonElement>("#connect")!;
+const requestButton = document.querySelector<HTMLButtonElement>("#request")!;
+const identity = document.querySelector<HTMLElement>("#identity")!;
+const sessionStatus = document.querySelector<HTMLElement>("#session-status")!;
+
+function showAccount() {
+  const session = service.session;
+  if (!session) return;
+  identity.textContent = `${session.userName} (${session.siteContentUrl})`;
+  sessionStatus.textContent = "";
+  signInButton.hidden = retryButton.hidden = true;
+  connectButton.disabled = requestButton.disabled = false;
+}
+
+async function restoreSession() {
+  sessionStatus.textContent = "";
+  identity.textContent = "";
+  signInButton.hidden = retryButton.hidden = true;
+  connectButton.disabled = requestButton.disabled = true;
+  try {
+    if (await service.restore()) showAccount();
+    else signInButton.hidden = false;
+  } catch (error) {
+    sessionStatus.textContent = "Your sign-in could not be checked. Retry when available.";
+    retryButton.hidden = false;
+  }
+}
 
 signInButton.addEventListener("click", async () => {
-  await service.signIn();
-  const definitions = await service.definitions();
-  // Show the definitions and their setup options in your app.
+  try {
+    await service.signIn(); // Call directly from the click to open the popup.
+    showAccount();
+  } catch (error) {
+    sessionStatus.textContent = String(error);
+  }
 });
+retryButton.addEventListener("click", restoreSession);
+void restoreSession();
 
-// Enable these controls after sign-in and select a definition the viewer can use.
+// Select a definition the viewer can use before enabling provider actions.
 connectButton.addEventListener("click", () => service.connect("crm"));
 requestButton.addEventListener("click", async () => {
   const response = await service.fetch("crm", "/v2/contacts");
@@ -115,11 +154,11 @@ requestButton.addEventListener("click", async () => {
 | Member | Does |
 | --- | --- |
 | `createService({ origin, appId, attribution?, fetch?, window? })` | Creates the client; `attribution` overrides what is read from the page. |
-| `restore()` | Uses this Service's private token without a prompt. Resolves `false` locally without a token, or on HTTP 401 or 403. Other failures reject. |
+| `restore()` | Uses this Service's private token, or loads its saved encrypted token before a selection, without a prompt. Resolves `false` locally without a usable token, or on HTTP 401 or 403. Other failures reject. |
 | `signIn()` | Opens a popup synchronously from a user gesture for this Service, then completes proof-bound sign-in. |
 | `session`, `signedIn` | The current session and whether one is held. |
 | `attribution()` | The site content URL, workbook and view the SDK declares. |
-| `signOut()` | Drops active page credentials and invalidates pending sign-ins, Connect attempts, restores and automatic retries. Retains the private token for a later restore or authenticated request on the same Service. Does not revoke server or Tableau sessions. |
+| `signOut()` | Drops active page credentials and invalidates pending sign-ins, Connect attempts, restores and automatic retries. Retains private and saved restore ability. Does not revoke server or Tableau sessions. |
 | `request(path, init?)` | Call a rooted route on the service origin with the current bearer and receive a `Response`. |
 | `fetch(definitionId, path, init)` | A native request; `path` starts with `/`. |
 | `capability(definitionId, name, input)` | Calls a named operation attached to the definition. |
@@ -135,18 +174,36 @@ requestButton.addEventListener("click", async () => {
 
 ### Behavior
 
-- A fresh Service has no restore token, so `restore()` resolves `false` without a network request.
+- Call `restore()` on startup and show the selected account before enabling protected actions.
+  A fresh Service tries its saved encrypted token before selecting a viewer.
+  Without a usable saved or in-memory token, `restore()` resolves `false` without a network request.
   Offer a sign-in button whose click calls `signIn()` directly.
-  Successful redemption supplies a private `restoreToken`.
-  Successful restore supplies a bearer without replacing that token.
-  Reloading, opening another tab or replacing the Service loses the token.
+  Successful redemption supplies a private `restoreToken` and attempts a bounded encrypted save before `signIn()` resolves.
+  Successful restore supplies a bearer without replacing the token or rewriting its saved ciphertext.
+- Saved tokens use sessionStorage and a stable non-exportable AES-GCM 256-bit key in IndexedDB.
+  Each save uses a fresh random IV and binds the normalized TDAS origin and app ID to the ciphertext.
+  The browser scopes storage to its partition, the app origin and the page session.
+  A normal same-tab reload or replacement Service can use the saved token within that scope.
+  Independent tabs start fresh, though a window opened from another tab may initially inherit a copy of its sessionStorage.
+  Same-origin code with equivalent storage access can use the browser key.
+  Non-exportability does not isolate the token from that code or imply hardware protection.
+- The SDK skips saved-token access in opaque or unknown window origins, including sandboxed HTTPS documents whose window origin is `null`.
+  Unavailable storage or cryptography leaves interactive sign-in and same-Service in-memory renewal working.
+  A fresh page then needs a sign-in click.
+  The active bearer is never persisted.
+- The most recently accepted interactive sign-in selects the saved token for a matching storage scope.
+  Existing Services keep their own selected token and never load a different viewer from storage, including after a 401.
+  If a replacement token cannot be saved, the old saved selection is removed rather than left available to a fresh Service.
+  Local `signOut()` clears active credentials and pending work while retaining restore ability, including the matching saved token.
+  Cancelled or superseded work cannot later install credentials or save a token.
 - If `restore()` returns `false`, offer interactive sign-in so Tableau can verify a newly listed account.
   On a protected call, `403 admission-denied` means the account cannot use this installation.
   A `503 admission-unavailable` error means verification failed and may succeed later.
   Neither error triggers automatic replay of the protected call.
   Restore clears active page credentials on 401 or 403.
-  Only 401 clears the restore token.
-  A 503 or transport failure rejects and permits a later restore attempt with the retained token.
+  Only 401 clears the restore token and removes its saved ciphertext if it still matches.
+  Expired or revoked tokens and sessions, lost site trust and the sign-in limit still prevent restore.
+  A 503, transport failure or malformed session response rejects and permits a later restore attempt with the retained token.
   Concurrent restores share one attempt.
 - `fetch` returns the provider’s status, headers and streamed body as a `Response`; a versioned browser carrier makes redirects inspectable and permits GET/HEAD bodies without replay.
 - All SDK API calls use `credentials: "omit"`, including redemption and restore.

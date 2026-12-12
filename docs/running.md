@@ -69,8 +69,12 @@ Upgrade the server and bundled SDK together because app redemption now returns a
 Older SDK copies that rely on a restore cookie do not implement this contract.
 Refresh any self-hosted or bundled base SDK copies and their declarations from the same release.
 For Storage and Files, also update `storage.js`, `storage.d.ts` and `files.d.ts`, retaining the relative `./index.js` import and the declaration dependencies alongside them.
-Use a viewer click to start sign-in on each new page or Service and retain that Service for subsequent calls.
-Keep tokens in SDK memory only.
+Call `service.restore()` on startup, show the selected account on success and offer a direct sign-in click when it resolves `false`.
+Offer retry for availability errors, as shown in [SDK usage](events-sdk.md#browser-sdk).
+The SDK keeps the active bearer in memory and, where storage works, encrypts the restore token in sessionStorage with a non-exportable key in IndexedDB.
+A normal same-tab reload or replacement Service can use that saved token.
+Opaque frames and unavailable storage still require a sign-in click on a fresh page and support in-memory renewal.
+The previous release cannot seed the new page's storage, so the first visit after upgrading needs an explicit sign-in click.
 Optional HTML guides and examples now require `TOOLS_HTML_ENABLED=true`.
 Provider catalog and Slack index clients must send a valid app or operator bearer regardless of HTML mode.
 Public readiness consumers must use HTTP 200 or 503 without parsing a body.

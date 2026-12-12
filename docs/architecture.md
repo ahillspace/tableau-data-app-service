@@ -228,9 +228,13 @@ The process entry point in `src/main.ts` selects and wires the API, worker and h
 - **Owns:** the Data App SDK, operator CLI tdas, optional console assets and host command tdas-admin.
 - **Source:** `src/sdk`, `src/cli`, `src/console`, `src/admin`.
 - **Interface:** described in [events and SDK](events-sdk.md) and [running](running.md).
-- **Invariants:** the browser SDK keeps its bearer and private restore token in one Service instance in memory.
+- **Invariants:** the browser SDK keeps its active bearer in memory and optionally saves its restore token encrypted in sessionStorage with a non-exportable key in IndexedDB.
+  Browser storage scope and the normalized TDAS origin and app ID separate saved restore selections.
+  A Service that has selected a token never loads another viewer from storage.
   The CLI keeps viewer and operator bearers in separate system credential-store entries.
-- **Failure:** an expired or revoked session requires a fresh bearer before the caller can access protected routes.
+- **Failure:** opaque frames and unavailable storage retain interactive sign-in and in-memory renewal.
+  An expired or revoked session requires a fresh bearer before the caller can access protected routes.
+  Local sign-out cancels pending work and clears active credentials while retaining restore ability.
 - **Extension:** add a client action alongside its HTTP contract and retain the shared authentication flow.
 - **Detail:** [running](running.md).
 

@@ -32,9 +32,11 @@ For the method contracts, see [auth.test](https://docs.slack.dev/reference/metho
 
 ## What it shows
 
-- Starting sign-in from a viewer click on each new page, with a popup that can reuse a valid first-party Tableau sign-in.
-- Restoring a bearer on the same Service using its private in-memory restore token.
-  A fresh page's restore probe resolves false locally.
+- Trying `service.restore()` on startup and showing the selected Tableau account on success.
+  A normal same-tab reload or replacement Service can restore where browser storage works.
+- Offering a direct sign-in click when restore resolves `false`, with a popup that can reuse a valid first-party Tableau sign-in.
+  Availability errors show a retry control.
+- Renewing the bearer in memory on the same Service, including when browser storage is unavailable.
 - Listing both definitions with their ownership and this user's connection status.
 - Connecting, reconnecting and disconnecting the personal definition through the service's OAuth popup, with a static definition offering write-only token entry instead when configured that way.
 - Sending any native Slack request, such as `POST /auth.test` or `POST /chat.postMessage`, and showing Slack's own response with its status and headers.
@@ -81,8 +83,12 @@ To package it as a Data App, bundle `app.ts` with the same configuration and inc
 
 ## Notes
 
-- The SDK keeps the service bearer and private restore token in one Service instance in memory only.
-  The example stores nothing in the browser.
+- The SDK keeps the active bearer in memory and encrypts the restore token in sessionStorage with a non-exportable key in IndexedDB where storage works.
+  Saved restore ability is scoped to the browser partition, app origin, normalized TDAS origin and app ID.
+  Independent tabs start fresh, though a window opened from another tab may initially inherit a sessionStorage copy.
+  Opaque frames and unavailable storage need a sign-in click on a fresh page.
+  Same-origin code with equivalent storage access can use the browser key.
+  See [SDK behavior](../../docs/events-sdk.md#behavior) for expiry, denial and recovery.
 - A pasted token is cleared from the page as soon as it is submitted, and the service never returns it.
 - Native errors are Slack's own responses and are shown as they arrived; only the service's own errors are reported as SDK errors.
 - Closing the page leaves connections and Jobs in place.

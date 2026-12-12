@@ -102,16 +102,21 @@ It does not secure Data Apps, and it does not impose practices on how an app is 
 
 ### Sign-in and return visits
 
-- Each new page or SDK Service instance starts sign-in explicitly from a viewer click.
+- First use starts sign-in explicitly from a viewer click.
   Its popup can reuse a valid first-party Tableau sign-in on the service origin without asking the viewer to enter Tableau credentials again.
 - Tableau Cloud sign-in uses OAuth authorization code with PKCE against Tableau's sign-in service, validates the OpenID Connect response, then asks Tableau's REST API for the current session to obtain the site and user IDs.
 - The service keeps a sign-in session as a first-party cookie on its own origin for top-level page flows.
   Data App API calls omit cookies, including sign-in redemption and restore.
 - A new Tableau sign-in is required once the last one is more than seven days old.
   The limit is configurable, and restoring a session never moves it.
-- The SDK holds its bearer and private `restoreToken` in memory in one Service instance.
-  That instance can restore a bearer without a prompt while the token, sign-in session, trust and admission remain valid.
-  A reload, new tab or replacement Service loses the token and requires another explicit sign-in click.
+- The SDK keeps the active bearer in memory.
+  Where browser storage works, it encrypts the private restore token in sessionStorage using a non-exportable browser key in IndexedDB.
+  A normal same-tab reload or replacement Service can restore without a prompt while the token, sign-in session, trust and admission remain valid.
+  Saved restore ability is scoped to the browser storage partition, app origin, normalized TDAS origin and app ID.
+  Independent tabs start fresh, although a window opened from another tab may initially inherit a copy of its sessionStorage.
+  Opaque frames and unavailable storage require an explicit sign-in click on a fresh page and retain in-memory renewal on the same Service.
+  Local sign-out clears active credentials and pending work while retaining restore ability.
+  See [SDK behavior](events-sdk.md#behavior) for storage boundaries and recovery.
 - Interactive sign-in opens a popup from a viewer action, which returns a one-time completion code that the SDK redeems together with its proof.
   The proof is sent only to the service during redemption.
   Neither the bearer nor the restore token appears in a URL or a cross-window message.
@@ -220,7 +225,7 @@ It does not secure Data Apps, and it does not impose practices on how an app is 
 | Journey | What happens |
 | --- | --- |
 | First use | A viewer opens a Data App, clicks sign in, and signs in with Tableau in the popup. |
-| Return visit | A new page or Service asks the viewer to click sign in. The popup can reuse a valid first-party sign-in. An existing Service can renew its bearer with its in-memory restore token. |
+| Return visit | The app tries restore on startup. A normal same-tab reload or replacement Service can restore from encrypted browser storage. If restore returns false, the viewer clicks sign in. Availability errors offer a retry. |
 | Shared provider | A viewer on a site in a shared definition's audience calls the provider's native API with no provider sign-in. |
 | Personal provider | A viewer connects their own provider account once in the popup, then calls the native API as themselves from any Data App. |
 | Static token | A Data App sends a viewer's API key through the SDK, however it obtained the key, and later calls the provider as that viewer. |

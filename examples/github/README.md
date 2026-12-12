@@ -1,10 +1,20 @@
 # GitHub repository explorer
 
-This Data App starts Tableau sign-in from a viewer click, lists the repositories available to the connected GitHub token, and browses branches, commits, and pull requests.
-Each new page needs that click, while the popup can reuse a valid first-party sign-in.
-The same Service can later restore its bearer using its private in-memory token.
+This Data App lists the repositories available to the connected GitHub token and browses branches, commits, and pull requests.
+On startup it calls `service.restore()` and shows the selected Tableau account on success.
+A normal same-tab reload or replacement Service can restore where browser storage works.
+When restore resolves `false`, it offers a direct Tableau sign-in click, while the popup can reuse a valid first-party sign-in.
+Availability errors show a retry control.
+The same Service can renew its bearer using its private in-memory token even when browser storage is unavailable.
 Pull request details show check runs and commit statuses for the head SHA, with separate results and errors for each.
 The viewer can approve, request changes, close a pull request, or perform a direct merge.
+
+The SDK keeps the active bearer in memory and encrypts the restore token in sessionStorage with a non-exportable key in IndexedDB where storage works.
+Saved restore ability is scoped to the browser partition, app origin, normalized TDAS origin and app ID.
+Independent tabs start fresh, though a window opened from another tab may initially inherit a sessionStorage copy.
+Opaque frames and unavailable storage need a sign-in click on a fresh page.
+Same-origin code with equivalent storage access can use the browser key.
+See [SDK behavior](../../docs/events-sdk.md#behavior) for expiry, denial and recovery.
 
 ## Set up the connection
 

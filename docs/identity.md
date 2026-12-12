@@ -235,8 +235,9 @@ Nothing but a new Tableau sign-in moves that time.
 Returned as `restoreToken` only by successful proof-bound app sign-in redemption and held privately in that SDK Service instance.
 It points to the sign-in session.
 Postgres stores only its hash and its issued expiry.
-The SDK never exposes a token accessor, writes it to browser storage or sends it in a URL or message.
-A new page, new tab or replacement Service has no token.
+The SDK never exposes a token accessor or sends the token in a URL or message.
+Where browser storage works, the SDK saves only an encrypted token in sessionStorage with a non-exportable key in IndexedDB, allowing a normal same-tab reload or replacement Service to restore.
+See [SDK behavior](events-sdk.md#behavior) for storage scope and limitations.
 The service never reads or sets the former restore cookie and never falls back to another cookie for restore.
 
 **App session.**
@@ -248,18 +249,22 @@ Closing the page discards the bearer and ends nothing on the server.
 An operator can revoke every session for an identity, including its restore tokens.
 SDK `signOut()` drops the active page credentials and cancels pending authentication and retries, while retaining the private restore token.
 A later `restore()` or authenticated request on that same Service can reuse the token.
-Replacing the Service loses the token.
+A saved encrypted token also remains available to a replacement Service in the same storage scope.
 Local sign-out does not revoke server sessions or sign out of Tableau.
 
 ## App sign-in
 
-Every new Data App page or SDK Service requires a viewer click to start sign-in.
+On startup, a Data App tries `service.restore()` and shows the selected account on success.
+When restore resolves `false`, it offers a viewer click to start sign-in.
+Availability failures offer a retry.
 Its top-level popup can reuse the viewer's first-party sign-in while the session, site trust and admission remain valid.
 TDAS applies the active rules to protected requests even when the session predates activation.
 
 ### Restore
 
-Without an in-memory restore token, `service.restore()` resolves `false` locally and sends no request.
+A fresh Service first tries to load its saved encrypted restore token, where browser storage is available.
+Without a usable saved or in-memory token, `service.restore()` resolves `false` locally and sends no request.
+After selecting a token, that Service never loads a different viewer from storage, including after HTTP 401.
 With a token, it calls `POST /v1/session/restore` using `credentials: "omit"` and JSON `{restoreToken, appId, attribution}`.
 Attribution contains the declared site content URL, workbook and view read from the page.
 For a valid token and sign-in session on a trusted site, the service checks admission, runs [verify app location](#verify-app-location), records the app and returns `{bearer, session}` without a prompt.
@@ -267,14 +272,14 @@ With a valid app declaration, missing, malformed, unknown, expired or revoked to
 An admission refusal returns `403 admission-denied`.
 Unavailable admission returns `503 admission-unavailable`.
 The SDK resolves `false` on 401 or 403 and clears active page credentials.
-HTTP 401 also clears the restore token, while 403 retains it.
+HTTP 401 also clears the restore token and removes its saved ciphertext if it still matches, while 403 retains restore ability.
 Other failures reject and leave the token available for a later attempt.
 Concurrent restores on one Service share one request.
 The [SDK](events-sdk.md#behavior) lets the app offer interactive sign-in when restore returns `false`.
 
 ### First sign-in
 
-Call `signIn()` directly from a viewer action such as a click for every fresh page or Service.
+When interactive sign-in is needed, call `signIn()` directly from a viewer action such as a click.
 The SDK opens a blank popup synchronously before asynchronous proof creation or network calls, then navigates it to the returned sign-in URL.
 
 1. The SDK creates a random proof and asks the service to start an app sign-in, sending the proof's hash, the app ID and the declared attribution.
@@ -284,6 +289,8 @@ The SDK opens a blank popup synchronously before asynchronous proof creation or 
 5. The service issues a one-time completion code bound to the transaction, and the popup posts it to its opener and closes.
 6. The SDK redeems the completion code together with its proof, using `credentials: "omit"`.
    The JSON response carries `{bearer, restoreToken, session}` for that Service instance.
+7. The SDK attempts a bounded encrypted save before `signIn()` resolves (SDK).
+   Unavailable browser storage leaves interactive sign-in and in-memory renewal working.
 
 The completion code is useless without the proof, which the SDK sends only to the service during redemption.
 The popup posts the code only to the window that opened it, and refuses to run a transaction when it has no opener, so a link sent to a viewer cannot complete someone else's sign-in.
@@ -305,7 +312,9 @@ The separate operator console cookie is accepted only by same-origin admin route
 ### What restore trusts
 
 Restore trusts the explicit token and the current admitted Tableau identity on its parent sign-in session.
-The SDK isolates its token within one Service instance.
+The SDK keeps its selected token private and scopes saved ciphertext by normalized TDAS origin and app ID within the browser storage scope.
+Same-origin code with equivalent storage access can use the browser key.
+A non-exportable key does not isolate the token from that code.
 The server does not bind that token to a declared app ID or prove the calling app's site.
 App ID, site and workbook remain attribution under [verify app location](#verify-app-location).
 
@@ -381,7 +390,7 @@ After that, trusted sites and operators are runtime data and bootstrap entries f
 | Popup blocked | The SDK reports `popup-blocked` so the app can ask for another click. |
 | Popup closed before completion | The SDK reports `popup-closed`; the transaction expires. |
 | Sign-in limit reached | Restore and the next request return `sign-in-required`; the app calls `signIn` again from a viewer action. |
-| Page reload or replacement Service | No restore token remains, so restore resolves false locally. Start sign-in from a click and let the popup reuse a valid first-party sign-in. |
+| Page reload or replacement Service | Try restore from the saved encrypted token. Without usable storage or a valid token, offer sign-in from a click. Availability errors offer retry. |
 | Every operator locked out | [Restore an operator and check admission](#recovery) on the host. |
 
 ## Extension
