@@ -265,3 +265,28 @@ test("typed Kubernetes collections supply missing item type metadata while detai
     }
   }
 });
+
+test("Pod detail and list retain an unset native condition probe time", async () => {
+  for (const probe of [{ lastProbeTime: null }, {}, { lastProbeTime: "2026-11-24T00:00:00Z" }]) {
+    const condition = { type: "Ready", status: "True", ...probe };
+    const body = { ...pod, status: { ...pod.status, conditions: [condition] } };
+    const detail = (await run("pods.get", { name: "reporting" }, body)) as {
+      status: { conditions: unknown[] };
+    };
+    assert.deepEqual(detail.status.conditions, [condition]);
+    const list = (await run(
+      "pods.list",
+      {},
+      { apiVersion: "v1", kind: "PodList", metadata: { resourceVersion: "1" }, items: [body] },
+    )) as { items: { status: { conditions: unknown[] } }[] };
+    assert.deepEqual(list.items[0]?.status.conditions, [condition]);
+  }
+  await assert.rejects(
+    run(
+      "pods.get",
+      { name: "reporting" },
+      { ...pod, status: { conditions: [{ type: "Ready", status: "True", lastProbeTime: 123 }] } },
+    ),
+    { code: "kubernetes-invalid-response" },
+  );
+});

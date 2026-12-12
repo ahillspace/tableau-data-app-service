@@ -54,7 +54,7 @@ const condition = z.object({
   status: z.enum(["True", "False", "Unknown"]),
   reason: z.string().optional(),
   lastTransitionTime: timestamp,
-  lastProbeTime: timestamp,
+  lastProbeTime: timestamp.nullable(),
   lastUpdateTime: timestamp,
 });
 const statusContainer = z.object({
