@@ -153,7 +153,7 @@ The CLI and console share this API with other operator tools.
 | `POST /v1/admin/definitions/{id}/retire` | Operator | Connections | Retire. |
 | `PUT /v1/admin/definitions/{id}/secrets` | Operator | Connections | Atomically set/clear application secrets or a shared connection credential using expectedVersion; omission preserves a value. |
 | `POST /v1/admin/definitions/{id}/connect` | Operator | Connections | Connect a shared definition: authorization_code returns `{kind:"redirect",transactionId,url,expiresAt}` for browser setup; client_credentials returns `{kind:"connected",definitionId,connectionId}` after local authorization, with exchange deferred until checkout. A personal definition answers `personal-definition` with status 409. |
-| `GET /v1/admin/connections` | Operator | Connections | List connections, filtered by `definition` and `status`. |
+| `GET /v1/admin/connections` | Operator | Connections | List connections newest first, filtered by `definition` and `status`, with `limit` (default 100, maximum 1000) and `before` set to the last connection ID from the previous page. |
 | `DELETE /v1/admin/connections/{connectionId}` | Operator | Connections | Disconnect any connection. |
 | `GET`, `POST`, `PATCH`, `DELETE /v1/admin/sites` | Operator | Identity | Manage trusted sites; `PATCH` sets `enabled` and `DELETE` takes `id`. |
 | `GET`, `POST`, `DELETE /v1/admin/operators` | Operator | Identity | Manage operators; `DELETE` takes `id`. |

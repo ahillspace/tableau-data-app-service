@@ -4,6 +4,7 @@ import type { ConnectResult } from "../contracts/operator.ts";
 import { usesAwsCredentials } from "../contracts/operator.ts";
 import { type Admission, InstallationAdmission } from "../identity/admission.ts";
 import { isOperator } from "../identity/directory.ts";
+import { isUuid } from "../identity/sessions.ts";
 import { actorOf, identityKey, type Principal, type SignInSession } from "../identity/types.ts";
 import { writeAudit } from "../persistence/audit.ts";
 import { type Db, type Tx, transaction } from "../persistence/database.ts";
@@ -1243,6 +1244,7 @@ export class ConnectionService {
       definitionId?: string | undefined;
       status?: string | undefined;
       limit?: number | undefined;
+      before?: string | undefined;
     } = {},
   ): Promise<ConnectionRecord[]> {
     if (
@@ -1280,6 +1282,15 @@ export class ConnectionService {
     const rows: Awaited<ReturnType<typeof query.execute>> = [];
     // Bound each read and retain the shared authorization rule without retrieving credentials.
     let cursor: { created_cursor: string; id: string } | undefined;
+    if (filter.before !== undefined) {
+      if (!isUuid(filter.before)) throw invalid([{ path: "before", rule: "connection-id" }]);
+      cursor = await this.#db
+        .selectFrom("connections")
+        .select(["id", sql<string>`created_at::text`.as("created_cursor")])
+        .where("id", "=", filter.before)
+        .executeTakeFirst();
+      if (!cursor) throw invalid([{ path: "before", rule: "retained-connection-id" }]);
+    }
     while (rows.length < limit) {
       // Keep PostgreSQL's timestamp precision: converting through Date can repeat a boundary row.
       const page = cursor

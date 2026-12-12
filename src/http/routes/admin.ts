@@ -215,6 +215,7 @@ export function adminRoutes(app: FastifyInstance, services: Services): void {
         definitionId: query(request, "definition") ?? query(request, "definitionId"),
         status: query(request, "status"),
         limit: limitQuery(request),
+        before: query(request, "before"),
       }),
     };
   });

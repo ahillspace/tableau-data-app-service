@@ -107,7 +107,7 @@ const USAGE = `Usage: tdas <command>
   definitions redefine <id> <file.json>    Ends existing connections
   definitions retire <id>                  Ends existing connections
 
-  connections list [--definition <id>] [--status <status>]
+  connections list [--definition <id>] [--status <status>] [--limit <n>] [--before <connectionId>]
   connections disconnect <connectionId>
 
   sites list
@@ -505,7 +505,7 @@ async function run(argv: string[], deps: CliDeps): Promise<void> {
       return print(
         await client.call(
           "GET",
-          `/v1/admin/connections${filters(["definition", "status", "limit"])}`,
+          `/v1/admin/connections${filters(["definition", "status", "limit", "before"])}`,
         ),
       );
     case "connections disconnect":

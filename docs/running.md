@@ -137,7 +137,7 @@ tdas apps
 | `definitions connect <id>` | Shared authorization_code setup in the browser, or synchronous local client_credentials setup with no browser. |
 | `definitions update <id> [<changes.json>] [--audience add\|remove <site>] [--enable] [--disable]` | Change in place. |
 | `definitions redefine <id> <file.json>`, `definitions retire <id>` | Redefine or retire; both end existing connections. |
-| `connections list [--definition <id>] [--status <status>]`, `connections disconnect <connectionId>` | Read and end connections. |
+| `connections list [--definition <id>] [--status <status>] [--limit <n>] [--before <connectionId>]`, `connections disconnect <connectionId>` | Read and end connections. Pass the last connection ID as --before to read older matches with the same filters. The default limit is 100 and the maximum is 1000. Stop when a page has fewer rows than the limit. |
 | `sites list`, `sites add <deployment> <content-url>`, `sites enable\|disable\|remove <site>` | Manage trusted sites. |
 | `operators list`, `operators add <deployment> <site-content-url> <username>`, `operators remove <operatorId>` | Manage operators. |
 | `apps` | App registry. |
