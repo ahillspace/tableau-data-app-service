@@ -21,6 +21,7 @@ import {
   createJwt,
   normalizeCredential,
   readTokens,
+  type TokenExchange,
   tokenRequest,
 } from "./protocol.ts";
 import { firstText } from "./selectors.ts";
@@ -196,17 +197,8 @@ export class ConnectionService {
   ): Promise<CredentialLease> {
     let admittedUntil: Date | undefined;
     const expired = () => admittedUntil !== undefined && admittedUntil <= this.#clock.now();
-    let dispatched = false;
+    let pending: { connectionId: string; cacheKey: string; exchange: TokenExchange } | undefined;
     const result = await this.admission.withGrant(principal, async (tx, until) => {
-      // A multi-step exchange can expire between sends. A fresh denial wins, but
-      // even a successful recheck cannot replay an already dispatched request.
-      if (dispatched)
-        throw new ServiceError(
-          503,
-          "admission-unavailable",
-          "Access expired during credential exchange",
-          { upstream: "not-sent" },
-        );
       admittedUntil = until;
       await sql`select set_config('lock_timeout', '45000ms', true), set_config('idle_in_transaction_session_timeout', '45000ms', true)`.execute(
         tx,
@@ -306,6 +298,9 @@ export class ConnectionService {
             ? auth.jwt.audience
             : "",
       ]);
+      // A refresh releases the locks. Resume only against the same credential and definition.
+      if (pending && (pending.connectionId !== row.id || pending.cacheKey !== cacheKey))
+        throw changed();
       const tokenLifetimeMs = credential.expiresAt
         ? Math.max(0, Date.parse(credential.expiresAt) - row.updated_at.getTime())
         : 0;
@@ -425,22 +420,27 @@ export class ConnectionService {
           };
           let response: { status: number; body: unknown };
           try {
-            // Credential locks and multi-step exchanges can outlast the original decision.
-            response = await tokenRequest(
-              {
-                request: async (url, init) => {
-                  if (expired()) await checkOwner();
-                  dispatched = true;
-                  return this.#outbound.request(url, init);
-                },
+            const outbound: Pick<Outbound, "request"> = {
+              request: async (url, init) => {
+                if (expired()) await checkOwner();
+                return this.#outbound.request(url, init);
               },
-              d,
-              secrets,
-              parameters,
-              refresh,
-              now,
-              AbortSignal.any([signal, AbortSignal.timeout(TOKEN_TIMEOUT_MS)]),
-            );
+            };
+            // Retain only the unsent step and its original timeout across an admission refresh.
+            response = pending
+              ? await pending.exchange(outbound)
+              : await tokenRequest(
+                  outbound,
+                  d,
+                  secrets,
+                  parameters,
+                  refresh,
+                  now,
+                  AbortSignal.any([signal, AbortSignal.timeout(TOKEN_TIMEOUT_MS)]),
+                  (exchange) => {
+                    pending = { connectionId: row.id, cacheKey, exchange };
+                  },
+                );
           } catch (error) {
             if (error instanceof ServiceError && error.upstream === "not-sent") throw error;
             throw new ServiceError(

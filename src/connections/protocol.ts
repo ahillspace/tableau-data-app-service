@@ -305,6 +305,10 @@ export function readTokens(
 }
 
 const encode = (value: string) => encodeURIComponent(value).replace(/%20/g, "+");
+export type TokenExchange = (
+  outbound: Pick<Outbound, "request">,
+) => Promise<{ status: number; body: unknown }>;
+
 export async function tokenRequest(
   outbound: Pick<Outbound, "request">,
   definition: ConnectionDefinition,
@@ -313,6 +317,7 @@ export async function tokenRequest(
   refresh: boolean,
   now: Date,
   signal: AbortSignal,
+  saveExchange?: (exchange: TokenExchange) => void,
 ): Promise<{ status: number; body: unknown }> {
   const auth = definition.authentication;
   if (!("tokenEndpoint" in auth))
@@ -441,32 +446,36 @@ export async function tokenRequest(
     if (!grant.success || !returnedOrigin(grant.data.instance_url, core))
       return { status: 200, body: null };
     // The core bearer lives only for this exchange. Never send it to the Data 360 resource origin.
-    const exchanged = await outbound.request(new URL("/services/a360/token", core), {
-      method: "POST",
-      headers: [
-        ["content-type", "application/x-www-form-urlencoded;charset=UTF-8"],
-        ["accept", "application/json"],
-      ],
-      body: new URLSearchParams({
-        grant_type: "urn:salesforce:grant-type:external:cdp",
-        subject_token: grant.data.access_token,
-        subject_token_type: "urn:ietf:params:oauth:token-type:access_token",
-      }).toString(),
-      signal,
-      privateHosts: false,
-    });
-    const exchangeBody = await readProtocolBody(exchanged.body, "json");
-    if (exchanged.status !== 200) return { status: exchanged.status, body: exchangeBody };
-    const token = salesforceCloudToken.safeParse(exchangeBody);
-    if (
-      !token.success ||
-      !returnedOrigin(token.data.instance_url, new URL(definition.apiHosts[0]!).origin)
-    )
-      return { status: 200, body: null };
-    return {
-      status: 200,
-      body: { access_token: token.data.access_token, expires_in: token.data.expires_in },
+    const exchange: TokenExchange = async (transport) => {
+      const exchanged = await transport.request(new URL("/services/a360/token", core), {
+        method: "POST",
+        headers: [
+          ["content-type", "application/x-www-form-urlencoded;charset=UTF-8"],
+          ["accept", "application/json"],
+        ],
+        body: new URLSearchParams({
+          grant_type: "urn:salesforce:grant-type:external:cdp",
+          subject_token: grant.data.access_token,
+          subject_token_type: "urn:ietf:params:oauth:token-type:access_token",
+        }).toString(),
+        signal,
+        privateHosts: false,
+      });
+      const exchangeBody = await readProtocolBody(exchanged.body, "json");
+      if (exchanged.status !== 200) return { status: exchanged.status, body: exchangeBody };
+      const token = salesforceCloudToken.safeParse(exchangeBody);
+      if (
+        !token.success ||
+        !returnedOrigin(token.data.instance_url, new URL(definition.apiHosts[0]!).origin)
+      )
+        return { status: 200, body: null };
+      return {
+        status: 200,
+        body: { access_token: token.data.access_token, expires_in: token.data.expires_in },
+      };
     };
+    saveExchange?.(exchange);
+    return exchange(outbound);
   }
   if (queryGrant && response.status === 200) {
     const token = z

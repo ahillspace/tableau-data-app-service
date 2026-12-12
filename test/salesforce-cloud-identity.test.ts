@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { ConnectionService } from "../src/connections/service.ts";
 import type { Authentication } from "../src/contracts/operator.ts";
+import { Log } from "../src/platform/log.ts";
 import type { OutboundRequest } from "../src/platform/outbound.ts";
+import { groupAdmission } from "./support/connections.ts";
 import {
   IntakeProvider,
   intakeHarness,
@@ -289,4 +292,40 @@ test("Data 360 exchanges a verified Salesforce JWT on the saved core org, checks
     [issuer, subject, key.privateKey, replacement.privateKey, intermediate, a, b],
     [JSON.stringify(d), await rotation.text()],
   );
+
+  // Expiry during the core request must never cause that request to run again.
+  const owner = h.app.principal;
+  const group = await groupAdmission(h.db, h.identity.clock, owner);
+  const outbound = p.outbound();
+  t.after(() => outbound.close());
+  const send = outbound.request.bind(outbound);
+  const connections = new ConnectionService({
+    db: h.db,
+    sealer: h.sealer,
+    definitions: h.definitions,
+    publicOrigin: "https://service.test",
+    clock: h.identity.clock,
+    admission: group.admission,
+    log: new Log(() => {}),
+    outbound,
+  });
+  for (const decision of ["allow", "deny", "offline"] as const) {
+    await group.expire("allow");
+    await group.admission.require(owner);
+    outbound.request = async (url, init) => {
+      const reply = await send(url, init);
+      if (url.pathname === "/services/oauth2/token") await group.expire(decision);
+      return reply;
+    };
+    coreGrant();
+    if (decision === "allow") {
+      exchange(a);
+      await connections.checkout(owner, name);
+    } else {
+      await assert.rejects(connections.checkout(owner, name), {
+        code: decision === "deny" ? "admission-denied" : "admission-unavailable",
+      });
+    }
+    p.assertComplete();
+  }
 });
