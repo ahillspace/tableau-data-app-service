@@ -419,6 +419,8 @@ The worker uses stored identity and a single-use grant without storing the creat
 Maintenance and cleanup of owned credentials can continue after the creator loses access.
 
 For `outcome-unknown`, first establish that the previous host call has finished.
+Before any manual change to a generated login, stop all TDAS workers and wait for outstanding host calls to finish.
+Resume the workers only after reconciling ownership and restoring exclusive control of these names to TDAS.
 Check the app, database, host inventory and PostgreSQL roles against the recorded operation.
 The schema is `w_` followed by the workspace UUID without hyphens, and the login names append `_model`, `_reader` and `_editor`.
 A matching name alone never establishes ownership.

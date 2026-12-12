@@ -166,6 +166,11 @@ Treat everyone able to read those settings or deploy code as trusted with this a
 Enter the token through protected config management and keep it out of arguments, logs, source files, Tableau sign-in and Data Apps.
 Never attach workspace credentials to other apps.
 
+Reserve the generated workspace login names for this TDAS installation.
+The Heroku CLI operates by name, so it cannot detect a replacement between the worker's identity check and the command.
+Keep automation disabled if other administrators or tools might create, replace, rotate or remove these logins while workers are running.
+For manual intervention, follow the [recovery procedure](storage.md#recover-an-automated-operation).
+
 ### Initialize and enable Storage
 
 1. On an existing app, record dyno counts and stop web and worker before changing the settings or running the [Storage upgrade](storage.md#upgrade-an-existing-storage-installation).
@@ -207,6 +212,7 @@ Use a separate disposable app with the intended stack, plan, CLI, credentials po
 Run setup and enable only a test site there.
 Record the tested versions, effective permissions and outcomes without secrets.
 
+- Confirm that TDAS has exclusive control of its generated login names, including during maintenance and recovery.
 - Prove noninteractive inventory, create, URL retrieval, forced rotation and removal through the worker.
   Check for credential leaks in build, dyno and audit logs without copying secret-bearing output.
 - Verify the owner can act as each role, the three scoped passwords authenticate over verified TLS and the logins cannot access core data or another workspace.

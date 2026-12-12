@@ -115,6 +115,7 @@ Replace the example values and keep the secret out of the policy, bootstrap, com
 
 Prepare a private verification file such as `group-checks.json` with two distinct known accounts per group site.
 The member must belong to at least one listed group and the nonmember to none.
+A group that includes everyone on the site cannot pass this check because there is no nonmember.
 Use the site's content URL and the actual Tableau usernames and user LUIDs.
 
 ```json
