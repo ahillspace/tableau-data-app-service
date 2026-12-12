@@ -634,6 +634,44 @@ test("CLI rejects invalid UTF-8 migration bytes before submitting SQL and preser
   assert.deepEqual(submitted, [{ id: "001", predecessor: 0, sql }]);
 });
 
+test("CLI migration rejects unrelated revision flags and preserves explicit predecessor checks", async (test) => {
+  const temp = await mkdtemp(join(tmpdir(), "tdas-storage-predecessor-"));
+  test.after(() => rm(temp, { recursive: true, force: true }));
+  const sqlFile = join(temp, "001.sql");
+  const sql = "select 1;";
+  await writeFile(sqlFile, sql);
+  const calls: { method: string; payload: unknown }[] = [];
+  const t = cli(async (_request, init) => {
+    const payload = init?.body ? body(init) : undefined;
+    calls.push({ method: init?.method ?? "GET", payload });
+    if (init?.method === "GET") return Response.json({ workspace: { revision: 15 } });
+    return payload.predecessor === 13
+      ? Response.json({ error: { code: "storage-conflict" } }, { status: 409 })
+      : Response.json({ revision: 16 });
+  });
+  t.credentials.set("viewer-current-service", origin);
+  t.credentials.set(`viewer:${origin}`, "viewer-token");
+  const migrate = (...options: string[]) =>
+    t.run("storage", "migrate", "--workspace", id, "--file", sqlFile, ...options);
+  for (const options of [
+    ["--revision", "13"],
+    ["--predecessor", "13", "--revision", "15"],
+  ]) {
+    assert.equal(await migrate(...options), 2);
+    assert.match(t.err.join("\n"), /--revision is not an option for storage migrate/);
+    assert.deepEqual(calls, []);
+  }
+  assert.equal(await migrate("--viewer", "--service", origin), 0);
+  assert.deepEqual(calls, [
+    { method: "GET", payload: undefined },
+    { method: "POST", payload: { id: "001", predecessor: 15, sql } },
+  ]);
+  calls.length = 0;
+  assert.equal(await migrate("--predecessor", "13"), 1);
+  assert.match(t.err.join("\n"), /storage-conflict/);
+  assert.deepEqual(calls, [{ method: "POST", payload: { id: "001", predecessor: 13, sql } }]);
+});
+
 test("CLI forwards revision and access preconditions and separates Storage operator commands", async (test) => {
   const temp = await mkdtemp(join(tmpdir(), "tdas-storage-commands-"));
   test.after(() => rm(temp, { recursive: true, force: true }));

@@ -358,6 +358,8 @@ Save migration SQL as valid UTF-8; the CLI rejects invalid bytes before submitti
 The ID defaults to the filename stem and must contain 1 to 128 ASCII letters, digits, periods, underscores or hyphens, starting with a letter or digit.
 Committed IDs replay only with the original revision predecessor and identical UTF-8 file contents.
 A stale predecessor or altered committed file conflicts.
+Use `tdas storage migrate --predecessor <revision>` to select the expected revision.
+The migration command rejects `--revision` and other unsupported options before submitting SQL.
 A failed migration leaves the previous revision intact.
 PostgreSQL rejections, including deferred constraint failures at commit, return a SQL diagnostic so you can correct the migration.
 The runner rejects transaction and session administration statements and protocol-level `COPY`.
