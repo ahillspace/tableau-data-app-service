@@ -549,7 +549,7 @@ export class JobWorker {
     const verifier = randomToken();
     const row = await this.#db
       .updateTable("jobs")
-      .set({ callback_verifier_hash: hashToken(verifier) })
+      .set({ callback_verifier_hash: hashToken(verifier), resume: null })
       .where("id", "=", job.id)
       .where("lease_owner", "=", job.lease)
       .where("state", "=", "running")

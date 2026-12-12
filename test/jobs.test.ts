@@ -2053,6 +2053,38 @@ describe("jobs", () => {
     assert.equal(await jobs.result(a, job.id), "early");
   });
 
+  test("a callback received during a poll cannot resume a replacement external task", async () => {
+    for (const earlyReplacement of [false, true]) {
+      const w = worker();
+      let firstVerifier = "";
+      let replacementVerifier = "";
+      const { job } = await submit(a, "remote", null, `replace-callback-${earlyReplacement}`);
+      behaviors.set("remote", async (ctx) => {
+        if (!ctx.externalTaskId) {
+          firstVerifier = (await ctx.callback()).verifier;
+          return { kind: "wait", externalTaskId: "task-a", checkAt: h.clock.now() };
+        }
+        if (ctx.externalTaskId === "task-a") {
+          await jobs.callback(job.id, firstVerifier, { task: "a" });
+          replacementVerifier = (await ctx.callback()).verifier;
+          if (earlyReplacement) await jobs.callback(job.id, replacementVerifier, { task: "b" });
+          return { kind: "wait", externalTaskId: "task-b" };
+        }
+        return { kind: "succeeded", result: ctx.resume };
+      });
+      await step(w);
+      await w.sweep();
+      await step(w);
+      assert.equal((await jobs.get(a, job.id)).state, earlyReplacement ? "queued" : "waiting");
+      if (!earlyReplacement) {
+        assert.equal(await w.claim(), undefined);
+        await jobs.callback(job.id, replacementVerifier, { task: "b" });
+      }
+      await step(w);
+      assert.deepEqual(await jobs.result(a, job.id), { task: "b" });
+    }
+  });
+
   test("an expired resumed attempt is interrupted without replaying its callback", async () => {
     let seen: unknown[] = [];
     behaviors.set("safe", async (ctx) => {
