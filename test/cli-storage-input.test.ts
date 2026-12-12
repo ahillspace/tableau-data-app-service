@@ -121,3 +121,29 @@ test("Storage exploration rejects the other command's parameter options before s
       ]);
     });
 });
+
+test("Storage exploration rejects invalid UTF-8 SQL before submission and preserves valid Unicode", async (t) => {
+  const { root, entries } = await commands(t);
+  const file = join(root, "explore.sql");
+  for (const entry of entries)
+    await t.test(entry.name, async () => {
+      const { deps, sent, errors } = dependencies();
+      const run = () =>
+        entry.run(["storage", "query", "--workspace", workspace, "--file", file], deps);
+      for (const invalid of [
+        Buffer.from("select * from product where title = 'Café';", "latin1"),
+        Buffer.concat([Buffer.from("select '"), Buffer.from([0xe2, 0x82])]),
+      ]) {
+        await writeFile(file, invalid);
+        assert.equal(await run(), 2, errors.join("\n"));
+        assert.match(errors.join("\n"), /SQL document must be valid UTF-8/);
+        assert.deepEqual(sent, []);
+      }
+      const sql = "\ufeffselect 'Café', '東京', '�';\n";
+      await writeFile(file, sql);
+      assert.equal(await run(), 0, errors.join("\n"));
+      assert.deepEqual(sent, [
+        { pathname: `/v1/storage/workspaces/${workspace}/query`, payload: { sql } },
+      ]);
+    });
+});

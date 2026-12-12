@@ -379,6 +379,7 @@ The runner rejects transaction and session administration statements and protoco
 Commands that require running outside a transaction, such as `CREATE INDEX CONCURRENTLY`, require a separate operator maintenance procedure.
 
 `tdas storage query --file explore.sql --values '["pen"]'` binds parameters to a single read-only `SELECT`.
+The SQL file must contain valid UTF-8, and the CLI rejects invalid bytes before submission.
 The owner model login can see owner-visible data, including rows ordinary viewers cannot read.
 Exploration column names must be distinct.
 Alias duplicate labels in a join.

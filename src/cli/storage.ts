@@ -635,7 +635,9 @@ export async function storageCommand(
     case "migrate":
       return print(await migrate(client, path, inputFile(), options));
     case "query": {
-      const sql = await readFile(inputFile(), "utf8");
+      const bytes = await readFile(inputFile());
+      if (!isUtf8(bytes)) throw new UsageError("SQL document must be valid UTF-8");
+      const sql = bytes.toString("utf8");
       const input = flag("values");
       const values = input === undefined ? undefined : json(input, "--values");
       if (values !== undefined && !Array.isArray(values))
