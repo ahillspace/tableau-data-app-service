@@ -442,7 +442,7 @@ export class JobWorker {
       log.warn("job lease lost; another worker owns the Job now");
       return;
     }
-    if (denial && stop?.why !== "deadline") {
+    if (denial) {
       await this.#end(
         job,
         {

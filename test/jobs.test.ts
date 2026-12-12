@@ -1162,6 +1162,75 @@ describe("jobs", () => {
     });
   }
 
+  for (const result of ["failed", "succeeded", "wait"] as const) {
+    for (const dispatched of [false, true]) {
+      test(`caught owner denial past the deadline overrides ${result}, timer dispatch=${dispatched}`, async (t) => {
+        const w = worker();
+        behaviors.set("settlement", async () => ({
+          kind: "wait",
+          externalTaskId: "denied-task",
+          checkAt: h.clock.now(),
+        }));
+        const { job } = await submit(a, "settlement", null, "denied-after-deadline");
+        await step(w);
+        await w.sweep();
+        const claim = await w.claim();
+        assert.ok(claim);
+        t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+        claim.deadline_at = new Date(h.clock.now().getTime() + 50);
+        await db
+          .updateTable("jobs")
+          .set({ deadline_at: claim.deadline_at })
+          .where("id", "=", job.id)
+          .execute();
+        let denied: string | undefined;
+        let aborted: boolean | undefined;
+        let returned = false;
+        behaviors.set("settlement", async (ctx) => {
+          await setSiteEnabled(db, "test", a.trustedSiteId, false);
+          denied = await code(ctx.checkout());
+          h.clock.offsetMs += 100;
+          if (dispatched)
+            await within(
+              new Promise<void>((resolve) =>
+                ctx.signal.addEventListener("abort", () => resolve(), { once: true }),
+              ),
+              1000,
+            );
+          aborted = ctx.signal.aborted;
+          returned = true;
+          if (result === "succeeded") return { kind: result, result: "cached" };
+          if (result === "wait") return { kind: result, externalTaskId: "denied-task" };
+          return { kind: result, code: "provider-unavailable", message: "Cannot poll the task" };
+        });
+        try {
+          await w.execute(claim);
+        } finally {
+          t.mock.timers.reset();
+        }
+        assert.equal(denied, "site-not-trusted");
+        assert.equal(aborted, dispatched);
+        assert.equal(returned, true);
+        const ended = await jobs.get(a, job.id);
+        assert.equal(ended.state, "failed");
+        assert.equal(ended.error?.code, "site-not-trusted");
+        assert.equal(ended.remoteEffectsUnknown, true);
+        const task = await db
+          .selectFrom("jobs")
+          .select(["external_task_id", "external_task_settled"])
+          .where("id", "=", job.id)
+          .executeTakeFirstOrThrow();
+        assert.deepEqual(task, {
+          external_task_id: "denied-task",
+          external_task_settled: false,
+        });
+        assert.deepEqual(cancels, []);
+        await setSiteEnabled(db, "test", a.trustedSiteId, true);
+        assert.equal(await step(w), undefined);
+      });
+    }
+  }
+
   test("a handler's own admission error code does not suppress declared retries", async () => {
     behaviors.set("flaky", async (ctx) => {
       if (ctx.attempt > 1) return { kind: "succeeded", result: null };

@@ -47,6 +47,7 @@ Loss of admission or site trust fails the Job with `admission-denied` or `site-n
 If the check is temporarily unavailable, the worker retries only within the handler's declared retry limits and the Job's original deadline.
 Once the handler has started, an uncertain outcome also requires `retrySafe` for replay.
 Requests already sent can finish, and a failed admission check cannot settle a previously dispatched task.
+A handler that catches a definitive denial of the owner's service admission or site trust cannot replace that denial with its returned step, including after the deadline abort signal.
 
 The runtime cap, 24 hours by default, runs from first start and includes waits and retries; nothing resets it.
 Retry backoff is the handler's `backoffSeconds` doubled for each further attempt.
