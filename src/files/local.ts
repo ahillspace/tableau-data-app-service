@@ -362,7 +362,10 @@ export class LocalStore implements FilesBackend {
       }
       await rmdir(dir);
     } catch (error) {
-      if (!isCode(error, "ENOENT") && !isCode(error, "ENOTEMPTY") && !isCode(error, "EEXIST"))
+      if (isCode(error, "ENOENT")) {
+        // A missing key is harmless only while the configured volume is still available.
+        await this.#requireRoot();
+      } else if (!isCode(error, "ENOTEMPTY") && !isCode(error, "EEXIST"))
         throw backendError(error, "reclaim");
     }
   }
