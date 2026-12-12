@@ -5,14 +5,14 @@ Each step names its owner; detail lives in the linked component document.
 
 ## First use of a Data App
 
-1. Viewer clicks a button in the Data App and the SDK opens a blank popup synchronously, then creates the proof and calls `POST /v1/app-sign-ins` (Identity).
-2. SDK navigates the popup to `/sign-in/{transactionId}` (Identity).
-3. The popup has no sign-in cookie, so it redirects to Tableau; the viewer signs in (Identity, Tableau).
-4. `/tableau/callback` checks the verified identity, site trust and installation access before setting the sign-in cookie (Identity).
-5. Back on the sign-in page, which has an opener, the page submits itself, and the service issues the completion code (Identity).
-6. The popup posts the completion code to the opener and closes (Identity).
-7. SDK redeems the code with its proof and omitted credentials, then receives a JSON response carrying the bearer, restore token and session for this Service instance (Identity).
-8. App calls `service.definitions()` and shows what it chooses (Connections).
+1. On a viewer click, the SDK opens a blank sign-in window synchronously, then creates the proof and calls `POST /v1/app-sign-ins` (Identity).
+2. The popup navigates to the returned URL with `GET /sign-in/{transactionId}` (Identity).
+3. If there is no valid sign-in cookie, the popup redirects to Tableau and the viewer signs in (Identity, Tableau).
+4. The popup follows the callback redirect to `GET /tableau/callback`, which checks the verified identity, site trust and installation access before setting the sign-in cookie (Identity).
+5. The popup page checks that it has an opener and submits `POST /sign-in/{transactionId}` so the service issues a completion code (Identity).
+6. The popup posts the completion code to the SDK and closes (SDK).
+7. The SDK calls `POST /v1/app-sign-ins/{transactionId}/redeem` with the completion code, its proof and omitted credentials, then receives the bearer, restore token and session for this Service instance (Identity).
+8. App calls `service.definitions()` using `GET /v1/definitions` and shows what it chooses (Connections).
 
 See [app sign-in](identity.md#app-sign-in).
 
