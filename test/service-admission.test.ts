@@ -281,6 +281,31 @@ test("member and nonmember decisions are shared across replicas and never extend
   assert.equal(observed.length, 5);
 });
 
+test("only continuous named access preserves delegated work through a restricted activation", async (t) => {
+  const { db, replica } = await installation(t);
+  const current = named(viewer.userName);
+  await activateAdmission(db, current);
+  const auth = await replica(current);
+  const { cookie } = await tableauSignIn(auth, tableau, viewer);
+  const { principal } = await appSignIn(auth, cookie);
+  const delegate = () => auth.identity.admission.withDelegation(principal, async (id) => id);
+  const initial = await delegate();
+  await activateAdmission(db, named(viewer.userName, "Sam@example.org"));
+  await activateAdmission(db, current);
+  assert.equal(await delegate(), initial);
+
+  // Nobody checks the excluded author's membership while the new rule is active.
+  await activateAdmission(db, groups());
+  const restored = loadAdmissionPolicy({}, bootstrap, log);
+  await activateAdmission(db, restored);
+  const replicaAfterRollback = await replica(restored);
+  const next = await replicaAfterRollback.identity.admission.withDelegation(
+    principal,
+    async (id) => id,
+  );
+  assert.notEqual(next, initial);
+});
+
 test("delegated work survives a temporary outage and ends on group removal or site disable", async (t) => {
   const { db, replica } = await installation(t);
   const policy = groups();

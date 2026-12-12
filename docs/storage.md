@@ -415,6 +415,8 @@ To cancel one pending creation, run `tdas storage cancel-logins <requestId> --co
 Expiry or withdrawal of creation authority also stops forward progress.
 The worker checks current site trust, site enablement and the creator's service admission before creating logins and completing enrollment.
 A temporary failure to verify admission pauses work.
+[Activating a restricted policy](identity.md#activate-or-roll-back-a-policy) cancels pending requests unless the author retains a named-user binding.
+A later rollback cannot revive them.
 The worker uses stored identity and a single-use grant without storing the creator's bearer.
 Maintenance and cleanup of owned credentials can continue after the creator loses access.
 

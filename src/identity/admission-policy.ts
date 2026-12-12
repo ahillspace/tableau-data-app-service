@@ -133,35 +133,19 @@ export async function activateAdmission(db: Db, policy: AdmissionPolicy): Promis
         ),
       )
       .execute();
-    // A rollback cannot restore a delegation after access was withdrawn. Keep bound
-    // users and users whose site still has a group rule, subject to fresh membership.
+    // A retained binding proves continuous access. Cleared group decisions cannot,
+    // even if a rollback happens before the worker checks the new policy.
     if (policy.sites.length) {
-      const grouped = policy.sites.filter((rule) => rule.groups.length);
-      const eligible = tx
+      const bound = tx
         .selectFrom("identities as i")
-        .select("i.id")
-        .where((eb) =>
-          eb.or([
-            eb.exists(
-              eb
-                .selectFrom("admission_bindings as b")
-                .select("b.user_id")
-                .whereRef("b.deployment_id", "=", "i.deployment_id")
-                .whereRef("b.site_id", "=", "i.site_id")
-                .whereRef("b.user_id", "=", "i.user_id"),
-            ),
-            ...grouped.map((rule) =>
-              eb.and([
-                eb("i.deployment_id", "=", rule.deploymentId),
-                eb("i.site_id", "=", rule.siteId),
-              ]),
-            ),
-          ]),
-        );
-      await tx
-        .deleteFrom("admission_delegations")
-        .where("identity_id", "not in", eligible)
-        .execute();
+        .innerJoin("admission_bindings as b", (join) =>
+          join
+            .onRef("b.deployment_id", "=", "i.deployment_id")
+            .onRef("b.site_id", "=", "i.site_id")
+            .onRef("b.user_id", "=", "i.user_id"),
+        )
+        .select("i.id");
+      await tx.deleteFrom("admission_delegations").where("identity_id", "not in", bound).execute();
     }
     await writeAudit(tx, {
       actor: "host",

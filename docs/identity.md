@@ -164,6 +164,13 @@ If verification fails, the previous revision remains active.
 To roll back, repeat the procedure with the saved configuration, including verification for any group rules.
 Reintroducing a deleted name requires a new binding, even on rollback.
 
+Before activating a restricted policy, let authors finish pending automated Storage requests where possible.
+Every restricted activation clears the evidence for group membership.
+Only a retained named-user binding proves uninterrupted access for a pending request.
+The worker cleans up other pending requests even after rollback.
+An admitted author can explicitly restart after cleanup.
+Existing workspaces keep their data and sharing settings.
+
 ### How group checks work
 
 TDAS signs a short-lived JWT for the verified Tableau username with only `tableau:viz_data_service:read` and no group claims.
