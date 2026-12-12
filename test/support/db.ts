@@ -7,21 +7,26 @@ import type { SealingKeys } from "../../src/platform/settings.ts";
 
 export const caCert = (): string => readFileSync(process.env.TDAS_TEST_PG_CA as string, "utf8");
 
-export async function freshDatabaseUrl(): Promise<string> {
-  const name = `t_${randomBytes(6).toString("hex")}`;
+async function adminStatement(statement: string): Promise<void> {
   const admin = new pg.Client({
     connectionString: process.env.TDAS_TEST_PG,
     ssl: { ca: caCert() },
   });
   try {
     await admin.connect();
-    await admin.query(`create database ${name}`);
+    await admin.query(statement);
   } catch (error) {
     // Keep the setup error if closing its failed connection also fails.
     await admin.end().catch(() => {});
     throw error;
   }
   await admin.end();
+}
+
+/** URL-only fixtures live until the private server stops, including across pool and role restarts. */
+export async function freshDatabaseUrl(): Promise<string> {
+  const name = `t_${randomBytes(6).toString("hex")}`;
+  await adminStatement(`create database ${name}`);
   const url = new URL(process.env.TDAS_TEST_PG as string);
   url.pathname = `/${name}`;
   return url.href;
@@ -34,8 +39,23 @@ export async function freshDatabase(): Promise<{
 }> {
   const url = await freshDatabaseUrl();
   const { db } = openDatabase({ url, tls: { ca: caCert() }, applicationName: "tdas-test" });
-  await migrate(db);
-  return { db, url, close: () => db.destroy() };
+  let closing: Promise<void> | undefined;
+  const close = () => {
+    closing ??= (async () => {
+      await db.destroy();
+      const name = new URL(url).pathname.slice(1);
+      await adminStatement(`drop database ${pg.escapeIdentifier(name)}`);
+    })();
+    return closing;
+  };
+  try {
+    await migrate(db);
+  } catch (error) {
+    // A failed fixture has no caller to dispose it; retain the migration error if cleanup fails.
+    await close().catch(() => {});
+    throw error;
+  }
+  return { db, url, close };
 }
 
 /** Seed an owner on the historical schema without signing in through a newer binary. */
