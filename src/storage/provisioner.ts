@@ -378,18 +378,17 @@ export class StorageProvisioner {
     workspace?: Workspace,
   ) {
     const { host, registry } = this.#options;
+    const check = (read: () => Promise<string[]>) => this.#checkInventory(this.#options.pool, read);
     const name = workspaceNames(row.id)[role];
     if (action !== row.operation) throw new HostError("unknown");
     if (action === "create") {
       if (row.intent) {
         // Heroku does not return a recoverable request identifier for create. Even a matching
         // name cannot distinguish a lost success from another administrator's credential.
-        if (await host.inspect(name)) throw new HostError("conflict");
+        if (await host.inspect(name, check)) throw new HostError("conflict");
         throw new HostError("unknown");
       }
-      const credential = await host.create(name, dispatch, (read) =>
-        this.#checkInventory(this.#options.pool, read),
-      );
+      const credential = await host.create(name, dispatch, check);
       await db.query(
         `update storage_control.host_operations set ownership=ownership || $2::jsonb where id=$1`,
         [row.id, { [role]: credential.id }],
@@ -402,8 +401,8 @@ export class StorageProvisioner {
       if (action === "cleanup") {
         if (login) {
           if (row.intent) throw new HostError("unknown");
-          await host.destroy(name, expected, dispatch);
-        } else if (await host.inspect(name)) throw new HostError("conflict");
+          await host.destroy(name, expected, dispatch, check);
+        } else if (await host.inspect(name, check)) throw new HostError("conflict");
         if (
           (
             await db.query("select from pg_roles where rolname=$1 or oid::text=$2", [
@@ -420,8 +419,8 @@ export class StorageProvisioner {
       } else {
         if (!workspace || !login || workspace[role] !== name) throw new HostError("conflict");
         const updated = row.intent
-          ? await host.inspect(name)
-          : await host.rotate(name, expected, dispatch);
+          ? await host.inspect(name, check)
+          : await host.rotate(name, expected, dispatch, check);
         if (updated?.id !== expected || updated.password === registry.secret(workspace, role))
           throw new HostError("unknown");
         await db.query(
@@ -437,7 +436,9 @@ export class StorageProvisioner {
     const names = workspaceNames(row.id);
     const read = async (role: Role) => {
       this.#requireRunning();
-      const login = await this.#options.host.inspect(names[role]);
+      const login = await this.#options.host.inspect(names[role], (read) =>
+        this.#checkInventory(this.#options.pool, read),
+      );
       if (!login || login.id !== row.ownership[role]) throw new HostError("conflict");
       return login.password;
     };

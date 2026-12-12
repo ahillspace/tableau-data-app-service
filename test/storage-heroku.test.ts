@@ -230,6 +230,81 @@ test("A failed create inventory closes new reservations until the host is verifi
   assert.ok("request" in (await request("second")));
 });
 
+for (const action of ["rotate", "cleanup", "cleanup-postcheck", "cleanup-absent"] as const) {
+  test(`A failed ${action} inventory closes reservations until a fresh verification`, async (t) => {
+    const { binding, pool, registry, adapter, actor, operator, authorization, state, host } =
+      await fixture(t);
+    const worker = new StorageProvisioner({
+      ...binding,
+      pool,
+      registry,
+      host: adapter,
+      authorization,
+      log: new Log(() => {}),
+    });
+    const request = (creationKey: string) =>
+      registry.create(actor, { label: "Purchases", creationKey }, async () => actor);
+    const status = () => registry.automation!.status(pool);
+    await registry.setCreatorSite(operator, actor.trustedSiteId, true);
+    await worker.runOnce();
+    const pending = await request("first");
+    assert.ok("request" in pending);
+    for (let step = 0; step < 4; step++) await worker.runOnce();
+    const workspace = await request("first");
+    assert.ok("id" in workspace);
+    const id = workspace.id;
+    if (action === "rotate") {
+      await registry.hostAction(
+        operator,
+        id,
+        "rotate",
+        (await status()).operations[0].revision,
+        async () => operator,
+      );
+    } else {
+      await registry.operate(operator, id, { state: "retired" }, async () => {});
+      await registry.purge(operator, id, async () => operator);
+      if (action === "cleanup-absent") {
+        const name = workspace.model;
+        await host.destroy(name, host.credentials.get(name)!.id);
+      }
+    }
+    const mutations = host.mutations.length;
+    let reads = 0;
+    state.beforeInventory = async () => {
+      if (++reads === (action === "cleanup-postcheck" ? 2 : 1)) state.extraRows = "other rotating";
+    };
+    await worker.runOnce();
+    const paused = await status();
+    assert.equal(paused.ready, false);
+    assert.equal(paused.operations[0].state, "retrying");
+    assert.equal(
+      paused.operations[0].reason,
+      action === "cleanup-postcheck" ? "outcome-unknown" : "host-unavailable",
+    );
+    assert.equal(host.mutations.length, mutations + (action === "cleanup-postcheck" ? 1 : 0));
+    await assert.rejects(request("second"), { status: 503, code: "storage-host-unavailable" });
+    // Keep the next successful probe independent of this operation's retry deadline.
+    await pool.query(
+      "update storage_control.host_operations set due_at=clock_timestamp()+interval '1 hour'",
+    );
+    state.beforeInventory = async () => {};
+    state.extraRows = "";
+    await worker.runOnce();
+    assert.equal((await status()).ready, true);
+    await pool.query(
+      "update storage_control.host_operations set due_at=clock_timestamp() where id=$1",
+      [id],
+    );
+    for (let step = 0; step < 4; step++) await worker.runOnce();
+    assert.equal(
+      (await status()).operations[0].operation,
+      action === "rotate" ? "active" : "closed",
+    );
+    assert.ok("request" in (await request("second")));
+  });
+}
+
 test("Host failures before inventory and after dispatch retain the verified observation", async (t) => {
   const { binding, pool, registry, adapter, actor, operator, authorization, state, host } =
     await fixture(t);
@@ -428,7 +503,10 @@ test("Owner confirmation failure retains create readiness and withdraws periodic
 test("Heroku rejects unverified targets, incomplete host inventory and arbitrary roles", async (t) => {
   const { adapter, state, addon, host, url } = await fixture(t);
   await assert.rejects(adapter.create("default", sendDirectly, readDirectly), fails("conflict"));
-  await assert.rejects(adapter.destroy("--help", "3", sendDirectly), fails("conflict"));
+  await assert.rejects(
+    adapter.destroy("--help", "3", sendDirectly, readDirectly),
+    fails("conflict"),
+  );
   state.status = 401;
   await assert.rejects(adapter.inventory(readDirectly), fails("unavailable"));
   state.status = 200;
@@ -462,29 +540,41 @@ test("Heroku verifies the same database role across create, inspect, rotation an
   const created = await adapter.create(role, sendDirectly, readDirectly);
   assert.deepEqual(created, host.credentials.get(role));
   assert.deepEqual(await adapter.inventory(readDirectly), ["default", role]);
-  assert.deepEqual(await adapter.inspect(role), created);
+  assert.deepEqual(await adapter.inspect(role, readDirectly), created);
   await assert.rejects(adapter.create(role, sendDirectly, readDirectly), fails("conflict"));
-  const rotated = await adapter.rotate(role, created.id, sendDirectly);
+  const rotated = await adapter.rotate(role, created.id, sendDirectly, readDirectly);
   assert.equal(rotated.id, created.id);
   assert.notEqual(rotated.password, created.password);
   state.extraRows = " └─ as DATABASE on another app";
-  await assert.rejects(adapter.destroy(role, created.id, sendDirectly), fails("conflict"));
+  await assert.rejects(
+    adapter.destroy(role, created.id, sendDirectly, readDirectly),
+    fails("conflict"),
+  );
   state.extraRows = "";
-  await adapter.destroy(role, created.id, sendDirectly);
-  assert.equal(await adapter.inspect(role), undefined);
-  await adapter.destroy(role, created.id, sendDirectly);
+  await adapter.destroy(role, created.id, sendDirectly, readDirectly);
+  assert.equal(await adapter.inspect(role, readDirectly), undefined);
+  await adapter.destroy(role, created.id, sendDirectly, readDirectly);
   assert.deepEqual(host.mutations, [`create:${role}`, `rotate:${role}`, `destroy:${role}`]);
 
   const replacement = await host.create(role, sendDirectly, readDirectly);
-  await assert.rejects(adapter.destroy(role, created.id, sendDirectly), fails("conflict"));
-  await assert.rejects(adapter.rotate(role, created.id, sendDirectly), fails("conflict"));
+  await assert.rejects(
+    adapter.destroy(role, created.id, sendDirectly, readDirectly),
+    fails("conflict"),
+  );
+  await assert.rejects(
+    adapter.rotate(role, created.id, sendDirectly, readDirectly),
+    fails("conflict"),
+  );
   assert.deepEqual(await host.inspect(role), replacement);
 
   // Even when the name disappears from both inventories, a renamed role still
   // holds the old identity. Cleanup cannot release its reservation as deleted.
   await hostDb.query(`alter role ${role} rename to external_login`);
   host.credentials.delete(role);
-  await assert.rejects(adapter.destroy(role, replacement.id, sendDirectly), fails("conflict"));
+  await assert.rejects(
+    adapter.destroy(role, replacement.id, sendDirectly, readDirectly),
+    fails("conflict"),
+  );
 });
 
 test("A lost create response never authorizes adoption by name and never leaks CLI diagnostics", async (t) => {

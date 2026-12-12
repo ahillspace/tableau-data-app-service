@@ -510,8 +510,8 @@ test("Managed rotation drains sessions and keeps workspace data and ownership un
   };
   await worker().runOnce();
   assert.equal((await status()).operations[0].state, "retrying");
-  host.rotate = async (name, oid, dispatch) => {
-    await rotate(name, oid, dispatch);
+  host.rotate = async (name, oid, dispatch, check) => {
+    await rotate(name, oid, dispatch, check);
     throw new HostError("unknown");
   };
   await control(id, "retry");
@@ -540,8 +540,8 @@ test("Managed rotation drains sessions and keeps workspace data and ownership un
     1,
   );
   const destroy = host.destroy.bind(host);
-  host.destroy = async (name, oid, dispatch) => {
-    await destroy(name, oid, dispatch);
+  host.destroy = async (name, oid, dispatch, check) => {
+    await destroy(name, oid, dispatch, check);
     throw new HostError("unknown");
   };
   await worker().runOnce();

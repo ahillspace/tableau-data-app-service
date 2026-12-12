@@ -6,15 +6,25 @@ export type HostCredential = { id: string; password: string };
 /** After read-only preflight, let Storage authorize and fence the actual command. */
 export type HostDispatch = <T>(inventory: string[], send: () => Promise<T>) => Promise<T>;
 
-/** Observe only the credential list, after target and owner verification and before dispatch. */
+/** Observe each credential list after target and owner verification, including cleanup checks. */
 export type HostInventoryCheck = (read: () => Promise<string[]>) => Promise<string[]>;
 
 export type StorageHost = {
   inventory(check: HostInventoryCheck): Promise<string[]>;
-  inspect(name: string): Promise<HostCredential | undefined>;
+  inspect(name: string, check: HostInventoryCheck): Promise<HostCredential | undefined>;
   create(name: string, dispatch: HostDispatch, check: HostInventoryCheck): Promise<HostCredential>;
-  rotate(name: string, expectedId: string, dispatch: HostDispatch): Promise<HostCredential>;
-  destroy(name: string, expectedId: string, dispatch: HostDispatch): Promise<void>;
+  rotate(
+    name: string,
+    expectedId: string,
+    dispatch: HostDispatch,
+    check: HostInventoryCheck,
+  ): Promise<HostCredential>;
+  destroy(
+    name: string,
+    expectedId: string,
+    dispatch: HostDispatch,
+    check: HostInventoryCheck,
+  ): Promise<void>;
 };
 
 /** Never propagate a provider error, which can contain the token or a database URL. */

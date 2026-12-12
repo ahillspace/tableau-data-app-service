@@ -59,9 +59,14 @@ export class SimulatedHost implements StorageHost {
       return record;
     });
   }
-  async rotate(name: string, id: string, dispatch: HostDispatch = sendDirectly) {
+  async rotate(
+    name: string,
+    id: string,
+    dispatch: HostDispatch = sendDirectly,
+    check: HostInventoryCheck = readDirectly,
+  ) {
     if (this.credentials.get(name)?.id !== id) throw new HostError("conflict");
-    return dispatch(await this.readInventory(), async () => {
+    return dispatch(await this.inventory(check), async () => {
       this.mutations.push(`rotate:${name}`);
       const password = randomBytes(24).toString("base64url");
       await this.#db.query(`alter role ${identifier(name)} password ${literal(password)}`);
@@ -70,9 +75,14 @@ export class SimulatedHost implements StorageHost {
       return record;
     });
   }
-  async destroy(name: string, id: string, dispatch: HostDispatch = sendDirectly) {
+  async destroy(
+    name: string,
+    id: string,
+    dispatch: HostDispatch = sendDirectly,
+    check: HostInventoryCheck = readDirectly,
+  ) {
     if (this.credentials.get(name)?.id !== id) throw new HostError("conflict");
-    return dispatch(await this.readInventory(), async () => {
+    return dispatch(await this.inventory(check), async () => {
       this.mutations.push(`destroy:${name}`);
       await this.#db.query(`revoke connect on database storage from ${identifier(name)};
       drop role ${identifier(name)}`);

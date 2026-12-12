@@ -167,9 +167,15 @@ export class HerokuStorageHost implements StorageHost {
     if (!sameSecret(owner, decodeURIComponent(this.#url.password))) throw new HostError("conflict");
   }
 
-  async #inventory(run: Run) {
+  async #inventory(run: Run, check: HostInventoryCheck) {
     await this.#verifyOwner(run);
-    return credentials(run);
+    let inventory: Map<string, boolean> | undefined;
+    await check(async () => {
+      inventory = await credentials(run);
+      return [...inventory.keys()];
+    });
+    if (!inventory) throw new HostError("unavailable");
+    return inventory;
   }
 
   async #read(run: Run, name: string, expectedId?: string): Promise<HostCredential> {
@@ -186,12 +192,12 @@ export class HerokuStorageHost implements StorageHost {
     });
   }
 
-  async inspect(name: string): Promise<HostCredential | undefined> {
+  async inspect(name: string, check: HostInventoryCheck): Promise<HostCredential | undefined> {
     requireWorkspaceLogin(name);
     return this.#onHost(READ_TIMEOUT_MS, async (run) => {
       const id = await hostRoleId(this.#pool, name);
       if (id) return this.#read(run, name, id);
-      if ((await this.#inventory(run)).has(name)) throw new HostError("conflict");
+      if ((await this.#inventory(run, check)).has(name)) throw new HostError("conflict");
       return undefined;
     });
   }
@@ -212,31 +218,44 @@ export class HerokuStorageHost implements StorageHost {
     });
   }
 
-  async #owned(run: Run, name: string, expectedId: string) {
+  async #owned(run: Run, name: string, expectedId: string, check: HostInventoryCheck) {
     if (!expectedId) throw new HostError("conflict");
-    const inventory = await this.#inventory(run);
+    const inventory = await this.#inventory(run, check);
     const id = await hostRoleId(this.#pool, name, expectedId);
     if (inventory.get(name) || inventory.has(name) !== Boolean(id)) throw new HostError("conflict");
     return id ? [...inventory.keys()] : undefined;
   }
 
-  async rotate(name: string, expectedId: string, dispatch: HostDispatch): Promise<HostCredential> {
+  async rotate(
+    name: string,
+    expectedId: string,
+    dispatch: HostDispatch,
+    check: HostInventoryCheck,
+  ): Promise<HostCredential> {
     requireWorkspaceLogin(name);
     return this.#onHost(MUTATION_TIMEOUT_MS, async (run) => {
-      const inventory = await this.#owned(run, name, expectedId);
+      const inventory = await this.#owned(run, name, expectedId, check);
       if (!inventory) throw new HostError("conflict");
       await dispatch(inventory, () => run("pg:credentials:rotate", "--name", name, "--force"));
       return this.#read(run, name, expectedId);
     });
   }
 
-  async destroy(name: string, expectedId: string, dispatch: HostDispatch): Promise<void> {
+  async destroy(
+    name: string,
+    expectedId: string,
+    dispatch: HostDispatch,
+    check: HostInventoryCheck,
+  ): Promise<void> {
     requireWorkspaceLogin(name);
     await this.#onHost(MUTATION_TIMEOUT_MS, async (run) => {
-      const inventory = await this.#owned(run, name, expectedId);
+      const inventory = await this.#owned(run, name, expectedId, check);
       if (!inventory) return;
       await dispatch(inventory, () => run("pg:credentials:destroy", "--name", name));
-      if ((await credentials(run)).has(name) || (await hostRoleId(this.#pool, name, expectedId)))
+      if (
+        (await check(async () => [...(await credentials(run)).keys()])).includes(name) ||
+        (await hostRoleId(this.#pool, name, expectedId))
+      )
         throw new HostError("unknown");
     });
   }
