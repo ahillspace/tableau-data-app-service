@@ -262,7 +262,7 @@ export const microsoftDataverseProvider: ProviderPackage = {
                       : z.string();
               const parsed = schema.safeParse(value);
               if (!parsed.success) throw invalid();
-              if (column.name === options.primaryId && !z.uuid().safeParse(parsed.data).success)
+              if (column.name === options.primaryId && !z.guid().safeParse(parsed.data).success)
                 throw invalid();
               return [column.name, parsed.data];
             }),

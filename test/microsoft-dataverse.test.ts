@@ -196,3 +196,31 @@ test("Dataverse preserves original next token bytes and rejects changed query/ta
         (status !== 429 || error.retryAfterSeconds === 5),
     );
 });
+
+test("Dataverse rows accept native GUID keys while rejecting malformed or absent identifiers", async () => {
+  for (const key of [
+    "49b0be2e-d01c-ed11-b83e-000d3a572421",
+    "00000000-0000-0000-0000-000000000001",
+    id,
+  ]) {
+    const row = { new_reportfactid: key, new_revenue: "10.25", new_count: "2", new_active: true };
+    assert.deepEqual(await run("rows.list", { value: [row] }, rowOptions), {
+      value: [row],
+      next: null,
+    });
+  }
+  for (const key of ["not-a-guid", "49b0be2e-d01c-ed11-b83e-000d3a57242z", null, undefined]) {
+    await assert.rejects(
+      run(
+        "rows.list",
+        {
+          value: [
+            { new_reportfactid: key, new_revenue: "10.25", new_count: "2", new_active: true },
+          ],
+        },
+        rowOptions,
+      ),
+      (error) => error instanceof ServiceError && error.code === "dataverse-invalid-response",
+    );
+  }
+});
