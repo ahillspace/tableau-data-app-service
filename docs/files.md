@@ -157,7 +157,8 @@ Default upload rejects an existing object; `upsert: true` replaces it.
 The S3 path sends `If-None-Match: *` and the GCS path sends `x-goog-if-generation-match: 0` on a natively signed request for no-upsert uploads and bucket creation.
 S3 and GCS map the provider conflict to TDAS `400 files-already-exists`.
 Local publishes a fully streamed file and its small reference with an atomic link for create-only uploads and an atomic rename for replacements.
-A failed or interrupted local upload never replaces the old object.
+A local upload that fails before publication leaves the old object intact.
+After publication, a cleanup failure does not turn the committed upload into an error; the next writer retries recovery before proceeding.
 
 ## Signed download links
 

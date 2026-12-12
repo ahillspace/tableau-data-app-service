@@ -293,12 +293,8 @@ export class LocalStore implements FilesBackend {
     await this.#recover();
     const dir = this.#dirForKey(input.key);
     this.#uploads.set(dir, (this.#uploads.get(dir) ?? 0) + 1);
-    let failed = false;
     try {
       return await this.#putObject(input);
-    } catch (error) {
-      failed = true;
-      throw error;
     } finally {
       const remaining = this.#uploads.get(dir)! - 1;
       if (remaining) this.#uploads.set(dir, remaining);
@@ -306,9 +302,9 @@ export class LocalStore implements FilesBackend {
         this.#uploads.delete(dir);
         try {
           await this.#withKey(input.key, () => this.#reclaim(dir));
-        } catch (error) {
-          // A cleanup failure must not replace the operation's original failure.
-          if (!failed) throw error;
+        } catch {
+          // Publication decides the result; retry deferred cleanup before the next writer.
+          this.#recovery = undefined;
         }
       }
     }
