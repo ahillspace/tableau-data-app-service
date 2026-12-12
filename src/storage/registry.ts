@@ -276,7 +276,7 @@ async function provision(
 export type StorageAuthorization = <T>(
   identityId: string,
   trustedSiteId: string,
-  action: () => Promise<T>,
+  action: (admittedUntil?: Date) => Promise<T>,
 ) => Promise<T>;
 
 export type RegistryOptions = {

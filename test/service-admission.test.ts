@@ -281,41 +281,74 @@ test("member and nonmember decisions are shared across replicas and never extend
   assert.equal(observed.length, 5);
 });
 
-test("concurrent refreshes share an outage and do not reuse the expired grant", async (t) => {
+for (const method of ["bearer", "interactive"]) {
+  test(`concurrent ${method} refreshes share an outage without extending access`, async (t) => {
+    const { db, replica } = await installation(t);
+    const policy = groups();
+    await activateAdmission(db, policy);
+    const initial = await replica(policy, async () => true);
+    const { cookie } = await tableauSignIn(initial, tableau, viewer);
+    const issued = await appSignIn(initial, cookie);
+    await sql`update admission_decisions set expires_at = clock_timestamp()`.execute(db);
+
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    let calls = 0;
+    const offline: GroupCheck = async () => {
+      calls++;
+      entered.resolve();
+      await release.promise;
+      throw new Error("offline");
+    };
+    const check = (h: typeof initial) =>
+      assert.rejects(
+        method === "bearer"
+          ? h.identity.authenticate(issued.bearer)
+          : tableauSignIn(h, tableau, viewer),
+        unavailable,
+      );
+    const first = check(await replica(policy, offline));
+    await Promise.race([entered.promise, first.then(() => assert.fail("refresh did not run"))]);
+    const second = check(await replica(policy, offline));
+    try {
+      for (let i = 0; ; i++) {
+        const waiting = await sql`select 1 from pg_stat_activity where datname = current_database()
+        and wait_event_type = 'Lock' and wait_event = 'advisory'`.execute(db);
+        if (waiting.rows.length) break;
+        assert.ok(i < 100, "the second request waited for shared evidence");
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+    } finally {
+      release.resolve();
+      await Promise.all([first, second]);
+    }
+    assert.equal(calls, 1);
+  });
+}
+
+test("a grant refresh is visible to another replica before publication and survives rollback", async (t) => {
   const { db, replica } = await installation(t);
   const policy = groups();
   await activateAdmission(db, policy);
-  const initial = await replica(policy, async () => true);
-  const { cookie } = await tableauSignIn(initial, tableau, viewer);
-  const issued = await appSignIn(initial, cookie);
+  let checks = 0;
+  const check = async () => {
+    checks++;
+    return true;
+  };
+  const first = await replica(policy, check);
+  const second = await replica(policy, check);
+  const { session } = await tableauSignIn(first, tableau, viewer);
   await sql`update admission_decisions set expires_at = clock_timestamp()`.execute(db);
-
-  const entered = Promise.withResolvers<void>();
-  const release = Promise.withResolvers<void>();
-  let calls = 0;
-  const offline = await replica(policy, async () => {
-    calls++;
-    entered.resolve();
-    await release.promise;
-    throw new Error("offline");
-  });
-  const check = () => assert.rejects(offline.identity.authenticate(issued.bearer), unavailable);
-  const first = check();
-  await Promise.race([entered.promise, first.then(() => assert.fail("refresh did not run"))]);
-  const second = check();
-  try {
-    for (let i = 0; ; i++) {
-      const waiting = await sql`select 1 from pg_stat_activity where datname = current_database()
-        and wait_event_type = 'Lock' and wait_event = 'advisory'`.execute(db);
-      if (waiting.rows.length) break;
-      assert.ok(i < 100, "the second request waited for shared evidence");
-      await new Promise((resolve) => setTimeout(resolve, 10));
-    }
-  } finally {
-    release.resolve();
-    await Promise.all([first, second]);
-  }
-  assert.equal(calls, 1);
+  const failure = new Error("publication failed");
+  await assert.rejects(
+    first.identity.admission.withGrant(session, async () => {
+      await second.identity.admission.require(session);
+      throw failure;
+    }),
+    failure,
+  );
+  await second.identity.admission.require(session);
+  assert.equal(checks, 2);
 });
 
 test("an operator and pending app and operator codes obey the current policy", async (t) => {

@@ -29,10 +29,24 @@ type Caller = Pick<Principal, "identityId" | "trustedSiteId">;
 export type AdmissionSubject = Caller & Pick<Principal, "identity" | "siteContentUrl" | "userName">;
 type Admitted = AdmissionSubject & { admittedUntil?: Date };
 
-/** A transaction supplied by an owner keeps trust and activation ordered with its publication. */
+type GrantedWork<T> = (tx: Tx, admittedUntil: Date | undefined) => Promise<T>;
+
+/** Consumer transactions may use committed evidence only. */
+class RefreshRequired extends ServiceError {
+  readonly caller: Caller;
+
+  constructor(caller: Caller) {
+    super(503, "admission-unavailable", "Service access could not be verified", {
+      upstream: "not-sent",
+    });
+    this.caller = caller;
+  }
+}
+
 export interface Admission {
   require(subject: Caller, tx?: Tx): Promise<void>;
   requireStored(identityId: string, trustedSiteId?: string, tx?: Tx): Promise<Admitted>;
+  withGrant<T>(caller: Caller, work: GrantedWork<T>): Promise<T>;
   isRestricted(): Promise<boolean>;
 }
 
@@ -99,15 +113,51 @@ export class InstallationAdmission implements Admission {
   async requireStored(identityId: string, trustedSiteId?: string, tx?: Tx): Promise<Admitted> {
     // With no policy the trust and revision check is a single statement.
     if (!this.#sites.size) return this.#subject(tx ?? this.#db, identityId, trustedSiteId);
-    const check = (t: Tx) => this.#decide(t, identityId, trustedSiteId);
+    const check = (t: Tx) => this.#decide(t, identityId, trustedSiteId, tx === undefined);
     const result = tx ? await check(tx) : await transaction(this.#db, check);
     if (!result) throw admissionDenied();
     return result;
   }
 
-  /** A negative decision is committed alongside its cache entry, before returning a refusal. */
-  async allows(tx: Tx, caller: Caller, verified?: VerifiedTableauUser): Promise<boolean> {
-    return !!(await this.#decide(tx, caller.identityId, caller.trustedSiteId, verified));
+  // Roll back local changes and release every consumer lock before joining a refresh.
+  // A new transaction must establish current trust, revision and membership again.
+  async transaction<T>(work: (tx: Tx) => Promise<T>): Promise<T> {
+    try {
+      return await transaction(this.#db, work);
+    } catch (error) {
+      if (!(error instanceof RefreshRequired)) throw error;
+      await this.require(error.caller);
+      return transaction(this.#db, work);
+    }
+  }
+
+  /** Keep site and policy stable through publication. Only recheck inside rollback-safe work. */
+  withGrant<T>(caller: Caller, work: GrantedWork<T>): Promise<T> {
+    return this.transaction(async (tx) => {
+      const { admittedUntil } = await this.requireStored(
+        caller.identityId,
+        caller.trustedSiteId,
+        tx,
+      );
+      return work(tx, admittedUntil);
+    });
+  }
+
+  /** Only the live Tableau callback may consume a previously unbound name. */
+  async bindVerified(tx: Tx, deploymentId: string, verified: VerifiedTableauUser): Promise<void> {
+    this.#assertActive((await this.#active(tx).executeTakeFirst())?.revision);
+    const rule = this.#sites.get(siteKey({ deploymentId, siteId: verified.siteId }));
+    if (!rule?.usernames.includes(verified.userName)) return;
+    await tx
+      .insertInto("admission_bindings")
+      .values({
+        deployment_id: rule.deploymentId,
+        site_id: rule.siteId,
+        user_name: verified.userName,
+        user_id: verified.userId,
+      })
+      .onConflict((oc) => oc.doNothing())
+      .execute();
   }
 
   async #subject(
@@ -151,27 +201,13 @@ export class InstallationAdmission implements Admission {
   async #decide(
     tx: Tx,
     identityId: string,
-    trustedSiteId?: string,
-    verified?: VerifiedTableauUser,
+    trustedSiteId: string | undefined,
+    refresh: boolean,
   ): Promise<Admitted | undefined> {
     const subject = await this.#subject(tx, identityId, trustedSiteId);
-    if (!this.#sites.size) return subject;
     const rule = this.#sites.get(siteKey(subject.identity));
     if (!rule) return undefined;
     if (rule.usernames.length) {
-      // Only the live Tableau callback may consume a previously unbound name.
-      if (verified && rule.usernames.includes(verified.userName)) {
-        await tx
-          .insertInto("admission_bindings")
-          .values({
-            deployment_id: rule.deploymentId,
-            site_id: rule.siteId,
-            user_name: verified.userName,
-            user_id: verified.userId,
-          })
-          .onConflict((oc) => oc.doNothing())
-          .execute();
-      }
       const bound = await tx
         .selectFrom("admission_bindings")
         .select("user_id")
@@ -183,9 +219,10 @@ export class InstallationAdmission implements Admission {
     }
     if (!rule.groups.length) return undefined;
     try {
-      const decision = await this.#groupDecision(tx, subject, rule.groups);
+      const decision = await this.#groupDecision(tx, subject, rule.groups, refresh);
       return decision.allowed ? { ...subject, admittedUntil: decision.until } : undefined;
     } catch (error) {
+      if (error instanceof RefreshRequired) throw error;
       if (!(error instanceof ServiceError && error.code === "admission-unavailable"))
         this.#log.warn("Tableau group membership could not be verified", {
           deploymentId: subject.identity.deploymentId,
@@ -217,9 +254,15 @@ export class InstallationAdmission implements Admission {
     return { allowed: row.allowed, until };
   }
 
-  async #groupDecision(tx: Tx, subject: AdmissionSubject, groups: readonly string[]) {
+  async #groupDecision(
+    tx: Tx,
+    subject: AdmissionSubject,
+    groups: readonly string[],
+    refresh: boolean,
+  ) {
     const cached = await this.#cached(tx, subject.identityId);
     if (cached) return cached;
+    if (!refresh) throw new RefreshRequired(subject);
     if (!this.#checkGroups) throw unavailable();
     // One refresh per identity across replicas. Waiters share the result or report
     // unavailability if the refresh failed, instead of retrying an outage in series.

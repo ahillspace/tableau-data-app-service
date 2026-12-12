@@ -23,7 +23,7 @@ import {
   groupAdmission,
 } from "./support/connections.ts";
 import { freshDatabase, testKeys } from "./support/db.ts";
-import { oauthAuthentication } from "./support/definitions.ts";
+import { oauthAuthentication, standardTokenResponse } from "./support/definitions.ts";
 import {
   appSignIn,
   DEPLOYMENT,
@@ -230,6 +230,114 @@ describe("connections", () => {
     assert.equal(two.version, initial.version + 2);
     assert.equal(two.displayName, "Second editor");
     assert.equal((await c.definitions.viewForOperators("crm")).version, two.version);
+  });
+
+  async function waitForLocks(count: number) {
+    await until(async () => {
+      const waiting = await sql`select 1 from pg_stat_activity
+        where datname = current_database() and wait_event_type = 'Lock'`.execute(db);
+      return waiting.rows.length === count;
+    }, `${count} waiting transactions`);
+  }
+
+  for (const operation of ["checkout", "setup", "denied setup"]) {
+    test(`group expiry during concurrent ${operation} preserves shared decisions`, async () => {
+      const a = await person(alice);
+      const setup = operation !== "checkout";
+      await c.definitions.create(
+        "test",
+        oauthDefinition(setup ? { authentication: { method: "static" } } : {}),
+      );
+      if (!setup) {
+        await setClientSecret(a, "crm");
+        provider.expiresIn = 30;
+        await connect(a, "crm");
+        provider.tokenRequests = [];
+        h.clock.offsetMs += 31000;
+        provider.expiresIn = 3600;
+      }
+      const { group, replica } = await restrict(a.principal);
+      await group.admission.require(a.principal);
+      const start = () =>
+        setup
+          ? replica.connections.setPersonalCredential(a.principal, "crm", {
+              kind: "token",
+              value: "inert-key",
+            })
+          : replica.connections.checkout(a.principal, "crm");
+      const deny = operation === "denied setup";
+      const pending: Promise<unknown>[] = [];
+      await db.transaction().execute(async (holder) => {
+        if (setup)
+          await sql`select pg_advisory_xact_lock(hashtextextended(${"connection:crm:" + a.principal.identityId},0))`.execute(
+            holder,
+          );
+        else
+          await holder
+            .selectFrom("connections")
+            .select("id")
+            .where("definition_id", "=", "crm")
+            .forUpdate()
+            .execute();
+        pending.push(deny ? assert.rejects(start(), { code: "admission-denied" }) : start());
+        await waitForLocks(1);
+        await group.expire(deny ? "deny" : "allow");
+        if (!deny) {
+          pending.push(start());
+          await waitForLocks(2);
+        }
+      });
+      await Promise.all(pending);
+      assert.equal(provider.tokenRequests.length, setup ? 0 : 1);
+      if (deny) {
+        assert.deepEqual(await db.selectFrom("connections").select("id").execute(), []);
+        assert.deepEqual(
+          await db
+            .selectFrom("admission_decisions")
+            .select("allowed")
+            .where("expires_at", ">", sql<Date>`clock_timestamp()`)
+            .execute(),
+          [{ allowed: false }],
+        );
+      }
+    });
+  }
+
+  test("shared machine Connect cannot renew authorization after admission expires", async () => {
+    const { principal } = await person(operatorUser, true);
+    await c.definitions.create(
+      "test",
+      oauthDefinition({
+        ownership: "shared",
+        credential: null,
+        authentication: {
+          method: "client_credentials",
+          tokenEndpoint: provider.origin + "/token",
+          clientAuthentication: { method: "none", clientId: provider.clientId },
+          scopeParameter: { name: "scope", separator: " " },
+          response: standardTokenResponse,
+        },
+      }),
+    );
+    const { group, replica } = await restrict(principal);
+    let denied!: Promise<void>;
+    await db.transaction().execute(async (tx) => {
+      await tx
+        .selectFrom("definitions")
+        .select("id")
+        .where("id", "=", "crm")
+        .forUpdate()
+        .executeTakeFirstOrThrow();
+      denied = assert.rejects(replica.connections.startConnect(principal, "crm", "shared"), {
+        code: "admission-denied",
+      });
+      await waitForLocks(1);
+      await group.expire("deny");
+      await assert.rejects(group.admission.require(principal), { code: "admission-denied" });
+    });
+    await denied;
+    assert.deepEqual(await db.selectFrom("connections").select("id").execute(), []);
+    assert.equal(provider.tokenRequests.length, 0);
   });
 
   test("short-lived OAuth tokens are reused until their proportional refresh lead time", async () => {

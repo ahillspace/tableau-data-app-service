@@ -142,7 +142,7 @@ for (const [method, ownership] of generatedMethods) {
       "needs-authorization",
     );
     if (method === "client_credentials")
-      await h.definitions.connectMachine(h.operator.principal, "generated");
+      await h.connections.startConnect(h.operator.principal, "generated", "shared");
     else if (ownership === "personal")
       await h.connections.setPersonalCredential(h.app.principal, "generated", input);
     else

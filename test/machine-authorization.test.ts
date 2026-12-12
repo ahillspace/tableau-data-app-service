@@ -321,11 +321,11 @@ test("machine connect refuses disabled, retired, personal and unauthorized calle
     ).status,
     403,
   );
-  await assert.rejects(h.definitions.connectMachine(h.app.principal, "machine"), {
+  await assert.rejects(h.connections.startConnect(h.app.principal, "machine", "shared"), {
     code: "operator-required",
   });
   await h.db.deleteFrom("operators").execute();
-  await assert.rejects(h.definitions.connectMachine(h.operator.principal, "machine"), {
+  await assert.rejects(h.connections.startConnect(h.operator.principal, "machine", "shared"), {
     code: "operator-required",
   });
   assert.equal(
@@ -385,7 +385,7 @@ test("machine connect holds current operator authority until its connection comm
     }
   });
   assert.equal((await currentConnection(h, "machine")).status, "connected");
-  await assert.rejects(h.definitions.connectMachine(h.operator.principal, "machine"), {
+  await assert.rejects(h.connections.startConnect(h.operator.principal, "machine", "shared"), {
     code: "operator-required",
   });
   assert.equal(provider.requests.length, 0);

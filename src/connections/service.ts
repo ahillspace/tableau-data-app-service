@@ -178,30 +178,9 @@ export class ConnectionService {
     if (!row.enabled || row.retired) throw checkoutError("definition-disabled");
     return definitionFromRow(row);
   }
-  /** Lock the site and policy before the definition, then the connection. */
-  async #asOwner<T>(
-    owner: CheckoutCaller,
-    work: (tx: Tx, admittedUntil: Date | undefined) => Promise<T>,
-  ): Promise<T> {
-    const result = await transaction(this.#db, async (tx) => {
-      let grant;
-      try {
-        grant = await this.admission.requireStored(owner.identityId, owner.trustedSiteId, tx);
-      } catch (error) {
-        // A negative decision must reach other replicas even when no work is authorized.
-        if (error instanceof ServiceError && error.code === "admission-denied")
-          return { denied: error };
-        throw error;
-      }
-      return { value: await work(tx, grant.admittedUntil) };
-    });
-    if ("denied" in result) throw result.denied;
-    return result.value;
-  }
-
   /** Setup can be rolled back if it waited for a concurrent edit past the decision deadline. */
   async #publishSetup<T>(owner: CheckoutCaller, write: (tx: Tx) => Promise<T>): Promise<T> {
-    return this.#asOwner(owner, async (tx, until) => {
+    return this.admission.withGrant(owner, async (tx, until) => {
       const value = await write(tx);
       if (until && until <= this.#clock.now()) await this.admission.require(owner, tx);
       return value;
@@ -217,7 +196,17 @@ export class ConnectionService {
   ): Promise<CredentialLease> {
     let admittedUntil: Date | undefined;
     const expired = () => admittedUntil !== undefined && admittedUntil <= this.#clock.now();
-    const result = await this.#asOwner(principal, async (tx, until) => {
+    let dispatched = false;
+    const result = await this.admission.withGrant(principal, async (tx, until) => {
+      // A multi-step exchange can expire between sends. A fresh denial wins, but
+      // even a successful recheck cannot replay an already dispatched request.
+      if (dispatched)
+        throw new ServiceError(
+          503,
+          "admission-unavailable",
+          "Access expired during credential exchange",
+          { upstream: "not-sent" },
+        );
       admittedUntil = until;
       await sql`select set_config('lock_timeout', '45000ms', true), set_config('idle_in_transaction_session_timeout', '45000ms', true)`.execute(
         tx,
@@ -441,6 +430,7 @@ export class ConnectionService {
               {
                 request: async (url, init) => {
                   if (expired()) await checkOwner();
+                  dispatched = true;
                   return this.#outbound.request(url, init);
                 },
               },
@@ -501,14 +491,16 @@ export class ConnectionService {
           .execute();
         return { lease: this.#sessionLease(d, row.id, credential) };
       } catch (error) {
-        if (error instanceof ServiceError && error.code === "admission-denied")
-          return { denied: error };
-        if (!(error instanceof ServiceError && error.code === "admission-unavailable"))
+        if (
+          !(
+            error instanceof ServiceError &&
+            (error.code === "admission-unavailable" || error.code === "admission-denied")
+          )
+        )
           this.#failure(id, operation);
         throw error;
       }
     });
-    if ("denied" in result) throw result.denied;
     if (!("lease" in result) || !result.lease) throw checkoutError("needs-authorization");
     // A provider may have rotated the token while access expired. Commit that rotation
     // before checking whether this caller can still receive the lease.
@@ -702,8 +694,9 @@ export class ConnectionService {
     if (mode === "personal" && !d.audience.includes(principal.trustedSiteId))
       throw checkoutError("not-in-audience");
     if (mode === "shared" && d.authentication.method === "client_credentials") {
-      await this.admission.require(principal);
-      return this.#definitions.connectMachine(principal, id);
+      return this.#publishSetup(principal, (tx) =>
+        this.#definitions.connectMachine(tx, principal, id),
+      );
     }
     if (d.authentication.method !== "authorization_code")
       throw new ServiceError(

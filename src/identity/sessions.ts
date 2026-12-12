@@ -4,7 +4,7 @@ import type { Clock } from "../platform/clock.ts";
 import { invalid, ServiceError } from "../platform/errors.ts";
 import type { Log } from "../platform/log.ts";
 import { hashToken, pkceChallenge, randomToken, sameSecret } from "../platform/secrets.ts";
-import { admissionDenied, InstallationAdmission } from "./admission.ts";
+import { InstallationAdmission } from "./admission.ts";
 import { bindOperator, isOperator, matchAndBindSite } from "./directory.ts";
 import {
   type DeploymentAdapter,
@@ -130,14 +130,6 @@ export class IdentityService {
     return this.#clock.now();
   }
 
-  // A verified nonmember creates no grant. Commit the negative evidence so other
-  // requests and replicas can share it without repeating the Tableau query.
-  async #issue<T>(issue: (tx: Tx) => Promise<T | undefined>): Promise<T> {
-    const result = await transaction(this.#db, issue);
-    if (result === undefined) throw admissionDenied();
-    return result;
-  }
-
   #cutoff(): Date {
     return new Date(this.#now().getTime() - this.#limitMs);
   }
@@ -242,7 +234,9 @@ export class IdentityService {
     });
     const cookie = randomToken();
     const now = this.#now();
-    const session = await this.#issue(async (t) => {
+    // Persist the verified identity and name bindings without holding the identity
+    // write lock during a shared Tableau group lookup.
+    const { identity, identityId, trustedSiteId } = await transaction(this.#db, async (t) => {
       const site = await matchAndBindSite(
         t,
         adapter.deploymentId,
@@ -280,16 +274,16 @@ export class IdentityService {
         .returning("id")
         .executeTakeFirstOrThrow();
       await bindOperator(t, identity, verified.siteContentUrl, verified.userName);
-      if (
-        !(await this.admission.allows(t, { identityId: row.id, trustedSiteId: site.id }, verified))
-      )
-        return undefined;
+      await this.admission.bindVerified(t, adapter.deploymentId, verified);
+      return { identity, identityId: row.id, trustedSiteId: site.id };
+    });
+    const session = await this.admission.withGrant({ identityId, trustedSiteId }, async (t) => {
       if (this.#expiry(now) <= this.#now()) throw signInRequired();
       const created = await t
         .insertInto("sign_in_sessions")
         .values({
           cookie_hash: hashToken(cookie),
-          identity_id: row.id,
+          identity_id: identityId,
           verified_at: now,
           expires_at: this.#expiry(now),
         })
@@ -297,9 +291,9 @@ export class IdentityService {
         .executeTakeFirstOrThrow();
       return {
         id: created.id,
-        identityId: row.id,
+        identityId,
         identity,
-        trustedSiteId: site.id,
+        trustedSiteId,
         siteContentUrl: verified.siteContentUrl,
         userName: verified.userName,
         verifiedAt: now,
@@ -367,11 +361,11 @@ export class IdentityService {
     return session.expiresAt > this.#now() ? session : undefined;
   }
 
-  async #admittedSession(tx: Tx, id: string): Promise<SignInSession | undefined> {
+  async #admittedSession(tx: Tx, id: string): Promise<SignInSession> {
     const row = await this.#sessionQuery(tx).where("s.id", "=", id).executeTakeFirst();
     if (!row) throw signInRequired();
     const session = this.#toSession(row);
-    if (!(await this.admission.allows(tx, session))) return undefined;
+    await this.admission.require(session, tx);
     if (session.expiresAt <= this.#now()) throw signInRequired();
     return session;
   }
@@ -451,7 +445,7 @@ export class IdentityService {
       throw transactionInvalid();
     const code = input.code;
     const proof = input.proof;
-    return await this.#issue(async (t) => {
+    return await this.admission.transaction(async (t) => {
       const tx = await t
         .selectFrom("app_sign_ins")
         .selectAll()
@@ -468,7 +462,6 @@ export class IdentityService {
       )
         throw transactionInvalid();
       const session = await this.#admittedSession(t, tx.sign_in_session_id);
-      if (!session) return undefined;
       // Membership may take a round trip. Consume exactly the code checked above, once.
       const consumed = await t
         .updateTable("app_sign_ins")
@@ -501,7 +494,7 @@ export class IdentityService {
   ): Promise<{ bearer: string; principal: Principal }> {
     const declaration = readAppDeclaration(input);
     if (!restoreToken) throw signInRequired();
-    return await this.#issue(async (t) => {
+    return await this.admission.transaction(async (t) => {
       const token = await t
         .selectFrom("restore_tokens")
         .select(["sign_in_session_id", "expires_at"])
@@ -510,7 +503,6 @@ export class IdentityService {
         .executeTakeFirst();
       if (!token) throw signInRequired();
       const session = await this.#admittedSession(t, token.sign_in_session_id);
-      if (!session) return undefined;
       if (token.expires_at <= this.#now()) throw signInRequired();
       return await this.#issueAppSession(
         t,
@@ -842,7 +834,7 @@ export class IdentityService {
       throw transactionInvalid();
     const code = input.code;
     const verifier = input.verifier;
-    return await this.#issue(async (t) => {
+    return await this.admission.transaction(async (t) => {
       const tx = await t
         .selectFrom("operator_sign_ins")
         .selectAll()
@@ -852,7 +844,6 @@ export class IdentityService {
         throw transactionInvalid();
       if (!sameSecret(pkceChallenge(verifier), tx.code_challenge)) throw transactionInvalid();
       const session = await this.#admittedSession(t, tx.sign_in_session_id);
-      if (!session) return undefined;
       const consumed = await t
         .updateTable("operator_sign_ins")
         .set({ redeemed_at: this.#now() })

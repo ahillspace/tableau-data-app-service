@@ -17,7 +17,6 @@ import {
   type Admission,
   type AdmissionPolicy,
   activateAdmission,
-  admissionDenied,
   InstallationAdmission,
   loadAdmissionPolicy,
 } from "./identity/admission.ts";
@@ -34,13 +33,7 @@ import type { JobLimits } from "./jobs/types.ts";
 import { JobWorker } from "./jobs/worker.ts";
 import { Metrics } from "./operations/metrics.ts";
 import { Operations } from "./operations/status.ts";
-import {
-  assertSchemaCurrent,
-  type Db,
-  migrate,
-  openDatabase,
-  transaction,
-} from "./persistence/database.ts";
+import { assertSchemaCurrent, type Db, migrate, openDatabase } from "./persistence/database.ts";
 import { type Bootstrap, loadBootstrap } from "./platform/bootstrap.ts";
 import { systemClock } from "./platform/clock.ts";
 import { ServiceError } from "./platform/errors.ts";
@@ -305,16 +298,11 @@ async function runAdmissionActivation(loaded: Loaded, args: string[]): Promise<v
 }
 
 /** Serialize publication with changes to site trust and the active admission policy. */
-function storageAuthorization(db: Db, admission: InstallationAdmission): StorageAuthorization {
-  return async (identityId, trustedSiteId, publish) => {
-    const result = await transaction(db, async (tx) => {
-      if (!(await admission.allows(tx, { identityId, trustedSiteId }))) return;
-      return { value: await publish() };
-    });
-    // A negative Tableau decision must reach the shared cache even when creation is denied.
-    if (!result) throw admissionDenied();
-    return result.value;
-  };
+function storageAuthorization(admission: InstallationAdmission): StorageAuthorization {
+  return (identityId, trustedSiteId, publish) =>
+    admission.withGrant({ identityId, trustedSiteId }, (_tx, admittedUntil) =>
+      publish(admittedUntil),
+    );
 }
 
 function startTelemetry(metrics: Metrics, operations: Operations, resources: Resources): void {
@@ -382,7 +370,7 @@ async function startApi(
       const { createStorageRuntime, storageDeploymentFromRuntime } = await import(
         "./storage/service.ts"
       );
-      const runtime = createStorageRuntime(storage, sealer, storageAuthorization(db, admission));
+      const runtime = createStorageRuntime(storage, sealer, storageAuthorization(admission));
       configured.push(storageDeploymentFromRuntime(storage, db, runtime));
       if (files) {
         const { filesDeployment } = await import("./files/index.ts");
@@ -549,7 +537,7 @@ async function startWorker(loaded: Loaded, resources: Resources): Promise<Runnin
         import("./storage/heroku.ts"),
         import("./storage/provisioner.ts"),
       ]);
-    const authorization = storageAuthorization(db, admission);
+    const authorization = storageAuthorization(admission);
     const { pool, registry } = openStorageRegistry(
       storage,
       new Sealer(settings.sealingKeys),

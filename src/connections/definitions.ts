@@ -419,43 +419,42 @@ export class DefinitionStore {
     });
   }
   async connectMachine(
+    tx: Tx,
     principal: Principal,
     id: string,
   ): Promise<Extract<ConnectResult, { kind: "connected" }>> {
-    return transaction(this.#db, async (tx) => {
-      const row = await tx
-        .selectFrom("definitions")
-        .selectAll()
-        .where("id", "=", id)
-        .forUpdate()
-        .executeTakeFirst();
-      if (!row) throw notFound("definition-not-found", "No such definition");
-      if (!row.enabled || row.retired)
-        throw new ServiceError(403, "definition-disabled", "The definition is disabled");
-      const d = definitionFromRow(row);
-      if (d.ownership !== "shared")
-        throw new ServiceError(
-          409,
-          "personal-definition",
-          "The definition uses personal connections",
-        );
-      if (d.authentication.method !== "client_credentials")
-        throw new ServiceError(
-          409,
-          "connect-not-supported",
-          "The definition does not use machine authorization",
-        );
-      if (
-        principal.kind !== "operator" ||
-        !(await isOperator(tx, principal.identity, { hold: true }))
-      )
-        throw new ServiceError(403, "operator-required", "Operator access is required");
-      const connectionId = await this.#initializeMachine(tx, d);
-      if (!connectionId)
-        throw invalid([{ path: `secrets.${requiredApplicationSecret(d)}`, rule: "required" }]);
-      await writeAudit(tx, { actor: actorOf(principal), action: "connection.connect", target: id });
-      return { kind: "connected", definitionId: id, connectionId };
-    });
+    const row = await tx
+      .selectFrom("definitions")
+      .selectAll()
+      .where("id", "=", id)
+      .forUpdate()
+      .executeTakeFirst();
+    if (!row) throw notFound("definition-not-found", "No such definition");
+    if (!row.enabled || row.retired)
+      throw new ServiceError(403, "definition-disabled", "The definition is disabled");
+    const d = definitionFromRow(row);
+    if (d.ownership !== "shared")
+      throw new ServiceError(
+        409,
+        "personal-definition",
+        "The definition uses personal connections",
+      );
+    if (d.authentication.method !== "client_credentials")
+      throw new ServiceError(
+        409,
+        "connect-not-supported",
+        "The definition does not use machine authorization",
+      );
+    if (
+      principal.kind !== "operator" ||
+      !(await isOperator(tx, principal.identity, { hold: true }))
+    )
+      throw new ServiceError(403, "operator-required", "Operator access is required");
+    const connectionId = await this.#initializeMachine(tx, d);
+    if (!connectionId)
+      throw invalid([{ path: `secrets.${requiredApplicationSecret(d)}`, rule: "required" }]);
+    await writeAudit(tx, { actor: actorOf(principal), action: "connection.connect", target: id });
+    return { kind: "connected", definitionId: id, connectionId };
   }
   async create(actor: string, raw: unknown): Promise<DefinitionView> {
     const input = object(raw),
