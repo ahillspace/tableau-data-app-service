@@ -4,7 +4,6 @@ import type { ConnectResult } from "../contracts/operator.ts";
 import { usesAwsCredentials } from "../contracts/operator.ts";
 import { type Admission, InstallationAdmission } from "../identity/admission.ts";
 import { isOperator } from "../identity/directory.ts";
-import { isUuid } from "../identity/sessions.ts";
 import { actorOf, identityKey, type Principal, type SignInSession } from "../identity/types.ts";
 import { writeAudit } from "../persistence/audit.ts";
 import { type Db, type Tx, transaction } from "../persistence/database.ts";
@@ -1296,7 +1295,7 @@ export class ConnectionService {
     // Bound each read and retain the shared authorization rule without retrieving credentials.
     let cursor: { created_cursor: string; id: string } | undefined;
     if (filter.before !== undefined) {
-      if (!isUuid(filter.before)) throw invalid([{ path: "before", rule: "connection-id" }]);
+      if (!uuid(filter.before)) throw invalid([{ path: "before", rule: "connection-id" }]);
       cursor = await this.#db
         .selectFrom("connections")
         .select(["id", sql<string>`created_at::text`.as("created_cursor")])

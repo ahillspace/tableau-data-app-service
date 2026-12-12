@@ -96,8 +96,15 @@ test("operators page to older matching personal connections through the API and 
   );
   const empty = await f.call(`/v1/admin/connections?before=${oldest.id}`);
   assert.deepEqual((await empty.json()).connections, []);
-  for (const before of ["invalid", randomUUID()]) {
-    assert.equal((await f.call(`/v1/admin/connections?before=${before}`)).status, 400);
+  for (const [before, rule] of [
+    ["invalid", "connection-id"],
+    [randomUUID(), "retained-connection-id"],
+  ]) {
+    const invalid = await f.call(`/v1/admin/connections?before=${before}`);
+    assert.equal(invalid.status, 400);
+    const body = await invalid.json();
+    assert.equal(body.error.code, "invalid-request");
+    assert.deepEqual(body.error.fields, [{ path: "before", rule }]);
   }
   const output: string[] = [],
     errors: string[] = [];
