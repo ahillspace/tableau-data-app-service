@@ -275,12 +275,12 @@ export class Service {
   readonly #attribution: Attribution | undefined;
   #background = new AbortController();
   #bearer: string | undefined;
+  #restoreToken: string | undefined;
   #session: Session | undefined;
   #restoring: Promise<boolean> | undefined;
   #authenticationRevision = 0;
   #signOutRevision = 0;
   #signInPopup: Window | undefined;
-  #redemption: Promise<void> | undefined;
 
   constructor(options: ServiceOptions) {
     const configured = new URL(options.origin);
@@ -316,10 +316,28 @@ export class Service {
     return { appId: this.appId, attribution: this.attribution() };
   }
 
-  #accept(body: { bearer: string; session: Session }): Session {
+  #accept(value: unknown, redeemed = false): Session {
+    const body = value as { bearer?: unknown; restoreToken?: unknown; session?: Session } | null;
+    const session = body?.session;
+    if (
+      typeof body?.bearer !== "string" ||
+      !body.bearer ||
+      !session ||
+      session.kind !== "app" ||
+      typeof session.identity?.deploymentId !== "string" ||
+      !session.identity.deploymentId ||
+      typeof session.identity.siteId !== "string" ||
+      !session.identity.siteId ||
+      typeof session.identity.userId !== "string" ||
+      !session.identity.userId ||
+      session.appId !== this.appId ||
+      (redeemed && (typeof body.restoreToken !== "string" || !body.restoreToken))
+    )
+      throw new ServiceError("session-response-invalid", "The service returned an invalid session");
     this.#bearer = body.bearer;
-    this.#session = body.session;
-    return body.session;
+    this.#session = session;
+    if (redeemed) this.#restoreToken = body.restoreToken as string;
+    return session;
   }
 
   /** @internal Captures the lifetime of background work for the current explicit sign-in. */
@@ -333,7 +351,7 @@ export class Service {
     previous.abort(this.#signInRequired());
   }
 
-  /** Forgets the bearer in memory. The restore cookie is kept, so a later restore still works. */
+  /** Forgets the page bearer. The private restore token remains for a later explicit restore. */
   signOut(): void {
     this.#signInPopup?.close();
     this.#signInPopup = undefined;
@@ -346,30 +364,32 @@ export class Service {
   }
 
   /**
-   * Restores a session with no prompt, from the service's restore cookie. Returns false when the
+   * Restores a session with no prompt, using this instance's private token. Returns false when the
    * user needs to sign in. Concurrent callers share one attempt.
    */
   restore(): Promise<boolean> {
     if (this.#restoring) return this.#restoring;
+    if (!this.#restoreToken) return Promise.resolve(false);
     const revision = this.#authenticationRevision;
     const attempt = Promise.resolve().then(async () => {
       try {
-        if (this.#redemption) await this.#redemption;
         if (revision !== this.#authenticationRevision) return false;
         const response = await this.#fetch(`${this.origin}/v1/session/restore`, {
           method: "POST",
-          credentials: "include",
+          credentials: "omit",
+          redirect: "error",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify(this.#declaration()),
+          body: JSON.stringify({ ...this.#declaration(), restoreToken: this.#restoreToken }),
         });
         if (revision !== this.#authenticationRevision) return false;
         if (response.status === 401 || response.status === 403) {
           this.#bearer = undefined;
           this.#session = undefined;
+          if (response.status === 401) this.#restoreToken = undefined;
           return false;
         }
         if (!response.ok) throw await errorFrom(response);
-        const body = await response.json();
+        const body: unknown = await response.json().catch(() => undefined);
         if (revision !== this.#authenticationRevision) return false;
         this.#accept(body);
         return true;
@@ -439,35 +459,26 @@ export class Service {
           "tableau-service:sign-in",
           started.transactionId,
         );
-        const redemption = (this.#redemption ?? Promise.resolve()).then(async () => {
-          if (revision !== this.#authenticationRevision)
-            throw new ServiceError(
-              "sign-in-cancelled",
-              "This sign-in was superseded or signed out",
-            );
-          const response = await this.#fetch(
-            `${this.origin}/v1/app-sign-ins/${encodeURIComponent(started.transactionId)}/redeem`,
-            {
-              method: "POST",
-              credentials: "include",
-              headers: { "content-type": "application/json" },
-              body: JSON.stringify({ code: message.code, proof }),
-            },
-          );
-          if (!response.ok) throw await errorFrom(response);
-          return response.json();
-        });
-        this.#redemption = redemption.then(
-          () => {},
-          () => {},
-        );
-        const body = await redemption;
         if (revision !== this.#authenticationRevision)
           throw new ServiceError("sign-in-cancelled", "This sign-in was superseded or signed out");
+        const response = await this.#fetch(
+          `${this.origin}/v1/app-sign-ins/${encodeURIComponent(started.transactionId)}/redeem`,
+          {
+            method: "POST",
+            credentials: "omit",
+            redirect: "error",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ code: message.code, proof }),
+          },
+        );
+        if (!response.ok) throw await errorFrom(response);
+        const body: unknown = await response.json().catch(() => undefined);
+        if (revision !== this.#authenticationRevision)
+          throw new ServiceError("sign-in-cancelled", "This sign-in was superseded or signed out");
+        const session = this.#accept(body, true);
         // Successful interactive consent supersedes restores that started while the popup was open.
         this.#authenticationRevision++;
         this.#restoring = undefined;
-        const session = this.#accept(body);
         this.#stopBackground();
         return session;
       } finally {
@@ -612,7 +623,11 @@ export class Service {
       init.body = JSON.stringify(options.body);
     }
     if (options.anonymous) {
-      const response = await this.#fetch(`${this.origin}${path}`, { ...init, credentials: "omit" });
+      const response = await this.#fetch(`${this.origin}${path}`, {
+        ...init,
+        credentials: "omit",
+        redirect: "error",
+      });
       if (!response.ok) throw await errorFrom(response);
       return (await response.json()) as T;
     }

@@ -7,7 +7,7 @@ import { placeCredential } from "../src/connections/placement.ts";
 import { definitionTemplateSchema } from "../src/connections/validation.ts";
 import { assemblyaiProvider } from "../src/extensions/assemblyai/operations.ts";
 import type { ProviderRequest } from "../src/extensions/provider.ts";
-import { createService } from "../src/sdk/index.ts";
+import { restorableService, sessionResponse } from "./support/sdk.ts";
 
 const id = "12345678-1234-4234-8234-123456789abc";
 const uploadUrl = "https://cdn.assemblyai.com/upload/12345678-1234-4234-8234-123456789abc";
@@ -204,13 +204,13 @@ test("actual SDK native upload preserves a file stream, redirect following disab
     },
   });
   let captured: RequestInit | undefined;
-  const service = createService({
+  const service = await restorableService({
     origin: "https://service.test",
     appId: "fixture",
     attribution: {},
     fetch: (async (url, init) => {
       if (new URL(String(url)).pathname === "/v1/session/restore")
-        return Response.json({
+        return sessionResponse({
           bearer: "fixture-bearer",
           session: {
             identity: {},

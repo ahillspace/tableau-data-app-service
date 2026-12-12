@@ -209,7 +209,7 @@ async function sendNative(
   completeWithoutBody: () => void,
   bodyless: boolean,
 ): Promise<void> {
-  const cors = corsHeaders(request, false);
+  const cors = corsHeaders(request);
   const outgoing = [...privateHeaders(headers), ...Object.entries(cors)];
   const expose = exposeHeader(outgoing.map(([name]) => name));
   const flat: string[] = [];

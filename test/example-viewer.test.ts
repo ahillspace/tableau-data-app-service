@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import { build } from "esbuild";
+import { sessionResponse } from "./support/sdk.ts";
 
 class Element {
   textContent = "";
@@ -62,6 +64,7 @@ async function mount(app: "github" | "slack", entry: "request" | "pager" | "even
   };
   let expired = false;
   let restores = 0;
+  let proofHash: string | undefined;
   const calls: string[] = [];
   let held:
     | {
@@ -78,7 +81,7 @@ async function mount(app: "github" | "slack", entry: "request" | "pager" | "even
         ownership: "personal",
         status: "connected",
         setup: { credential: true, oauth: false },
-        account: { id: restores > 1 ? "b" : "a", name: restores > 1 ? "Account B" : "Account A" },
+        account: { id: restores ? "b" : "a", name: restores ? "Account B" : "Account A" },
       },
     ],
   });
@@ -89,7 +92,7 @@ async function mount(app: "github" | "slack", entry: "request" | "pager" | "even
     format: "iife",
     platform: "browser",
   });
-  const fetch = async (input: string | URL | Request) => {
+  const fetch = async (input: string | URL | Request, init?: RequestInit) => {
     const path = new URL(String(input)).pathname;
     calls.push(path);
     if (held?.path === path) {
@@ -98,15 +101,34 @@ async function mount(app: "github" | "slack", entry: "request" | "pager" | "even
       pending.started.resolve();
       return pending.response.promise;
     }
-    if (path.endsWith("/restore"))
-      return Response.json({
-        bearer: "b",
+    if (path === "/v1/app-sign-ins") {
+      proofHash = JSON.parse(String(init?.body)).proofHash;
+      return Response.json({ transactionId: "tx", url: "https://service.test/sign-in/tx" });
+    }
+    if (path.endsWith("/redeem")) {
+      const body = JSON.parse(String(init?.body));
+      assert.equal(body.code, "completion");
+      assert.equal(createHash("sha256").update(body.proof).digest("base64url"), proofHash);
+      return sessionResponse({
+        restoreToken: "fixture-restore-token",
         session: {
-          userName: restores++ ? "Viewer B" : "Viewer A",
-          siteContentUrl: "site",
-          identity: { deploymentId: "cloud", siteId: "site", userId: restores === 1 ? "a" : "b" },
+          userName: "Viewer A",
+          identity: { deploymentId: "cloud", siteId: "site", userId: "a" },
         },
       });
+    }
+    if (path.endsWith("/restore")) {
+      restores++;
+      assert.equal(JSON.parse(String(init?.body)).restoreToken, "fixture-restore-token");
+      return sessionResponse({
+        bearer: "b",
+        session: {
+          userName: "Viewer B",
+          siteContentUrl: "site",
+          identity: { deploymentId: "cloud", siteId: "site", userId: "b" },
+        },
+      });
+    }
     if (expired && (entry === "request" || path.includes("/branches") || path.includes("/events/")))
       return Response.json(
         { error: { code: "sign-in-required" } },
@@ -119,6 +141,25 @@ async function mount(app: "github" | "slack", entry: "request" | "pager" | "even
       return Response.json([{ full_name: "a/repo", default_branch: "main", private: true }]);
     return Response.json([]);
   };
+  const messages = new Set<(event: MessageEvent) => void>();
+  const popup = {
+    closed: false,
+    close() {
+      this.closed = true;
+    },
+    location: {
+      set href(_value: string) {
+        queueMicrotask(() => {
+          for (const listener of [...messages])
+            listener({
+              origin: "https://service.test",
+              source: popup,
+              data: { type: "tableau-service:sign-in", transactionId: "tx", code: "completion" },
+            } as unknown as MessageEvent);
+        });
+      },
+    },
+  };
   runInNewContext(bundled.outputFiles[0]!.text, {
     EXAMPLE_CONFIGURATION: {
       serviceOrigin: "https://service.test",
@@ -128,6 +169,15 @@ async function mount(app: "github" | "slack", entry: "request" | "pager" | "even
       userDefinition: "unused",
     },
     document: { getElementById: node, createElement: () => new Element() },
+    window: {
+      location: { href: "https://app.test" },
+      document: { referrer: "" },
+      open: () => popup,
+      addEventListener: (_name: string, listener: (event: MessageEvent) => void) =>
+        messages.add(listener),
+      removeEventListener: (_name: string, listener: (event: MessageEvent) => void) =>
+        messages.delete(listener),
+    },
     HTMLElement: Element,
     HTMLSelectElement: Select,
     Option,
@@ -143,12 +193,18 @@ async function mount(app: "github" | "slack", entry: "request" | "pager" | "even
     TextEncoder,
     ReadableStream,
     crypto,
+    btoa,
+    atob,
     setTimeout,
     clearTimeout,
     setInterval,
     clearInterval,
   });
   const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 20));
+  await settle();
+  assert.equal(calls.length, 0, "fresh page load does not fetch using ambient browser identity");
+  assert.equal(node("sign-in").hidden, false);
+  node("sign-in").click();
   await settle();
   assert.match(node("identity").textContent, /Viewer A/);
   node("method").value = "GET";
@@ -202,7 +258,8 @@ for (const [app, entry] of [
       assert.equal(node("definitions").children.length, 0);
       assert.equal(node("retry-session").hidden, false);
     }
-    assert.equal(calls.filter((path) => path.endsWith("/restore")).length, 2);
+    assert.equal(calls.filter((path) => path.endsWith("/redeem")).length, 1);
+    assert.equal(calls.filter((path) => path.endsWith("/restore")).length, 1);
   });
 }
 

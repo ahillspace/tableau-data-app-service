@@ -12,8 +12,9 @@ import { type CliDeps, tdas } from "../src/cli/tdas.ts";
 import { discoveryRoutes } from "../src/http/routes/discovery.ts";
 import type { Services } from "../src/http/services.ts";
 import { pkceChallenge } from "../src/platform/secrets.ts";
-import { createService, ServiceError } from "../src/sdk/index.ts";
+import { ServiceError } from "../src/sdk/index.ts";
 import { StorageGraphQLError, workspace } from "../src/sdk/storage.ts";
+import { restorableService, sessionResponse } from "./support/sdk.ts";
 
 const origin = "https://service.example";
 const id = "c5d73e3d-d0a6-48a9-926f-6718cf16d947";
@@ -721,14 +722,17 @@ test("optional browser Storage SDK binds variables and surfaces GraphQL errors o
       ),
   ];
   const graph = "query One($id: UUID!) { row(id: $id) { title } }";
-  const service = createService({
+  const service = await restorableService({
     origin,
     appId: "purchasing",
     attribution: {},
     fetch: async (request, init) => {
       const url = new URL(String(request));
       if (url.pathname === "/v1/session/restore")
-        return Response.json({ bearer: "viewer-token", session });
+        return sessionResponse({
+          bearer: "viewer-token",
+          session: { ...session, appId: "purchasing" },
+        });
       assert.equal(url.pathname, `${path}/graphql`);
       assert.equal(new Headers(init?.headers).get(authorization), "Bearer viewer-token");
       assert.equal(init?.redirect, "error");

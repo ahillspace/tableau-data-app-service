@@ -52,7 +52,7 @@ export function eventRoutes(app: FastifyInstance, services: Services): void {
       "cache-control": "no-store",
       "x-content-type-options": "nosniff",
       "x-accel-buffering": "no",
-      ...corsHeaders(request.raw, false),
+      ...corsHeaders(request.raw),
       "access-control-expose-headers": "content-type",
     });
     live = true;

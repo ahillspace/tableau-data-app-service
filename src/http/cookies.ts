@@ -9,9 +9,6 @@ export const CONSOLE_TX_COOKIE = `${SERVICE_COOKIE_PREFIX}console-tx`;
 export const SIGN_IN_COOKIE = `${SERVICE_COOKIE_PREFIX}sign-in`;
 /** Binds a Tableau sign-in transaction to the browser that started it. */
 export const TABLEAU_TX_COOKIE = `${SERVICE_COOKIE_PREFIX}tableau-tx`;
-/** Lets Data App frames restore the sign-in session; partitioned per top-level site. */
-export const RESTORE_COOKIE = `${SERVICE_COOKIE_PREFIX}restore`;
-
 export function readCookie(request: FastifyRequest, name: string): string | undefined {
   const header = request.headers.cookie;
   if (!header) return undefined;
@@ -26,8 +23,7 @@ export function readCookie(request: FastifyRequest, name: string): string | unde
 }
 
 type CookieOptions = {
-  sameSite: "Lax" | "None" | "Strict";
-  partitioned?: boolean;
+  sameSite: "Lax" | "Strict";
   expiresAt?: Date;
   maxAgeSeconds?: number;
 };
@@ -46,7 +42,6 @@ export function setCookie(
     "HttpOnly",
     `SameSite=${options.sameSite}`,
   ];
-  if (options.partitioned) parts.push("Partitioned");
   const maxAge =
     options.maxAgeSeconds ??
     (options.expiresAt
@@ -59,7 +54,7 @@ export function setCookie(
 export function clearCookie(
   reply: FastifyReply,
   name: string,
-  options: Pick<CookieOptions, "sameSite" | "partitioned">,
+  options: Pick<CookieOptions, "sameSite">,
 ): void {
   setCookie(reply, name, "", { ...options, maxAgeSeconds: 0 });
 }

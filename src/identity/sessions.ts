@@ -487,13 +487,14 @@ export class IdentityService {
     });
   }
 
-  /** Restores an app session from the restore cookie with no prompt. */
+  /** Restores an app session from an explicit capability with no prompt. */
   async restore(
-    restoreToken: string | undefined,
+    restoreToken: unknown,
     input: { appId?: unknown; attribution?: unknown },
   ): Promise<{ bearer: string; principal: Principal }> {
     const declaration = readAppDeclaration(input);
-    if (!restoreToken) throw signInRequired();
+    if (typeof restoreToken !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(restoreToken))
+      throw signInRequired();
     return await this.admission.transaction(async (t) => {
       const token = await t
         .selectFrom("restore_tokens")
@@ -908,7 +909,7 @@ export class IdentityService {
 
   // ---- Revocation and registry ----
 
-  /** Ends every session for an identity: sign-in sessions, restore cookies and bearers. */
+  /** Ends every session for an identity: sign-in sessions, restore tokens and bearers. */
   async revokeSessions(actor: string, identity: Identity): Promise<number> {
     return await transaction(this.#db, async (t) => {
       const deleted = await t

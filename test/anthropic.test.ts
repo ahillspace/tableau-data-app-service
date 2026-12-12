@@ -9,7 +9,7 @@ import type { Definition } from "../src/contracts/operator.ts";
 import { anthropicProvider, anthropicVersion } from "../src/extensions/anthropic/operations.ts";
 import type { ProviderRequest } from "../src/extensions/provider.ts";
 import { ServiceError } from "../src/platform/errors.ts";
-import { createService } from "../src/sdk/index.ts";
+import { restorableService, sessionResponse } from "./support/sdk.ts";
 
 const template = JSON.parse(
   readFileSync(new URL("../src/catalog/templates/anthropic.json", import.meta.url), "utf8"),
@@ -197,14 +197,14 @@ test("the actual browser SDK preserves native inference SSE and provider errors 
       }),
       { headers: { "content-type": "text/event-stream" } },
     );
-  const service = createService({
+  const service = await restorableService({
     origin: "https://service.test",
     appId: "fixture",
     attribution: {},
     fetch: (async (input, init) => {
       const path = new URL(String(input)).pathname;
       if (path === "/v1/session/restore")
-        return Response.json({
+        return sessionResponse({
           bearer: "fixture-bearer",
           session: {
             identity: {},

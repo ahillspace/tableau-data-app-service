@@ -1,10 +1,5 @@
 import type { IncomingMessage, OutgoingHttpHeaders } from "node:http";
-
-/** Routes that read or set a cookie from a Data App frame. They echo the Origin and allow credentials. */
-export function isCredentialedRoute(method: string, path: string): boolean {
-  if (method !== "POST" && method !== "OPTIONS") return false;
-  return path === "/v1/session/restore" || /^\/v1\/app-sign-ins\/[^/]+\/redeem$/.test(path);
-}
+import { OPERATOR_COOKIE } from "./cookies.ts";
 
 /** Paths answered as API routes, with CORS. Everything else is a top-level service page with none. */
 export function isApiPath(path: string): boolean {
@@ -18,24 +13,12 @@ function header(request: IncomingMessage, name: string): string | undefined {
 }
 
 /** CORS headers for an actual (non-preflight) API response. */
-export function corsHeaders(
-  request: IncomingMessage,
-  credentialed: boolean,
-): Record<string, string> {
-  const origin = header(request, "origin");
+export function corsHeaders(request: IncomingMessage): Record<string, string> {
   if (
     (request.url ?? "").startsWith("/v1/admin/") &&
-    request.headers.cookie?.includes("__Host-tdas-operator=")
+    request.headers.cookie?.includes(`${OPERATOR_COOKIE}=`)
   )
     return { vary: "Origin" };
-  if (credentialed) {
-    if (origin === undefined) return { vary: "Origin" };
-    return {
-      "access-control-allow-origin": origin,
-      "access-control-allow-credentials": "true",
-      vary: "Origin",
-    };
-  }
   return { "access-control-allow-origin": "*" };
 }
 
@@ -47,12 +30,9 @@ export function isPreflight(request: IncomingMessage): boolean {
 }
 
 /** A preflight answer allowing the requested method and every requested header. */
-export function preflightHeaders(
-  request: IncomingMessage,
-  credentialed: boolean,
-): Record<string, string> {
+export function preflightHeaders(request: IncomingMessage): Record<string, string> {
   const headers: Record<string, string> = {
-    ...corsHeaders(request, credentialed),
+    ...corsHeaders(request),
     "access-control-allow-methods": header(request, "access-control-request-method") ?? "GET",
     "access-control-max-age": "600",
   };

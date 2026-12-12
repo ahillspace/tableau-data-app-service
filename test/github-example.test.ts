@@ -3,9 +3,9 @@ import { test } from "node:test";
 import { github, type Pull, type Repository } from "../examples/github/github.ts";
 import { loadPagesTogether } from "../examples/github/parallel-pages.ts";
 import type { CatalogTemplate } from "../src/contracts/operator.ts";
-import { RESTORE_COOKIE } from "../src/http/cookies.ts";
-import { createService, ServiceError } from "../src/sdk/index.ts";
+import { ServiceError } from "../src/sdk/index.ts";
 import { IntakeProvider, intakeHarness, type ProviderRequest } from "./support/intake-providers.ts";
+import { restorableService } from "./support/sdk.ts";
 
 const repo: Repository = { full_name: "sample/emporium", default_branch: "main", private: true };
 const pull: Pull = {
@@ -73,18 +73,13 @@ test("GitHub catalog and example use sealed personal auth and forward native RES
     }),
   );
 
-  const service = createService({
-    origin: h.origin,
-    appId: "github-example",
-    // Node has no browser cookie jar. Supply the signed fixture's restore cookie to the real API.
-    fetch: (input, init) => {
-      const headers = new Headers(init?.headers);
-      if (String(input).endsWith("/v1/session/restore")) {
-        headers.set("Cookie", `${RESTORE_COOKIE}=${h.app.restoreToken}`);
-      }
-      return fetch(input, { ...init, headers });
+  const service = await restorableService(
+    {
+      origin: h.origin,
+      appId: "github-example",
     },
-  });
+    h.cookie.slice(h.cookie.indexOf("=") + 1),
+  );
   const api = github((path, init) => service.fetch("github", path, init));
   const before = await service.definition("github");
   assert.equal(before?.ownership, "personal");

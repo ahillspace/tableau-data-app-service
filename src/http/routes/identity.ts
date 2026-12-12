@@ -8,7 +8,6 @@ import {
   CONSOLE_TX_COOKIE,
   clearCookie,
   OPERATOR_COOKIE,
-  RESTORE_COOKIE,
   readCookie,
   SIGN_IN_COOKIE,
   setCookie,
@@ -187,17 +186,16 @@ export function identityRoutes(app: FastifyInstance, services: Services): void {
       code: body.code,
       proof: body.proof,
     });
-    setCookie(reply, RESTORE_COOKIE, redeemed.restoreToken, {
-      sameSite: "None",
-      partitioned: true,
-      expiresAt: redeemed.principal.expiresAt,
+    return reply.send({
+      bearer: redeemed.bearer,
+      restoreToken: redeemed.restoreToken,
+      session: sessionBody(redeemed.principal),
     });
-    return reply.send({ bearer: redeemed.bearer, session: sessionBody(redeemed.principal) });
   });
 
   app.post("/v1/session/restore", async (request, reply) => {
     const body = objectBody(request);
-    const restored = await identity.restore(readCookie(request, RESTORE_COOKIE), {
+    const restored = await identity.restore(body.restoreToken, {
       appId: body.appId,
       attribution: body.attribution,
     });

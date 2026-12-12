@@ -272,7 +272,7 @@ describe("identity", () => {
     );
   });
 
-  test("V7 restore issues a bearer from a valid restore cookie and refuses once the site is untrusted", async () => {
+  test("V7 restore issues a bearer from a valid restore token and refuses once the site is untrusted", async () => {
     const { cookie } = await tableauSignIn(h, tableau, alice);
     const first = await appSignIn(h, cookie);
     const restored = await h.identity.restore(first.restoreToken, {
@@ -658,7 +658,7 @@ describe("identity", () => {
     assert.ok(fresh.session.verifiedAt.getTime() > session.verifiedAt.getTime());
   });
 
-  test("revoking an identity's sessions ends every bearer and restore cookie", async () => {
+  test("revoking an identity's sessions ends every bearer and restore token", async () => {
     const { cookie, session } = await tableauSignIn(h, tableau, alice);
     const app = await appSignIn(h, cookie);
     assert.equal(await h.identity.revokeSessions("op", session.identity), 1);

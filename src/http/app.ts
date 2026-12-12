@@ -2,14 +2,7 @@ import { createServer, METHODS } from "node:http";
 import Fastify, { type FastifyError, type FastifyInstance } from "fastify";
 import { ServiceError } from "../platform/errors.ts";
 import { UNLIMITED_HEADER_BYTES } from "../platform/outbound.ts";
-import {
-  corsHeaders,
-  exposeHeader,
-  isApiPath,
-  isCredentialedRoute,
-  isPreflight,
-  preflightHeaders,
-} from "./cors.ts";
+import { corsHeaders, exposeHeader, isApiPath, isPreflight, preflightHeaders } from "./cors.ts";
 import { adminRoutes } from "./routes/admin.ts";
 import { connectionRoutes } from "./routes/connections.ts";
 import { consoleRoutes } from "./routes/console.ts";
@@ -78,10 +71,9 @@ export async function createApi(services: Services): Promise<FastifyInstance> {
   app.addHook("onRequest", async (request, reply) => {
     const path = pathOf(request.raw.url);
     if (!isApiPath(path) || !isPreflight(request.raw)) return;
-    const credentialed = isCredentialedRoute("OPTIONS", path);
     reply.hijack();
     reply.raw.writeHead(204, {
-      ...preflightHeaders(request.raw, credentialed),
+      ...preflightHeaders(request.raw),
       "cache-control": "no-store",
     });
     reply.raw.end();
@@ -92,9 +84,7 @@ export async function createApi(services: Services): Promise<FastifyInstance> {
     reply.header("x-content-type-options", "nosniff");
     const path = pathOf(request.raw.url);
     if (isApiPath(path)) {
-      for (const [name, value] of Object.entries(
-        corsHeaders(request.raw, isCredentialedRoute(request.method, path)),
-      ))
+      for (const [name, value] of Object.entries(corsHeaders(request.raw)))
         reply.header(name, value);
       const exposed = exposeHeader(Object.keys(reply.getHeaders()));
       if (exposed) reply.header("access-control-expose-headers", exposed);

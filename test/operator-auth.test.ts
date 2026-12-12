@@ -77,6 +77,7 @@ test("console uses the operator consent grant and confines its cookie to same-or
     );
     const session = await browser.admin("/v1/admin/session");
     assert.equal(session.status, 200);
+    assert.equal(session.headers.get("access-control-allow-origin"), null);
     assert.equal(session.headers.get("access-control-allow-credentials"), null);
     const data = await session.json();
     assert.equal(data.operator.displayName, "op@example.com");
@@ -90,14 +91,16 @@ test("console uses the operator consent grant and confines its cookie to same-or
       403,
       "cookie reads need same-origin context",
     );
-    assert.equal(
-      (
-        await browser.admin("/v1/admin/definitions", {
-          headers: { origin: "https://cross.example" },
-        })
-      ).status,
-      403,
-    );
+    for (const origin of ["https://cross.example", "null"]) {
+      const crossOrigin = await browser.admin("/v1/admin/definitions", { headers: { origin } });
+      assert.equal(crossOrigin.status, 403);
+      assert.equal(crossOrigin.headers.get("access-control-allow-origin"), null);
+      assert.equal(crossOrigin.headers.get("access-control-allow-credentials"), null);
+    }
+    const bearer = await f.call("/v1/admin/definitions", { headers: { origin: "null" } });
+    assert.equal(bearer.status, 200);
+    assert.equal(bearer.headers.get("access-control-allow-origin"), "*");
+    assert.equal(bearer.headers.get("access-control-allow-credentials"), null);
     assert.equal(
       (
         await browser.admin("/v1/admin/definitions", {

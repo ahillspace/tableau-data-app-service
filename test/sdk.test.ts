@@ -5,6 +5,191 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { buildSdk, SDK_BUDGET_BYTES } from "../scripts/build-sdk.ts";
+import { createService } from "../src/sdk/index.ts";
+import { restorableService, sessionResponse } from "./support/sdk.ts";
+
+function completingWindow() {
+  const listeners = new Set<(event: MessageEvent) => void>();
+  const popup = {
+    closed: false,
+    close() {
+      this.closed = true;
+    },
+    location: {
+      set href(_value: string) {
+        queueMicrotask(() => {
+          for (const listener of [...listeners])
+            listener({
+              origin: "https://service.test",
+              source: popup,
+              data: { type: "tableau-service:sign-in", transactionId: "tx", code: "completion" },
+            } as unknown as MessageEvent);
+        });
+      },
+    },
+  };
+  const window = {
+    open: () => popup,
+    addEventListener: (_name: string, listener: (event: MessageEvent) => void) =>
+      listeners.add(listener),
+    removeEventListener: (_name: string, listener: (event: MessageEvent) => void) =>
+      listeners.delete(listener),
+  } as unknown as Window;
+  return { window, popup };
+}
+
+test("SDK restoration sends only its private redemption token and declaration, without cookies or redirects", async () => {
+  const declaration = { appId: "a", attribution: { workbook: "Book" } };
+  const service = await restorableService({
+    origin: "https://service.test",
+    ...declaration,
+    fetch: async (url, init) => {
+      assert.equal(String(url), "https://service.test/v1/session/restore");
+      assert.equal(init?.method, "POST");
+      assert.equal(init?.credentials, "omit");
+      assert.equal(init?.redirect, "error");
+      assert.equal(new Headers(init?.headers).has("cookie"), false);
+      assert.deepEqual(JSON.parse(String(init?.body)), {
+        ...declaration,
+        restoreToken: "fixture-restore-token",
+      });
+      return sessionResponse();
+    },
+  });
+  assert.equal(await service.restore(), true);
+  assert.equal("restoreToken" in service, false);
+  assert.equal(JSON.stringify(service).includes("fixture-restore-token"), false);
+});
+
+test("restore denials clear page authority, expired tokens stop fetching, and admission can be rechecked", async () => {
+  for (const status of [401, 403]) {
+    let calls = 0;
+    let denied = false;
+    const service = await restorableService({
+      origin: "https://service.test",
+      appId: "a",
+      attribution: {},
+      fetch: async () => {
+        calls++;
+        return denied ? new Response(null, { status }) : sessionResponse();
+      },
+    });
+    assert.equal(await service.restore(), true);
+    denied = true;
+    assert.equal(await service.restore(), false);
+    assert.equal(service.signedIn, false);
+    assert.equal(service.session, undefined);
+    denied = false;
+    assert.equal(await service.restore(), status === 403);
+    assert.equal(calls, status === 403 ? 3 : 2);
+  }
+});
+
+test("malformed successful restores and transport failures never install partial sessions and allow retry", async () => {
+  const invalid = { code: "session-response-invalid" };
+  for (const [failure, expected] of [
+    [() => new Response("not JSON"), invalid],
+    [() => Response.json(null), invalid],
+    [() => Response.json({ bearer: "b" }), invalid],
+    [() => Response.json({ bearer: "", session: {} }), invalid],
+    [
+      () => Response.json({ bearer: "b", session: { kind: "app", appId: "a", identity: {} } }),
+      invalid,
+    ],
+    [() => sessionResponse({ session: { appId: "other-app" } }), invalid],
+    [
+      () => Response.json({ error: { code: "admission-unavailable" } }, { status: 503 }),
+      { code: "admission-unavailable", status: 503 },
+    ],
+    [
+      () => {
+        throw new TypeError("network unavailable");
+      },
+      { name: "TypeError", message: "network unavailable" },
+    ],
+  ] as const) {
+    let fail = true;
+    const service = await restorableService({
+      origin: "https://service.test",
+      appId: "a",
+      attribution: {},
+      fetch: async () => (fail ? failure() : sessionResponse()),
+    });
+    await assert.rejects(service.restore(), expected);
+    assert.equal(service.signedIn, false);
+    assert.equal(service.session, undefined);
+    fail = false;
+    assert.equal(await service.restore(), true);
+  }
+});
+
+test("failed or malformed proof redemptions never install a bearer or restore capability", async () => {
+  const invalid = { code: "session-response-invalid" };
+  for (const [reply, expected] of [
+    [() => new Response("not JSON"), invalid],
+    [() => Response.json(null), invalid],
+    [() => sessionResponse(), invalid],
+    [() => Response.json({ bearer: "b", restoreToken: 7, session: {} }), invalid],
+    [() => sessionResponse({ restoreToken: "new", session: { appId: "other-app" } }), invalid],
+    [() => new Response(null, { status: 401 }), { code: "service-error", status: 401 }],
+    [() => new Response(null, { status: 403 }), { code: "service-error", status: 403 }],
+    [
+      () => {
+        throw new TypeError("network unavailable");
+      },
+      { name: "TypeError", message: "network unavailable" },
+    ],
+  ] as const) {
+    const { window, popup } = completingWindow();
+    let calls = 0;
+    const service = createService({
+      origin: "https://service.test",
+      appId: "a",
+      attribution: {},
+      window,
+      fetch: async (url, init) => {
+        calls++;
+        assert.equal(init?.credentials, "omit");
+        assert.equal(init?.redirect, "error");
+        if (String(url).endsWith("/redeem")) return reply();
+        return Response.json({ transactionId: "tx", url: "https://service.test/sign-in/tx" });
+      },
+    });
+    await assert.rejects(service.signIn(), expected);
+    assert.equal(popup.closed, true);
+    assert.equal(service.signedIn, false);
+    assert.equal(service.session, undefined);
+    assert.equal(await service.restore(), false);
+    assert.equal(calls, 2);
+  }
+});
+
+test("sign-out during proof redemption cannot install late credentials", async () => {
+  const { window } = completingWindow();
+  const sent = Promise.withResolvers<void>();
+  const response = Promise.withResolvers<Response>();
+  const service = createService({
+    origin: "https://service.test",
+    appId: "a",
+    attribution: {},
+    window,
+    fetch: async (url) => {
+      if (String(url).endsWith("/redeem")) {
+        sent.resolve();
+        return response.promise;
+      }
+      return Response.json({ transactionId: "tx", url: "https://service.test/sign-in/tx" });
+    },
+  });
+  const pending = service.signIn();
+  const rejected = assert.rejects(pending, { code: "sign-in-cancelled" });
+  await sent.promise;
+  service.signOut();
+  response.resolve(sessionResponse({ restoreToken: "late" }));
+  await rejected;
+  assert.equal(service.signedIn, false);
+  assert.equal(await service.restore(), false);
+});
 
 test("V27 the SDK bundles to one dependency-free module under 15 KB minified", async () => {
   const { file, bytes } = await buildSdk(mkdtempSync(join(tmpdir(), "tdas-sdk-")));
@@ -19,7 +204,6 @@ test("V27 the SDK bundles to one dependency-free module under 15 KB minified", a
 });
 
 test("the SDK resends only after the service's own sign-in-required, never after another 401", async () => {
-  const { createService } = await import("../src/sdk/index.ts");
   const calls: string[] = [];
   let answer: () => Response = () => new Response("{}");
   const marked = (code: string) =>
@@ -31,13 +215,13 @@ test("the SDK resends only after the service's own sign-in-required, never after
     const path = new URL(String(input)).pathname;
     calls.push(path);
     if (path === "/v1/session/restore")
-      return Response.json({
+      return sessionResponse({
         bearer: `b-${calls.length}`,
         session: { identity: {}, appId: "a", attribution: {}, expiresAt: "2999-01-01T00:00:00Z" },
       });
     return answer();
   }) as typeof globalThis.fetch;
-  const service = createService({
+  const service = await restorableService({
     origin: "https://service.test",
     appId: "a",
     attribution: {},
@@ -75,7 +259,6 @@ test("the SDK resends only after the service's own sign-in-required, never after
 });
 
 test("session recovery never resends a prepared action under a different viewer identity", async () => {
-  const { createService } = await import("../src/sdk/index.ts");
   const original = { deploymentId: "cloud", siteId: "site-a", userId: "user-a" };
   for (const changed of [
     { ...original, deploymentId: "other" },
@@ -84,13 +267,13 @@ test("session recovery never resends a prepared action under a different viewer 
   ]) {
     let restores = 0;
     let writes = 0;
-    const service = createService({
+    const service = await restorableService({
       origin: "https://service.test",
       appId: "a",
       attribution: {},
       fetch: (async (url) => {
         if (String(url).endsWith("/restore"))
-          return Response.json({
+          return sessionResponse({
             bearer: "b",
             session: { identity: restores++ ? changed : original },
           });
@@ -112,18 +295,17 @@ test("session recovery never resends a prepared action under a different viewer 
 });
 
 test("a request pending at sign-out cannot restore or resend after a late service rejection", async () => {
-  const { createService } = await import("../src/sdk/index.ts");
   for (const explicitlyRestore of [false, true]) {
     const response = Promise.withResolvers<Response>();
     let sends = 0;
     let restores = 0;
-    const service = createService({
+    const service = await restorableService({
       origin: "https://service.test",
       appId: "a",
       attribution: {},
       fetch: async (url) => {
         if (String(url).endsWith("/restore"))
-          return Response.json({
+          return sessionResponse({
             bearer: String(++restores),
             session: { identity: { userId: "u" } },
           });
@@ -152,14 +334,13 @@ test("a request pending at sign-out cannot restore or resend after a late servic
 });
 
 test("native fetch preserves the spelling of a custom HTTP method", async () => {
-  const { createService } = await import("../src/sdk/index.ts");
   let method: string | undefined;
-  const service = createService({
+  const service = await restorableService({
     origin: "https://service.test",
     appId: "a",
     attribution: {},
     fetch: async (url, init) => {
-      if (String(url).endsWith("/restore")) return Response.json({ bearer: "b", session: {} });
+      if (String(url).endsWith("/restore")) return sessionResponse({ bearer: "b", session: {} });
       method = new Request(url, init).method;
       return Response.json({});
     },
@@ -169,7 +350,7 @@ test("native fetch preserves the spelling of a custom HTTP method", async () => 
 });
 
 test("optional malformed attribution and a failed restore do not poison later restores", async () => {
-  const { createService, readAttribution } = await import("../src/sdk/index.ts");
+  const { readAttribution } = await import("../src/sdk/index.ts");
   assert.deepEqual(readAttribution("https://tableau.test/#/site/sales/views/Bad%/Sheet"), {
     siteContentUrl: "sales",
     view: "Sheet",
@@ -183,13 +364,13 @@ test("optional malformed attribution and a failed restore do not poison later re
     },
     document: { referrer: "" },
   } as unknown as Window;
-  const service = createService({
+  const service = await restorableService({
     origin: "https://service.test",
     appId: "a",
     window,
     fetch: (async () => {
       calls++;
-      return Response.json({ bearer: "b", session: {} });
+      return sessionResponse({ bearer: "b", session: {} });
     }) as typeof fetch,
   });
   await assert.rejects(service.restore(), /unavailable location/);
@@ -200,11 +381,10 @@ test("optional malformed attribution and a failed restore do not poison later re
 });
 
 test("sign-out invalidates an older restore without disrupting a newer attempt", async () => {
-  const { createService } = await import("../src/sdk/index.ts");
   const old = Promise.withResolvers<Response>();
   const newer = Promise.withResolvers<Response>();
   let calls = 0;
-  const service = createService({
+  const service = await restorableService({
     origin: "https://service.test",
     appId: "a",
     attribution: {},
@@ -216,26 +396,25 @@ test("sign-out invalidates an older restore without disrupting a newer attempt",
   assert.equal(service.signedIn, false);
   const next = service.restore();
   await Promise.resolve();
-  old.resolve(Response.json({ bearer: "old", session: { userName: "old" } }));
+  old.resolve(sessionResponse({ bearer: "old", session: { userName: "old" } }));
   assert.equal(await pending, false);
   assert.equal(service.signedIn, false);
   const shared = service.restore();
   assert.equal(shared, next);
-  newer.resolve(Response.json({ bearer: "new", session: { userName: "new" } }));
+  newer.resolve(sessionResponse({ bearer: "new", session: { userName: "new" } }));
   assert.equal(await next, true);
   assert.equal(service.session?.userName, "new");
   assert.equal(calls, 2);
 });
 
 test("a late older restore success or denial cannot replace a newer session", async () => {
-  const { createService } = await import("../src/sdk/index.ts");
   for (const stale of [
-    Response.json({ bearer: "old", session: { userName: "old" } }),
+    sessionResponse({ bearer: "old", session: { userName: "old" } }),
     new Response(null, { status: 401 }),
   ]) {
     const delayed = Promise.withResolvers<Response>();
     let calls = 0;
-    const service = createService({
+    const service = await restorableService({
       origin: "https://service.test",
       appId: "a",
       attribution: {},
@@ -243,7 +422,7 @@ test("a late older restore success or denial cannot replace a newer session", as
         ++calls === 1
           ? delayed.promise
           : Promise.resolve(
-              Response.json({ bearer: "new", session: { userName: "new" } }),
+              sessionResponse({ bearer: "new", session: { userName: "new" } }),
             )) as typeof fetch,
     });
     const pending = service.restore();
@@ -260,7 +439,7 @@ test("a late older restore success or denial cannot replace a newer session", as
 test("public service requests validate destination before restore or bearer attachment", async () => {
   const { createService } = await import("../src/sdk/index.ts");
   let calls = 0;
-  const service = createService({
+  const service = await restorableService({
     origin: "https://service.test",
     appId: "a",
     attribution: {},
@@ -277,19 +456,18 @@ test("public service requests validate destination before restore or bearer atta
 });
 
 test("automatic recovery requires service-owned rejection metadata at every request entry point", async () => {
-  const { createService } = await import("../src/sdk/index.ts");
   for (const entry of ["request", "capability", "definitions"] as const) {
     for (const marked of [false, true]) {
       let restores = 0;
       let sends = 0;
-      const service = createService({
+      const service = await restorableService({
         origin: "https://service.test",
         appId: "a",
         attribution: {},
         fetch: (async (url) => {
           if (String(url).endsWith("/restore")) {
             restores++;
-            return Response.json({
+            return sessionResponse({
               bearer: "b",
               session: { identity: { deploymentId: "d", siteId: "s", userId: "u" } },
             });
@@ -318,17 +496,16 @@ test("automatic recovery requires service-owned rejection metadata at every requ
 });
 
 test("Job polling removes delay listeners and passes cancellation into its in-flight GET", async () => {
-  const { createService } = await import("../src/sdk/index.ts");
   const controller = new AbortController();
   let polls = 0;
   let block = false;
   const started = Promise.withResolvers<void>();
-  const service = createService({
+  const service = await restorableService({
     origin: "https://service.test",
     appId: "a",
     attribution: {},
     fetch: (async (url, init) => {
-      if (String(url).endsWith("/restore")) return Response.json({ bearer: "b", session: {} });
+      if (String(url).endsWith("/restore")) return sessionResponse({ bearer: "b", session: {} });
       assert.equal(init?.signal?.aborted, false);
       if (block) {
         started.resolve();
@@ -351,11 +528,10 @@ test("Job polling removes delay listeners and passes cancellation into its in-fl
 });
 
 test("closing a reconnect popup rejects even when the old account remains connected", async () => {
-  const { createService } = await import("../src/sdk/index.ts");
   const popup = { closed: true, location: { href: "" } };
   const events = new EventTarget();
   let definitionReads = 0;
-  const service = createService({
+  const service = await restorableService({
     origin: "https://service.test",
     appId: "a",
     attribution: {},
@@ -365,7 +541,7 @@ test("closing a reconnect popup rejects even when the old account remains connec
       removeEventListener: events.removeEventListener.bind(events),
     } as unknown as Window,
     fetch: (async (url) => {
-      if (String(url).endsWith("/restore")) return Response.json({ bearer: "b", session: {} });
+      if (String(url).endsWith("/restore")) return sessionResponse({ bearer: "b", session: {} });
       if (String(url).endsWith("/connect"))
         return Response.json({ transactionId: "tx", url: "https://service.test/connect" });
       definitionReads++;
@@ -377,7 +553,6 @@ test("closing a reconnect popup rejects even when the old account remains connec
 });
 
 test("event callback failures dispose the old reader and terminate without reconnecting", async () => {
-  const { createService } = await import("../src/sdk/index.ts");
   let streams = 0;
   let cancelled = false;
   const body = new ReadableStream<Uint8Array>({
@@ -389,12 +564,12 @@ test("event callback failures dispose the old reader and terminate without recon
     },
   });
   const ended = Promise.withResolvers<{ reason: string; code?: string }>();
-  const service = createService({
+  const service = await restorableService({
     origin: "https://service.test",
     appId: "a",
     attribution: {},
     fetch: (async (url) => {
-      if (String(url).endsWith("/restore")) return Response.json({ bearer: "b", session: {} });
+      if (String(url).endsWith("/restore")) return sessionResponse({ bearer: "b", session: {} });
       streams++;
       return new Response(body);
     }) as typeof fetch,
@@ -421,15 +596,14 @@ test("event callback failures dispose the old reader and terminate without recon
 });
 
 test("native metadata protocol failures cancel the carrier without replay", async () => {
-  const { createService } = await import("../src/sdk/index.ts");
   let sends = 0,
     cancelled = false;
-  const service = createService({
+  const service = await restorableService({
     origin: "https://service.test",
     appId: "a",
     attribution: {},
     fetch: (async (url) => {
-      if (String(url).endsWith("/restore")) return Response.json({ bearer: "b", session: {} });
+      if (String(url).endsWith("/restore")) return sessionResponse({ bearer: "b", session: {} });
       sends++;
       return new Response(
         new ReadableStream({
@@ -452,7 +626,7 @@ test("native metadata protocol failures cancel the carrier without replay", asyn
 });
 
 test("Job waiters cancel independently during initial and expired-session shared restoration", async () => {
-  const { createService, ServiceError } = await import("../src/sdk/index.ts");
+  const { ServiceError } = await import("../src/sdk/index.ts");
   for (const recovery of [false, true])
     for (const denied of [false, true]) {
       const delayed = Promise.withResolvers<Response>();
@@ -461,11 +635,11 @@ test("Job waiters cancel independently during initial and expired-session shared
       const secondController = new AbortController();
       const reason = new Error("cancel this waiter only");
       const identity = { deploymentId: "d", siteId: "s", userId: "u" };
-      const issued = () => Response.json({ bearer: "b", session: { identity } });
+      const issued = () => sessionResponse({ bearer: "b", session: { identity } });
       let restores = 0;
       let renewed = !recovery;
       const reads = { first: 0, second: 0 };
-      const service = createService({
+      const service = await restorableService({
         origin: "https://service.test",
         appId: "a",
         attribution: {},
@@ -537,7 +711,6 @@ test("Job waiters cancel independently during initial and expired-session shared
 });
 
 async function interactiveRestoreRace(restoreFirst: boolean, status: 200 | 401) {
-  const { createService } = await import("../src/sdk/index.ts");
   const listening = Promise.withResolvers<void>();
   const restoring = Promise.withResolvers<void>();
   const redeeming = Promise.withResolvers<void>();
@@ -551,7 +724,7 @@ async function interactiveRestoreRace(restoreFirst: boolean, status: 200 | 401) 
       this.closed = true;
     },
   };
-  const service = createService({
+  const service = await restorableService({
     origin: "https://service.test",
     appId: "a",
     attribution: {},
@@ -587,7 +760,7 @@ async function interactiveRestoreRace(restoreFirst: boolean, status: 200 | 401) 
   const reply = () =>
     status === 401
       ? new Response(null, { status })
-      : Response.json({ bearer: "old", session: { userName: "restored" } });
+      : sessionResponse({ bearer: "old", session: { userName: "restored" } });
   let restoreResult: boolean;
   if (restoreFirst) {
     restoreReply.resolve(reply());
@@ -600,7 +773,11 @@ async function interactiveRestoreRace(restoreFirst: boolean, status: 200 | 401) 
   } as unknown as MessageEvent);
   await redeeming.promise;
   redeemReply.resolve(
-    Response.json({ bearer: "interactive", session: { userName: "interactive" } }),
+    sessionResponse({
+      bearer: "interactive",
+      restoreToken: "interactive-token",
+      session: { userName: "interactive" },
+    }),
   );
   const result = await signIn;
   if (!restoreFirst) {
@@ -629,17 +806,15 @@ test("successful popup redemption supersedes earlier restore success or denial",
   }
 });
 
-test("superseded popups cannot issue late redemptions or replace a newer restore cookie", async () => {
-  const { createService } = await import("../src/sdk/index.ts");
+test("superseded popups cannot issue late redemptions or replace a newer private restore token", async () => {
   for (const inFlight of [false, true]) {
     const listeners = new Set<(event: MessageEvent) => void>();
     const popups: { closed: boolean; location: { href: string }; close(): void }[] = [];
     const oldReply = Promise.withResolvers<void>();
     const oldSent = Promise.withResolvers<void>();
     const calls: string[] = [];
-    let cookie = "initial";
     let started = 0;
-    const service = createService({
+    const service = await restorableService({
       origin: "https://service.test",
       appId: "a",
       attribution: {},
@@ -660,10 +835,12 @@ test("superseded popups cannot issue late redemptions or replace a newer restore
         removeEventListener: (_name: string, listener: (event: MessageEvent) => void) =>
           listeners.delete(listener),
       } as unknown as Window,
-      fetch: (async (input) => {
+      fetch: (async (input, init) => {
         const path = new URL(String(input)).pathname;
-        if (path.endsWith("/restore"))
-          return Response.json({ bearer: cookie, session: { userName: cookie } });
+        if (path.endsWith("/restore")) {
+          assert.equal(JSON.parse(String(init?.body)).restoreToken, "new-token");
+          return sessionResponse({ bearer: "new", session: { userName: "new" } });
+        }
         if (path.endsWith("/redeem")) {
           const id = path.split("/").at(-2)!;
           calls.push(id);
@@ -671,8 +848,11 @@ test("superseded popups cannot issue late redemptions or replace a newer restore
             oldSent.resolve();
             await oldReply.promise;
           }
-          cookie = id;
-          return Response.json({ bearer: id, session: { userName: id } });
+          return sessionResponse({
+            bearer: id,
+            restoreToken: `${id}-token`,
+            session: { userName: id },
+          });
         }
         const id = started++ === 0 ? "old" : "new";
         return Response.json({ transactionId: id, url: `https://service.test/sign-in/${id}` });
@@ -700,9 +880,9 @@ test("superseded popups cannot issue late redemptions or replace a newer restore
     assert.equal(popups[0]?.closed, true);
     complete(1, "new");
     await tick();
-    if (inFlight) assert.deepEqual(calls, ["old"]);
-    oldReply.resolve();
     assert.equal((await current).userName, "new");
+    assert.deepEqual(calls, inFlight ? ["old", "new"] : ["new"]);
+    oldReply.resolve();
     complete(0, "old");
     assert.equal(((await old) as { code: string }).code, "sign-in-cancelled");
     assert.deepEqual(calls, inFlight ? ["old", "new"] : ["new"]);
@@ -713,17 +893,16 @@ test("superseded popups cannot issue late redemptions or replace a newer restore
 });
 
 test("sign-out stops a delayed Job poll without restoring the page", async () => {
-  const { createService } = await import("../src/sdk/index.ts");
   let restores = 0;
   let polls = 0;
-  const service = createService({
+  const service = await restorableService({
     origin: "https://service.test",
     appId: "a",
     attribution: {},
     fetch: async (url) => {
       if (String(url).endsWith("/restore")) {
         restores++;
-        return Response.json({ bearer: "b", session: {} });
+        return sessionResponse({ bearer: "b", session: {} });
       }
       polls++;
       return Response.json({ job: { state: "running" } });
@@ -742,18 +921,17 @@ test("sign-out stops a delayed Job poll without restoring the page", async () =>
 });
 
 test("sign-out stops an event reconnect scheduled before sign-out", async () => {
-  const { createService } = await import("../src/sdk/index.ts");
   let restores = 0;
   let streams = 0;
   const ended = Promise.withResolvers<string>();
-  const service = createService({
+  const service = await restorableService({
     origin: "https://service.test",
     appId: "a",
     attribution: {},
     fetch: async (url) => {
       if (String(url).endsWith("/restore")) {
         restores++;
-        return Response.json({ bearer: "b", session: {} });
+        return sessionResponse({ bearer: "b", session: {} });
       }
       streams++;
       return new Response("");
@@ -772,7 +950,6 @@ test("sign-out stops an event reconnect scheduled before sign-out", async () => 
 });
 
 test("a new interactive sign-in disposes an already open event reader", async () => {
-  const { createService } = await import("../src/sdk/index.ts");
   let cancelled = false;
   let delivered = 0;
   let stream!: ReadableStreamDefaultController<Uint8Array>;
@@ -784,13 +961,13 @@ test("a new interactive sign-in disposes an already open event reader", async ()
       cancelled = true;
     },
   });
-  const service = createService({
+  const service = await restorableService({
     origin: "https://service.test",
     appId: "a",
     attribution: {},
     window: { open: () => ({ closed: false, close() {}, location: {} }) } as unknown as Window,
     fetch: async (url) => {
-      if (String(url).endsWith("/restore")) return Response.json({ bearer: "b", session: {} });
+      if (String(url).endsWith("/restore")) return sessionResponse({ bearer: "b", session: {} });
       if (String(url).endsWith("/v1/app-sign-ins")) throw new Error("popup setup failed");
       return new Response(body);
     },
@@ -810,16 +987,15 @@ test("a new interactive sign-in disposes an already open event reader", async ()
 });
 
 test("sign-out publishes its cleared state before reentrant subscription end callbacks", async () => {
-  const { createService } = await import("../src/sdk/index.ts");
   let streams = 0;
   let callbackSignedIn: boolean | undefined;
-  const service = createService({
+  const service = await restorableService({
     origin: "https://service.test",
     appId: "a",
     attribution: {},
     fetch: async (url) => {
       if (String(url).endsWith("/restore"))
-        return Response.json({ bearer: "a", session: { userName: "A" } });
+        return sessionResponse({ bearer: "a", session: { userName: "A" } });
       streams++;
       return new Response(new ReadableStream());
     },
@@ -847,7 +1023,6 @@ test("sign-out publishes its cleared state before reentrant subscription end cal
 });
 
 test("successful popup redemption stops interim polls and streams before new-viewer work", async () => {
-  const { createService } = await import("../src/sdk/index.ts");
   const popup = {
     closed: false,
     location: { href: "" },
@@ -870,7 +1045,7 @@ test("successful popup redemption stops interim polls and streams before new-vie
   });
   const pollingViewers: string[] = [];
   let switched = false;
-  const service = createService({
+  const service = await restorableService({
     origin: "https://service.test",
     appId: "a",
     attribution: {},
@@ -884,10 +1059,14 @@ test("successful popup redemption stops interim polls and streams before new-vie
     } as unknown as Window,
     fetch: async (url, init) => {
       if (String(url).endsWith("/restore"))
-        return Response.json({ bearer: "A", session: { userName: "A" } });
+        return sessionResponse({ bearer: "A", session: { userName: "A" } });
       if (String(url).endsWith("/redeem")) {
         switched = true;
-        return Response.json({ bearer: "B", session: { userName: "B" } });
+        return sessionResponse({
+          bearer: "B",
+          restoreToken: "B-token",
+          session: { userName: "B" },
+        });
       }
       if (String(url).endsWith("/v1/app-sign-ins"))
         return Response.json({ transactionId: "tx", url: "https://service.test/sign-in" });
@@ -928,14 +1107,13 @@ test("successful popup redemption stops interim polls and streams before new-vie
 });
 
 test("closing a subscription from its callback discards the rest of a buffered frame batch", async () => {
-  const { createService } = await import("../src/sdk/index.ts");
-  const service = createService({
+  const service = await restorableService({
     origin: "https://service.test",
     appId: "a",
     attribution: {},
     fetch: async (url) =>
       String(url).endsWith("/restore")
-        ? Response.json({ bearer: "b", session: {} })
+        ? sessionResponse({ bearer: "b", session: {} })
         : new Response(
             'event: event\ndata: {"id":"first"}\n\nevent: event\ndata: {"id":"second"}\n\n',
           ),

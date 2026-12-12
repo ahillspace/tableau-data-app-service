@@ -5,8 +5,8 @@ import { test } from "node:test";
 import { installedExtensions } from "../src/extensions/index.ts";
 import { slackProvider } from "../src/extensions/slack/operations.ts";
 import type { OutboundRequest } from "../src/platform/outbound.ts";
-import { createService } from "../src/sdk/index.ts";
 import { intakeFixture } from "./support/intake.ts";
+import { restorableService } from "./support/sdk.ts";
 
 test("installed Slack operations use caller bindings, sealed credentials, and surface rate limits once through HTTP and SDK", {
   timeout: 25000,
@@ -116,17 +116,18 @@ test("installed Slack operations use caller bindings, sealed credentials, and su
   });
   assert.equal(sent.length, 2);
   const sdkCalls: string[] = [];
-  const service = createService({
-    origin: f.origin,
-    appId: "app-one",
-    attribution: {},
-    fetch: (async (url, init) => {
-      sdkCalls.push(new URL(String(url)).pathname);
-      const headers = new Headers(init?.headers);
-      headers.set("cookie", `__Host-tdas-restore=${f.app.restoreToken}`);
-      return fetch(url, { ...init, headers });
-    }) as typeof fetch,
-  });
+  const service = await restorableService(
+    {
+      origin: f.origin,
+      appId: "app-one",
+      attribution: {},
+      fetch: (async (url, init) => {
+        sdkCalls.push(new URL(String(url)).pathname);
+        return fetch(url, init);
+      }) as typeof fetch,
+    },
+    f.operator.cookie,
+  );
   assert.equal(await service.restore(), true);
   sdkCalls.length = 0;
   await assert.rejects(service.capability("slack", name, input), {
@@ -320,16 +321,14 @@ test("Slack report uploads route preparation and completion with a sealed token,
     }
     return { status: 200, headers: [], body: Readable.from([JSON.stringify(result)]) };
   });
-  const service = createService({
-    origin: f.origin,
-    appId: "app-one",
-    attribution: {},
-    fetch: (async (url, init) => {
-      const headers = new Headers(init?.headers);
-      headers.set("cookie", "__Host-tdas-restore=" + f.app.restoreToken);
-      return fetch(url, { ...init, headers });
-    }) as typeof fetch,
-  });
+  const service = await restorableService(
+    {
+      origin: f.origin,
+      appId: "app-one",
+      attribution: {},
+    },
+    f.operator.cookie,
+  );
   assert.equal(await service.restore(), true);
   const common = {
     filename: "pipeline.csv",

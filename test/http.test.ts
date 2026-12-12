@@ -195,8 +195,15 @@ describe("http", () => {
       json: { code, proof },
     });
     assert.equal(redeemed.status, 200);
-    const body = (await redeemed.json()) as { bearer: string };
-    return { bearer: body.bearer, redeemed, transactionId, code, proof };
+    const body = (await redeemed.json()) as { bearer: string; restoreToken: string };
+    return {
+      bearer: body.bearer,
+      restoreToken: body.restoreToken,
+      redeemed,
+      transactionId,
+      code,
+      proof,
+    };
   }
 
   /** The CLI's loopback operator sign-in. */
@@ -479,21 +486,14 @@ describe("http", () => {
     assert.equal((await browser.visit("/tableau/signed-in")).status, 200);
   });
 
-  test("V7 app sign-in over HTTP: popup needs an opener, redeem sets the partitioned restore cookie, restore needs no prompt", async () => {
+  test("V7 app sign-in over HTTP: popup needs an opener, redeem returns a restore token, restore needs no prompt", async () => {
     const browser = new Browser(alice);
-    const { bearer, redeemed, transactionId, code, proof } = await appSignIn(browser);
+    const { bearer, restoreToken, redeemed, transactionId, code, proof } = await appSignIn(browser);
 
-    // The credentialed redeem echoes the frame's origin and allows credentials.
-    assert.equal(redeemed.headers.get("access-control-allow-origin"), "https://frame.example");
-    assert.equal(redeemed.headers.get("access-control-allow-credentials"), "true");
-    const restoreCookie = redeemed.headers
-      .getSetCookie()
-      .find((s) => s.startsWith("__Host-tdas-restore="));
-    assert.ok(restoreCookie);
-    assert.match(restoreCookie, /SameSite=None/);
-    assert.match(restoreCookie, /Partitioned/);
-    assert.match(restoreCookie, /Secure/);
-    assert.match(restoreCookie, /HttpOnly/);
+    assert.equal(redeemed.headers.get("access-control-allow-origin"), "*");
+    assert.equal(redeemed.headers.get("access-control-allow-credentials"), null);
+    assert.deepEqual(redeemed.headers.getSetCookie(), []);
+    assert.match(restoreToken, /^[A-Za-z0-9_-]{43}$/);
 
     // The completion code is single use.
     const again = await call(`/v1/app-sign-ins/${transactionId}/redeem`, {
@@ -510,27 +510,26 @@ describe("http", () => {
     assert.equal(session.headers.get("access-control-allow-origin"), "*");
     assert.equal(session.headers.get("cache-control"), "no-store");
 
-    // Restore from the frame: the restore cookie alone, no popup.
+    // Restore from the frame with an explicit token and no popup.
     const frame = new Browser(alice);
-    frame.jar.set("__Host-tdas-restore", /=([^;]+)/.exec(restoreCookie)?.[1] as string);
     const restored = await frame.request("/v1/session/restore", {
       method: "POST",
       headers: { origin: "null", "content-type": "application/json" },
-      body: JSON.stringify({ appId: "app-two" }),
+      body: JSON.stringify({ appId: "app-two", restoreToken }),
     });
     assert.equal(restored.status, 200);
-    assert.equal(restored.headers.get("access-control-allow-origin"), "null");
+    assert.equal(restored.headers.get("access-control-allow-origin"), "*");
     const restoredBearer = ((await restored.json()) as { bearer: string }).bearer;
     assert.notEqual(restoredBearer, bearer);
     assert.equal((await call("/v1/session", { bearer: restoredBearer })).status, 200);
 
-    const noCookie = await call("/v1/session/restore", {
+    const noToken = await call("/v1/session/restore", {
       method: "POST",
       json: { appId: "app-one" },
     });
-    assert.equal(noCookie.status, 401);
-    assert.equal(noCookie.headers.get("tableau-service-error"), "1");
-    assert.equal(await errorCode(noCookie), "sign-in-required");
+    assert.equal(noToken.status, 401);
+    assert.equal(noToken.headers.get("tableau-service-error"), "1");
+    assert.equal(await errorCode(noToken), "sign-in-required");
     assert.equal((await call("/v1/session")).status, 401);
   });
 
@@ -1515,15 +1514,19 @@ describe("http", () => {
     assert.equal(await serviceCode(service.jobs.result(job.id)), "job-not-finished");
     assert.equal((await service.jobs.cancel(job.id)).state, "cancelled");
 
-    // Another frame restores from the cookie with no prompt.
+    // Another frame has no ambient restore authority, even while the popup's first-party sign-in is valid.
     const frame = createService({
       origin,
       appId: "sales-notes",
       window: sdkWindow(browser, "https://app.example/").win,
       fetch: page.fetch,
     });
-    assert.equal(await frame.restore(), true);
+    assert.equal(await frame.restore(), false);
+    assert.equal(frame.signedIn, false);
+    await frame.signIn();
     assert.equal(frame.session?.identity.userId, "user-a");
+    service.signOut();
+    assert.equal(await service.restore(), true);
 
     // When the session is revoked the SDK tries one restore, then reports sign-in-required.
     const key = `${session.identity.deploymentId}:${session.identity.siteId}:${session.identity.userId}`;
