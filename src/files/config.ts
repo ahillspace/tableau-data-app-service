@@ -96,7 +96,7 @@ export function filesConfiguration(
     };
   }
   const endpoint = env.FILES_S3_ENDPOINT;
-  const region = env.FILES_S3_REGION ?? "us-east-1";
+  const region = env.FILES_S3_REGION || "us-east-1";
   const bucket = env.FILES_S3_BUCKET;
   const accessKeyId = env.FILES_S3_ACCESS_KEY_ID;
   const secretAccessKey = env.FILES_S3_SECRET_ACCESS_KEY;
