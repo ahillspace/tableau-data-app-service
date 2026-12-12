@@ -210,7 +210,20 @@ export async function startPostgres(
 
 export async function stopPostgres(server: LocalPostgres | undefined): Promise<void> {
   if (!server || server.process.exitCode !== null) return;
-  const exited = new Promise((resolve) => server.process.once("exit", resolve));
-  server.process.kill("SIGINT");
-  await Promise.race([exited, new Promise((r) => setTimeout(r, 5000))]);
+  const exited = Promise.withResolvers<void>();
+  const onExit = () => exited.resolve();
+  server.process.once("exit", onExit);
+  let timeout: NodeJS.Timeout | undefined;
+  try {
+    server.process.kill("SIGINT");
+    await Promise.race([
+      exited.promise,
+      new Promise<void>((resolve) => {
+        timeout = setTimeout(resolve, 5000);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timeout);
+    server.process.off("exit", onExit);
+  }
 }
