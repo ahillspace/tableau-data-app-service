@@ -6,15 +6,19 @@ import {
   NATIVE_ORIGIN,
 } from "../contracts/native-carrier.ts";
 import type { ConfirmedResource, CredentialInput } from "../contracts/operator.js";
+import { ReloadProof } from "./reload.ts";
 
 export type { ConfirmedResource, CredentialInput };
 
 /**
  * The browser SDK for Data Apps. It holds the service bearer in memory only, signs in through a
  * service popup, and preserves native provider statuses, headers and streamed bodies. It validates only what it needs
- * to talk to the service and has no runtime dependencies.
+ * to talk to the service and has no runtime dependencies. A browser key protects optional encrypted reload proofs.
  */
 
+const segment = encodeURIComponent;
+const definitionPath = (id: string) => `/v1/definitions/${segment(id)}`;
+const jobPath = (id: string) => `/v1/jobs/${segment(id)}`;
 const BEARER_HEADER = "Tableau-Service-Authorization";
 const ERROR_MARKER = "tableau-service-error";
 const POPUP_FEATURES = "popup,width=520,height=720";
@@ -312,7 +316,9 @@ export class Service {
   readonly #attribution: Attribution | undefined;
   #background = new AbortController();
   #bearer: string | undefined;
-  #restoreToken: string | undefined;
+  // Undefined has not selected a viewer; null is a selected viewer whose proof expired.
+  #restoreToken: string | null | undefined;
+  readonly #reload: ReloadProof;
   #session: Session | undefined;
   #restoring: Promise<boolean> | undefined;
   #authenticationRevision = 0;
@@ -330,6 +336,7 @@ export class Service {
     this.#attribution = options.attribution;
     this.#window = options.window ?? (typeof window === "undefined" ? undefined : window);
     this.#fetch = options.fetch ?? fetch.bind(globalThis);
+    this.#reload = new ReloadProof(this.#window, origin, this.appId);
     this.jobs = new Jobs(this);
     this.events = new Events(this);
   }
@@ -388,6 +395,11 @@ export class Service {
     previous.abort(this.#signInRequired());
   }
 
+  #clearBearer(): void {
+    this.#bearer = undefined;
+    this.#session = undefined;
+  }
+
   /** Forgets the page bearer. The private restore token remains for a later explicit restore. */
   signOut(): void {
     this.#signInPopup?.close();
@@ -395,34 +407,37 @@ export class Service {
     this.#signOutRevision++;
     this.#authenticationRevision++;
     this.#restoring = undefined;
-    this.#bearer = undefined;
-    this.#session = undefined;
+    this.#clearBearer();
     this.#stopBackground();
   }
 
   /**
-   * Restores a session with no prompt, using this instance's private token. Returns false when the
+   * Restores with this instance's private token or an encrypted browser reload proof. Returns false when the
    * user needs to sign in. Concurrent callers share one attempt.
    */
   restore(): Promise<boolean> {
     if (this.#restoring) return this.#restoring;
-    if (!this.#restoreToken) return Promise.resolve(false);
     const revision = this.#authenticationRevision;
     const attempt = Promise.resolve().then(async () => {
       try {
-        if (revision !== this.#authenticationRevision) return false;
-        const response = await this.#fetch(`${this.origin}/v1/session/restore`, {
-          method: "POST",
-          credentials: "omit",
-          redirect: "error",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ ...this.#declaration(), restoreToken: this.#restoreToken }),
+        if (this.#restoreToken === undefined) {
+          const saved = await this.#reload.exchange(
+            () => revision === this.#authenticationRevision,
+          );
+          if (revision === this.#authenticationRevision && saved) this.#restoreToken = saved;
+        }
+        if (revision !== this.#authenticationRevision || !this.#restoreToken) return false;
+        const response = await this.#anonymous("/v1/session/restore", {
+          ...this.#declaration(),
+          restoreToken: this.#restoreToken,
         });
         if (revision !== this.#authenticationRevision) return false;
         if (response.status === 401 || response.status === 403) {
-          this.#bearer = undefined;
-          this.#session = undefined;
-          if (response.status === 401) this.#restoreToken = undefined;
+          this.#clearBearer();
+          if (response.status === 401) {
+            this.#restoreToken = null;
+            this.#reload.remove();
+          }
           return false;
         }
         if (!response.ok) throw await errorFrom(response);
@@ -452,7 +467,7 @@ export class Service {
     const popup = this.#openPopup();
     this.#signInPopup?.close();
     this.#signInPopup = popup;
-    const revision = ++this.#authenticationRevision;
+    let revision = ++this.#authenticationRevision;
     this.#restoring = undefined;
     this.#stopBackground();
     return (async () => {
@@ -461,49 +476,48 @@ export class Service {
         const proofHash = base64url(
           new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(proof))),
         );
-        const started = await this.#json<{ transactionId: string; url: string }>(
-          "POST",
-          "/v1/app-sign-ins",
-          {
-            body: { proofHash, ...this.#declaration() },
-            anonymous: true,
-          },
-        );
-        if (revision !== this.#authenticationRevision)
-          throw new ServiceError("sign-in-cancelled", "This sign-in was superseded or signed out");
+        const start = await this.#anonymous("/v1/app-sign-ins", {
+          proofHash,
+          ...this.#declaration(),
+        });
+        if (!start.ok) throw await errorFrom(start);
+        const started = (await start.json()) as { transactionId: string; url: string };
+        this.#checkSignIn(revision);
         popup.location.href = started.url;
         const message = await this.#awaitPopup(
           popup,
           "tableau-service:sign-in",
           started.transactionId,
         );
-        if (revision !== this.#authenticationRevision)
-          throw new ServiceError("sign-in-cancelled", "This sign-in was superseded or signed out");
-        const response = await this.#fetch(
-          `${this.origin}/v1/app-sign-ins/${encodeURIComponent(started.transactionId)}/redeem`,
-          {
-            method: "POST",
-            credentials: "omit",
-            redirect: "error",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({ code: message.code, proof }),
-          },
+        this.#checkSignIn(revision);
+        const response = await this.#anonymous(
+          `/v1/app-sign-ins/${segment(started.transactionId)}/redeem`,
+          { code: message.code, proof },
         );
         if (!response.ok) throw await errorFrom(response);
         const body: unknown = await response.json().catch(() => undefined);
-        if (revision !== this.#authenticationRevision)
-          throw new ServiceError("sign-in-cancelled", "This sign-in was superseded or signed out");
+        this.#checkSignIn(revision);
         const session = this.#accept(body, true);
         // Successful interactive consent supersedes restores that started while the popup was open.
-        this.#authenticationRevision++;
+        revision = ++this.#authenticationRevision;
         this.#restoring = undefined;
         this.#stopBackground();
+        await this.#reload.exchange(
+          () => revision === this.#authenticationRevision,
+          this.#restoreToken as string,
+        );
+        this.#checkSignIn(revision);
         return session;
       } finally {
         if (this.#signInPopup === popup) this.#signInPopup = undefined;
         if (!popup.closed) popup.close();
       }
     })();
+  }
+
+  #checkSignIn(revision: number): void {
+    if (revision !== this.#authenticationRevision)
+      throw new ServiceError("sign-in-cancelled", "This sign-in was superseded or signed out");
   }
 
   #openPopup(): Window {
@@ -646,24 +660,25 @@ export class Service {
     return new ServiceError("sign-in-required", "Sign in with Tableau to continue", 401);
   }
 
+  #anonymous(path: string, body: unknown): Promise<Response> {
+    return this.#fetch(`${this.origin}${path}`, {
+      method: "POST",
+      credentials: "omit",
+      redirect: "error",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  }
+
   async #json<T>(
     method: string,
     path: string,
-    options: { body?: unknown; anonymous?: boolean; signal?: AbortSignal } = {},
+    options: { body?: unknown; signal?: AbortSignal } = {},
   ): Promise<T> {
-    const init: RequestInit = { method, ...(options.signal ? { signal: options.signal } : {}) };
+    const init: RequestInit = { method, signal: options.signal ?? null };
     if (options.body !== undefined) {
       init.headers = { "content-type": "application/json" };
       init.body = JSON.stringify(options.body);
-    }
-    if (options.anonymous) {
-      const response = await this.#fetch(`${this.origin}${path}`, {
-        ...init,
-        credentials: "omit",
-        redirect: "error",
-      });
-      if (!response.ok) throw await errorFrom(response);
-      return (await response.json()) as T;
     }
     return (await (await this.request(path, init)).json()) as T;
   }
@@ -700,7 +715,7 @@ export class Service {
     )
       throw new ServiceError("invalid-request", "Let the browser set Content-Type for FormData");
     const response = await this.request(
-      `/v1/native/${encodeURIComponent(definitionId)}${path}`,
+      `/v1/native/${segment(definitionId)}${path}`,
       {
         ...init,
         headers,
@@ -742,7 +757,7 @@ export class Service {
   async capability<T = unknown>(definitionId: string, name: string, input?: unknown): Promise<T> {
     const body = await this.call<{ result: T }>(
       "POST",
-      `/v1/capabilities/${encodeURIComponent(definitionId)}/${encodeURIComponent(name)}`,
+      `/v1/capabilities/${segment(definitionId)}/${segment(name)}`,
       { input },
     );
     return body.result;
@@ -775,7 +790,7 @@ export class Service {
     const pending = (async () => {
       const started = await this.call<{ transactionId: string; url: string }>(
         "POST",
-        `/v1/definitions/${encodeURIComponent(definitionId)}/connect`,
+        `${definitionPath(definitionId)}/connect`,
         undefined,
         { signal: background },
       );
@@ -799,7 +814,7 @@ export class Service {
     return (
       await this.call<{ definition: Definition }>(
         "PUT",
-        `/v1/definitions/${encodeURIComponent(definitionId)}/credential`,
+        `${definitionPath(definitionId)}/credential`,
         {
           credential,
         },
@@ -812,7 +827,7 @@ export class Service {
     return (
       await this.call<{ disconnected: boolean }>(
         "DELETE",
-        `/v1/definitions/${encodeURIComponent(definitionId)}/connection`,
+        `${definitionPath(definitionId)}/connection`,
       )
     ).disconnected;
   }
@@ -842,14 +857,7 @@ export class Jobs {
   }
 
   async get(id: string, options: { signal?: AbortSignal } = {}): Promise<Job> {
-    return (
-      await this.#service.call<{ job: Job }>(
-        "GET",
-        `/v1/jobs/${encodeURIComponent(id)}`,
-        undefined,
-        options,
-      )
-    ).job;
+    return (await this.#service.call<{ job: Job }>("GET", jobPath(id), undefined, options)).job;
   }
 
   async list(filter: { state?: JobState; limit?: number; before?: string } = {}): Promise<Job[]> {
@@ -862,15 +870,11 @@ export class Jobs {
   }
 
   async result<T = unknown>(id: string): Promise<T> {
-    return (
-      await this.#service.call<{ result: T }>("GET", `/v1/jobs/${encodeURIComponent(id)}/result`)
-    ).result;
+    return (await this.#service.call<{ result: T }>("GET", `${jobPath(id)}/result`)).result;
   }
 
   async cancel(id: string): Promise<Job> {
-    return (
-      await this.#service.call<{ job: Job }>("POST", `/v1/jobs/${encodeURIComponent(id)}/cancel`)
-    ).job;
+    return (await this.#service.call<{ job: Job }>("POST", `${jobPath(id)}/cancel`)).job;
   }
 
   /** Polls until the Job finishes and returns it. */
@@ -910,7 +914,7 @@ export class Events {
     const controller = new AbortController();
     const background = this.#service.backgroundSignal();
     let attempt = 0;
-    const path = `/v1/events/stream?definitions=${encodeURIComponent(definitionIds.join(","))}`;
+    const path = `/v1/events/stream?definitions=${segment(definitionIds.join(","))}`;
     const end = (reason: string, error?: ServiceError) => {
       if (controller.signal.aborted) return;
       close();
