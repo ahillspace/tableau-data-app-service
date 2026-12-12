@@ -381,11 +381,24 @@ export class LocalStore implements FilesBackend {
     );
     const refPath = join(staged.dir, REF_NAME);
     const tempRef = join(staged.dir, `.${randomUUID()}.ref`);
+    let publicationAttempted = false;
     try {
       const committed = await this.#withKey(input.key, async () => {
+        if (input.ifNoneMatch) {
+          const exists = await access(refPath).then(
+            () => true,
+            (error: unknown) => {
+              if (isCode(error, "ENOENT")) return false;
+              throw error;
+            },
+          );
+          if (exists)
+            throw new ServiceError(400, "files-already-exists", "The resource already exists");
+        }
         const previous = input.ifNoneMatch ? undefined : await this.#readRefPath(refPath);
         if (previous) staged.ref.createdAt = previous.createdAt;
         await writeFile(tempRef, JSON.stringify(staged.ref), { flag: "wx", mode: 0o600 });
+        publicationAttempted = true;
         if (input.ifNoneMatch) {
           try {
             await link(tempRef, refPath);
@@ -405,7 +418,9 @@ export class LocalStore implements FilesBackend {
       return { etag: staged.ref.etag };
     } catch (error) {
       await unlink(tempRef).catch(() => {});
-      await unlink(staged.payloadPath).catch(() => {});
+      // Even EEXIST can follow a completed link on a mounted filesystem.
+      // Once publication starts, only reference-aware reclamation may remove its payload.
+      if (!publicationAttempted) await unlink(staged.payloadPath).catch(() => {});
       throw backendError(error, "upload");
     }
   }

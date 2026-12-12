@@ -164,6 +164,10 @@ The S3 path sends `If-None-Match: *` and the GCS path sends `x-goog-if-generatio
 S3 and GCS map the provider conflict to TDAS `400 files-already-exists`.
 Local publishes a fully streamed file and its small reference with an atomic link for create-only uploads and an atomic rename for replacements.
 A local upload that fails before publication leaves the old object intact.
+A filesystem error during local publication can return `502 files-backend-error` after the new object has committed.
+A create-only publication can also return `400 files-already-exists` after the new object has committed.
+Check the object before retrying when publication was interrupted or its result is uncertain.
+Reference-aware cleanup preserves the published payload even when the publication result is uncertain.
 After publication, a cleanup failure does not turn the committed upload into an error.
 After initial recovery, later writes on the running instance retry cleanup for affected keys under the same per-key coordination as publication.
 Each write attempts one pending key, and a persistent cleanup fault does not fail an unrelated write on that instance.
