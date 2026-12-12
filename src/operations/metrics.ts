@@ -258,7 +258,8 @@ export class Metrics {
     if (filter.definition !== undefined && !/^[a-z0-9-]{1,63}$/.test(filter.definition))
       fields.push({ path: "definition", rule: "definition-id" });
     if (fields.length) throw invalid(fields);
-    const selection = sql`minute >= ${new Date(from)} and minute < ${new Date(to)}
+    const interval = sql`minute >= ${new Date(from)} and minute < ${new Date(to)}`;
+    const selection = sql`${interval}
       ${filter.definition === undefined ? sql`` : sql`and definition_id = ${filter.definition}`}`;
     const { result, members } = await this.#db
       .transaction()
@@ -288,13 +289,20 @@ export class Metrics {
         from buckets group by minute, definition_id, status
       ) select * from counters join histograms using (minute, definition_id, status)
       order by minute, definition_id, status`.execute(tx);
-        const members = await tx
-          .selectFrom("process_heartbeats")
-          .selectAll()
-          .where("started_at", "<", new Date(to))
-          .where("heartbeat_at", ">=", new Date(from - HEARTBEAT_FRESH_MS))
-          .execute();
-        return { result, members };
+        // A persisted contribution proves membership even when its heartbeat never arrived.
+        const members = await sql<{
+          heartbeat_at: Date | null;
+          flushed_through: Date | null;
+          degraded: boolean | null;
+        }>`with contributors as (
+          select instance_id from process_heartbeats
+          where started_at < ${new Date(to)}
+            and heartbeat_at >= ${new Date(from - HEARTBEAT_FRESH_MS)}
+          union
+          select instance_id from metric_snapshots where ${interval}
+        ) select p.heartbeat_at, p.flushed_through, p.degraded
+          from contributors left join process_heartbeats p using (instance_id)`.execute(tx);
+        return { result, members: members.rows };
       });
     const combined = empty();
     const series: MetricSeries[] = result.rows.map((row) => {
@@ -322,17 +330,20 @@ export class Metrics {
       };
     });
     const fresh = members.filter(
-      (p) => now.getTime() - p.heartbeat_at.getTime() <= HEARTBEAT_FRESH_MS,
+      (p) =>
+        p.heartbeat_at !== null && now.getTime() - p.heartbeat_at.getTime() <= HEARTBEAT_FRESH_MS,
     );
     const watermarks = fresh.map((p) => p.flushed_through?.getTime());
-    const coverageKnown = fresh.length > 0 && watermarks.every((n) => n !== undefined);
+    const coverageKnown =
+      fresh.length > 0 &&
+      fresh.length === members.length &&
+      watermarks.every((n) => n !== undefined);
     const flushedThrough = coverageKnown
       ? new Date(Math.min(...(watermarks as number[]))).toISOString()
       : null;
     const mayBeIncomplete =
       this.#degraded ||
       !coverageKnown ||
-      fresh.length !== members.length ||
       members.some((p) => p.degraded) ||
       (flushedThrough !== null && Date.parse(flushedThrough) < to);
     return {

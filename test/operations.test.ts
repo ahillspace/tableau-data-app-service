@@ -451,3 +451,49 @@ test("a failed process read bounds cached fresh uptime to its last heartbeat", a
   assert.equal(failed.processes[0]?.uptimeSeconds, 10);
   assert.equal(failed.processes[0]?.lastHeartbeatAt, first.processes[0]?.lastHeartbeatAt);
 });
+
+for (const heartbeatRecorded of [true, false]) {
+  test(`metric contributors remain incomplete with ${heartbeatRecorded ? "an old" : "no"} heartbeat`, async () => {
+    const apiId = randomUUID();
+    const lostId = randomUUID();
+    const apiMetrics = metrics(db, apiId);
+    const lostMetrics = metrics(replica, lostId);
+    const api = operations(db, apiId, apiMetrics);
+    const lost = operations(replica, lostId, lostMetrics);
+    if (heartbeatRecorded) await lost.heartbeat();
+    now += minute;
+    const interval = range();
+    lostMetrics.recordNative({ definitionId: "chat", status: 200 });
+    await lostMetrics.flush();
+    lostMetrics.recordNative({ definitionId: "other", status: 503 });
+    lostMetrics.recordCredentialFailure("other", "refresh");
+    await sql`alter table process_heartbeats rename to unavailable_heartbeats`.execute(db);
+    await lost.heartbeat();
+    await sql`alter table unavailable_heartbeats rename to process_heartbeats`.execute(db);
+    apiMetrics.recordNative({ definitionId: "other", status: 200 });
+    now += minute;
+    await apiMetrics.flush();
+    await api.heartbeat();
+    for (const definition of [undefined, "chat", "other"]) {
+      const partial = await apiMetrics.view({ ...interval, ...(definition ? { definition } : {}) });
+      assert.equal(partial.totals.requests, definition ? 1 : 2);
+      assert.equal(partial.totals.errors, 0);
+      assert.equal(partial.totals.refreshFailures, 0);
+      assert.equal(partial.mayBeIncomplete, true);
+      assert.equal(partial.flushedThrough, null);
+    }
+    await lostMetrics.flush();
+    await lost.heartbeat();
+    const recovered = await apiMetrics.view(interval);
+    assert.equal(recovered.totals.requests, 3);
+    assert.equal(recovered.totals.errors, 1);
+    assert.equal(recovered.totals.refreshFailures, 1);
+    const filtered = await apiMetrics.view({ ...interval, definition: "other" });
+    assert.equal(filtered.totals.requests, 2);
+    assert.equal(filtered.totals.errors, 1);
+    assert.equal(filtered.totals.refreshFailures, 1);
+    assert.equal(filtered.mayBeIncomplete, false);
+    assert.equal(recovered.mayBeIncomplete, false);
+    assert.equal(recovered.flushedThrough, interval.to);
+  });
+}

@@ -61,6 +61,9 @@ With a healthy database, abrupt process loss can lose up to the current 10-secon
 Persisted metric snapshots are retained for seven days plus one minute so cleanup preserves the earliest accepted minute-aligned bound.
 Both snapshots and heartbeat evidence are pruned in bounded batches by existing worker maintenance.
 `flushedThrough` is the oldest acknowledged complete-minute boundary across fresh reporting API and worker instances; it is null when reporting membership/coverage is unknown.
+Persisted snapshots in the selected interval also establish reporting membership across all definitions, including when a contributor has no heartbeat or its heartbeat predates the interval.
+A definition filter limits counts and series while coverage uses the whole interval.
+A missing or stale contributor heartbeat keeps `mayBeIncomplete` true and `flushedThrough` null until coverage can be established.
 These are operational estimates, not billing or exactly-once business records.
 `GET /v1/admin/audit` retains its entries wrapper and cursor, adding validated action/definition filters and a maximum limit of 200.
 Never introduce a raw URL/body/secret/user-ID metric dimension.
