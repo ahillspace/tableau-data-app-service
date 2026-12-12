@@ -3,6 +3,7 @@ import { ServiceError } from "../platform/errors.ts";
 import type { ProviderResponse } from "./provider.ts";
 
 const maximumResponseBytes = 8 * 1024 * 1024;
+type JsonReadOptions = { preserveUnsafeIntegers?: boolean };
 
 async function readBytes(response: ProviderResponse, provider: string): Promise<Buffer> {
   const chunks: Buffer[] = [];
@@ -25,9 +26,23 @@ async function readBytes(response: ProviderResponse, provider: string): Promise<
   }
   return Buffer.concat(chunks, size);
 }
-function parseJson(text: string, provider: string): unknown {
+function parseJson(text: string, provider: string, options: JsonReadOptions = {}): unknown {
   try {
-    return JSON.parse(text);
+    return JSON.parse(
+      text,
+      options.preserveUnsafeIntegers
+        ? (_key: string, value: unknown, context?: { source?: string }) => {
+            if (
+              typeof value !== "number" ||
+              !Number.isInteger(value) ||
+              Number.isSafeInteger(value)
+            )
+              return value;
+            if (typeof context?.source !== "string") throw Error();
+            return context.source;
+          }
+        : undefined,
+    );
   } catch {
     throw new ServiceError(
       502,
@@ -44,8 +59,9 @@ function parseJson(text: string, provider: string): unknown {
 export async function readProviderJsonBody(
   response: ProviderResponse,
   provider = "Provider",
+  options: JsonReadOptions = {},
 ): Promise<unknown> {
-  return parseJson((await readBytes(response, provider)).toString("utf8"), provider);
+  return parseJson((await readBytes(response, provider)).toString("utf8"), provider, options);
 }
 
 function retryAfterSeconds(header: string | undefined): number | undefined {
@@ -109,9 +125,10 @@ function checkStatus(response: ProviderResponse, provider: string) {
 export async function readProviderJson(
   response: ProviderResponse,
   provider = "Provider",
+  options: JsonReadOptions = {},
 ): Promise<unknown> {
   checkStatus(response, provider);
-  return readProviderJsonBody(response, provider);
+  return readProviderJsonBody(response, provider, options);
 }
 
 /** Read a bounded binary export without applying text decoding. */

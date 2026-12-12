@@ -80,3 +80,38 @@ test("PostgREST HTTP list and count reject unsafe numeric filters without sendin
   }
   assert.equal(calls, 2);
 });
+
+test("PostgREST HTTP row projection preserves distinct large integers and nested JSON data", {
+  timeout: 25000,
+}, async (t) => {
+  const f = await fixture(t);
+  const original = f.h.outbound.request.bind(f.h.outbound);
+  let calls = 0;
+  t.mock.method(f.h.outbound, "request", async (url: URL, init: OutboundRequest) => {
+    if (url.hostname !== "postgrest.invalid") return original(url, init);
+    calls++;
+    return {
+      status: 200,
+      headers: [["content-range", "0-1/2"]] as [string, string][],
+      body: Readable.from([
+        '[{"id":9007199254740992,"amount":1.25,"details":{"keys":[9007199254740993,-9007199254740993],"safe":9007199254740991,"flag":true,"empty":null},"private":"omit"},{"id":9007199254740993,"amount":42,"details":{"exponent":1e30,"text":"9007199254740993"}}]',
+      ]),
+    };
+  });
+  const result = await f.callRaw("list", "[]");
+  assert.equal(result.status, 200, await result.clone().text());
+  assert.deepEqual((await result.json()).result.rows, [
+    {
+      id: "9007199254740992",
+      amount: 1.25,
+      details: {
+        keys: ["9007199254740993", "-9007199254740993"],
+        safe: 9007199254740991,
+        flag: true,
+        empty: null,
+      },
+    },
+    { id: "9007199254740993", amount: 42, details: { exponent: "1e30", text: "9007199254740993" } },
+  ]);
+  assert.equal(calls, 1);
+});

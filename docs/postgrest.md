@@ -56,6 +56,8 @@ Unknown bindings fail before an upstream request.
 Identifiers use a conservative unquoted SQL-style shape; wildcard fields, nested relationship embedding, aliases, casts, arbitrary expressions and JSON-path selectors are not accepted.
 Rows are projected again to selected column keys after decoding the response.
 Selected JSON/JSONB columns retain their structured values, so operators must deliberately choose columns suitable for the Data App.
+Row numbers that decode as integers outside JavaScript's safe integer range are returned as their original JSON numeric text, including inside nested JSON values.
+Safe integers and ordinary fractional numbers remain numbers; large integer strings can be reused as exact filter values.
 Missing fields stay absent; null stays null.
 Exposed schemas, schema usage, relation privileges and RLS remain database responsibilities.
 The [PostgREST schema guide](https://docs.postgrest.org/en/stable/references/api/schemas.html) documents exposed-schema restrictions and `Accept-Profile` for GET/HEAD.

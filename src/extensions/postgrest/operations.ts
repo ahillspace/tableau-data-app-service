@@ -233,7 +233,9 @@ export const postgrestProvider: ProviderPackage = {
       async run({ upstream, input, options }) {
         const req = prepare(input, options);
         const response = await upstream.request({ method: "GET", host: options.apiBase, ...req });
-        const body = await readProviderJson(response, "PostgREST");
+        const body = await readProviderJson(response, "PostgREST", {
+          preserveUnsafeIntegers: true,
+        });
         const parsed = z.array(z.record(z.string(), z.json())).max(input.limit).safeParse(body);
         if (!parsed.success) throw invalid("PostgREST returned an unexpected row page");
         const meta = metadata(response.headers);
