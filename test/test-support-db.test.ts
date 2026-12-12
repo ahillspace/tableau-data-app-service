@@ -9,15 +9,45 @@ import { caCert, freshDatabase, freshDatabaseUrl } from "./support/db.ts";
 
 const run = promisify(execFile);
 
-test("failed database creation reports the PostgreSQL error and releases its client", async () => {
+async function withAdmin(
+  action: (admin: pg.Client, cleanup: (sql: string) => void) => Promise<void>,
+) {
   const admin = new pg.Client({
     connectionString: process.env.TDAS_TEST_PG,
     ssl: { ca: caCert() },
   });
-  const role = `fixture_${randomBytes(6).toString("hex")}`;
-  await admin.connect();
+  const cleanup: string[] = [];
+  const errors: unknown[] = [];
   try {
+    await admin.connect();
+    await action(admin, (sql) => cleanup.push(sql));
+  } catch (error) {
+    errors.push(error);
+  }
+  for (const sql of cleanup.reverse()) {
+    try {
+      await admin.query(sql);
+    } catch (error) {
+      errors.push(error);
+    }
+  }
+  try {
+    await admin.end();
+  } catch (error) {
+    errors.push(error);
+  }
+  if (errors.length === 1) throw errors[0];
+  if (errors.length > 1)
+    throw new AggregateError(errors, "Database fixture test and cleanup failed", {
+      cause: errors[0],
+    });
+}
+
+test("failed database creation reports the PostgreSQL error and releases its client", async () => {
+  const role = `fixture_${randomBytes(6).toString("hex")}`;
+  await withAdmin(async (admin, cleanup) => {
     await admin.query(`create role ${role} login`);
+    cleanup(`drop role ${role}`);
     const url = new URL(process.env.TDAS_TEST_PG as string);
     url.username = role;
     const { stdout, stderr } = await run(
@@ -37,21 +67,14 @@ test("failed database creation reports the PostgreSQL error and releases its cli
       role,
     ]);
     assert.equal(connections.rowCount, 0);
-  } finally {
-    await admin.query(`drop role ${role}`);
-    await admin.end();
-  }
+  });
 });
 
 test("closing owned fixtures removes only their databases and permits shared-pool restarts", async () => {
-  const admin = new pg.Client({
-    connectionString: process.env.TDAS_TEST_PG,
-    ssl: { ca: caCert() },
-  });
-  await admin.connect();
-  const sharedUrl = await freshDatabaseUrl();
-  const sharedName = new URL(sharedUrl).pathname.slice(1);
-  try {
+  await withAdmin(async (admin, cleanup) => {
+    const sharedUrl = await freshDatabaseUrl();
+    const sharedName = new URL(sharedUrl).pathname.slice(1);
+    cleanup(`drop database ${pg.escapeIdentifier(sharedName)}`);
     for (let i = 0; i < 3; i++) {
       const fixture = await freshDatabase();
       const name = new URL(fixture.url).pathname.slice(1);
@@ -91,21 +114,14 @@ test("closing owned fixtures removes only their databases and permits shared-poo
         await client.end();
       }
     }
-  } finally {
-    await admin.query(`drop database ${pg.escapeIdentifier(sharedName)}`);
-    await admin.end();
-  }
+  });
 });
 
 test("failed migration disposes its database and preserves the original error", async () => {
-  const admin = new pg.Client({
-    connectionString: process.env.TDAS_TEST_PG,
-    ssl: { ca: caCert() },
-  });
   const role = `fixture_${randomBytes(6).toString("hex")}`;
-  await admin.connect();
-  try {
+  await withAdmin(async (admin, cleanup) => {
     await admin.query(`create role ${role} login createdb`);
+    cleanup(`drop role ${role}`);
     await admin.query(`alter role ${role} set search_path=pg_catalog`);
     const url = new URL(process.env.TDAS_TEST_PG as string);
     url.username = role;
@@ -127,8 +143,37 @@ test("failed migration disposes its database and preserves the original error", 
       [role],
     );
     assert.equal(databases.rowCount, 0);
-  } finally {
-    await admin.query(`drop role ${role}`);
-    await admin.end();
-  }
+  });
+});
+
+test("an assertion and blocked role teardown both survive while the test admin closes", async () => {
+  await withAdmin(async (observer, cleanup) => {
+    const role = `fixture_${randomBytes(6).toString("hex")}`;
+    await observer.query(`create role ${role}`);
+    cleanup(`drop role ${role}`);
+    const url = await freshDatabaseUrl();
+    const name = pg.escapeIdentifier(new URL(url).pathname.slice(1));
+    cleanup(`drop database ${name}`);
+    await observer.query(`alter database ${name} owner to ${role}`);
+    const original = new Error("fixture assertion failed");
+    await assert.rejects(
+      withAdmin(async (admin, onCleanup) => {
+        await admin.query("select set_config('application_name', $1, false)", [role]);
+        onCleanup(`drop role ${role}`);
+        throw original;
+      }),
+      (error: unknown) => {
+        assert.ok(error instanceof AggregateError);
+        assert.equal(error.cause, original);
+        assert.equal(error.errors[0], original);
+        assert.equal(error.errors[1].code, "2BP01");
+        return true;
+      },
+    );
+    const connections = await observer.query(
+      "select pid from pg_stat_activity where application_name=$1",
+      [role],
+    );
+    assert.equal(connections.rowCount, 0);
+  });
 });
