@@ -328,13 +328,13 @@ export class Service {
   }
 
   #stopBackground(): void {
-    this.#background.abort(this.#signInRequired());
+    const previous = this.#background;
     this.#background = new AbortController();
+    previous.abort(this.#signInRequired());
   }
 
   /** Forgets the bearer in memory. The restore cookie is kept, so a later restore still works. */
   signOut(): void {
-    this.#stopBackground();
     this.#signInPopup?.close();
     this.#signInPopup = undefined;
     this.#signOutRevision++;
@@ -342,6 +342,7 @@ export class Service {
     this.#restoring = undefined;
     this.#bearer = undefined;
     this.#session = undefined;
+    this.#stopBackground();
   }
 
   /**
@@ -411,11 +412,11 @@ export class Service {
    */
   signIn(): Promise<Session> {
     const popup = this.#openPopup();
-    this.#stopBackground();
     this.#signInPopup?.close();
     this.#signInPopup = popup;
     const revision = ++this.#authenticationRevision;
     this.#restoring = undefined;
+    this.#stopBackground();
     return (async () => {
       try {
         const proof = base64url(crypto.getRandomValues(new Uint8Array(32)));
@@ -466,7 +467,9 @@ export class Service {
         // Successful interactive consent supersedes restores that started while the popup was open.
         this.#authenticationRevision++;
         this.#restoring = undefined;
-        return this.#accept(body);
+        const session = this.#accept(body);
+        this.#stopBackground();
+        return session;
       } finally {
         if (this.#signInPopup === popup) this.#signInPopup = undefined;
         if (!popup.closed) popup.close();

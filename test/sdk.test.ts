@@ -808,3 +808,144 @@ test("a new interactive sign-in disposes an already open event reader", async ()
   assert.equal(body.locked, false);
   assert.equal(delivered, 0);
 });
+
+test("sign-out publishes its cleared state before reentrant subscription end callbacks", async () => {
+  const { createService } = await import("../src/sdk/index.ts");
+  let streams = 0;
+  let callbackSignedIn: boolean | undefined;
+  const service = createService({
+    origin: "https://service.test",
+    appId: "a",
+    attribution: {},
+    fetch: async (url) => {
+      if (String(url).endsWith("/restore"))
+        return Response.json({ bearer: "a", session: { userName: "A" } });
+      streams++;
+      return new Response(new ReadableStream());
+    },
+  });
+  await service.restore();
+  let retry: { close(): void } | undefined;
+  service.events.subscribe([], () => {}, {
+    onEnd: () => {
+      callbackSignedIn = service.signedIn;
+      if (service.signedIn) retry = service.events.subscribe([], () => {});
+    },
+  });
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  service.signOut();
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  retry?.close();
+  assert.equal(callbackSignedIn, false);
+  assert.equal(streams, 1);
+  assert.equal(await service.restore(), true);
+  const ended = Promise.withResolvers<string>();
+  service.events.subscribe([], () => {}, { onEnd: ended.resolve });
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  service.signOut();
+  assert.equal(await ended.promise, "sign-in-required");
+});
+
+test("successful popup redemption stops interim polls and streams before new-viewer work", async () => {
+  const { createService } = await import("../src/sdk/index.ts");
+  const popup = {
+    closed: false,
+    location: { href: "" },
+    close() {
+      this.closed = true;
+    },
+  };
+  const listening = Promise.withResolvers<void>();
+  let message!: (event: MessageEvent) => void;
+  let cancelled = false;
+  let delivered = 0;
+  let stream!: ReadableStreamDefaultController<Uint8Array>;
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      stream = controller;
+    },
+    cancel() {
+      cancelled = true;
+    },
+  });
+  const pollingViewers: string[] = [];
+  let switched = false;
+  const service = createService({
+    origin: "https://service.test",
+    appId: "a",
+    attribution: {},
+    window: {
+      open: () => popup,
+      addEventListener: (_: string, listener: (event: MessageEvent) => void) => {
+        message = listener;
+        listening.resolve();
+      },
+      removeEventListener() {},
+    } as unknown as Window,
+    fetch: async (url, init) => {
+      if (String(url).endsWith("/restore"))
+        return Response.json({ bearer: "A", session: { userName: "A" } });
+      if (String(url).endsWith("/redeem")) {
+        switched = true;
+        return Response.json({ bearer: "B", session: { userName: "B" } });
+      }
+      if (String(url).endsWith("/v1/app-sign-ins"))
+        return Response.json({ transactionId: "tx", url: "https://service.test/sign-in" });
+      if (String(url).includes("/jobs/")) {
+        pollingViewers.push(new Headers(init?.headers).get("Tableau-Service-Authorization")!);
+        return Response.json({ job: { state: switched ? "succeeded" : "running" } });
+      }
+      return new Response(switched ? "" : body);
+    },
+  });
+  await service.restore();
+  const signingIn = service.signIn();
+  await listening.promise;
+  const waiting = service.jobs.wait("old", { intervalMs: 30, signal: AbortSignal.timeout(500) });
+  const stopped = assert.rejects(waiting, { code: "sign-in-required" });
+  const subscription = service.events.subscribe([], () => {
+    delivered++;
+  });
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  message({
+    origin: "https://service.test",
+    source: popup,
+    data: { type: "tableau-service:sign-in", transactionId: "tx", code: "complete" },
+  } as unknown as MessageEvent);
+  assert.equal((await signingIn).userName, "B");
+  if (!cancelled) stream.enqueue(new TextEncoder().encode('event: event\ndata: {"id":"old"}\n\n'));
+  await stopped;
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  subscription.close();
+  assert.equal(cancelled, true);
+  assert.equal(body.locked, false);
+  assert.equal(delivered, 0);
+  assert.deepEqual(pollingViewers, ["Bearer A"]);
+  assert.equal((await service.jobs.wait("new")).state, "succeeded");
+  assert.deepEqual(pollingViewers, ["Bearer A", "Bearer B"]);
+  const fresh = service.events.subscribe([], () => {});
+  fresh.close();
+});
+
+test("closing a subscription from its callback discards the rest of a buffered frame batch", async () => {
+  const { createService } = await import("../src/sdk/index.ts");
+  const service = createService({
+    origin: "https://service.test",
+    appId: "a",
+    attribution: {},
+    fetch: async (url) =>
+      String(url).endsWith("/restore")
+        ? Response.json({ bearer: "b", session: {} })
+        : new Response(
+            'event: event\ndata: {"id":"first"}\n\nevent: event\ndata: {"id":"second"}\n\n',
+          ),
+  });
+  await service.restore();
+  const delivered: string[] = [];
+  const subscription = service.events.subscribe([], (event) => {
+    delivered.push(event.id);
+    subscription.close();
+  });
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.deepEqual(delivered, ["first"]);
+});
