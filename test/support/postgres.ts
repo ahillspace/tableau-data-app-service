@@ -127,12 +127,28 @@ export function makeSelfSignedCertificate(dir: string, commonName: string): void
   execFileSync("chmod", ["600", join(dir, "server.key")]);
 }
 
-export async function waitFor(check: () => boolean, label: string): Promise<void> {
-  for (let i = 0; i < 200; i++) {
-    if (check()) return;
-    await new Promise((r) => setTimeout(r, 50));
+export async function waitFor(
+  child: ChildProcess,
+  check: () => boolean,
+  label: string,
+): Promise<void> {
+  let startupError: Error | undefined;
+  const onError = (error: Error) => {
+    startupError = error;
+  };
+  child.once("error", onError);
+  try {
+    for (let i = 0; i < 200; i++) {
+      if (startupError) throw startupError;
+      if (child.exitCode !== null || child.signalCode !== null)
+        throw new Error(`${label} exited before becoming ready`);
+      if (check()) return;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    throw new Error(`${label} did not start`);
+  } finally {
+    child.off("error", onError);
   }
-  throw new Error(`${label} did not start`);
 }
 
 export type LocalPostgres = { port: number; process: ChildProcess };
@@ -146,11 +162,14 @@ export async function startPostgres(
   certificateDir: string,
   superuserPassword?: string,
 ): Promise<LocalPostgres> {
+  const initdb = binary("initdb");
+  const postgres = binary("postgres");
+  const isready = binary("pg_isready");
   const data = join(root, "pg");
   const passwordFile = join(root, "superuser-password");
   if (superuserPassword) writeFileSync(passwordFile, superuserPassword, { mode: 0o600 });
   execFileSync(
-    binary("initdb"),
+    initdb,
     [
       "-D",
       data,
@@ -167,7 +186,7 @@ export async function startPostgres(
   );
   const port = await freePort();
   const child = spawn(
-    binary("postgres"),
+    postgres,
     [
       "-D",
       data,
@@ -194,36 +213,55 @@ export async function startPostgres(
     ],
     { stdio: "ignore" },
   );
-  const isready = binary("pg_isready");
-  await waitFor(() => {
+  try {
+    await waitFor(
+      child,
+      () => {
+        try {
+          execFileSync(isready, ["-h", "127.0.0.1", "-p", String(port), "-U", "tdas"], {
+            stdio: "ignore",
+          });
+          return true;
+        } catch {
+          return false;
+        }
+      },
+      "Postgres",
+    );
+  } catch (error) {
     try {
-      execFileSync(isready, ["-h", "127.0.0.1", "-p", String(port), "-U", "tdas"], {
-        stdio: "ignore",
+      await stopProcess(child);
+    } catch (cleanupError) {
+      throw new AggregateError([error, cleanupError], "Postgres startup and cleanup failed", {
+        cause: error,
       });
-      return true;
-    } catch {
-      return false;
     }
-  }, "Postgres");
+    throw error;
+  }
   return { port, process: child };
 }
 
 export async function stopPostgres(server: LocalPostgres | undefined): Promise<void> {
-  if (!server || server.process.exitCode !== null) return;
+  await stopProcess(server?.process);
+}
+
+/** Wait for the owned child before its caller removes data, escalating a stalled shutdown. */
+export async function stopProcess(child: ChildProcess | undefined): Promise<void> {
+  if (!child || child.pid === undefined || child.exitCode !== null || child.signalCode !== null)
+    return;
   const exited = Promise.withResolvers<void>();
   const onExit = () => exited.resolve();
-  server.process.once("exit", onExit);
+  const onError = (error: Error) => exited.reject(error);
+  child.once("exit", onExit);
+  child.once("error", onError);
   let timeout: NodeJS.Timeout | undefined;
   try {
-    server.process.kill("SIGINT");
-    await Promise.race([
-      exited.promise,
-      new Promise<void>((resolve) => {
-        timeout = setTimeout(resolve, 5000);
-      }),
-    ]);
+    child.kill("SIGINT");
+    timeout = setTimeout(() => child.kill("SIGKILL"), 5000);
+    await exited.promise;
   } finally {
     clearTimeout(timeout);
-    server.process.off("exit", onExit);
+    child.off("exit", onExit);
+    child.off("error", onError);
   }
 }
