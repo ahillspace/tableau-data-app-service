@@ -4,6 +4,7 @@ import { sql } from "kysely";
 import {
   addOperator,
   addSite,
+  applyBootstrap,
   isOperator,
   listOperators,
   listSites,
@@ -13,6 +14,7 @@ import {
 } from "../src/identity/directory.ts";
 import { sameIdentity } from "../src/identity/types.ts";
 import type { Db } from "../src/persistence/database.ts";
+import { parseBootstrap } from "../src/platform/bootstrap.ts";
 import { ServiceError } from "../src/platform/errors.ts";
 import { Log } from "../src/platform/log.ts";
 import { pkceChallenge, randomToken } from "../src/platform/secrets.ts";
@@ -695,4 +697,34 @@ describe("identity", () => {
     });
     assert.ok(ok.transactionId);
   });
+});
+
+test("initial operator must name a trusted bootstrap site but populated restarts ignore the names", async (t) => {
+  for (const overrides of [{ deploymentId: "other" }, { siteContentUrl: "beta" }]) {
+    const database = await freshDatabase();
+    t.after(() => database.close());
+    const bootstrap = {
+      deployments: [DEPLOYMENT, "other"].map((id) => ({
+        id,
+        kind: "tableau-cloud",
+        podOrigin: "https://pod.online.tableau.com",
+      })),
+      firstSite: { deploymentId: DEPLOYMENT, contentUrl: "Alpha" },
+      firstOperator: { deploymentId: DEPLOYMENT, siteContentUrl: "alpha", username: "operator" },
+    };
+    const mismatched = parseBootstrap({
+      ...bootstrap,
+      firstOperator: { ...bootstrap.firstOperator, ...overrides },
+    });
+    const log = new Log(() => {});
+    assert.equal(await code(applyBootstrap(database.db, mismatched, log)), "invalid-bootstrap");
+    assert.deepEqual(await listSites(database.db), [], "failed setup rolls back its trusted site");
+    assert.deepEqual(await listOperators(database.db), []);
+    await applyBootstrap(database.db, parseBootstrap(bootstrap), log);
+    const sites = await listSites(database.db);
+    const operators = await listOperators(database.db);
+    await applyBootstrap(database.db, mismatched, log);
+    assert.deepEqual(await listSites(database.db), sites);
+    assert.deepEqual(await listOperators(database.db), operators);
+  }
 });

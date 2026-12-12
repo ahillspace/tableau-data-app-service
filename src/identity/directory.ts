@@ -137,6 +137,17 @@ export async function applyBootstrap(db: Db, bootstrap: Bootstrap, log: Log): Pr
       .executeTakeFirstOrThrow();
     const op = bootstrap.firstOperator;
     if (operators.n === 0) {
+      const trusted = await tx
+        .selectFrom("trusted_sites")
+        .select("id")
+        .where("deployment_id", "=", op.deploymentId)
+        .where(sql`lower(content_url)`, "=", op.siteContentUrl.toLowerCase())
+        .where("enabled", "=", true)
+        .executeTakeFirst();
+      if (!trusted)
+        throw new ServiceError(500, "invalid-bootstrap", "Bootstrap configuration is invalid", {
+          fields: [{ path: "bootstrap.firstOperator", rule: "enabled-trusted-site" }],
+        });
       await tx
         .insertInto("operators")
         .values({
