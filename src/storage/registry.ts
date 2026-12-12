@@ -93,25 +93,42 @@ export async function transaction<T>(
   guard?: (db: pg.PoolClient, commit: () => Promise<void>) => Promise<void>,
 ): Promise<T> {
   const client = await pool.connect();
+  let connectionError: Error | undefined;
+  const failed = (error: Error) => {
+    connectionError ??= error;
+  };
+  // Checked-out clients can fail while login proofs or host calls are awaiting another system.
+  client.on("error", failed);
   let clean = false;
   try {
     await client.query("begin");
     try {
       const result = await run(client);
       const commit = async () => {
-        await client.query("commit");
+        if (connectionError) throw connectionError;
+        const result = await client.query("commit");
+        if (result.command !== "COMMIT")
+          throw new ServiceError(503, "storage-unavailable", "Storage transaction was rolled back");
       };
       if (guard) await guard(client, commit);
       else await commit();
-      clean = true;
+      clean = !connectionError;
       return result;
     } catch (error) {
-      await client.query("rollback");
-      clean = true;
+      try {
+        await client.query("rollback");
+        clean = !connectionError;
+      } catch {
+        // A broken connection cannot be reused, and cleanup must preserve the original failure.
+      }
       throw error;
     }
   } finally {
-    client.release(!clean);
+    try {
+      client.release(!clean);
+    } finally {
+      client.off("error", failed);
+    }
   }
 }
 

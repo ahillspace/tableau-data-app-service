@@ -7,6 +7,7 @@
  */
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
+import { errorMonitor } from "node:events";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -306,6 +307,37 @@ test("supplied Storage logins are verified, provisioned and released without CRE
     assert.equal(json.error.retryAfterSeconds, 5);
     for (const value of Object.values(passwords)) assert.equal(text.includes(value), false);
   };
+  const withInterruptedControl = async (action: () => Promise<void>) => {
+    const verify = Registry.prototype.verifyLogins;
+    const proof = t.mock.method(
+      Registry.prototype,
+      "verifyLogins",
+      async function (this: Registry, ...args: Parameters<typeof verify>) {
+        const credentials = await verify.apply(this, args);
+        const db = args[0];
+        assert.ok(db instanceof pg.Client);
+        const { rows } = await db.query<{ pid: number }>("select pg_backend_pid() as pid");
+        const interrupted = new Promise<void>((resolve) => db.once(errorMonitor, () => resolve()));
+        await hostStorage.query("select pg_terminate_backend($1)", [rows[0]!.pid]);
+        await interrupted;
+        return credentials;
+      },
+    );
+    try {
+      await action();
+      assert.equal(proof.mock.callCount(), 1);
+    } finally {
+      proof.mock.restore();
+    }
+    assert.ok((await request("/v1/definitions", author.bearer)).json.definitions);
+  };
+  await t.test("manual enrollment survives an interrupted control connection", async () => {
+    await withInterruptedControl(async () => {
+      const { json } = await request(endpoint, op.bearer, "PUT", { passwords }, 503);
+      assert.equal(json.error.code, "storage-unavailable");
+    });
+    assert.equal((await request(endpoint, op.bearer)).json.state, "awaiting-logins");
+  });
   await t.test("manual enrollment defers an occupied host login", async () => {
     await withFullLogin(passwords.editor, async () => {
       await unavailable(endpoint, op.bearer, "PUT", { passwords });
@@ -346,6 +378,21 @@ test("supplied Storage logins are verified, provisioned and released without CRE
       );
     });
   });
+  await t.test(
+    "manual activation preserves enrollment across an interrupted control connection",
+    async () => {
+      await withInterruptedControl(async () => {
+        const { json } = await request(WORKSPACES, author.bearer, "POST", offer, 503);
+        assert.equal(json.error.code, "storage-unavailable");
+      });
+      assert.equal((await request(endpoint, op.bearer)).json.state, "enrolled");
+      assert.equal(
+        (await control.query("select from storage_control.workspaces where id=$1", [pending.id]))
+          .rowCount,
+        0,
+      );
+    },
+  );
   const [first, second] = await Promise.all([
     request(WORKSPACES, author.bearer, "POST", offer, 200, origin),
     request(WORKSPACES, author.bearer, "POST", offer, 200, replica),
@@ -353,6 +400,22 @@ test("supplied Storage logins are verified, provisioned and released without CRE
   const created = first.json.workspace;
   assert.equal(created.id, pending.id);
   assert.equal(second.json.workspace.id, created.id);
+  await t.test(
+    "an unchanged login refresh cannot succeed on an interrupted control connection",
+    async () => {
+      await withInterruptedControl(async () => {
+        const { json } = await request(endpoint, op.bearer, "PUT", { passwords }, 503);
+        assert.equal(json.error.code, "storage-unavailable");
+      });
+      await request(endpoint, op.bearer, "PUT", { passwords });
+      assert.equal((await request(endpoint, op.bearer)).json.state, "active");
+      assert.equal(
+        (await control.query("select from storage_control.workspaces where id=$1", [pending.id]))
+          .rowCount,
+        1,
+      );
+    },
+  );
   assert.equal((await request(ADMIN, op.bearer)).json.loginRequests.length, 0);
   const replay = (await request(WORKSPACES, author.bearer, "POST", offer)).json;
   assert.equal(replay.workspace.id, created.id);

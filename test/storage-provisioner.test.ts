@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { errorMonitor } from "node:events";
 import { type TestContext, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import pg from "pg";
@@ -36,6 +37,41 @@ async function configured(t: TestContext) {
   };
   return { ...fixture, request, begin, status, control };
 }
+
+test("An interrupted control connection during inventory rejects the tick and the same worker recovers", async (t) => {
+  const { pool, hostDb, host, worker, status, request } = await configured(t);
+  const active = worker();
+  let client: pg.PoolClient | undefined;
+  pool.once("acquire", (acquired: pg.PoolClient) => {
+    client = acquired;
+  });
+  const inventory = host.readInventory.bind(host);
+  host.readInventory = async () => {
+    assert.ok(client);
+    const interrupted = new Promise<void>((resolve) => client!.once(errorMonitor, () => resolve()));
+    const { rows } = await hostDb.query<{ stopped: boolean }>(
+      "select pg_terminate_backend(pid) as stopped from pg_stat_activity where usename='storage_owner' and state='idle in transaction'",
+    );
+    assert.deepEqual(rows, [{ stopped: true }]);
+    await interrupted;
+    return inventory();
+  };
+  await assert.rejects(active.runOnce());
+  assert.equal((await status()).ready, false);
+  assert.deepEqual(host.mutations, []);
+  host.readInventory = inventory;
+  const nextProbe = Date.now() + 30001;
+  const clock = t.mock.method(Date, "now", () => nextProbe);
+  try {
+    await active.runOnce();
+  } finally {
+    clock.mock.restore();
+  }
+  assert.equal((await status()).ready, true);
+  const pending = await request();
+  assert.ok("request" in pending);
+  assert.deepEqual(await request(), pending);
+});
 
 test("Host capacity is reserved atomically and a stale or failed probe only blocks new requests", async (t) => {
   const { host, worker, request, pool, status, logs } = await configured(t);

@@ -112,6 +112,9 @@ Keep the host management credential out of Data Apps and author projects.
 Both enrollment paths check each role's privileges, memberships and password against the configured Storage database.
 Manual login enrollment, manual login refresh and workspace activation return HTTP 503 with `storage-login-unavailable` and a retry hint when a database outage or full login connections prevent password verification.
 Restore database availability and retry the same settings after that interval.
+These operations can also return HTTP 503 with `storage-unavailable` if the Storage control connection is interrupted.
+Retry enrollment or refresh with the same workspace ID and current passwords after Storage is ready.
+Retry creation with the saved creation key to recover the existing request or workspace.
 Each login must be a plain login without other memberships, unrelated grants or role-specific settings.
 The Storage owner must be able to assume each role and use its privileges, as checked by PostgreSQL's `pg_has_role` with `SET` and `USAGE`.
 
@@ -405,6 +408,8 @@ For automatic requests, wait for cleanup before the author uses `--restart <gene
 ### Recover an automated operation
 
 For [Heroku automation](heroku.md#automatic-enrollment-on-heroku), check `automation.ready` and `automation.capacity.availableWorkspaces` separately from overall Storage readiness.
+A Storage control connection interruption during host inventory pauses the current check.
+The worker retries inventory checks after database availability returns.
 Find the request or workspace ID in `automation.operations`.
 Read `operation`, `state`, `generation`, `revision`, `observedAt`, the last recorded `step`, any `pendingAction` and `pendingRole`, and the `reason` together.
 Use the `revision` from this entry for each login command below.
