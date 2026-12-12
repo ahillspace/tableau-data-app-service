@@ -182,8 +182,9 @@ const operations = (
   ] as const
 ).flatMap(([resource, prefix, kind, item]) => {
   const pathResource = resource === "replica-sets" ? "replicasets" : resource;
+  const apiVersion = prefix === "/api/v1" ? "v1" : "apps/v1";
   const page = z.object({
-    apiVersion: z.literal(prefix === "/api/v1" ? "v1" : "apps/v1"),
+    apiVersion: z.literal(apiVersion),
     kind: z.literal(`${kind}List`),
     metadata: z.object({
       resourceVersion: z.string(),
@@ -191,6 +192,16 @@ const operations = (
       remainingItemCount: count.optional(),
     }),
     items: z.array(item).max(500),
+  });
+  const responsePage = page.extend({
+    items: z
+      .array(
+        z.preprocess((value) => {
+          if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+          return { apiVersion, kind, ...value };
+        }, item),
+      )
+      .max(500),
   });
   return [
     defineOperation({
@@ -212,7 +223,7 @@ const operations = (
           path: `${prefix}/namespaces/${context.options.namespace}/${pathResource}?${query}`,
           headers: [["accept", "application/json"]],
         });
-        const parsed = page.safeParse(await readProviderJson(response, "Kubernetes"));
+        const parsed = responsePage.safeParse(await readProviderJson(response, "Kubernetes"));
         if (
           !parsed.success ||
           parsed.data.items.some(

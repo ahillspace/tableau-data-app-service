@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { Readable } from "node:stream";
 import test from "node:test";
+import { z } from "zod";
 import { loadCatalog } from "../src/catalog/index.ts";
 import template from "../src/catalog/templates/kubernetes.json" with { type: "json" };
 import { Extensions } from "../src/connections/extensions.ts";
@@ -71,7 +72,7 @@ async function run(
   const operation = op(name);
   let calls = 0;
   try {
-    return await operation.run({
+    const result = await operation.run({
       input: operation.input.parse(input),
       options: operation.options.parse(options),
       signal: AbortSignal.timeout(1000),
@@ -83,6 +84,7 @@ async function run(
         },
       },
     });
+    return z.json().parse(operation.output.parse(result));
   } finally {
     assert.equal(calls, 1);
   }
@@ -222,4 +224,44 @@ test("permission, expired continuation and throttles remain failures without raw
         error.upstreamStatus === status &&
         (status !== 429 || error.retryAfterSeconds === 5),
     );
+});
+
+test("typed Kubernetes collections supply missing item type metadata while details remain strict", async () => {
+  for (const [resource, kind, apiVersion] of [
+    ["pods", "Pod", "v1"],
+    ["deployments", "Deployment", "apps/v1"],
+    ["replica-sets", "ReplicaSet", "apps/v1"],
+  ]) {
+    const bare = {
+      metadata,
+      spec: resource === "pods" ? pod.spec : { template: { spec: pod.spec } },
+    };
+    const page = {
+      apiVersion,
+      kind: `${kind}List`,
+      metadata: { resourceVersion: "1", continue: "next" },
+      items: [bare],
+    };
+    const result = (await run(`${resource}.list`, {}, page)) as {
+      items: { apiVersion: string; kind: string }[];
+      metadata: { continue: string };
+    };
+    assert.equal(result.items[0]?.apiVersion, apiVersion);
+    assert.equal(result.items[0]?.kind, kind);
+    assert.equal(result.metadata.continue, "next");
+    assert.ok(!JSON.stringify(result).includes("secret"));
+    await assert.rejects(run(`${resource}.get`, { name: "reporting" }, bare), {
+      code: "kubernetes-invalid-response",
+    });
+    for (const invalid of [
+      { ...bare, kind: "Wrong" },
+      { ...bare, apiVersion: "wrong/v1" },
+      { ...bare, kind: null },
+      { ...bare, metadata: { ...metadata, namespace: "other" } },
+    ]) {
+      await assert.rejects(run(`${resource}.list`, {}, { ...page, items: [invalid] }), {
+        code: "kubernetes-invalid-response",
+      });
+    }
+  }
 });
