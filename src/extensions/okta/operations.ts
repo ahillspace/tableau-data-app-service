@@ -196,13 +196,12 @@ function list<I extends z.ZodType, R extends z.ZodType>(
         : body;
       const parsed = z.array(row).safeParse(normalized);
       if (!parsed.success) throw invalid();
+      const after = paginated
+        ? nextAfter(response.headers, context.options.orgOrigin, path, query)
+        : undefined;
       return {
         items: parsed.data as z.input<R>[],
-        pagination: {
-          nextAfter: paginated
-            ? nextAfter(response.headers, context.options.orgOrigin, path, query)
-            : undefined,
-        },
+        pagination: after === undefined ? {} : { nextAfter: after },
       };
     },
   });

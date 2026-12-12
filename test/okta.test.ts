@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { generateKeyPairSync, verify } from "node:crypto";
 import { Readable } from "node:stream";
 import { test } from "node:test";
+import { z } from "zod";
 import { loadCatalog } from "../src/catalog/index.ts";
 import template from "../src/catalog/templates/okta.json" with { type: "json" };
 import { Extensions } from "../src/connections/extensions.ts";
@@ -18,7 +19,7 @@ async function run(
   inspect?: (r: ProviderRequest) => void,
 ) {
   const op = oktaProvider.operations.find((o) => o.name === `okta.${name}`)!;
-  return op.run({
+  const result = await op.run({
     input: op.input.parse(input),
     options: op.options.parse({ orgOrigin }),
     signal: AbortSignal.timeout(1000),
@@ -29,6 +30,7 @@ async function run(
       },
     },
   });
+  return z.json().parse(op.output.parse(result));
 }
 test("Okta template and operation schemas are discoverable", () => {
   loadCatalog([template]);
@@ -98,7 +100,7 @@ test("bounded sign-ins normalize outcomes without exposing authentication contex
         normalizedOutcome: "success",
       },
     ],
-    pagination: { nextAfter: undefined },
+    pagination: {},
   });
 });
 test("empty log pages retain continuation; foreign and changed-query links fail", async () => {
@@ -189,4 +191,15 @@ test("Okta service token request signs a short-lived org assertion with no secre
   assert.ok(definition.authentication.method === "client_credentials");
   const reading = readTokens(definition.authentication.response, result, now);
   assert.equal(reading.kind, "ok");
+});
+
+test("all Okta reads return JSON on their final or empty page", async () => {
+  for (const operation of oktaProvider.operations) {
+    const name = operation.name.slice("okta.".length);
+    assert.deepEqual(await run(name, operation.example, []), { items: [], pagination: {} });
+  }
+  assert.deepEqual(await run("users.groups", { userId: "00u1" }, [{ id: "00g1" }]), {
+    items: [{ id: "00g1" }],
+    pagination: {},
+  });
 });
