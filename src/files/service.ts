@@ -130,6 +130,8 @@ function normalizeCacheControl(value: string | number | undefined): string {
 }
 function uploadBody(request: FastifyRequest): { body: Readable; contentLength?: number } {
   const body = request.body as unknown;
+  // Fastify leaves an empty request without a media type unparsed.
+  if (body === undefined) return { body: Readable.from([]), contentLength: 0 };
   if (body && typeof (body as any).pipe === "function") {
     const raw = request.headers["content-length"];
     const n = typeof raw === "string" ? Number(raw) : Array.isArray(raw) ? Number(raw[0]) : NaN;
