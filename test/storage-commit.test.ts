@@ -39,7 +39,7 @@ async function commitFailure(error: unknown, migrating = true, readOnly = false)
 }
 
 test("migration commit retains confirmed SQL diagnostics", async (t) => {
-  for (const code of ["23503", "23505", "22012", "40001", "42P01", "P0001"]) {
+  for (const code of ["23503", "23505"]) {
     await t.test(code, async () => {
       const error = await commitFailure(serverError(code));
       assert.ok(error instanceof ServiceError);
@@ -60,8 +60,8 @@ test("migration commit retains SQL timeout diagnostics", async () => {
   }
 });
 
-test("migration commit preserves availability failures for the route's 503 handler", async (t) => {
-  for (const code of ["57P01", "53100"]) {
+test("migration commit preserves availability and retryable failures for the route's 503 handler", async (t) => {
+  for (const code of ["57P01", "53100", "40001", "40P01", "22012", "42P01", "P0001"]) {
     await t.test(code, async () => {
       const error = serverError(code);
       assert.equal(await commitFailure(error), error);
@@ -72,6 +72,7 @@ test("migration commit preserves availability failures for the route's 503 handl
 test("migration commit marks lost acknowledgments as unknown", async (t) => {
   for (const error of [
     serverError("08006"),
+    serverError("40003"),
     Object.assign(new Error("synthetic broken pipe"), { code: "EPIPE" }),
     Object.assign(new Error("synthetic client failure"), { code: "23503" }),
     new Error("synthetic connection ended"),

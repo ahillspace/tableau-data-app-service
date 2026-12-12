@@ -307,19 +307,35 @@ ${migrationSql(one.roles.editor, one.roles.reader)}
       ({ rule }: { rule: string }) => rule === "constraint:deferred_child_parent_id_fkey",
     ),
   );
+  const deferredUnique = await app(
+    `${w}/migrations`,
+    author.bearer,
+    "POST",
+    {
+      id: "deferred-unique-failure",
+      predecessor: 1,
+      sql: `create table deferred_unique (id int unique deferrable initially deferred);
+        insert into deferred_unique values (1), (1);`,
+    },
+    422,
+  );
+  assert.equal(deferredUnique.error.code, "storage-sql-rejected");
+  assert.ok(
+    deferredUnique.error.fields.some(({ rule }: { rule: string }) => rule === "sqlState:23505"),
+  );
   const afterDeferred = (await app(w)).workspace;
   assert.equal(afterDeferred.revision, 1);
   assert.equal(
-    afterDeferred.migrations.some(({ id }: { id: string }) => id === "deferred-failure"),
+    afterDeferred.migrations.some(({ id }: { id: string }) => id.startsWith("deferred-")),
     false,
   );
   assert.deepEqual(
     (
       await app(`${w}/query`, author.bearer, "POST", {
-        sql: "select to_regclass('deferred_parent') as parent, to_regclass('deferred_child') as child",
+        sql: "select to_regclass('deferred_parent') as parent, to_regclass('deferred_child') as child, to_regclass('deferred_unique') as unique_table",
       })
     ).rows,
-    [{ parent: null, child: null }],
+    [{ parent: null, child: null, unique_table: null }],
   );
   const explored = await app(`${w}/query`, author.bearer, "POST", {
     sql: "select price from product where sku = $1",

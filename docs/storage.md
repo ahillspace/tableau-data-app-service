@@ -361,9 +361,9 @@ A stale predecessor or altered committed file conflicts.
 Use `tdas storage migrate --predecessor <revision>` to select the expected revision.
 The migration command rejects `--revision` and other unsupported options before submitting SQL.
 A failed migration leaves the previous revision intact.
-SQL rejections, such as deferred constraint failures at commit, return a diagnostic so you can correct the migration.
-Database availability failures report Storage as unavailable.
-If the connection ends during commit, check the migration outcome before retrying.
+Constraint rejections, including deferred failures at commit, return a SQL diagnostic so you can correct the migration.
+Database availability and retryable transaction failures report Storage as unavailable.
+If the response reports `storage-commit-unknown`, check the migration outcome before retrying.
 The runner rejects transaction and session administration statements and protocol-level `COPY`.
 Commands that require running outside a transaction, such as `CREATE INDEX CONCURRENTLY`, require a separate operator maintenance procedure.
 

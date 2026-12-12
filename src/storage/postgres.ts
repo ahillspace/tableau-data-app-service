@@ -155,14 +155,14 @@ export async function onScopedConnection<T>(
           migrating &&
           databaseError &&
           code &&
-          (/^(?:22|23|40|42|P0)[0-9A-Z]{3}$/.test(code) || ["55P03", "57014"].includes(code))
+          (/^23[0-9A-Z]{3}$/.test(code) || ["55P03", "57014"].includes(code))
         )
           throw statementFailure(error);
         if (
           code &&
           /^[0-9A-Z]{5}$/.test(code) &&
           !code.startsWith("08") &&
-          (!migrating || databaseError)
+          (!migrating || (databaseError && code !== "40003"))
         )
           throw error;
         throw new ServiceError(
