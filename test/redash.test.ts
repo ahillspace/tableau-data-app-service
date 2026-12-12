@@ -237,3 +237,46 @@ test("Redash cached reads preserve native null and absent column types", async (
     );
   }
 });
+
+test("Redash cached reads reject rounded integer cells including nested JSON", async () => {
+  for (const name of ["queries.cached", "results.get"] as const) {
+    for (const integer of ["9007199254740992", "9007199254740993", "-9007199254740993"]) {
+      for (const row of [{ customer: "RAW_INTEGER" }, { customer: { nested: ["RAW_INTEGER"] } }]) {
+        const raw = JSON.stringify({
+          query_result: { id: 1, data: { columns: [{ name: "customer" }], rows: [row] } },
+        }).replace('"RAW_INTEGER"', integer);
+        await assert.rejects(readCached(name, raw), {
+          status: 502,
+          code: "redash-invalid-response",
+          upstream: "may-have-been-sent",
+        });
+      }
+    }
+  }
+});
+
+test("Redash cached reads retain safe numbers, native JSON and exact string identities", async () => {
+  const data = {
+    columns: [{ name: "customer", type: null }, { name: "values" }],
+    rows: [
+      {
+        customer: "9007199254740992",
+        values: [
+          Number.MAX_SAFE_INTEGER,
+          Number.MIN_SAFE_INTEGER,
+          1.25,
+          null,
+          true,
+          { nested: "9007199254740993" },
+        ],
+      },
+      { customer: "9007199254740993", values: [] },
+    ],
+  };
+  for (const name of ["queries.cached", "results.get"] as const) {
+    assert.deepEqual(
+      (await readCached(name, { query_result: { id: 1, data } })).result.query_result.data,
+      data,
+    );
+  }
+});

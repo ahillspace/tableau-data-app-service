@@ -63,6 +63,12 @@ const dashboard = z.object({
     .max(1000)
     .optional(),
 });
+function hasUnsafeInteger(value: z.JSONType): boolean {
+  if (typeof value === "number") return Number.isInteger(value) && !Number.isSafeInteger(value);
+  if (value !== null && typeof value === "object")
+    return Object.values(value).some(hasUnsafeInteger);
+  return false;
+}
 const result = z.object({
   query_result: z.object({
     id,
@@ -76,7 +82,14 @@ const result = z.object({
           }),
         )
         .max(500),
-      rows: z.array(z.record(z.string(), z.json())).max(10000),
+      rows: z
+        .array(
+          z.record(
+            z.string(),
+            z.json().refine((value) => !hasUnsafeInteger(value)),
+          ),
+        )
+        .max(10000),
     }),
     runtime: z.number().finite().nonnegative().optional(),
     retrieved_at: z.string().optional(),
