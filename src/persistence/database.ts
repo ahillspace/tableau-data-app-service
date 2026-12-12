@@ -1,6 +1,6 @@
 import { checkServerIdentity } from "node:tls";
 import { Kysely, type Kysely as KyselyType, PostgresDialect, sql, type Transaction } from "kysely";
-import { Migrator } from "kysely/migration";
+import { type Migration, Migrator } from "kysely/migration";
 import pg from "pg";
 import { ServiceError } from "../platform/errors.ts";
 import { isSchemaName } from "../platform/settings.ts";
@@ -117,7 +117,25 @@ export async function migrator(db: Db, schema?: string): Promise<Migrator> {
     throw new Error("The database search path does not select an existing schema");
   return new Migrator({
     db,
-    provider: { getMigrations: async () => migrations },
+    provider: {
+      getMigrations: async () =>
+        Object.fromEntries(
+          Object.entries(migrations).map(([name, migration]) => [
+            name,
+            {
+              ...migration,
+              async up(db) {
+                // Kysely runs these statements in its migration transaction. Keep raw SQL
+                // beside the history without changing search paths on pooled connections.
+                await sql`select pg_catalog.set_config(
+                  'search_path', pg_catalog.quote_ident(${migrationSchema}), true
+                )`.execute(db);
+                await migration.up(db);
+              },
+            } satisfies Migration,
+          ]),
+        ),
+    },
     migrationTableName: MIGRATION_TABLE,
     migrationLockTableName: "schema_migrations_lock",
     migrationTableSchema: migrationSchema,

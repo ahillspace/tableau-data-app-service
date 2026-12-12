@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -314,6 +315,78 @@ test("default migration retains existing history later in the server search path
     no_new_lock: true,
     upgraded: true,
   });
+});
+
+test("table-creating upgrades stay with existing history later in the search path", async (t) => {
+  for (const writable of [true, false]) {
+    await t.test(writable ? "writable leading schema" : "read-only leading schema", async (t) => {
+      const url = new URL(await freshDatabaseUrl());
+      const tls = { ca: caCert() };
+      const host = openDatabase({ url: url.href, tls, applicationName: "upgrade-host" }).db;
+      t.after(() => host.destroy());
+      const owner = `owner_${randomUUID().replaceAll("-", "")}`;
+      await sql`create role ${sql.id(owner)} login`.execute(host);
+      await sql`alter database ${sql.id(url.pathname.slice(1))} owner to ${sql.id(owner)}`.execute(
+        host,
+      );
+      await sql`create schema tdas_front; grant usage on schema tdas_front to ${sql.id(owner)}`.execute(
+        host,
+      );
+      if (writable) await sql`grant create on schema tdas_front to ${sql.id(owner)}`.execute(host);
+      url.username = owner;
+      url.password = "test-only";
+      const original = openDatabase({
+        url: url.href,
+        tls,
+        schema: "tdas_history",
+        applicationName: "original-installation",
+      }).db;
+      t.after(() => original.destroy());
+      const previous = await (await migrator(original, "tdas_history")).migrateTo(
+        "0004-job-task-settlement",
+      );
+      assert.equal(previous.error, undefined);
+      await original.transaction().execute((tx) => bumpRevision(tx));
+      const history =
+        await sql`select name, timestamp from schema_migrations order by name`.execute(original);
+      await sql`alter database ${sql.id(url.pathname.slice(1))} set search_path to tdas_front, tdas_history`.execute(
+        host,
+      );
+      const upgrading = openDatabase({
+        url: url.href,
+        tls,
+        applicationName: "table-upgrade",
+        poolSize: 1,
+      }).db;
+      t.after(() => upgrading.destroy());
+      assert.deepEqual(await migrate(upgrading), [
+        "0005-service-admission",
+        "0006-session-child-indexes",
+      ]);
+      assert.deepEqual(await migrate(upgrading), []);
+      await assertSchemaCurrent(original);
+      assert.equal(await currentRevision(original), 2n);
+      const retained =
+        await sql`select name, timestamp from schema_migrations where name <= '0004-job-task-settlement' order by name`.execute(
+          original,
+        );
+      assert.deepEqual(retained.rows, history.rows);
+      for (const table of [
+        "admission_policy",
+        "admission_bindings",
+        "admission_delegations",
+        "admission_decisions",
+      ] as const)
+        await original.selectFrom(table).selectAll().execute();
+      const policy = await original.selectFrom("admission_policy").selectAll().execute();
+      assert.deepEqual(policy, [{ id: 1, revision: "trusted-sites" }]);
+      const outside =
+        await sql`select tablename from pg_tables where schemaname = 'tdas_front'`.execute(host);
+      assert.deepEqual(outside.rows, []);
+      const path = await sql`show search_path`.execute(upgrading);
+      assert.deepEqual(path.rows, [{ search_path: "tdas_front, tdas_history" }]);
+    });
+  }
 });
 
 test("migration reports a missing default schema without creating tables elsewhere", async (t) => {
