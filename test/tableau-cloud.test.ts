@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { TableauCloudAdapter } from "../src/identity/tableau-cloud.ts";
 import { parseBootstrap } from "../src/platform/bootstrap.ts";
+import { Outbound } from "../src/platform/outbound.ts";
 import { pkceChallenge, randomToken } from "../src/platform/secrets.ts";
+import { loopback, testCa } from "./support/https.ts";
 import { testOutbound } from "./support/identity.ts";
 import { TableauStandIn } from "./support/tableau.ts";
 
@@ -87,5 +89,43 @@ test("Tableau outages retain their retryable classification at every sign-in ste
       tableau.faults = {};
       assert.deepEqual(await complete(adapter, tableau), { ...viewer, email: undefined });
     });
+  }
+});
+
+test("Tableau response body failures distinguish transport outages from malformed replies at each endpoint", async (t) => {
+  const tableau = await new TableauStandIn().start();
+  const outbound = new Outbound({
+    connectTimeoutMs: 2000,
+    headersTimeoutMs: 2000,
+    idleTimeoutMs: 100,
+    resolver: loopback,
+    extraCa: [testCa()],
+  });
+  t.after(async () => {
+    await outbound.close();
+    await tableau.close();
+  });
+  for (const endpoint of ["token", "jwks", "userinfo", "session"] as const) {
+    for (const kind of ["stall", "interrupt", "malformed"] as const) {
+      await t.test(`${endpoint} ${kind}`, async () => {
+        // Each adapter owns fresh OAuth metadata, so signing-key caching cannot skip a fault.
+        const adapter = new TableauCloudAdapter({
+          deploymentId: "cloud",
+          podOrigin: tableau.origin,
+          clientId: tableau.clientId,
+          fetch: outbound.fetcher(true),
+          metadata: tableau.metadata,
+        });
+        tableau.faults = { bodyFailure: { endpoint, kind } };
+        await assert.rejects(
+          complete(adapter, tableau),
+          kind === "malformed"
+            ? { code: "identity-verification-failed", status: 401 }
+            : { code: "tableau-unavailable", status: 503 },
+        );
+        tableau.faults = {};
+        assert.deepEqual(await complete(adapter, tableau), { ...viewer, email: undefined });
+      });
+    }
   }
 });

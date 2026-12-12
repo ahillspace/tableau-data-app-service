@@ -379,7 +379,7 @@ export class Outbound {
         }
       } catch (error) {
         if (signal.aborted) throw signal.reason;
-        throw error;
+        throw classifyFailure(error, url.host);
       }
       const out = new Headers();
       for (const [name, value] of response.headers) {

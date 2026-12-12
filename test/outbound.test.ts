@@ -586,3 +586,23 @@ test("stalled uploads leave caller-owned input alive for its HTTP error response
     await server.close();
   }
 });
+
+test("buffered protocol responses keep invalid-body diagnostics after transport classification", async () => {
+  const server = await standIn((req, res) => {
+    if (req.url === "/oversized") res.end("x".repeat(4 * 1024 * 1024 + 1));
+    else res.end("not json");
+  });
+  const outbound = new Outbound({ ...timeouts, resolver: loopback, extraCa: [testCa()] });
+  try {
+    const fetch = outbound.fetcher(true);
+    await assert.rejects(fetch(`${server.origin}/oversized`), {
+      code: "upstream-response-invalid",
+      status: 502,
+    });
+    const malformed = await fetch(`${server.origin}/malformed`);
+    await assert.rejects(malformed.json(), SyntaxError);
+  } finally {
+    await outbound.close();
+    await server.close();
+  }
+});

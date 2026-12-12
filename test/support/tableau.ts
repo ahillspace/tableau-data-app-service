@@ -27,6 +27,10 @@ export type Faults = {
   tokenStatus?: number;
   jwksStatus?: number;
   userinfoStatus?: number;
+  bodyFailure?: {
+    endpoint: "token" | "jwks" | "userinfo" | "session";
+    kind: "stall" | "interrupt" | "malformed";
+  };
 };
 
 type Pending = {
@@ -134,6 +138,20 @@ export class TableauStandIn {
     res: import("node:http").ServerResponse,
   ): Promise<void> {
     const url = new URL(req.url ?? "/", this.origin);
+    const bodyFailure = this.faults.bodyFailure;
+    const endpoints = {
+      token: "/oauth2/token",
+      jwks: "/oauth2/jwks",
+      userinfo: "/userinfo",
+      session: "/api/3.24/sessions/current",
+    };
+    if (bodyFailure && url.pathname === endpoints[bodyFailure.endpoint]) {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.write("{");
+      if (bodyFailure.kind === "interrupt") setImmediate(() => res.destroy());
+      if (bodyFailure.kind === "malformed") res.end();
+      return;
+    }
     if (url.pathname === "/oauth2/jwks")
       return json(res, this.faults.jwksStatus ?? 200, { keys: [this.#jwk] });
     if (url.pathname === "/oauth2/token" && req.method === "POST") {

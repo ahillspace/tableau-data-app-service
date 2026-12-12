@@ -205,6 +205,9 @@ Sign-in uses OAuth authorization code with PKCE against Tableau's central sign-i
 
 The service keeps no Tableau token.
 Any failure from step 3 on fails the sign-in with a reason code and no partial session.
+A Tableau connection failure or timeout, including an interruption while receiving the response body, reports `503 tableau-unavailable`.
+Start sign-in again to retry.
+A complete response that cannot verify the identity still reports `401 identity-verification-failed`.
 
 ### Tableau client
 
