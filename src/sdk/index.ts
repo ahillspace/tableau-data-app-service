@@ -242,6 +242,20 @@ async function errorFrom(response: Response): Promise<ServiceError> {
   );
 }
 
+/** Capture mutable bodies before authentication waits; streams remain single-send. */
+function snapshotBody(body: BodyInit): BodyInit {
+  if (body instanceof URLSearchParams) return new URLSearchParams(body);
+  if (typeof FormData !== "undefined" && body instanceof FormData) {
+    const copy = new FormData();
+    body.forEach((value, name) => copy.append(name, value));
+    return copy;
+  }
+  if (body instanceof ArrayBuffer) return body.slice(0);
+  if (ArrayBuffer.isView(body))
+    return new Uint8Array(body.buffer, body.byteOffset, body.byteLength).slice();
+  return body;
+}
+
 /** True when a request body can be sent a second time after a refreshed session. */
 function replayable(body: BodyInit | null | undefined): boolean {
   return (
@@ -567,6 +581,12 @@ export class Service {
         "invalid-path",
         "Service requests must use a rooted path on the configured origin",
       );
+    // One caller action owns one request, even if its inputs are reused during restoration.
+    init = {
+      ...init,
+      headers: new Headers(init.headers),
+      ...(init.body == null ? {} : { body: snapshotBody(init.body) }),
+    };
     const signOutRevision = this.#signOutRevision;
     const requireCurrentRequest = () => {
       init.signal?.throwIfAborted();
