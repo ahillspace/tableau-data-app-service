@@ -7,6 +7,9 @@ const id = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,255}$/),
   uuid = z.uuid(),
   queryToken = z.string().min(1).max(16384),
   number = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
+const long = z
+  .union([number, z.tuple([z.literal("Long"), number])])
+  .transform((value) => (typeof value === "number" ? value : value[1]));
 const options = z.strictObject({
   region: z.enum(["us", "gb"]).default("us"),
   accountId: id,
@@ -108,6 +111,21 @@ function operation(kind: "processes.query" | "executions.query" | "low-latency.s
     result: z.array(row).max(100).optional(),
     queryToken: queryToken.optional(),
   });
+  const responseResult =
+    catalog || aggregated
+      ? result
+      : result.extend({
+          result: z
+            .array(
+              execution.extend({
+                executionDuration: long.optional(),
+                inboundDocumentSize: long.optional(),
+                outboundDocumentSize: long.optional(),
+              }),
+            )
+            .max(100)
+            .optional(),
+        });
   return defineOperation({
     name: `boomi.${kind}`,
     contractMajor: 1,
@@ -163,7 +181,7 @@ function operation(kind: "processes.query" | "executions.query" | "low-latency.s
         ],
         body,
       });
-      const parsed = result.safeParse(await readProviderJson(response, "Boomi"));
+      const parsed = responseResult.safeParse(await readProviderJson(response, "Boomi"));
       if (
         !parsed.success ||
         (parsed.data.numberOfResults !== undefined &&

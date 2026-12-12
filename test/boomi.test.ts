@@ -164,3 +164,32 @@ test("Boomi static token Basic preset and bounded windows reject unsafe inputs",
     false,
   );
 });
+
+test("Boomi query and queryMore normalize native Long pairs without losing safe integer validation", async () => {
+  const row = {
+    ...execution,
+    executionDuration: ["Long", 3832],
+    inboundDocumentSize: ["Long", 0],
+    outboundDocumentSize: ["Long", 512],
+  };
+  for (const input of [{}, { queryToken: "opaque" }]) {
+    const result = await run("executions.query", row, input);
+    assert.equal(result.result.result.result[0].executionDuration, 3832);
+    assert.equal(result.result.result.result[0].inboundDocumentSize, 0);
+    assert.equal(result.result.result.result[0].outboundDocumentSize, 512);
+    boomiProvider.operations[1]!.output.parse(result.result);
+  }
+  for (const field of ["executionDuration", "inboundDocumentSize", "outboundDocumentSize"]) {
+    for (const invalid of [
+      ["Long", Number.MAX_SAFE_INTEGER + 1],
+      ["Long", -1],
+      ["Long", 0.5],
+      ["Integer", 1],
+      ["Long", 1, 2],
+    ]) {
+      await assert.rejects(run("executions.query", { ...row, [field]: invalid }), {
+        code: "boomi-invalid-response",
+      });
+    }
+  }
+});
