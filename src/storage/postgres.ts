@@ -146,13 +146,25 @@ export async function onScopedConnection<T>(
             "PostgreSQL rolled back the operation",
           );
       } catch (error) {
+        if (readOnly || error instanceof ServiceError) throw error;
         const code = (error as { code?: string }).code;
+        const databaseError = error instanceof pg.DatabaseError;
+        // Only server-reported SQL rejections can become author diagnostics.
+        // Client errors may instead mean the commit acknowledgment was lost.
         if (
-          readOnly ||
-          error instanceof ServiceError ||
-          (code && /^[0-9A-Z]{5}$/.test(code) && !code.startsWith("08"))
+          migrating &&
+          databaseError &&
+          code &&
+          (/^(?:22|23|40|42|P0)[0-9A-Z]{3}$/.test(code) || ["55P03", "57014"].includes(code))
         )
-          throw migrating ? statementFailure(error) : error;
+          throw statementFailure(error);
+        if (
+          code &&
+          /^[0-9A-Z]{5}$/.test(code) &&
+          !code.startsWith("08") &&
+          (!migrating || databaseError)
+        )
+          throw error;
         throw new ServiceError(
           503,
           "storage-commit-unknown",
