@@ -154,6 +154,88 @@ test("search HTTP refuses lossy integer filter literals before sending a query",
   }
 });
 
+test("search HTTP rejects multiple bounds on the same range side before sending", {
+  timeout: 25000,
+}, async (t) => {
+  const f = await fixture(t);
+  for (const namespace of ["elasticsearch", "opensearch"]) {
+    for (const name of ["search", "aggregations.query"]) {
+      for (const bounds of [
+        {},
+        { gt: 10, gte: 1 },
+        { gt: 1, gte: 10 },
+        { gt: 0, gte: 0 },
+        { lt: 1, lte: 10 },
+        { lt: 10, lte: 1 },
+        { lt: 0, lte: 0 },
+        { gt: "now-1d/d", gte: "now-7d/d", lt: "now", lte: "now/d" },
+      ]) {
+        const response = await f.callBody(
+          namespace,
+          `${namespace}.${name}`,
+          JSON.stringify({
+            input: {
+              filters: [{ kind: "range", field: "amount", ...bounds }],
+              ...(name === "aggregations.query"
+                ? {
+                    metrics: [{ name: "total", kind: "sum", field: "amount" }],
+                    bucket: { kind: "terms", field: "category.keyword" },
+                  }
+                : {}),
+            },
+          }),
+        );
+        assert.equal(response.status, 400, await response.clone().text());
+        assert.equal((await response.json()).error.code, "invalid-request");
+        assert.deepEqual(f.sent, []);
+      }
+    }
+  }
+});
+
+test("search HTTP preserves valid range bounds and separate conjunctive ranges", {
+  timeout: 25000,
+}, async (t) => {
+  const f = await fixture(t, { buckets: { buckets: [] } });
+  const bounds = [
+    { gt: 0 },
+    { gte: 0 },
+    { lt: 0 },
+    { lte: 0 },
+    { gt: 1.25, lt: 42 },
+    { gt: 1.25, lte: 42 },
+    { gte: 1.25, lt: 42 },
+    { gte: 1.25, lte: 42 },
+    { gte: "now-1d/d", lt: "now/d" },
+  ];
+  const filters = bounds.map((bounds) => ({ kind: "range", field: "amount", ...bounds }));
+  for (const namespace of ["elasticsearch", "opensearch"]) {
+    for (const name of ["search", "aggregations.query"]) {
+      const response = await f.callBody(
+        namespace,
+        `${namespace}.${name}`,
+        JSON.stringify({
+          input: {
+            filters,
+            ...(name === "aggregations.query"
+              ? {
+                  metrics: [{ name: "total", kind: "sum", field: "amount" }],
+                  bucket: { kind: "terms", field: "category.keyword" },
+                }
+              : {}),
+          },
+        }),
+      );
+      assert.equal(response.status, 200, await response.clone().text());
+      assert.deepEqual(
+        JSON.parse(f.sent.at(-1)!).query.bool.filter,
+        bounds.map((bounds) => ({ range: { amount: bounds } })),
+      );
+    }
+  }
+  assert.equal(f.sent.length, 4);
+});
+
 test("search HTTP retains exact integers, ordinary scalar filters and unrelated body values", {
   timeout: 25000,
 }, async (t) => {

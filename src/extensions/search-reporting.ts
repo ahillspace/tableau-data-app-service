@@ -56,6 +56,14 @@ const filter = z.discriminatedUnion("kind", [
     .refine(
       (v) => v.gte !== undefined || v.gt !== undefined || v.lte !== undefined || v.lt !== undefined,
       "Range needs a bound",
+    )
+    .refine(
+      (v) => v.gt === undefined || v.gte === undefined,
+      "Range accepts only one lower bound, gt or gte",
+    )
+    .refine(
+      (v) => v.lt === undefined || v.lte === undefined,
+      "Range accepts only one upper bound, lt or lte",
     ),
   z.strictObject({ kind: z.literal("exists"), field }),
 ]);
