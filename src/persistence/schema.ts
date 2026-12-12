@@ -18,6 +18,11 @@ export interface Database {
     user_name: string;
     user_id: string;
   };
+  admission_delegations: {
+    identity_id: string;
+    trusted_site_id: string;
+    id: Generated<string>;
+  };
   admission_decisions: {
     identity_id: string;
     revision: string;

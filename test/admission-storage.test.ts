@@ -186,14 +186,24 @@ test("an author removed after enrollment cannot publish and the worker removes a
   try {
     const refused = await create(replica.port);
     assert.equal(refused.status, 403, await refused.text());
-    const worker = await runWorker(restricted);
+  } finally {
+    await replica.stop();
+  }
+
+  // Restoring admission before the next worker tick must not revive the old request.
+  await activateAdmission(core.db, settings.policy);
+  const restored = await runApi(settings);
+  try {
+    const invalidated = await create(restored.port);
+    assert.equal(invalidated.status, 409, await invalidated.text());
+    const worker = await runWorker(settings);
     try {
       await until(async () => host.credentials.size === 0, "cleanup after policy change");
     } finally {
       await worker.stop();
     }
   } finally {
-    await replica.stop();
+    await restored.stop();
   }
   assert.equal((await pool.query("select from storage_control.workspaces")).rowCount, 0);
   assert.equal(host.mutations.filter((x) => x.startsWith("destroy:")).length, 3);

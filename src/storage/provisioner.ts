@@ -201,9 +201,18 @@ export class StorageProvisioner {
     }
   }
 
+  /** Fresh access does not restore an interrupted creation grant. */
+  #authorized<T>(row: HostOperation, work: (until?: Date) => Promise<T>) {
+    return this.#options.authorization(row.creator_id, row.trusted_site_id, (delegation, until) => {
+      if (row.delegation_id !== delegation)
+        throw new ServiceError(403, "admission-denied", "The creation grant was revoked");
+      return work(until);
+    });
+  }
+
   async #advance(claim: Claim, passwords: Logins | undefined) {
     const { row, intent } = claim;
-    const { pool, registry, authorization } = this.#options;
+    const { pool, registry } = this.#options;
     await transaction(
       pool,
       async (db) => {
@@ -240,7 +249,7 @@ export class StorageProvisioner {
       // locked until commit, so only its deadline can still change the decision.
       row.operation === "create" && !intent
         ? (db, commit) =>
-            authorization(row.creator_id, row.trusted_site_id, async (until) => {
+            this.#authorized(row, async (until) => {
               const current = await db.query(
                 "select from storage_control.host_operations where id=$1 and expires_at>clock_timestamp()",
                 [row.id],
@@ -273,7 +282,7 @@ export class StorageProvisioner {
 
   #dispatch(db: pg.PoolClient, claim: Claim): HostDispatch {
     const { row, lease, intent } = claim;
-    const { pool, authorization } = this.#options;
+    const { pool } = this.#options;
     return async <T>(inventory: string[], send: () => Promise<T>) => {
       const issue = async (until?: Date) => {
         if (row.operation === "create") await hostCapacity(db, inventory);
@@ -297,7 +306,7 @@ export class StorageProvisioner {
         rows: [{ started }],
       } = await db.query("select transaction_timestamp()::text as started");
       await recordInventory(pool, inventory, started);
-      return authorization(row.creator_id, row.trusted_site_id, issue);
+      return this.#authorized(row, issue);
     };
   }
 

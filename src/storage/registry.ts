@@ -276,7 +276,7 @@ async function provision(
 export type StorageAuthorization = <T>(
   identityId: string,
   trustedSiteId: string,
-  action: (admittedUntil?: Date) => Promise<T>,
+  action: (delegationId: string, admittedUntil?: Date) => Promise<T>,
 ) => Promise<T>;
 
 export type RegistryOptions = {
@@ -595,8 +595,18 @@ export class Registry {
       "select * from storage_control.login_requests where id=$1 for update",
       [id],
     );
-    if (!manual && this.automation)
-      return this.automation.request(db, principal, id, creationDigest, input);
+    if (!manual && this.automation) {
+      if (!this.#authorize)
+        throw new ServiceError(503, "storage-unavailable", "Storage authorization is unavailable");
+      // Bind the reservation to uninterrupted access. The final check runs after any
+      // workspace lock waits and login proofs, under the publication transaction.
+      const delegation = await this.#authorize(
+        principal.identityId,
+        principal.trustedSiteId,
+        async (current) => current,
+      );
+      return this.automation.request(db, principal, id, creationDigest, input, delegation);
+    }
     if (input.restartGeneration !== undefined)
       throw conflict("Only a canceled or expired host request can restart");
     if (manual) {
@@ -642,8 +652,8 @@ export class Registry {
       if (!automation) return commit();
       if (!this.#authorize)
         throw new ServiceError(503, "storage-unavailable", "Storage authorization is unavailable");
-      await this.#authorize(actor.identityId, actor.trustedSiteId, async () => {
-        if (activate) publicationFailure = await automation.activate(db, id);
+      await this.#authorize(actor.identityId, actor.trustedSiteId, async (delegation) => {
+        if (activate) publicationFailure = await automation.activate(db, id, delegation);
         await commit();
       });
     };

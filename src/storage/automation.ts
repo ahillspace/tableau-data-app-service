@@ -19,6 +19,7 @@ insert into storage_control.host_status default values;
 create table storage_control.host_operations (
   id uuid primary key,
   creator_id uuid not null,
+  delegation_id uuid not null,
   trusted_site_id uuid not null,
   deployment_id text not null,
   site_id text not null,
@@ -66,6 +67,7 @@ type HostRoles = Partial<Record<Role, string>>;
 export type HostOperation = {
   id: string;
   creator_id: string;
+  delegation_id: string;
   trusted_site_id: string;
   deployment_id: string;
   site_id: string;
@@ -84,9 +86,9 @@ export type HostOperation = {
   credentials: Record<Role, SealedJson> | null;
 };
 const conflict = (message: string) => new ServiceError(409, "storage-conflict", message);
-function ended(row: HostOperation) {
-  const expired = row.operation === "create" || row.disposition === "expired";
-  // An expired creation may be observed before the worker advances it to cleanup.
+function ended(row: HostOperation, reason = row.disposition ?? "expired") {
+  const expired = reason === "expired";
+  // An expired or revoked grant can be observed before the worker advances it to cleanup.
   const restartGeneration = row.operation === "create" ? row.generation + 1 : row.generation;
   return new ServiceError(
     409,
@@ -231,6 +233,7 @@ export class Automation {
     id: string,
     creationDigest: string,
     input: CreateWorkspace,
+    delegation: string,
   ): Promise<
     { credentials: Record<Role, SealedJson>; mode: "managed" } | PendingEnrollment | ServiceError
   > {
@@ -255,6 +258,7 @@ export class Automation {
         throw conflict("Creation key has different input or creator");
       if (prior.operation === "create") {
         if (prior.expired) throw ended(prior);
+        if (prior.delegation_id !== delegation) throw ended(prior, "canceled");
         // A lost restart response can be replayed only against the creation it started.
         if (
           input.restartGeneration !== undefined &&
@@ -297,9 +301,9 @@ export class Automation {
       rows: [pending],
     } = await db.query<{ observed_at: Date }>(
       `insert into storage_control.host_operations
-        (id,creator_id,trusted_site_id,deployment_id,site_id,user_id,creation_key,creation_digest,label,attribution,actor_id)
-        values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$2)
-        on conflict (id) do update set operation='create', state='waiting', actor_id=$2,
+        (id,creator_id,trusted_site_id,deployment_id,site_id,user_id,creation_key,creation_digest,label,attribution,actor_id,delegation_id)
+        values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$2,$12)
+        on conflict (id) do update set operation='create', state='waiting', actor_id=$2, delegation_id=$12,
           generation=host_operations.generation+1, expires_at=clock_timestamp()+interval '24 hours',
           observed_at=clock_timestamp(),due_at=clock_timestamp(),reason=null,disposition=null,
           step='reserved', attempts=0
@@ -318,6 +322,7 @@ export class Automation {
         input.label,
         input.attribution ?? null,
         input.restartGeneration ?? null,
+        delegation,
       ],
     );
     if (!pending) throw conflict("The workspace request is still being reconciled");
@@ -350,10 +355,11 @@ export class Automation {
     );
   }
 
-  async activate(db: pg.PoolClient, id: string) {
+  async activate(db: pg.PoolClient, id: string, delegation: string) {
     const row = await locked(db, id);
     if (row.operation !== "create" || row.state !== "ready")
       throw conflict("Host enrollment is not ready");
+    if (row.delegation_id !== delegation) throw ended(row, "canceled");
     if (!(await ownsLogins(db, id, row.ownership))) {
       await db.query("rollback to savepoint before_provision");
       return this.blockEnrollment(db, id, "ownership-conflict");

@@ -281,6 +281,38 @@ test("member and nonmember decisions are shared across replicas and never extend
   assert.equal(observed.length, 5);
 });
 
+test("delegated work survives a temporary outage and ends on group removal or site disable", async (t) => {
+  const { db, replica } = await installation(t);
+  const policy = groups();
+  await activateAdmission(db, policy);
+  let result: boolean | undefined = true;
+  const auth = await replica(policy, async () => {
+    if (result === undefined) throw new Error("offline");
+    return result;
+  });
+  const { cookie } = await tableauSignIn(auth, tableau, viewer);
+  const { principal, bearer } = await appSignIn(auth, cookie);
+  const delegate = () => auth.identity.admission.withDelegation(principal, async (id) => id);
+  const expire = () => sql`update admission_decisions set expires_at=clock_timestamp()`.execute(db);
+  const initial = await delegate();
+  await expire();
+  result = undefined;
+  await assert.rejects(delegate(), unavailable);
+  result = true;
+  assert.equal(await delegate(), initial);
+
+  await expire();
+  result = false;
+  await assert.rejects(auth.identity.authenticate(bearer), denied);
+  await expire();
+  result = true;
+  const renewed = await delegate();
+  assert.notEqual(renewed, initial);
+  await setSiteEnabled(db, "host", principal.trustedSiteId, false);
+  await setSiteEnabled(db, "host", principal.trustedSiteId, true);
+  assert.notEqual(await delegate(), renewed);
+});
+
 for (const method of ["bearer", "interactive"]) {
   test(`concurrent ${method} refreshes share an outage without extending access`, async (t) => {
     const { db, replica } = await installation(t);

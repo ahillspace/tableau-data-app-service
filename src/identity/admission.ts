@@ -148,6 +148,30 @@ export class InstallationAdmission implements Admission {
     });
   }
 
+  /** A delegation names one continuous period of access, independent of browser sessions.
+   * It never authorizes work without the ordinary, current admission check. */
+  withDelegation<T>(
+    caller: Caller,
+    work: (id: string, admittedUntil?: Date) => Promise<T>,
+  ): Promise<T> {
+    return this.withGrant(caller, async (tx, admittedUntil) => {
+      await tx
+        .insertInto("admission_delegations")
+        .values({ identity_id: caller.identityId, trusted_site_id: caller.trustedSiteId })
+        .onConflict((oc) => oc.doNothing())
+        .execute();
+      const grant = await tx
+        .selectFrom("admission_delegations")
+        .select("id")
+        .where("identity_id", "=", caller.identityId)
+        .where("trusted_site_id", "=", caller.trustedSiteId)
+        .forShare()
+        .executeTakeFirst();
+      if (!grant) throw admissionDenied();
+      return work(grant.id, admittedUntil);
+    });
+  }
+
   /** Only the live Tableau callback may consume a previously unbound name. */
   async bindVerified(tx: Tx, deploymentId: string, verified: VerifiedTableauUser): Promise<void> {
     this.#assertActive((await this.#active(tx).executeTakeFirst())?.revision);
@@ -280,6 +304,11 @@ export class InstallationAdmission implements Admission {
     if (!acquired) throw unavailable();
     const started = await databaseTime(tx);
     const allowed = await this.#checkGroups(subject, groups);
+    if (!allowed)
+      await tx
+        .deleteFrom("admission_delegations")
+        .where("identity_id", "=", subject.identityId)
+        .execute();
     const decision = {
       revision: this.#revision,
       allowed,

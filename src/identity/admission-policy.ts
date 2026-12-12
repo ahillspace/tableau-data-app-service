@@ -133,6 +133,36 @@ export async function activateAdmission(db: Db, policy: AdmissionPolicy): Promis
         ),
       )
       .execute();
+    // A rollback cannot restore a delegation after access was withdrawn. Keep bound
+    // users and users whose site still has a group rule, subject to fresh membership.
+    if (policy.sites.length) {
+      const grouped = policy.sites.filter((rule) => rule.groups.length);
+      const eligible = tx
+        .selectFrom("identities as i")
+        .select("i.id")
+        .where((eb) =>
+          eb.or([
+            eb.exists(
+              eb
+                .selectFrom("admission_bindings as b")
+                .select("b.user_id")
+                .whereRef("b.deployment_id", "=", "i.deployment_id")
+                .whereRef("b.site_id", "=", "i.site_id")
+                .whereRef("b.user_id", "=", "i.user_id"),
+            ),
+            ...grouped.map((rule) =>
+              eb.and([
+                eb("i.deployment_id", "=", rule.deploymentId),
+                eb("i.site_id", "=", rule.siteId),
+              ]),
+            ),
+          ]),
+        );
+      await tx
+        .deleteFrom("admission_delegations")
+        .where("identity_id", "not in", eligible)
+        .execute();
+    }
     await writeAudit(tx, {
       actor: "host",
       action: "admission.activate",

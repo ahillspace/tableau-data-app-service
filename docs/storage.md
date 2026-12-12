@@ -168,6 +168,9 @@ The CLI refuses to reuse the file with a different service, creator or label.
 - With automation, the CLI prints the request ID and polls for up to two minutes using the service's retry interval.
   The worker can prepare the three logins after the CLI exits, using a single-workspace authorization that expires 24 hours after admission.
   Polling does not extend that deadline.
+  A temporary lookup failure pauses creation.
+  Losing site trust or admission invalidates the original request even if access returns before the worker runs.
+  Wait for cleanup and start a new generation after regaining access.
   A prepared request has no SQL or GraphQL access.
   Only a create call from the signed-in creator can activate it.
   TDAS rechecks authority and the logins, creates the schema, records the sole owner and consumes the authorization in one Storage transaction.

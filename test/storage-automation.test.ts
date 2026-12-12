@@ -46,8 +46,8 @@ async function automationApi(t: TestContext) {
   const authorize: StorageAuthorization = async (creator, site, action) => {
     assert.equal(creator, principal.identityId);
     assert.equal(site, principal.trustedSiteId);
-    if (!admitted) throw new ServiceError(403, "admission-denied", "Access denied");
-    return action();
+    if (!admitted) throw new ServiceError(503, "admission-unavailable", "Access unavailable");
+    return action(creator);
   };
   const mount = async () => {
     const deployment = storageDeployment(
@@ -187,10 +187,15 @@ test("a delayed retry cannot clear a later unresolved role in the same generatio
   const names = workspaceNames(id);
   const create = host.create.bind(host);
   const calls: string[] = [];
-  host.create = async (target) => {
-    calls.push(target);
-    if (calls.length !== 2) throw new HostError("unknown");
-    return create(target);
+  host.create = async (target, dispatch) => {
+    assert.ok(dispatch);
+    return create(target, (inventory, send) =>
+      dispatch(inventory, async () => {
+        calls.push(target);
+        if (calls.length !== 2) throw new HostError("unknown");
+        return send();
+      }),
+    );
   };
   const retry = `${ADMIN}/workspaces/${id}/logins/retry`;
   await worker().runOnce();
@@ -244,9 +249,9 @@ test("a verified viewer activates only prepared, private Storage and the host ma
   await finish();
   assert.equal(host.credentials.size, 3);
   assert.equal((await api("GET", ADMIN, op)).automation.operations[0].state, "ready");
-  // Neither the worker nor an authenticated caller who lost admission can publish this grant.
+  // A temporary inability to verify access pauses activation without canceling the grant.
   setAdmission(false);
-  await replica("POST", WORKSPACES, author, request, 403);
+  await replica("POST", WORKSPACES, author, request, 503);
   assert.deepEqual((await api("GET", WORKSPACES, author)).workspaces, []);
   const namespace = `w_${id.replaceAll("-", "")}`;
   assert.equal(

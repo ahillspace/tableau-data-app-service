@@ -105,14 +105,14 @@ test("Role creation stops if the grant expires or the lease is lost during prefl
 test("Owner admission follows inventory and login proof, and never gates cleanup", async (t) => {
   const { begin, worker, host, request, status, registry, finish, pool } = await configured(t);
   let allowed = true;
-  const active = worker(async (_id, _site, action) => {
+  const active = worker(async (owner, _site, action) => {
     if (!allowed) throw new ServiceError(403, "admission-denied", "Refused");
-    return action();
+    return action(owner);
   });
   await active.runOnce();
   await begin();
   // A decision expiring while the worker arms must not leave an ambiguous intent.
-  await worker(async (_id, _site, action) => action(new Date(0))).runOnce();
+  await worker(async (owner, _site, action) => action(owner, new Date(0))).runOnce();
   const paused = (await status()).operations[0];
   assert.equal(paused.reason, "admission-unavailable");
   assert.equal(paused.pendingRole, null);
@@ -132,7 +132,7 @@ test("Owner admission follows inventory and login proof, and never gates cleanup
   await request("next");
   for (let i = 0; i < 3; i++) await active.runOnce();
   assert.equal(host.credentials.size, 3);
-  await worker(async (_id, _site, action) => action(new Date(0))).runOnce();
+  await worker(async (owner, _site, action) => action(owner, new Date(0))).runOnce();
   const restricted = (await status()).operations.find((op) => op.operation === "create");
   assert.equal(restricted?.state, "retrying");
   assert.equal(restricted.reason, "admission-unavailable");
@@ -229,8 +229,8 @@ test("A lost create response cannot confer ownership or release its reserved slo
   // Losing the core transaction after a successful host call cannot disarm its committed intent.
   const second = await request("other");
   assert.ok("request" in second);
-  await worker(async (_creator, _site, run) => {
-    await run();
+  await worker(async (owner, _site, run) => {
+    await run(owner);
     throw new ServiceError(503, "admission-unavailable", "Core connection lost after dispatch");
   }).runOnce();
   const pending = (await status()).operations.find(
@@ -246,10 +246,10 @@ test("A reclaimed lease never replays an unconfirmed create, and expiry closes a
   const id = await begin();
   const entered = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
-  const delayed = worker(async (_id, _site, run) => {
+  const delayed = worker(async (owner, _site, run) => {
     entered.resolve();
     await release.promise;
-    return run();
+    return run(owner);
   }).runOnce();
   await entered.promise;
   await pool.query(

@@ -301,9 +301,7 @@ async function runAdmissionActivation(loaded: Loaded, args: string[]): Promise<v
 /** Serialize publication with changes to site trust and the active admission policy. */
 function storageAuthorization(admission: InstallationAdmission): StorageAuthorization {
   return (identityId, trustedSiteId, publish) =>
-    admission.withGrant({ identityId, trustedSiteId }, (_tx, admittedUntil) =>
-      publish(admittedUntil),
-    );
+    admission.withDelegation({ identityId, trustedSiteId }, publish);
 }
 
 function startTelemetry(metrics: Metrics, operations: Operations, resources: Resources): void {

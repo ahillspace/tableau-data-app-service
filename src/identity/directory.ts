@@ -236,7 +236,10 @@ export async function setSiteEnabled(
       .returningAll()
       .executeTakeFirst();
     if (!row) throw notFound("site-not-found", "No such trusted site");
-    if (!enabled) await endSiteSessions(tx, row.deployment_id, row.site_id);
+    if (!enabled) {
+      await endSiteSessions(tx, row.deployment_id, row.site_id);
+      await tx.deleteFrom("admission_delegations").where("trusted_site_id", "=", id).execute();
+    }
     await bumpRevision(tx);
     await writeAudit(tx, { actor, action: enabled ? "site.enable" : "site.disable", target: id });
     return siteRow(row);

@@ -24,6 +24,7 @@ These tables belong to the core database.
 | `operators` | Identity | Named and bound operator identities. |
 | `admission_policy` | Identity | The active revision of the installation access policy. |
 | `admission_bindings` | Identity | Exact usernames bound to verified Tableau accounts within a deployment and site. |
+| `admission_delegations` | Identity | One ID per author for uninterrupted access to delegated work. Withdrawal ends the ID even if access later returns. |
 | `admission_decisions` | Identity | Short-lived group decisions by identity, policy revision and expiry. |
 | `identities` | Identity | Identity, display name, last verified Tableau sign-in. |
 | `sign_in_transactions` | Identity | Tableau sign-in state, PKCE verifier, nonce, expiry. |

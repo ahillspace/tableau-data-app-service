@@ -98,7 +98,7 @@ export async function storageHostHarness(t: TestContext, automated = true) {
   await installStorage(pool, "supplied", undefined, automated ? binding : undefined);
   const host = new SimulatedHost(hostDb);
   const sealer = new Sealer(testKeys());
-  const authorization: StorageAuthorization = async (_creator, _site, action) => action();
+  const authorization: StorageAuthorization = async (creator, _site, action) => action(creator);
   const registry = new Registry(pool, url, sealer, {
     tls,
     provisioning: "supplied",
