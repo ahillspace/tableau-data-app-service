@@ -73,7 +73,7 @@ test("readiness requires the exact supported migration history", async () => {
   const { db } = openDatabase({ url, tls: { ca: caCert() }, applicationName: "migration-history" });
   try {
     for (const history of ["0001-initial", "0002-app-sign-in-loopback"]) {
-      const result = await migrator(db).migrateTo(history);
+      const result = await (await migrator(db)).migrateTo(history);
       assert.equal(result.error, undefined);
       await assert.rejects(assertSchemaCurrent(db), { code: "schema-behind" });
     }
@@ -195,7 +195,7 @@ test("DATABASE_SCHEMA upgrades only its installation when the URL contains timez
     [plain, undefined],
     [named, "tdas_named"],
   ] as const) {
-    const result = await migrator(db, schema).migrateTo("0005-service-admission");
+    const result = await (await migrator(db, schema)).migrateTo("0005-service-admission");
     assert.equal(result.error, undefined);
   }
   url.searchParams.set("options", "-c timezone=UTC");
@@ -220,4 +220,115 @@ test("DATABASE_SCHEMA upgrades only its installation when the URL contains timez
     { schemaname: "tdas_named", indexname: "restore_tokens_sign_in_session" },
   ]);
   await assert.rejects(assertSchemaCurrent(plain), { code: "schema-behind" });
+});
+
+test("default migrations ignore unrelated history and lock tables with the same names", async (t) => {
+  for (const names of [
+    ["schema_migrations"],
+    ["schema_migrations_lock"],
+    ["schema_migrations", "schema_migrations_lock"],
+  ]) {
+    await t.test(names.join(" and "), async (t) => {
+      const url = new URL(await freshDatabaseUrl());
+      const tls = { ca: caCert() };
+      const setup = openDatabase({ url: url.href, tls, applicationName: "default-setup" }).db;
+      try {
+        await sql`create schema tdas_default; create schema unrelated`.execute(setup);
+        for (const name of names) {
+          await sql`create table ${sql.table(`unrelated.${name}`)} (marker text)`.execute(setup);
+          await sql`insert into ${sql.table(`unrelated.${name}`)} values ('untouched')`.execute(
+            setup,
+          );
+        }
+        await sql`alter database ${sql.id(url.pathname.slice(1))} set search_path to tdas_default`.execute(
+          setup,
+        );
+      } finally {
+        await setup.destroy();
+      }
+      url.searchParams.set("options", "-c timezone=America/Los_Angeles");
+      const db = openDatabase({ url: url.href, tls, applicationName: "server-default" }).db;
+      t.after(() => db.destroy());
+      assert.ok((await migrate(db)).length > 0);
+      await assertSchemaCurrent(db);
+      assert.equal(await currentRevision(db), 1n);
+      assert.deepEqual(await migrate(db), []);
+      const where = await sql`
+        select current_schema() as schema, current_setting('TimeZone') as timezone,
+               to_regclass('tdas_default.schema_migrations') is not null as history,
+               to_regclass('tdas_default.schema_migrations_lock') is not null as lock,
+               to_regclass('public.installation_revision') is null as outside
+      `.execute(db);
+      assert.deepEqual(where.rows[0], {
+        schema: "tdas_default",
+        timezone: "America/Los_Angeles",
+        history: true,
+        lock: true,
+        outside: true,
+      });
+      for (const name of names) {
+        const unrelated = await sql`select marker from ${sql.table(`unrelated.${name}`)}`.execute(
+          db,
+        );
+        assert.deepEqual(unrelated.rows, [{ marker: "untouched" }]);
+      }
+    });
+  }
+});
+
+test("default migration retains existing history later in the server search path", async (t) => {
+  const url = new URL(await freshDatabaseUrl());
+  const tls = { ca: caCert() };
+  const setup = openDatabase({
+    url: url.href,
+    tls,
+    schema: "tdas_history",
+    applicationName: "history-setup",
+  }).db;
+  try {
+    const previous = await (await migrator(setup, "tdas_history")).migrateTo(
+      "0005-service-admission",
+    );
+    assert.equal(previous.error, undefined);
+    await sql`create schema tdas_front`.execute(setup);
+    await sql`alter database ${sql.id(url.pathname.slice(1))} set search_path to tdas_front, tdas_history`.execute(
+      setup,
+    );
+  } finally {
+    await setup.destroy();
+  }
+  const db = openDatabase({ url: url.href, tls, applicationName: "later-history" }).db;
+  t.after(() => db.destroy());
+  assert.deepEqual(await migrate(db), ["0006-session-child-indexes"]);
+  await assertSchemaCurrent(db);
+  assert.deepEqual(await migrate(db), []);
+  const where = await sql`
+    select current_schema() as schema,
+           to_regclass('tdas_front.schema_migrations') is null as no_new_history,
+           to_regclass('tdas_front.schema_migrations_lock') is null as no_new_lock,
+           to_regclass('tdas_history.app_sessions_sign_in_session') is not null as upgraded
+  `.execute(db);
+  assert.deepEqual(where.rows[0], {
+    schema: "tdas_front",
+    no_new_history: true,
+    no_new_lock: true,
+    upgraded: true,
+  });
+});
+
+test("migration reports a missing default schema without creating tables elsewhere", async (t) => {
+  const url = new URL(await freshDatabaseUrl());
+  url.searchParams.set("options", "-c search_path=missing_schema");
+  const db = openDatabase({
+    url: url.href,
+    tls: { ca: caCert() },
+    applicationName: "missing-default",
+  }).db;
+  t.after(() => db.destroy());
+  await assert.rejects(migrate(db), { code: "migration-failed" });
+  const result = await sql`
+    select to_regclass('public.schema_migrations') is null as no_history,
+           to_regclass('public.installation_revision') is null as no_tables
+  `.execute(db);
+  assert.deepEqual(result.rows[0], { no_history: true, no_tables: true });
 });

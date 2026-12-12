@@ -98,13 +98,29 @@ const MIGRATION_TABLE = "schema_migrations";
  * installations in other schemas of the same database are never mistaken for this one, and it
  * creates that schema before the first migration.
  */
-export function migrator(db: Db, schema?: string): Migrator {
+export async function migrator(db: Db, schema?: string): Promise<Migrator> {
+  let migrationSchema = schema;
+  if (migrationSchema === undefined) {
+    // Keep visible history even when it is later in a multi-schema search path.
+    // With no history, PostgreSQL selects the schema where new tables belong.
+    const result = await sql<{ schema: string | null }>`
+      select coalesce(
+        (select n.nspname from pg_catalog.pg_class c
+         join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+         where c.oid = pg_catalog.to_regclass(${MIGRATION_TABLE})),
+        pg_catalog.current_schema()
+      ) as schema
+    `.execute(db);
+    migrationSchema = result.rows[0]?.schema ?? undefined;
+  }
+  if (migrationSchema === undefined)
+    throw new Error("The database search path does not select an existing schema");
   return new Migrator({
     db,
     provider: { getMigrations: async () => migrations },
     migrationTableName: MIGRATION_TABLE,
     migrationLockTableName: "schema_migrations_lock",
-    ...(schema ? { migrationTableSchema: schema } : {}),
+    migrationTableSchema: migrationSchema,
   });
 }
 
@@ -113,12 +129,14 @@ export async function migrate(
   db: Db,
   options: { schema?: string | undefined } = {},
 ): Promise<string[]> {
-  const result = await migrator(db, options.schema).migrateToLatest();
-  if (result.error)
-    throw new ServiceError(500, "migration-failed", "Database migration failed", {
-      cause: result.error,
-    });
-  return (result.results ?? []).filter((r) => r.status === "Success").map((r) => r.migrationName);
+  try {
+    const runner = await migrator(db, options.schema);
+    const result = await runner.migrateToLatest();
+    if (result.error) throw result.error;
+    return (result.results ?? []).filter((r) => r.status === "Success").map((r) => r.migrationName);
+  } catch (cause) {
+    throw new ServiceError(500, "migration-failed", "Database migration failed", { cause });
+  }
 }
 
 /** Refuses to run against a schema that is behind or was created by another design. */

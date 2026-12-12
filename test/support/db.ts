@@ -66,7 +66,7 @@ export async function legacyOwner(t: TestContext, version: string) {
     applicationName: "migration-test",
   });
   t.after(() => db.destroy());
-  const previous = await migrator(db).migrateTo(version);
+  const previous = await (await migrator(db)).migrateTo(version);
   if (previous.error) throw previous.error;
   await db
     .insertInto("deployments")
