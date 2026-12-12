@@ -1629,6 +1629,53 @@ describe("jobs", () => {
     }
   });
 
+  test("an attempt whose lease expires while its commit waits cannot publish or retry", async () => {
+    for (const ending of ["succeeded", "wait", "failed", "thrown"] as const) {
+      const w = worker();
+      behaviors.set("replayable", async () => {
+        if (ending === "thrown") throw new Error("lost response");
+        if (ending === "wait") return { kind: "wait", externalTaskId: "pending-task" };
+        if (ending === "failed") return { kind: "failed", code: "rejected", message: "Rejected" };
+        return { kind: "succeeded", result: "too late" };
+      });
+      const { job } = await submit(a, "replayable", null, `expired-commit-${ending}`);
+      const claim = await w.claim();
+      assert.ok(claim);
+      let running: Promise<void> | undefined;
+      await db.transaction().execute(async (holder) => {
+        await sql`select id from jobs where id = ${job.id} for update`.execute(holder);
+        running = w.execute(claim);
+        for (let i = 0; ; i++) {
+          const { rows } = await sql<{ n: string }>`
+            select count(*) as n from pg_stat_activity
+            where datname = current_database() and wait_event_type = 'Lock'
+          `.execute(db);
+          if (Number(rows[0]?.n) > 0) break;
+          assert.ok(i < 250, "the worker's commit never waited on the lock");
+          await new Promise((r) => setTimeout(r, 20));
+        }
+        await holder
+          .updateTable("jobs")
+          .set({ lease_expires_at: sql<Date>`clock_timestamp() - interval '1 second'` })
+          .where("id", "=", job.id)
+          .execute();
+      });
+      await running;
+      assert.equal((await jobs.get(a, job.id)).state, "running", ending);
+      assert.equal(
+        (await db.selectFrom("job_results").select("job_id").where("job_id", "=", job.id).execute())
+          .length,
+        0,
+        ending,
+      );
+      await w.sweep();
+      const recovered = await jobs.get(a, job.id);
+      assert.equal(recovered.state, "interrupted", ending);
+      assert.equal(recovered.remoteEffectsUnknown, true, ending);
+      assert.equal(await w.claim(), undefined, ending);
+    }
+  });
+
   test("a success that reaches its commit after the deadline is not published", async () => {
     const w = worker();
     const shortDeadline = async () => {

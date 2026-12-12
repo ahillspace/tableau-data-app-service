@@ -562,9 +562,8 @@ export class JobWorker {
   /**
    * Commits this claim's next state. The row is locked first, and only then are the time, the
    * deadline and the claim read, so a commit that waited on the lock is judged by when it actually
-   * happens. The claim is valid while its fencing token is the lease owner and the Job is running;
-   * only the sweep replaces the token, and it moves the Job out of `running` when it does. Returns
-   * undefined when the claim no longer holds the Job.
+   * happens. The claim must still own a running Job with an unexpired lease. Returns undefined
+   * when authority has ended, leaving an expired claim for lease recovery.
    */
   async #commit<T>(
     job: Claimed,
@@ -575,6 +574,7 @@ export class JobWorker {
         .selectFrom("jobs")
         .select([
           "deadline_at",
+          "lease_expires_at",
           "cancel_requested",
           "earlier_effects_unknown",
           sql<boolean>`resume is not null`.as("has_callback"),
@@ -585,6 +585,8 @@ export class JobWorker {
         .forUpdate()
         .executeTakeFirst();
       if (!row) return undefined;
+      const leaseNow = await databaseTime(tx);
+      if (!row.lease_expires_at || row.lease_expires_at <= leaseNow) return undefined;
       const now = this.#clock.now();
       const deadline = row.deadline_at ?? job.deadline_at;
       return await write(tx, {
