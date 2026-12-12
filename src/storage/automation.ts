@@ -258,7 +258,10 @@ export class Automation {
         throw conflict("Creation key has different input or creator");
       if (prior.operation === "create") {
         if (prior.expired) throw ended(prior);
-        if (prior.delegation_id !== delegation) throw ended(prior, "canceled");
+        if (prior.delegation_id !== delegation) {
+          await cancelGrants(db, "canceled", { id });
+          return ended(await locked(db, id), "canceled");
+        }
         // A lost restart response can be replayed only against the creation it started.
         if (
           input.restartGeneration !== undefined &&

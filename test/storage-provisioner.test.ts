@@ -5,7 +5,7 @@ import { ServiceError } from "../src/platform/errors.ts";
 import { HostError } from "../src/storage/host.ts";
 import { workspaceNames } from "../src/storage/login-requests.ts";
 import { storagePool } from "../src/storage/postgres.ts";
-import type { StorageAuthorization } from "../src/storage/registry.ts";
+import { Registry, type StorageAuthorization } from "../src/storage/registry.ts";
 import { storageHostHarness } from "./support/storage-host.ts";
 
 async function configured(t: TestContext) {
@@ -254,6 +254,63 @@ test("Storage enrollment rechecks the requester, defers outages, and cleans part
   await finish();
   assert.equal(host.credentials.size, 0);
   assert.equal((await pool.query("select from storage_control.workspaces")).rowCount, 0);
+});
+
+test("readmission schedules cleanup of a revoked blocked enrollment before reporting restart", async (t) => {
+  const { begin, request, finish, worker, host, pool, status, actor, url, tls, sealer, binding } =
+    await configured(t);
+  const id = await begin();
+  await finish();
+  const name = workspaceNames(id).model;
+  await host.rotate(name, host.credentials.get(name)!.id);
+  await assert.rejects(request(), { code: "storage-conflict" });
+  const before = (await status()).operations[0];
+  assert.equal(before.state, "blocked");
+  const {
+    rows: [record],
+  } = await pool.query("select ownership,intent from storage_control.host_operations where id=$1", [
+    id,
+  ]);
+  assert.equal(Object.keys(record.ownership).length, 3);
+  assert.equal(record.intent, null);
+
+  // A fresh admission delegation cannot revive the original creation grant.
+  const authorize: StorageAuthorization = async (_creator, _site, action) =>
+    action(actor.sessionId);
+  const readmitted = new Registry(pool, url, sealer, {
+    tls,
+    provisioning: "supplied",
+    automation: binding,
+    authorize,
+  });
+  const create = (restartGeneration?: number) =>
+    readmitted.create(
+      actor,
+      { label: "Purchasing", creationKey: "purchase", restartGeneration },
+      async () => actor,
+    );
+  let restart: number | undefined;
+  await assert.rejects(create(), (error: unknown) => {
+    assert.ok(error instanceof ServiceError);
+    assert.equal(error.code, "storage-request-canceled");
+    restart = error.restartGeneration;
+    return true;
+  });
+  const canceled = (await status()).operations[0];
+  assert.equal(canceled.operation, "cleanup");
+  assert.equal(canceled.state, "waiting");
+  assert.equal(canceled.generation, before.generation + 1);
+  assert.equal(restart, canceled.generation);
+  await finish();
+  assert.equal(host.credentials.size, 0);
+  assert.equal((await status()).operations[0].operation, "closed");
+  const restarted = await create(restart);
+  assert.ok("request" in restarted);
+  assert.equal(restarted.request.id, id);
+  for (let i = 0; i < 4; i++) await worker(authorize).runOnce();
+  const workspace = await create();
+  assert.ok("id" in workspace);
+  assert.equal(workspace.id, id);
 });
 
 test("A lost create response cannot confer ownership or release its reserved slot", async (t) => {
