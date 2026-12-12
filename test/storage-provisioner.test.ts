@@ -31,7 +31,8 @@ test("Host capacity is reserved atomically and a stale or failed probe only bloc
   const inventory = host.inventory.bind(host);
   const external = Array.from({ length: 113 }, (_, i) => `external-${i}`);
   host.inventory = async () => [...external, ...(await inventory())];
-  await worker().runOnce();
+  const active = worker();
+  await active.runOnce();
   const competing = await Promise.allSettled([request("one"), request("two")]);
   assert.equal(competing.filter((r) => r.status === "fulfilled").length, 1);
   const failed = competing.find((r) => r.status === "rejected");
@@ -39,7 +40,7 @@ test("Host capacity is reserved atomically and a stale or failed probe only bloc
   const key = competing[0]?.status === "fulfilled" ? "one" : "two";
   assert.equal((await status()).capacity.availableWorkspaces, 0);
   external.push("out-of-band");
-  await worker().runOnce();
+  await active.runOnce();
   assert.equal((await status()).operations[0].reason, "capacity-unavailable");
   assert.equal(host.mutations.length, 0);
   external.pop();
@@ -63,6 +64,82 @@ test("Host capacity is reserved atomically and a stale or failed probe only bloc
   assert.equal(host.mutations.length, 2);
   assert.ok("request" in (await request(key)));
   assert.doesNotMatch(JSON.stringify([logs, await status()]), /synthetic-private-token/);
+});
+
+test("Role creation stops if the grant expires or the lease is lost during preflight", async (t) => {
+  const { begin, worker, host, pool, status } = await configured(t);
+  const active = worker();
+  await active.runOnce();
+  await begin();
+  const inventory = host.inventory.bind(host);
+  const change = async (column: "lease_until" | "expires_at") => {
+    host.inventory = async () => {
+      await pool.query(
+        `update storage_control.host_operations set ${column}=clock_timestamp()-interval '1 second'`,
+      );
+      return inventory();
+    };
+    await active.runOnce();
+    const operation = (await status()).operations[0];
+    assert.equal(operation.pendingRole, null);
+    assert.deepEqual(host.mutations, []);
+    return operation;
+  };
+  assert.equal((await change("lease_until")).operation, "create");
+  assert.equal((await change("expires_at")).disposition, "expired");
+  await worker().runOnce();
+  assert.equal((await status()).operations[0].operation, "closed");
+});
+
+test("Owner admission follows inventory and login proof, and never gates cleanup", async (t) => {
+  const { begin, worker, host, request, status, registry, finish, pool } = await configured(t);
+  let allowed = true;
+  const active = worker(async (_id, _site, action) => {
+    if (!allowed) throw new ServiceError(403, "admission-denied", "Refused");
+    return action();
+  });
+  await active.runOnce();
+  await begin();
+  // A decision expiring while the worker arms must not leave an ambiguous intent.
+  await worker(async (_id, _site, action) => action(new Date(0))).runOnce();
+  const paused = (await status()).operations[0];
+  assert.equal(paused.reason, "admission-unavailable");
+  assert.equal(paused.pendingRole, null);
+  assert.deepEqual(host.mutations, []);
+  await pool.query("update storage_control.host_operations set due_at=clock_timestamp()");
+  const inventory = host.inventory.bind(host);
+  host.inventory = async () => {
+    allowed = false;
+    return inventory();
+  };
+  await active.runOnce();
+  assert.deepEqual(host.mutations, []);
+  assert.equal((await status()).operations[0].disposition, "canceled");
+  host.inventory = inventory;
+  await finish();
+  allowed = true;
+  await request("next");
+  for (let i = 0; i < 3; i++) await active.runOnce();
+  assert.equal(host.credentials.size, 3);
+  await worker(async (_id, _site, action) => action(new Date(0))).runOnce();
+  const restricted = (await status()).operations.find((op) => op.operation === "create");
+  assert.equal(restricted?.state, "retrying");
+  assert.equal(restricted.reason, "admission-unavailable");
+  assert.ok("request" in (await request("next")));
+  await pool.query("update storage_control.host_operations set due_at=clock_timestamp()");
+  const verify = registry.verifyLogins.bind(registry);
+  registry.verifyLogins = async (...args) => {
+    const credentials = await verify(...args);
+    allowed = false;
+    return credentials;
+  };
+  await active.runOnce();
+  assert.equal(
+    (await status()).operations.find((op) => op.operation !== "closed")?.disposition,
+    "canceled",
+  );
+  for (let i = 0; i < 4; i++) await active.runOnce();
+  assert.equal(host.credentials.size, 0);
 });
 
 test("Storage enrollment rechecks the requester, defers outages, and cleans partial credentials after revocation", async (t) => {
@@ -112,8 +189,8 @@ test("A lost create response cannot confer ownership or release its reserved slo
   const id = await begin();
   const create = host.create.bind(host);
   const name = workspaceNames(id).model;
-  host.create = async (target) => {
-    await create(target);
+  host.create = async (target, dispatch) => {
+    await create(target, dispatch);
     throw new HostError("unknown");
   };
   await worker().runOnce();
@@ -234,8 +311,8 @@ test("Managed rotation drains sessions and keeps workspace data and ownership un
   };
   await worker().runOnce();
   assert.equal((await status()).operations[0].state, "retrying");
-  host.rotate = async (name, oid) => {
-    await rotate(name, oid);
+  host.rotate = async (name, oid, dispatch) => {
+    await rotate(name, oid, dispatch);
     throw new HostError("unknown");
   };
   await control(id, "retry");
@@ -264,8 +341,8 @@ test("Managed rotation drains sessions and keeps workspace data and ownership un
     1,
   );
   const destroy = host.destroy.bind(host);
-  host.destroy = async (name, oid) => {
-    await destroy(name, oid);
+  host.destroy = async (name, oid, dispatch) => {
+    await destroy(name, oid, dispatch);
     throw new HostError("unknown");
   };
   await worker().runOnce();

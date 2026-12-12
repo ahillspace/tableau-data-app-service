@@ -3,12 +3,15 @@ import type pg from "pg";
 /** A credential is identified by its host identity, even if its name is later reused. */
 export type HostCredential = { id: string; password: string };
 
+/** After read-only preflight, let Storage authorize and fence the actual command. */
+export type HostDispatch = <T>(inventory: string[], send: () => Promise<T>) => Promise<T>;
+
 export type StorageHost = {
   inventory(): Promise<string[]>;
   inspect(name: string): Promise<HostCredential | undefined>;
-  create(name: string): Promise<HostCredential>;
-  rotate(name: string, expectedId: string): Promise<HostCredential>;
-  destroy(name: string, expectedId: string): Promise<void>;
+  create(name: string, dispatch: HostDispatch): Promise<HostCredential>;
+  rotate(name: string, expectedId: string, dispatch: HostDispatch): Promise<HostCredential>;
+  destroy(name: string, expectedId: string, dispatch: HostDispatch): Promise<void>;
 };
 
 /** Never propagate a provider error, which can contain the token or a database URL. */

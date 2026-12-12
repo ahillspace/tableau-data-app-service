@@ -124,7 +124,7 @@ export async function cancelGrants(
 
 const LIMIT = 120;
 const HEADROOM = 3;
-export async function hostCapacity(db: Queryer, demand?: "new" | "reserved") {
+export async function hostCapacity(db: Queryer, demand?: "new" | string[]) {
   // All new reservations serialize on the inventory row. An in-flight allocation may already be
   // visible in the inventory, so charge the union of occupied and committed names exactly once.
   const {
@@ -141,6 +141,9 @@ export async function hostCapacity(db: Queryer, demand?: "new" | "reserved") {
     "select id from storage_control.host_operations where operation <> 'closed'",
   );
   const names = new Set(probe?.inventory);
+  // A newer concurrent probe may already have replaced the dispatch observation.
+  // Charge both until the next verified inventory rather than undercount either.
+  if (Array.isArray(demand)) for (const name of demand) names.add(name);
   const used = names.size;
   for (const row of rows) {
     const roles = workspaceNames(row.id);

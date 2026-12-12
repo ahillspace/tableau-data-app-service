@@ -7,13 +7,20 @@ import type pg from "pg";
 import type { Principal } from "../../src/identity/types.ts";
 import { Log } from "../../src/platform/log.ts";
 import { Sealer } from "../../src/sealing/sealer.ts";
-import { type HostCredential, HostError, type StorageHost } from "../../src/storage/host.ts";
+import {
+  type HostCredential,
+  type HostDispatch,
+  HostError,
+  type StorageHost,
+} from "../../src/storage/host.ts";
 import { installStorage } from "../../src/storage/install.ts";
 import { identifier, literal, storagePool } from "../../src/storage/postgres.ts";
 import { StorageProvisioner } from "../../src/storage/provisioner.ts";
 import { Registry, type StorageAuthorization } from "../../src/storage/registry.ts";
 import { testKeys } from "./db.ts";
 import { makeCertificates, startPostgres, stopPostgres } from "./postgres.ts";
+
+export const sendDirectly: HostDispatch = (_inventory, send) => send();
 
 /** Only the host can create login roles. TDAS exercises the same SCRAM and TLS proof as production. */
 export class SimulatedHost implements StorageHost {
@@ -29,36 +36,43 @@ export class SimulatedHost implements StorageHost {
   async inspect(name: string) {
     return this.credentials.get(name);
   }
-  async create(name: string) {
+  async create(name: string, dispatch: HostDispatch = sendDirectly) {
     if (this.credentials.has(name)) throw new HostError("conflict");
-    this.mutations.push(`create:${name}`);
-    const password = randomBytes(24).toString("base64url");
-    const role = identifier(name);
-    await this.#db.query(`create role ${role} login password ${literal(password)};
+    return dispatch(await this.inventory(), async () => {
+      this.mutations.push(`create:${name}`);
+      const password = randomBytes(24).toString("base64url");
+      const role = identifier(name);
+      await this.#db.query(`create role ${role} login password ${literal(password)};
       grant ${role} to storage_owner with admin true, inherit true, set true;
       grant connect on database storage to ${role}`);
-    const { rows } = await this.#db.query("select oid::text as id from pg_roles where rolname=$1", [
-      name,
-    ]);
-    const record = { id: rows[0].id as string, password };
-    this.credentials.set(name, record);
-    return record;
+      const { rows } = await this.#db.query(
+        "select oid::text as id from pg_roles where rolname=$1",
+        [name],
+      );
+      const record = { id: rows[0].id as string, password };
+      this.credentials.set(name, record);
+      return record;
+    });
   }
-  async rotate(name: string, id: string) {
+  async rotate(name: string, id: string, dispatch: HostDispatch = sendDirectly) {
     if (this.credentials.get(name)?.id !== id) throw new HostError("conflict");
-    this.mutations.push(`rotate:${name}`);
-    const password = randomBytes(24).toString("base64url");
-    await this.#db.query(`alter role ${identifier(name)} password ${literal(password)}`);
-    const record = { id, password };
-    this.credentials.set(name, record);
-    return record;
+    return dispatch(await this.inventory(), async () => {
+      this.mutations.push(`rotate:${name}`);
+      const password = randomBytes(24).toString("base64url");
+      await this.#db.query(`alter role ${identifier(name)} password ${literal(password)}`);
+      const record = { id, password };
+      this.credentials.set(name, record);
+      return record;
+    });
   }
-  async destroy(name: string, id: string) {
+  async destroy(name: string, id: string, dispatch: HostDispatch = sendDirectly) {
     if (this.credentials.get(name)?.id !== id) throw new HostError("conflict");
-    this.mutations.push(`destroy:${name}`);
-    await this.#db.query(`revoke connect on database storage from ${identifier(name)};
+    return dispatch(await this.inventory(), async () => {
+      this.mutations.push(`destroy:${name}`);
+      await this.#db.query(`revoke connect on database storage from ${identifier(name)};
       drop role ${identifier(name)}`);
-    this.credentials.delete(name);
+      this.credentials.delete(name);
+    });
   }
 }
 

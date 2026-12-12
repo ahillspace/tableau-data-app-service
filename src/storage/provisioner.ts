@@ -9,7 +9,7 @@ import {
   hostAudit,
   hostCapacity,
 } from "./automation.ts";
-import { HostError, hostRoleId, type StorageHost } from "./host.ts";
+import { type HostDispatch, HostError, hostRoleId, type StorageHost } from "./host.ts";
 import { type HostBinding, installedProvisioning } from "./install.ts";
 import { ROLES, workspaceNames } from "./login-requests.ts";
 import {
@@ -29,7 +29,7 @@ type Options = HostBinding & {
   log: Log;
 };
 type Intent = NonNullable<HostOperation["intent"]>;
-type Claim = { row: HostOperation; lease: string; intent: Intent | null };
+type Claim = { row: HostOperation; lease: string; intent: Intent | null; dispatched: boolean };
 
 function nextIntent(row: HostOperation): Intent | null {
   if (row.intent) return row.intent;
@@ -63,6 +63,25 @@ function failure(row: HostOperation, armed: boolean, error: unknown) {
   if (error instanceof ServiceError && (error.status === 409 || error.status === 422))
     return { state: "blocked", reason: "verification-failed", keepIntent: false };
   return { state: "retrying", reason: "host-check-failed", keepIntent: false };
+}
+
+function requireFreshAdmission(until?: Date) {
+  if (until && !(until.getTime() > Date.now()))
+    throw new ServiceError(503, "admission-unavailable", "Admission expired during verification");
+}
+
+async function recordInventory(
+  db: pg.Pool | pg.PoolClient,
+  inventory: string[] | null,
+  started?: string,
+) {
+  await db.query(
+    `update storage_control.host_status set heartbeat_at=clock_timestamp(),
+    checked_at=coalesce($2::timestamptz,transaction_timestamp()),inventory=$1,
+    verified_at=case when $1::text[] is not null then clock_timestamp() else verified_at end
+    where checked_at is null or checked_at <= coalesce($2::timestamptz,transaction_timestamp())`,
+    [inventory, started],
+  );
 }
 
 /** Rotation first closes admissions under the workspace lock. Old idle pool sessions may still exist. */
@@ -127,13 +146,7 @@ export class StorageProvisioner {
       } catch {
         this.#options.log.warn("Storage host verification failed");
       }
-      await db.query(
-        `update storage_control.host_status set heartbeat_at=clock_timestamp(),
-        checked_at=transaction_timestamp(),inventory=$1,
-        verified_at=case when $1::text[] is not null then clock_timestamp() else verified_at end
-        where checked_at is null or checked_at <= transaction_timestamp()`,
-        [inventory],
-      );
+      await recordInventory(db, inventory);
       this.#qualified = !!inventory;
       this.#nextProbe = Date.now() + (inventory ? 30000 : 10000);
     });
@@ -163,7 +176,7 @@ export class StorageProvisioner {
         observed_at=clock_timestamp(), state=case when state='ready' then state else 'running' end where id=$1`,
         [row.id, lease],
       );
-      return { row, lease, intent };
+      return { row, lease, intent, dispatched: false };
     });
   }
 
@@ -187,60 +200,63 @@ export class StorageProvisioner {
   }
 
   async #advance(claim: Claim, passwords: Logins | undefined) {
-    const { row } = claim;
+    const { row, intent } = claim;
     const { pool, registry, authorization } = this.#options;
-    await transaction(pool, async (db) => {
-      await installedProvisioning(db, "supplied", this.#options);
-      // Match publication's lock order: creator site, workspace, then current core authority.
-      if (row.operation === "create" && !(await registry.canCreate(row.trusted_site_id, db)))
-        throw new ServiceError(403, "storage-create-disabled", "Workspace creation is disabled");
-      await db.query("select pg_advisory_xact_lock(storage_control.workspace_lock_key($1))", [
-        row.id,
-      ]);
-      if (row.operation === "create") {
-        await authorization(row.creator_id, row.trusted_site_id, () =>
-          this.#perform(db, claim, passwords),
-        );
-        return;
-      }
-      let workspace: Workspace | undefined;
-      if (row.operation === "rotate" || row.disposition === "purged") {
-        workspace = (
-          await db.query<Workspace>(
-            "select * from storage_control.workspaces where id=$1 for update",
-            [row.id],
+    await transaction(
+      pool,
+      async (db) => {
+        await installedProvisioning(db, "supplied", this.#options);
+        // Match publication's lock order: creator site, workspace, then current core authority.
+        if (row.operation === "create" && !(await registry.canCreate(row.trusted_site_id, db)))
+          throw new ServiceError(403, "storage-create-disabled", "Workspace creation is disabled");
+        await db.query("select pg_advisory_xact_lock(storage_control.workspace_lock_key($1))", [
+          row.id,
+        ]);
+        let workspace: Workspace | undefined;
+        if (row.operation === "rotate" || row.disposition === "purged") {
+          workspace = (
+            await db.query<Workspace>(
+              "select * from storage_control.workspaces where id=$1 for update",
+              [row.id],
+            )
+          ).rows[0];
+          if (
+            !workspace ||
+            (row.operation === "rotate"
+              ? workspace.state === "retired"
+              : workspace.state !== "retired" || !workspace.purged_at)
           )
-        ).rows[0];
-        if (
-          !workspace ||
-          (row.operation === "rotate"
-            ? workspace.state === "retired"
-            : workspace.state !== "retired" || !workspace.purged_at)
-        )
-          throw new HostError("conflict");
-      }
-      await this.#perform(db, claim, passwords, workspace);
-    });
+            throw new HostError("conflict");
+        }
+        if (!intent || row.intent) await this.#lockClaim(db, claim);
+        const step = intent
+          ? await this.#mutate(db, row, intent, this.#dispatch(db, claim), workspace)
+          : await this.#finish(db, row, workspace, passwords);
+        await this.#save(db, claim, step);
+      },
+      // Login proof and audit writes may outlive the grant. The operation row stays
+      // locked until commit, so only its deadline can still change the decision.
+      row.operation === "create" && !intent
+        ? (db, commit) =>
+            authorization(row.creator_id, row.trusted_site_id, async (until) => {
+              const current = await db.query(
+                "select from storage_control.host_operations where id=$1 and expires_at>clock_timestamp()",
+                [row.id],
+              );
+              if (!current.rowCount)
+                throw new ServiceError(
+                  409,
+                  "storage-request-expired",
+                  "The workspace request expired",
+                );
+              requireFreshAdmission(until);
+              await commit();
+            })
+        : undefined,
+    );
   }
 
-  async #perform(
-    db: pg.PoolClient,
-    claim: Claim,
-    passwords: Logins | undefined,
-    workspace?: Workspace,
-  ) {
-    const { row, lease, intent } = claim;
-    if (intent && !row.intent) {
-      if (intent.action === "create") await hostCapacity(db, "reserved");
-      // The site and workspace locks exclude cancellation. Use a separate autocommit statement
-      // BEFORE locking the operation row so a crash cannot roll back intent after a host call.
-      const armed = await this.#options.pool.query(
-        `update storage_control.host_operations set intent=$4
-          where id=$1 and generation=$2 and lease=$3 and lease_until>clock_timestamp()`,
-        [row.id, row.generation, lease, intent],
-      );
-      if (!armed.rowCount) return;
-    }
+  async #lockClaim(db: pg.PoolClient, { row, lease }: Claim) {
     const {
       rows: [current],
     } = await db.query<{ expired: boolean }>(
@@ -248,18 +264,43 @@ export class StorageProvisioner {
         where id=$1 and generation=$2 and lease=$3 and lease_until>clock_timestamp() for update`,
       [row.id, row.generation, lease],
     );
-    if (!current) return;
-    if (row.operation === "create" && current.expired) {
-      if (!row.intent)
-        await db.query("update storage_control.host_operations set intent=null where id=$1", [
-          row.id,
-        ]);
-      await cancelGrants(db, "expired", { id: row.id });
-      return;
-    }
-    const step = intent
-      ? await this.#mutate(db, row, intent, workspace)
-      : await this.#finish(db, row, workspace, passwords);
+    if (!current) throw new HostError("unavailable");
+    if (row.operation === "create" && current.expired)
+      throw new ServiceError(409, "storage-request-expired", "The workspace request expired");
+  }
+
+  #dispatch(db: pg.PoolClient, claim: Claim): HostDispatch {
+    const { row, lease, intent } = claim;
+    const { pool, authorization } = this.#options;
+    return async <T>(inventory: string[], send: () => Promise<T>) => {
+      const issue = async (until?: Date) => {
+        if (row.operation === "create") await hostCapacity(db, inventory);
+        // Commit intent independently so a crash after dispatch cannot erase it.
+        const armed = await pool.query(
+          `update storage_control.host_operations set intent=$4
+           where id=$1 and generation=$2 and lease=$3 and lease_until>clock_timestamp()
+             and intent is null and (operation<>'create' or expires_at>clock_timestamp())`,
+          [row.id, row.generation, lease, intent],
+        );
+        await this.#lockClaim(db, claim);
+        if (!armed.rowCount) throw new HostError("conflict");
+        requireFreshAdmission(until);
+        claim.dispatched = true;
+        return send();
+      };
+      if (row.operation !== "create") return issue();
+      // Publish the observation under the same row lock as new reservations. A later
+      // reservation must charge this inventory too, even when this dispatch pauses.
+      const {
+        rows: [{ started }],
+      } = await db.query("select transaction_timestamp()::text as started");
+      await recordInventory(pool, inventory, started);
+      return authorization(row.creator_id, row.trusted_site_id, issue);
+    };
+  }
+
+  async #save(db: pg.PoolClient, claim: Claim, step: string) {
+    const { row, lease } = claim;
     const saved = await db.query(
       `update storage_control.host_operations set lease=null,lease_until=null,
         intent=null,reason=null,attempts=0,observed_at=clock_timestamp(),step=$2,
@@ -276,6 +317,7 @@ export class StorageProvisioner {
     db: pg.PoolClient,
     row: HostOperation,
     { action, role }: Intent,
+    dispatch: HostDispatch,
     workspace?: Workspace,
   ) {
     const { host, registry } = this.#options;
@@ -288,7 +330,7 @@ export class StorageProvisioner {
         if (await host.inspect(name)) throw new HostError("conflict");
         throw new HostError("unknown");
       }
-      const credential = await host.create(name);
+      const credential = await host.create(name, dispatch);
       await db.query(
         `update storage_control.host_operations set ownership=ownership || $2::jsonb where id=$1`,
         [row.id, { [role]: credential.id }],
@@ -300,7 +342,7 @@ export class StorageProvisioner {
       if (action === "cleanup") {
         if (login) {
           if (row.intent) throw new HostError("unknown");
-          await host.destroy(name, expected);
+          await host.destroy(name, expected, dispatch);
         } else if (await host.inspect(name)) throw new HostError("conflict");
         if (
           (
@@ -317,7 +359,9 @@ export class StorageProvisioner {
         );
       } else {
         if (!workspace || !login || workspace[role] !== name) throw new HostError("conflict");
-        const updated = row.intent ? await host.inspect(name) : await host.rotate(name, expected);
+        const updated = row.intent
+          ? await host.inspect(name)
+          : await host.rotate(name, expected, dispatch);
         if (updated?.id !== expected || updated.password === registry.secret(workspace, role))
           throw new HostError("unknown");
         await db.query(
@@ -379,13 +423,10 @@ export class StorageProvisioner {
       );
       return "rotated";
     }
-    const saved = await db.query(
-      `update storage_control.host_operations set credentials=$2
-      where id=$1 and expires_at>clock_timestamp()`,
-      [row.id, credentials],
-    );
-    if (!saved.rowCount)
-      throw new ServiceError(409, "storage-request-expired", "The workspace request expired");
+    await db.query("update storage_control.host_operations set credentials=$2 where id=$1", [
+      row.id,
+      credentials,
+    ]);
     return "enrolled";
   }
 
@@ -405,12 +446,20 @@ export class StorageProvisioner {
         error instanceof ServiceError &&
         (error.status === 403 || error.code === "storage-request-expired")
       ) {
+        if (current.intent && !row.intent && !claim.dispatched)
+          await db.query("update storage_control.host_operations set intent=null where id=$1", [
+            row.id,
+          ]);
         await cancelGrants(db, error.code === "storage-request-expired" ? "expired" : "canceled", {
           id: row.id,
         });
         return;
       }
-      const { state, reason, keepIntent } = failure(row, !!current.intent, error);
+      const { state, reason, keepIntent } = failure(
+        row,
+        !!current.intent && (claim.dispatched || !!row.intent),
+        error,
+      );
       await db.query(
         `update storage_control.host_operations set lease=null,lease_until=null,
         state=$2,reason=$3,intent=case when $4 then intent end,observed_at=clock_timestamp(),
