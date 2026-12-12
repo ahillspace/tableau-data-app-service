@@ -35,6 +35,7 @@ async function run(
   body: unknown,
   captures: ProviderRequest[] = [],
   status = name.endsWith("post-report") ? 201 : 200,
+  expectedCalls = 1,
 ) {
   const operation = op(name);
   let calls = 0;
@@ -58,7 +59,7 @@ async function run(
       },
     });
   } finally {
-    assert.equal(calls, 1);
+    assert.equal(calls, expectedCalls);
   }
 }
 test("Teams package/presets restrict API subtree and separate delegated send from read grants", () => {
@@ -157,7 +158,10 @@ test("Teams next links tolerate equivalent channel encoding and reject cross-cha
     next + "&$expand=replies",
     next.replace("$top=2", "$top=3"),
   ])
-    await assert.rejects(run("messages.list", { top: 2, cursor }, { value: [] }));
+    await assert.rejects(run("messages.list", { top: 2, cursor }, { value: [] }, [], 200, 0), {
+      code: "invalid-input",
+      upstream: "not-sent",
+    });
 });
 test("delegated report posting/reply sends literal plain text once and returns projected confirmed metadata", async () => {
   for (const [name, input, response] of [
@@ -231,7 +235,10 @@ test("Teams message pages accept token-only native continuations", async () => {
       next + "&$skiptoken=duplicate",
       next + "&$expand=replies",
     ]) {
-      await assert.rejects(run(name, { ...input, cursor }, { value: [] }));
+      await assert.rejects(run(name, { ...input, cursor }, { value: [] }, [], 200, 0), {
+        code: "invalid-input",
+        upstream: "not-sent",
+      });
     }
   }
 });
@@ -251,6 +258,41 @@ test("Teams distinguishes malformed provider next links from caller cursors", as
         operation.run({
           input: operation.input.parse({ ...input, ...(fromProvider ? {} : { cursor }) }),
           options: operation.options.parse(name === "channels.list" ? { teamId } : options),
+          signal: AbortSignal.timeout(1000),
+          upstream: {
+            async request() {
+              calls++;
+              return {
+                status: 200,
+                headers: [],
+                body: Readable.from([JSON.stringify({ value: [], "@odata.nextLink": cursor })]),
+              };
+            },
+          },
+        }),
+        {
+          status: fromProvider ? 502 : 400,
+          code: fromProvider ? "teams-invalid-response" : "invalid-input",
+          upstream: fromProvider ? "may-have-been-sent" : "not-sent",
+        },
+      );
+      assert.equal(calls, fromProvider ? 1 : 0);
+    }
+  }
+});
+
+test("Teams requires an opaque token when a message continuation omits top", async () => {
+  for (const name of ["messages.list", "replies.list"]) {
+    const operation = op(name);
+    const path = `/teams/${teamId}/channels/${channelId}/messages${name === "replies.list" ? `/${parent}/replies` : ""}`;
+    const input = { top: 3, ...(name === "replies.list" ? { messageId: parent } : {}) };
+    const cursor = `https://graph.microsoft.com/v1.0${path}?$skip=3`;
+    for (const fromProvider of [true, false]) {
+      let calls = 0;
+      await assert.rejects(
+        operation.run({
+          input: operation.input.parse({ ...input, ...(fromProvider ? {} : { cursor }) }),
+          options: operation.options.parse(options),
           signal: AbortSignal.timeout(1000),
           upstream: {
             async request() {

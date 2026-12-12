@@ -111,7 +111,8 @@ function page(
     url.pathname = `/v1.0${path}`;
     // Teams continuation tokens may carry the page size without echoing $top.
     const expected = new URLSearchParams(parameters);
-    if (!url.searchParams.has("$top")) expected.delete("$top");
+    if (!url.searchParams.has("$top") && url.searchParams.get("$skiptoken"))
+      expected.delete("$top");
     return continuation(url.href, path, expected);
   } catch {
     if (source === "response") throw invalid();
