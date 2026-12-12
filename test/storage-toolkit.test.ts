@@ -408,6 +408,48 @@ for (const restored of [false, true]) {
   });
 }
 
+test("a temporary gap during attachment cannot switch the project's service", async (test) => {
+  const temp = await mkdtemp(join(tmpdir(), "tdas-storage-origin-"));
+  test.after(() => rm(temp, { recursive: true, force: true }));
+  const file = join(temp, "tdas-storage.json");
+  const moved = join(temp, "previous");
+  const keys: string[] = [];
+  const t = cli(async (request, init) => {
+    assert.equal(new URL(String(request)).origin, origin);
+    if (String(request) === `${origin}/v1/session`) return Response.json(session);
+    keys.push(body(init).creationKey);
+    if (keys.length === 1) throw new Error("Lost response");
+    return Response.json({ workspace: { id } });
+  });
+  t.credentials.set(`viewer:${origin}`, "viewer-token");
+  t.credentials.set("viewer-current-service", "https://other.example");
+  const create = (...args: string[]) =>
+    t.run("storage", "create", "--name", "Purchasing", "--config", file, ...args);
+  assert.equal(await create("--service", origin), 1);
+  // The first lookup misses a file that is back by the time the read resolves.
+  const read = fs.readFile;
+  let displaced = false;
+  fs.readFile = (async (...[path, options]: Parameters<typeof read>) => {
+    if (displaced || path !== file) return read(path, options);
+    displaced = true;
+    await fs.rename(file, moved);
+    try {
+      return await read(file, options);
+    } finally {
+      await fs.rename(moved, file);
+    }
+  }) as typeof read;
+  syncBuiltinESMExports();
+  try {
+    assert.equal(await create(), 0, t.err.join("\n"));
+    assert.equal(displaced, true);
+    assert.deepEqual(keys, [keys[0], keys[0]]);
+  } finally {
+    fs.readFile = read;
+    syncBuiltinESMExports();
+  }
+});
+
 test("concurrent Storage creators persist and attach one request", async (test) => {
   const temp = await mkdtemp(join(tmpdir(), "tdas-storage-concurrent-"));
   test.after(() => rm(temp, { recursive: true, force: true }));

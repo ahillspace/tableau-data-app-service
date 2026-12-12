@@ -225,16 +225,23 @@ async function waitForConfig(file: string) {
   }
 }
 
-async function writeConfig(file: string, config: Config, expected?: Config): Promise<Config> {
+// A missing config can be temporarily displaced during publication. Confirm
+// absence under the writer lock before selecting a service or creating a key.
+async function projectCreationConfig(file: string, update?: { config: Config; expected?: Config }) {
+  if (!update) {
+    const existing = await readConfig(file, true);
+    if (existing) return existing;
+  }
   const staging = await mkdtemp(join(dirname(file), ".tdas-storage-"));
   const lock = `${file}.attaching`;
   const name = `${process.pid}-${randomToken()}`;
   const owner = join(lock, name);
   try {
     await mkdir(join(staging, name));
-    await writeFile(join(staging, name, "next"), `${JSON.stringify(config, null, 2)}\n`, {
-      mode: 0o600,
-    });
+    if (update)
+      await writeFile(join(staging, name, "next"), `${JSON.stringify(update.config, null, 2)}\n`, {
+        mode: 0o600,
+      });
     for (;;) {
       try {
         await rename(staging, lock);
@@ -251,7 +258,9 @@ async function writeConfig(file: string, config: Config, expected?: Config): Pro
 
   let published = false;
   try {
-    const current = await readConfig(file, !expected);
+    const current = await readConfig(file, !update?.expected);
+    if (!update) return current;
+    const { config, expected } = update;
     if (current && (!expected || isDeepStrictEqual(current, config))) return current;
     if (expected) {
       const changed = new UsageError(
@@ -398,7 +407,7 @@ async function createWorkspace(
       creation: { label, key: `create-${randomToken()}`, creator },
     };
     // Persist the key before the request so a lost response can be recovered from this directory.
-    config = await writeConfig(file, proposed);
+    config = await projectCreationConfig(file, { config: proposed });
   }
   const creation = config?.creation;
   if (
@@ -414,7 +423,10 @@ async function createWorkspace(
   const { id, roles } = result.workspace;
   if (config.workspaceId && config.workspaceId !== id)
     throw new Error("The creation result did not match the workspace in the local config");
-  await writeConfig(file, { ...config, workspaceId: id, ...(roles ? { roles } : {}) }, config);
+  await projectCreationConfig(file, {
+    config: { ...config, workspaceId: id, ...(roles ? { roles } : {}) },
+    expected: config,
+  });
   return result;
 }
 
@@ -570,10 +582,11 @@ export async function storageCommand(
     throw new UsageError("--workspace selects an existing workspace in place of the config");
   if (action === "list" && !options.has("config"))
     return print(await (await signedIn(deps, options, "viewer")).call("GET", storage));
-  if (action === "create") await waitForConfig(file);
   const config = id
     ? undefined
-    : await readConfig(file, !options.has("config") || action === "create");
+    : action === "create"
+      ? await projectCreationConfig(file)
+      : await readConfig(file, !options.has("config"));
   const client = await signedIn(deps, options, "viewer", config?.service);
   if (config && config.service !== client.origin)
     throw new UsageError(`${file} selects the service ${config.service}`);
