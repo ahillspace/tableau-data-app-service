@@ -72,7 +72,8 @@ export function filesConfiguration(
     if (!root || !isAbsolute(root))
       return { reason: "FILES_LOCAL_ROOT must be an absolute directory path" };
     try {
-      const canonicalRoot = realpathSync(root);
+      // Native resolution preserves filesystem traversal through symlinks and parent segments.
+      const canonicalRoot = realpathSync.native(root);
       const info = statSync(canonicalRoot);
       if (!info.isDirectory()) return { reason: "FILES_LOCAL_ROOT must be an existing directory" };
       accessSync(canonicalRoot, constants.R_OK | constants.W_OK | constants.X_OK);
