@@ -285,6 +285,8 @@ export class EventService {
           await this.#deliver(event);
         } catch (error) {
           this.#log.warn("event not delivered", { eventId: event.id, error });
+          for (const stream of this.#streams)
+            if (stream.definitions.has(event.definitionId)) stream.loss("fan-out-unavailable");
         }
       }
     } finally {

@@ -78,6 +78,9 @@ If admission is denied or cannot be verified, the stream closes with `session-en
 ### Failure
 
 A Redis failure stops event fan-out, and streams report `possible-loss` with `fan-out-unavailable`, then `fan-out-reconnected` when it recovers.
+If the current definition cannot be checked for a delivery, streams subscribed to that definition receive `possible-loss` with `fan-out-unavailable`.
+Later events resume on the same stream once the definition can be checked again.
+The app uses the loss signal to reconcile missed changes.
 Public API readiness returns empty HTTP 503 when the event bus is disconnected while events are on, without naming its checks.
 The operator status API retains dependency observations.
 Native requests, Jobs, sign-in and the operator API do not depend on Redis.

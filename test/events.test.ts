@@ -359,6 +359,57 @@ describe("events", () => {
     assert.equal(aliceBot.frames().length, 2);
   });
 
+  test("a failed event authority lookup reports loss to affected subscribers before delivery recovers", async (t) => {
+    const r = await replica();
+    await until(() => r.service.ready, "redis");
+    const fast = new Sink();
+    const slow = new Sink();
+    const otherDefinition = new Sink();
+    await r.service.open(a, ["slack-bot"], fast);
+    await r.service.open(a, ["slack-bot"], slow);
+    await r.service.open(a, ["slack-user"], otherDefinition);
+    // Leave the slow stream blocked on an ordinary frame before the failed lookup.
+    slow.full = true;
+    await (await r.service.ingest("slack-bot", signedDelivery(message("before")))).publish();
+    await until(() => slow.frames().some((f) => f.data.id === "before"), "initial delivery");
+    const missed = await r.service.ingest("slack-bot", signedDelivery(message("missed")));
+    const get = c.definitions.get.bind(c.definitions);
+    let failed = false;
+    t.mock.method(c.definitions, "get", async (id: string) => {
+      if (!failed) {
+        failed = true;
+        throw new Error("synthetic transient definition read failure");
+      }
+      return get(id);
+    });
+    await missed.publish();
+    await until(
+      () => r.lines.some((line) => line.includes("event not delivered")),
+      "failed lookup",
+    );
+    assert.equal(fast.frames().at(-1)?.event, "possible-loss");
+    assert.equal(fast.frames().at(-1)?.data.reason, "fan-out-unavailable");
+    assert.deepEqual(otherDefinition.frames(), [
+      { event: "possible-loss", data: { reason: "stream-start" } },
+    ]);
+    await (await r.service.ingest("slack-bot", signedDelivery(message("recovered")))).publish();
+    await until(() => fast.frames().some((f) => f.data.id === "recovered"), "recovered delivery");
+    assert.ok(!fast.frames().some((f) => f.data.id === "missed"));
+    assert.ok(!slow.frames().some((f) => f.data.id === "recovered"));
+    slow.drain();
+    assert.deepEqual(
+      slow
+        .frames()
+        .slice(-2)
+        .map((f) => [f.event, f.data.reason ?? f.data.id]),
+      [
+        ["possible-loss", "fan-out-unavailable"],
+        ["event", "recovered"],
+      ],
+    );
+    assert.equal(r.service.streamCount, 3);
+  });
+
   test("V25 forged or stale deliveries are refused before fan-out, and URL verification is answered", async () => {
     const r = await replica();
     await until(() => r.service.ready, "redis");
