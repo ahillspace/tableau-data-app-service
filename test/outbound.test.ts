@@ -162,6 +162,7 @@ describe("outbound HTTPS", () => {
         }),
       );
       assert.equal(a.code, "upstream-tls-failed");
+      assert.equal(a.upstream, "not-sent");
       const b = await refusal(
         mismatched.request(new URL(`https://wrong-name.test:${server.port}/`), {
           method: "GET",
@@ -170,6 +171,7 @@ describe("outbound HTTPS", () => {
         }),
       );
       assert.equal(b.code, "upstream-tls-failed");
+      assert.equal(b.upstream, "not-sent");
     } finally {
       await untrusted.close();
       await mismatched.close();
@@ -604,5 +606,23 @@ test("buffered protocol responses keep invalid-body diagnostics after transport 
   } finally {
     await outbound.close();
     await server.close();
+  }
+});
+
+test("protocol fetch preserves a timeout before receiving response headers as not sent", async () => {
+  const outbound = new Outbound({
+    ...timeouts,
+    resolver: async () => {
+      throw Object.assign(new Error("lookup timed out"), { code: "ETIMEDOUT" });
+    },
+  });
+  try {
+    await assert.rejects(outbound.fetcher(false)("https://unavailable.example/"), {
+      code: "upstream-unreachable",
+      status: 502,
+      upstream: "not-sent",
+    });
+  } finally {
+    await outbound.close();
   }
 });

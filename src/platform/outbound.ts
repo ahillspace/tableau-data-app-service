@@ -145,34 +145,41 @@ function isTlsCode(code: string): boolean {
   return /CERT|SSL|TLS|SIGNATURE|ERR_SSL|HOSTNAME|ALTNAME/.test(code);
 }
 
-/** Maps a transport failure to the router's stable codes. */
-export function classifyFailure(error: unknown, host: string): ServiceError {
+/** Maps transport failures using whether response headers have already arrived. */
+export function classifyFailure(
+  error: unknown,
+  host: string,
+  stage: "request" | "response-body" = "request",
+): ServiceError {
   if (error instanceof ServiceError) return error;
-  let current: unknown = error;
-  for (let i = 0; i < 4 && current; i++) {
-    if (current instanceof RefusedDestination)
-      return new ServiceError(
-        502,
-        "destination-refused",
-        `The destination ${host} is not allowed`,
-        { upstream: "not-sent" },
-      );
-    current = (current as { cause?: unknown }).cause;
+  if (stage === "request") {
+    let current: unknown = error;
+    for (let i = 0; i < 4 && current; i++) {
+      if (current instanceof RefusedDestination)
+        return new ServiceError(
+          502,
+          "destination-refused",
+          `The destination ${host} is not allowed`,
+          { upstream: "not-sent" },
+        );
+      current = (current as { cause?: unknown }).cause;
+    }
   }
   const code = codeOf(error);
-  if (isTlsCode(code))
+  if (stage === "request" && isTlsCode(code))
     return new ServiceError(502, "upstream-tls-failed", `TLS verification failed for ${host}`, {
       upstream: "not-sent",
     });
   if (
     code === "UND_ERR_HEADERS_TIMEOUT" ||
     code === "UND_ERR_BODY_TIMEOUT" ||
-    code === "TDAS_STALLED"
+    code === "TDAS_STALLED" ||
+    (stage === "response-body" && (code === "ETIMEDOUT" || code === "UND_ERR_CONNECT_TIMEOUT"))
   )
     return new ServiceError(504, "upstream-timeout", `The request to ${host} timed out`, {
       upstream: "may-have-been-sent",
     });
-  if (NOT_SENT.has(code))
+  if (stage === "request" && NOT_SENT.has(code))
     return new ServiceError(502, "upstream-unreachable", `Could not connect to ${host}`, {
       upstream: "not-sent",
     });
@@ -379,7 +386,7 @@ export class Outbound {
         }
       } catch (error) {
         if (signal.aborted) throw signal.reason;
-        throw classifyFailure(error, url.host);
+        throw classifyFailure(error, url.host, "response-body");
       }
       const out = new Headers();
       for (const [name, value] of response.headers) {

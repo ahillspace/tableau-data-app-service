@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { Readable } from "node:stream";
 import { after, before, beforeEach, describe, test } from "node:test";
 import { sql } from "kysely";
 import type {
@@ -1522,6 +1523,91 @@ describe("jobs", () => {
       assert.equal(await survivor.claim(), undefined, name);
     }
   });
+
+  for (const [name, failure, expectedCode] of [
+    [
+      "read timeout",
+      Object.assign(new Error("read timed out"), { code: "ETIMEDOUT" }),
+      "upstream-timeout",
+    ],
+    [
+      "socket timeout",
+      Object.assign(
+        new Error("socket failed", {
+          cause: Object.assign(new Error("read timed out"), { code: "ETIMEDOUT" }),
+        }),
+        { code: "UND_ERR_SOCKET" },
+      ),
+      "upstream-timeout",
+    ],
+    [
+      "SSL read interruption",
+      Object.assign(new Error("SSL read failed"), {
+        code: "ERR_SSL_DECRYPTION_FAILED_OR_BAD_RECORD_MAC",
+      }),
+      "upstream-interrupted",
+    ],
+  ] as const) {
+    test(`a Job response-body ${name} cannot report that its request was not sent`, async (t) => {
+      let performed = 0;
+      const server = await standIn((request, response) => {
+        void readBody(request).then(() => {
+          performed++;
+          response.writeHead(200, { "content-type": "application/json" });
+          response.write('{"partial":');
+        });
+      });
+      t.after(() => server.close());
+      await c.definitions.create("test", {
+        id: "body-failure",
+        displayName: "Body failure",
+        authentication: { method: "none" },
+        ownership: "shared",
+        apiHosts: [server.origin],
+        privateHosts: true,
+        audience: [(await c.definitions.get("work"))!.audience[0]],
+      });
+      const request = h.outbound.request.bind(h.outbound);
+      let receivedPartialBody = false;
+      t.mock.method(h.outbound, "request", async (...args: Parameters<typeof request>) => {
+        const response = await request(...args);
+        assert.equal(response.status, 200);
+        const source = response.body;
+        // Model a platform read failure only after real HTTPS headers and body bytes arrive.
+        return {
+          ...response,
+          body: Readable.from(
+            (async function* () {
+              for await (const chunk of source) {
+                receivedPartialBody = true;
+                yield chunk;
+                throw failure;
+              }
+            })(),
+          ),
+        };
+      });
+      behaviors.set("echo", async (context) => {
+        await context.fetch(`${server.origin}/charge`, { method: "POST", body: "one operation" });
+        return { kind: "succeeded", result: null };
+      });
+      const { job } = await jobs.submit(a, {
+        handler: "echo",
+        definitionId: "body-failure",
+        input: null,
+        submissionKey: name.replaceAll(" ", "-"),
+      });
+      await step(worker());
+      const ended = await jobs.get(a, job.id);
+      assert.equal(receivedPartialBody, true);
+      assert.equal(performed, 1);
+      assert.equal(ended.state, "failed");
+      assert.equal(ended.attempt, 1);
+      assert.equal(ended.remoteEffectsUnknown, true);
+      assert.equal(ended.error?.code, expectedCode);
+      assert.equal(ended.error?.upstream, "may-have-been-sent");
+    });
+  }
 
   test("settled failures retry only when the handler opts in", async () => {
     let calls = 0;
