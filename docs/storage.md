@@ -197,7 +197,7 @@ Starting again in an empty directory generates a different key and can create a 
 | --- | --- |
 | 401 | Run `tdas login --viewer --service https://service.example` and resume. |
 | 403 | Ask the operator to check site trust, service admission and creation enablement. |
-| 409 with `storage-request-canceled` or `storage-request-expired` | Wait for the operator to confirm cleanup, then run `tdas storage create --name Purchasing --restart` from the same project for a fresh authorization. |
+| 409 with `storage-request-canceled` or `storage-request-expired` | Wait for the operator to confirm cleanup, then use the printed `--restart <generation>` command from the same project to authorize a new attempt. |
 | Other 409 | Check the original inputs and ask the operator to resolve any blocked enrollment before retrying. |
 | 503 | Respect any retry hint and ask the operator to check service admission, Storage readiness, worker status and host capacity. |
 
@@ -388,13 +388,16 @@ Keep URLs, passwords, tokens and raw host command output out of logs and support
 Existing workspaces keep serving under the current access rules.
 For manual requests, TDAS discards the enrollment and the operator remains responsible for any host logins.
 After re-enabling the site, the same author can request manual enrollment again with the saved creation key.
-For automatic requests, wait for cleanup before the author uses `--restart`.
+For automatic requests, wait for cleanup before the author uses `--restart <generation>`.
 
 ### Recover an automated operation
 
 For [Heroku automation](heroku.md#automatic-enrollment-on-heroku), check `automation.ready` and `automation.capacity.availableWorkspaces` separately from overall Storage readiness.
 Find the request or workspace ID in `automation.operations`.
-Read `operation`, `state`, `generation`, `observedAt`, the last recorded `step`, any `pendingRole` and the `reason` together.
+Read `operation`, `state`, `generation`, `revision`, `observedAt`, the last recorded `step`, any `pendingAction` and `pendingRole`, and the `reason` together.
+Use the `revision` from this entry for each login command below.
+A single generation can include several failed host calls, each with a different revision.
+If the command returns 409, review the current operation and reconcile any outstanding call before deciding whether to submit a new command.
 
 | Observation | Operator action |
 | --- | --- |
@@ -405,7 +408,7 @@ Read `operation`, `state`, `generation`, `observedAt`, the last recorded `step`,
 | `cleanup` | Check the `canceled`, `expired` or `purged` disposition and monitor until `closed` with `completed`. |
 | `active` with `completed` | Check the separate workspace state for access after successful activation or rotation. |
 
-To cancel one pending creation, run `tdas storage cancel-logins <requestId> --confirm <requestId>`.
+To cancel one pending creation, run `tdas storage cancel-logins <requestId> --confirm <requestId> --revision <revision>`.
 Expiry or withdrawal of creation authority also stops forward progress.
 The worker checks current site trust, site enablement and the creator's service admission before creating logins and completing enrollment.
 A temporary failure to verify admission pauses work.
@@ -421,10 +424,10 @@ TDAS cannot adopt that login and refuses to retry the create while it exists.
 Leave an unproven or unrelated login untouched and keep the operation blocked until its ownership is resolved.
 For `ownership-conflict`, check for a role that was renamed, replaced or attached to an app.
 For `verification-failed`, check the role attributes, grants and password authentication.
-After reconciling the host and ruling out outstanding calls, run `tdas storage retry-logins <id> --confirm <id>` and monitor status.
+After reconciling the host and ruling out outstanding calls, run `tdas storage retry-logins <id> --confirm <id> --revision <revision>` and monitor status.
 This schedules another attempt and gives no authority to activate a canceled request.
 
-To rotate an automated workspace's passwords, plan an interruption and run `tdas storage rotate-logins <workspaceId> --confirm <workspaceId>`.
+To rotate an automated workspace's passwords, plan an interruption and run `tdas storage rotate-logins <workspaceId> --confirm <workspaceId> --revision <revision>`.
 TDAS blocks new scoped database transactions and retirement until rotation finishes.
 The worker verifies the new passwords and role identities, confirms rejection of the previous passwords and closes remaining sessions before switching the sealed credentials together.
 A partial rotation keeps the data, grants and history but blocks new scoped transactions until resolved.
@@ -474,7 +477,10 @@ A pending manual enrollment returns HTTP 202 with `request.id` and `request.stat
 An automated 202 includes `id`, `state`, `observedAt` and `retryAfterSeconds` inside `request`, with the same interval in `Retry-After`.
 The observation can be stale when a worker is down.
 The completed response includes `workspace.id` matching the request ID.
-Send `restart: true` only on the first call for a fresh authorization after cancellation or expiry and cleanup.
+After cancellation or expiry, the 409 response includes `error.restartGeneration`.
+Once cleanup finishes, include that integer as `restartGeneration` on the first create POST to authorize a fresh attempt.
+Repeat that same POST if the response was lost, then omit the field when polling.
+A later cancellation or expiry requires a new explicit restart with its own generation.
 See [Resume creation](#resume-creation) for error handling.
 
 | Method and route | Purpose |
@@ -493,9 +499,9 @@ See [Resume creation](#resume-creation) for error handling.
 | `GET /v1/admin/storage` | Check Storage readiness, creator configuration, workspace states, manual requests and any automation status. |
 | `GET /v1/admin/storage/workspaces/:id/logins` | Look up login names for a manual request or an existing non-retired workspace in supplied mode. |
 | `PUT /v1/admin/storage/workspaces/:id/logins` | Submit the current model, reader and editor passwords for manual enrollment or refresh. |
-| `POST /v1/admin/storage/workspaces/:id/logins/cancel` | Cancel an automated creation with `confirm` equal to the request ID. |
-| `POST /v1/admin/storage/workspaces/:id/logins/retry` | Retry a reconciled host operation with `confirm` equal to the ID. |
-| `POST /v1/admin/storage/workspaces/:id/logins/rotate` | Schedule automated rotation with `confirm` equal to the workspace ID. |
+| `POST /v1/admin/storage/workspaces/:id/logins/cancel` | Cancel an automated creation with the request ID in `confirm` and the reviewed `revision`. |
+| `POST /v1/admin/storage/workspaces/:id/logins/retry` | Retry a reconciled host operation with the ID in `confirm` and the reconciled `revision`. |
+| `POST /v1/admin/storage/workspaces/:id/logins/rotate` | Schedule automated rotation with the workspace ID in `confirm` and the reviewed `revision`. |
 | `PUT /v1/admin/storage/sites/:siteId` | Enable or disable creation with `enabled`. |
 | `PATCH /v1/admin/storage/workspaces/:id` | Set `state` to `active`, `suspended` or `retired`, or set a verified home-site `ownerId`. |
 | `DELETE /v1/admin/storage/workspaces/:id` | Purge a retired workspace with `confirm` equal to its ID and check `loginsToRemove` or `cleanupPending` for supplied logins. |

@@ -20,7 +20,7 @@ export type Logins = Record<Role, string>;
 export type CreateWorkspace = {
   label: string;
   creationKey: string;
-  restart?: boolean | undefined;
+  restartGeneration?: number | undefined;
   attribution?: { appId?: string | undefined; workbook?: string | undefined } | undefined;
 };
 export type Workspace = {
@@ -443,6 +443,7 @@ export class Registry {
     operator: Principal,
     id: string,
     action: HostAction,
+    revision: number,
     verify: () => Promise<Principal>,
   ) {
     const automation = this.automation;
@@ -461,7 +462,7 @@ export class Registry {
         if (workspace.state === "retired")
           throw conflict("A retired workspace cannot rotate its logins");
       }
-      const operation = await automation[action](db, id, operator.identityId);
+      const operation = await automation[action](db, id, operator.identityId, revision);
       if ((await verify()).identityId !== operator.identityId)
         throw new ServiceError(403, "operator-required", "Operator access is required");
       return { ...operation, action };
@@ -588,7 +589,8 @@ export class Registry {
       const result = await this.automation.request(db, principal, id, creationDigest, input);
       return "request" in result ? result : { credentials: result.credentials, managed: true };
     }
-    if (input.restart) throw conflict("Only a canceled or expired host request can restart");
+    if (input.restartGeneration !== undefined)
+      throw conflict("Only a canceled or expired host request can restart");
     if (manual) {
       if (
         manual.creator_id !== principal.identityId ||
@@ -694,7 +696,8 @@ export class Registry {
           if (!activate)
             await db.query("delete from storage_control.login_requests where id=$1", [id]);
         } else {
-          if (input.restart) throw conflict("Only a canceled or expired host request can restart");
+          if (input.restartGeneration !== undefined)
+            throw conflict("Only a canceled or expired host request can restart");
           const logins = { model: secret(), reader: secret(), editor: secret() };
           await createLogins(db, names, logins);
           sealed = this.#sealLogins(id, logins);

@@ -29,6 +29,7 @@ create table storage_control.host_operations (
   attribution jsonb,
   actor_id uuid not null,
   generation int not null default 1,
+  revision int not null default 1,
   expires_at timestamptz not null default clock_timestamp() + interval '24 hours',
   operation text not null default 'create' check (operation in ('create','active','rotate','cleanup','closed')),
   disposition text check (disposition in ('expired','canceled','purged')),
@@ -46,6 +47,18 @@ create table storage_control.host_operations (
   credentials jsonb,
   unique (creator_id, creation_key)
 );
+-- Worker leases and ready checks alone do not change what an operator reviews.
+create function storage_control.advance_host_revision() returns trigger
+language plpgsql set search_path = pg_catalog as $$
+begin
+  new.revision := old.revision + 1;
+  return new;
+end $$;
+revoke execute on function storage_control.advance_host_revision() from public;
+create trigger advance_host_revision before update on storage_control.host_operations
+for each row when (old.generation <> new.generation or old.state <> new.state
+  or old.intent is distinct from new.intent or old.attempts <> new.attempts)
+execute function storage_control.advance_host_revision();
 `;
 
 type Queryer = Pick<pg.PoolClient, "query">;
@@ -60,6 +73,7 @@ export type HostOperation = {
   creation_key: string;
   creation_digest: string;
   generation: number;
+  revision: number;
   operation: "create" | "rotate" | "cleanup" | "active" | "closed";
   disposition: "expired" | "canceled" | "purged" | null;
   state: "waiting" | "running" | "retrying" | "blocked" | "ready" | "completed";
@@ -70,17 +84,22 @@ export type HostOperation = {
   credentials: Record<Role, SealedJson> | null;
 };
 const conflict = (message: string) => new ServiceError(409, "storage-conflict", message);
-const ended = (expired: boolean) =>
-  new ServiceError(
+function ended(row: HostOperation) {
+  const expired = row.operation === "create" || row.disposition === "expired";
+  // An expired creation may be observed before the worker advances it to cleanup.
+  const restartGeneration = row.operation === "create" ? row.generation + 1 : row.generation;
+  return new ServiceError(
     409,
     expired ? "storage-request-expired" : "storage-request-canceled",
     `The workspace request ${expired ? "expired" : "was canceled"}. Restart after cleanup.`,
+    { restartGeneration },
   );
+}
 
 export async function hostAudit(db: Queryer, id: string, event: string) {
   await db.query(
     `insert into storage_control.audit (actor_id, action, target, detail)
-       select actor_id, $2, id, jsonb_build_object('operation',operation,'generation',generation,
+       select actor_id, $2, id, jsonb_build_object('operation',operation,'generation',generation,'revision',revision,
          'state',state,'step',step,'reason',reason,'disposition',disposition)
        from storage_control.host_operations where id=$1`,
     [id, `workspace.host.${event}`],
@@ -174,7 +193,7 @@ export async function hostCapacity(db: Queryer, demand?: "new" | string[]) {
   };
 }
 
-async function locked(db: Queryer, id: string) {
+async function locked(db: Queryer, id: string, revision?: number) {
   const {
     rows: [row],
   } = await db.query<HostOperation & { expired: boolean }>(
@@ -182,6 +201,8 @@ async function locked(db: Queryer, id: string) {
     [id],
   );
   if (!row) throw conflict("The request is not managed by this database host");
+  if (revision !== undefined && row.revision !== revision)
+    throw conflict("The host operation changed. Review Storage status again.");
   return row;
 }
 
@@ -229,7 +250,13 @@ export class Automation {
       )
         throw conflict("Creation key has different input or creator");
       if (prior.operation === "create") {
-        if (prior.expired) throw ended(true);
+        if (prior.expired) throw ended(prior);
+        // A lost restart response can be replayed only against the creation it started.
+        if (
+          input.restartGeneration !== undefined &&
+          prior.generation !== input.restartGeneration + 1
+        )
+          throw conflict("The workspace request has changed");
         if (prior.state === "blocked")
           throw conflict("Host enrollment needs operator reconciliation");
         if (prior.state === "ready") {
@@ -237,7 +264,7 @@ export class Automation {
             id,
           ]);
           const row = await locked(db, id);
-          if (row.operation !== "create" || row.expired) throw ended(row.expired);
+          if (row.operation !== "create" || row.expired) throw ended(row);
           if (!row.credentials || row.state !== "ready")
             throw conflict("Enrollment changed during verification");
           await checkOwned(db, id, row.ownership);
@@ -249,8 +276,14 @@ export class Automation {
           request: { id, state: prior.state, retryAfterSeconds: 2, observedAt: prior.observed_at },
         };
       }
-      if (prior.operation !== "closed" || !input.restart || prior.disposition === "purged")
-        throw ended(prior.disposition === "expired");
+      if (
+        prior.operation !== "closed" ||
+        prior.generation !== input.restartGeneration ||
+        prior.disposition === "purged"
+      )
+        throw ended(prior);
+    } else if (input.restartGeneration !== undefined) {
+      throw conflict("Only a canceled or expired host request can restart");
     }
     await hostCapacity(db, "new");
     const {
@@ -264,7 +297,7 @@ export class Automation {
           observed_at=clock_timestamp(),due_at=clock_timestamp(),reason=null,disposition=null,
           step='reserved', attempts=0
         where host_operations.operation='closed' and host_operations.disposition in ('expired','canceled')
-          and $11 and host_operations.ownership='{}'::jsonb and host_operations.intent is null
+          and host_operations.generation=$11 and host_operations.ownership='{}'::jsonb and host_operations.intent is null
         returning observed_at`,
       [
         id,
@@ -277,7 +310,7 @@ export class Automation {
         creationDigest,
         input.label,
         input.attribution ?? null,
-        input.restart === true,
+        input.restartGeneration ?? null,
       ],
     );
     if (!pending) throw conflict("The workspace request is still being reconciled");
@@ -303,7 +336,7 @@ export class Automation {
       where id=$1 and expires_at>clock_timestamp()`,
       [id],
     );
-    if (!result.rowCount) throw ended(true);
+    if (!result.rowCount) throw ended(row);
     await hostAudit(db, id, "activate");
   }
 
@@ -311,14 +344,15 @@ export class Automation {
     await cancelGrants(db, "canceled", { site: siteId });
   }
 
-  async cancel(db: pg.PoolClient, id: string, actorId: string) {
+  async cancel(db: pg.PoolClient, id: string, actorId: string, revision: number) {
+    await locked(db, id, revision);
     const [result] = await cancelGrants(db, "canceled", { id }, actorId);
     if (!result) throw conflict("Only an outstanding workspace request can be canceled");
     return result;
   }
 
-  async retry(db: pg.PoolClient, id: string, actorId: string) {
-    const row = await locked(db, id);
+  async retry(db: pg.PoolClient, id: string, actorId: string, revision: number) {
+    const row = await locked(db, id, revision);
     if (row.state !== "blocked" && row.state !== "retrying")
       throw conflict("The host operation is not awaiting a retry");
     // The operator confirms any previous call has settled. A name still present after an unknown
@@ -337,8 +371,14 @@ export class Automation {
     return { id, state: "waiting" };
   }
 
-  async #schedule(db: pg.PoolClient, id: string, actorId: string, action: "rotate" | "cleanup") {
-    const row = await locked(db, id);
+  async #schedule(
+    db: pg.PoolClient,
+    id: string,
+    actorId: string,
+    action: "rotate" | "cleanup",
+    revision?: number,
+  ) {
+    const row = await locked(db, id, revision);
     if (row.operation !== "active")
       throw conflict("The workspace has an outstanding host operation");
     await checkOwned(db, id, row.ownership);
@@ -353,8 +393,8 @@ export class Automation {
     return { id, state: "waiting" };
   }
 
-  rotate(db: pg.PoolClient, id: string, actorId: string) {
-    return this.#schedule(db, id, actorId, "rotate");
+  rotate(db: pg.PoolClient, id: string, actorId: string, revision: number) {
+    return this.#schedule(db, id, actorId, "rotate", revision);
   }
 
   purged(db: pg.PoolClient, id: string, actorId: string) {
@@ -365,7 +405,7 @@ export class Automation {
     const host = await hostCapacity(db);
     const { rows: operations } =
       await db.query(`select id, operation, state, disposition, reason, step,
-      observed_at as "observedAt", attempts, generation, expires_at as "expiresAt", intent->>'role' as "pendingRole"
+      observed_at as "observedAt", attempts, generation, revision, intent->>'action' as "pendingAction", expires_at as "expiresAt", intent->>'role' as "pendingRole"
       from storage_control.host_operations order by observed_at desc,id`);
     return { appId: this.appId, addonId: this.addonId, ...host, operations };
   }

@@ -213,8 +213,12 @@ test("automated Storage creation polls with the saved key and only restarts by r
     assert.equal(input.creationKey, JSON.parse(await readFile(file, "utf8")).creation.key);
     requests.push(input);
     if (requests.length === 1)
-      return Response.json({ error: { code: "storage-request-expired" } }, { status: 409 });
-    if (requests.length === 2)
+      return Response.json(
+        { error: { code: "storage-request-expired", restartGeneration: 4 } },
+        { status: 409 },
+      );
+    if (requests.length === 2) throw new Error("Response lost");
+    if (requests.length === 3)
       return Response.json(
         { request: { id, state: "waiting", observedAt: null, retryAfterSeconds: 1 } },
         { status: 202 },
@@ -225,18 +229,23 @@ test("automated Storage creation polls with the saved key and only restarts by r
   const create = (...args: string[]) =>
     t.run("storage", "create", "--service", origin, "--name", label, "--config", file, ...args);
   assert.equal(await create(), 1);
-  assert.match(t.err.join("\n"), /--restart/);
-  assert.equal(await create("--restart"), 0, t.err.join("\n"));
+  assert.match(t.err.join("\n"), /--restart 4/);
+  assert.equal(await create("--restart"), 2);
+  assert.equal(await create("--restart", "0"), 2);
+  assert.equal(await create("--restart", "4"), 1);
+  assert.match(t.err.join("\n"), /--restart 4/);
+  assert.equal(await create("--restart", "4"), 0, t.err.join("\n"));
   const config = JSON.parse(await readFile(file, "utf8"));
   const original = { label, creationKey: config.creation.key };
-  assert.deepEqual(requests, [original, { ...original, restart: true }, original]);
+  const restart = { ...original, restartGeneration: 4 };
+  assert.deepEqual(requests, [original, restart, restart, original]);
   assert.equal(config.workspaceId, id);
   assert.deepEqual(config.roles, roles);
   assert.equal(JSON.parse(t.out.join("")).workspace.id, id);
   assert.match(t.err.join("\n"), new RegExp(id));
   assert.doesNotMatch([...t.out, ...t.err].join("\n"), /viewer-token|operator|create-[\w-]{20}/);
-  assert.equal(await create("--restart"), 2);
-  assert.equal(requests.length, 3);
+  assert.equal(await create("--restart", "4"), 2);
+  assert.equal(requests.length, 4);
 });
 
 test("the CLI leaves pending work resumable across timeout, sign-in expiry and host failure", async (test) => {
@@ -314,13 +323,16 @@ test("a delayed workspace result cannot replace a different project's binding", 
   assert.deepEqual(JSON.parse(await readFile(file, "utf8")), other);
 });
 
-test("only an operator confirming the target can rotate, retry or cancel automated logins", async () => {
+test("automated login commands require operator confirmation and the reviewed revision", async () => {
   const actions: string[] = [];
   const t = cli(async (request, init) => {
     assert.equal(new Headers(init?.headers).get(authorization), "Bearer operator-token");
     assert.equal(init?.method, "POST");
-    assert.deepEqual(body(init), { confirm: id });
+    const input = body(init);
     actions.push(String(request));
+    if (input.revision === 11)
+      return Response.json({ error: { code: "storage-conflict" } }, { status: 409 });
+    assert.deepEqual(input, { confirm: id, revision: 12 });
     return Response.json({ operation: { id } }, { status: 202 });
   });
   t.credentials.set("current-service", origin);
@@ -328,12 +340,14 @@ test("only an operator confirming the target can rotate, retry or cancel automat
   for (const action of ["rotate", "retry", "cancel"]) {
     const command = (...args: string[]) => t.run("storage", `${action}-logins`, id, ...args);
     assert.equal(await command(), 2);
-    assert.equal(await command("--confirm", "wrong"), 2);
-    assert.equal(await command("--confirm", id, "--viewer"), 2);
-    assert.equal(await command("--confirm", id), 0, t.err.join("\n"));
-    assert.deepEqual(actions.splice(0), [
-      `${origin}/v1/admin/storage/workspaces/${id}/logins/${action}`,
-    ]);
+    assert.equal(await command("--confirm", "wrong", "--revision", "12"), 2);
+    assert.equal(await command("--confirm", id, "--revision", "12", "--viewer"), 2);
+    assert.equal(await command("--confirm", id), 2);
+    const target = `${origin}/v1/admin/storage/workspaces/${id}/logins/${action}`;
+    assert.equal(await command("--confirm", id, "--revision", "11"), 1);
+    assert.deepEqual(actions.splice(0), [target]);
+    assert.equal(await command("--confirm", id, "--revision", "12"), 0, t.err.join("\n"));
+    assert.deepEqual(actions.splice(0), [target]);
   }
 });
 

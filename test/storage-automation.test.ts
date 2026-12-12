@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { test } from "node:test";
+import { type TestContext, test } from "node:test";
 import Fastify from "fastify";
 import { caller, operator } from "../src/http/auth.ts";
 import { ServiceError } from "../src/platform/errors.ts";
+import { HostError } from "../src/storage/host.ts";
 import { assertStorageReady, installStorage } from "../src/storage/install.ts";
+import { workspaceNames } from "../src/storage/login-requests.ts";
 import { Registry, type StorageAuthorization } from "../src/storage/registry.ts";
 import { ADMIN, storageDeployment, WORKSPACES } from "../src/storage/service.ts";
 import { freshDatabase } from "./support/db.ts";
@@ -18,7 +20,7 @@ import {
 import { storageHostHarness } from "./support/storage-host.ts";
 import { TableauStandIn } from "./support/tableau.ts";
 
-test("a verified viewer activates only prepared, private Storage and the host maintains the resulting workspace", async (t) => {
+async function automationApi(t: TestContext) {
   const { pool, url, tls, sealer, host, binding, worker, finish } = await storageHostHarness(t);
   const core = await freshDatabase();
   t.after(core.close);
@@ -125,6 +127,108 @@ test("a verified viewer activates only prepared, private Storage and the host ma
   await api("POST", WORKSPACES, author, { ...request, attribution: { appId: "other" } }, 409);
   await api("POST", WORKSPACES, author, { ...request, addonId: randomUUID() }, 400);
   const id = pending.id;
+  const status = async () => (await api("GET", ADMIN, op)).automation.operations[0];
+  return {
+    api,
+    replica,
+    op,
+    author,
+    request,
+    host,
+    worker,
+    finish,
+    status,
+    id,
+    pool,
+    colleague,
+    setAdmission: (allowed: boolean) => {
+      admitted = allowed;
+    },
+  };
+}
+
+test("a delayed restart or cancellation cannot change a later creation", async (t) => {
+  const { api, replica, op, author, request, host, finish, status, id } = await automationApi(t);
+  const cancel = `${ADMIN}/workspaces/${id}/logins/cancel`;
+  await api("POST", WORKSPACES, author, { ...request, restart: true }, 400);
+  await api(
+    "POST",
+    WORKSPACES,
+    author,
+    { ...request, creationKey: "other", restartGeneration: 2 },
+    409,
+  );
+  const first = { confirm: id, revision: (await status()).revision };
+  await api("POST", cancel, op, first, 202);
+  await finish();
+  const { error } = await api("POST", WORKSPACES, author, request, 409);
+  assert.equal(error.code, "storage-request-canceled");
+  const restart = { ...request, restartGeneration: error.restartGeneration };
+  await api("POST", WORKSPACES, author, restart, 202);
+  assert.equal((await replica("POST", WORKSPACES, author, restart, 202)).request.id, id);
+  await replica("POST", cancel, op, first, 409);
+  await finish();
+  assert.equal(host.credentials.size, 3);
+  await api("POST", cancel, op, { confirm: id, revision: (await status()).revision }, 202);
+  await finish();
+  const closed = await status();
+  const count = host.mutations.length;
+  const later = await replica("POST", WORKSPACES, author, restart, 409);
+  assert.equal(later.error.restartGeneration, closed.generation);
+  assert.notEqual(later.error.restartGeneration, error.restartGeneration);
+  await finish();
+  assert.deepEqual(await status(), closed);
+  assert.equal(host.mutations.length, count);
+  assert.equal(host.credentials.size, 0);
+});
+
+test("a delayed retry cannot clear a later unresolved role in the same generation", async (t) => {
+  const { api, replica, op, host, worker, status, id } = await automationApi(t);
+  const names = workspaceNames(id);
+  const create = host.create.bind(host);
+  const calls: string[] = [];
+  host.create = async (target) => {
+    calls.push(target);
+    if (calls.length !== 2) throw new HostError("unknown");
+    return create(target);
+  };
+  const retry = `${ADMIN}/workspaces/${id}/logins/retry`;
+  await worker().runOnce();
+  const model = await status();
+  assert.equal(model.pendingRole, "model");
+  assert.equal(await host.inspect(names.model), undefined);
+  const body = { confirm: id, revision: model.revision };
+  await api("POST", retry, op, { confirm: id }, 400);
+  await api("POST", retry, op, body, 202);
+  await worker().runOnce();
+  await worker().runOnce();
+  const reader = await status();
+  assert.equal(reader.generation, model.generation);
+  assert.notEqual(reader.revision, model.revision);
+  assert.equal(reader.pendingAction, "create");
+  assert.equal(reader.pendingRole, "reader");
+  assert.equal(reader.state, "blocked");
+  await replica("POST", retry, op, body, 409);
+  await worker().runOnce();
+  assert.deepEqual(await status(), reader);
+  assert.deepEqual(calls, [names.model, names.model, names.reader]);
+});
+
+test("a verified viewer activates only prepared, private Storage and the host maintains the resulting workspace", async (t) => {
+  const {
+    api,
+    replica,
+    op,
+    author,
+    request,
+    host,
+    finish,
+    status,
+    id,
+    pool,
+    colleague,
+    setAdmission,
+  } = await automationApi(t);
   const workspace = `${WORKSPACES}/${id}`;
   const manage = `${ADMIN}/workspaces/${id}`;
   const rotate = `${manage}/logins/rotate`;
@@ -141,7 +245,7 @@ test("a verified viewer activates only prepared, private Storage and the host ma
   assert.equal(host.credentials.size, 3);
   assert.equal((await api("GET", ADMIN, op)).automation.operations[0].state, "ready");
   // Neither the worker nor an authenticated caller who lost admission can publish this grant.
-  admitted = false;
+  setAdmission(false);
   await replica("POST", WORKSPACES, author, request, 403);
   assert.deepEqual((await api("GET", WORKSPACES, author)).workspaces, []);
   const namespace = `w_${id.replaceAll("-", "")}`;
@@ -149,7 +253,7 @@ test("a verified viewer activates only prepared, private Storage and the host ma
     (await pool.query("select to_regnamespace($1) as name", [namespace])).rows[0].name,
     null,
   );
-  admitted = true;
+  setAdmission(true);
   const activations = await Promise.all(
     [api, replica].map((call) => call("POST", WORKSPACES, author, request)),
   );
@@ -188,18 +292,20 @@ test("a verified viewer activates only prepared, private Storage and the host ma
     { body: "recorded" },
   ]);
 
-  await api("POST", rotate, author, { confirm: id }, 403);
-  await api("POST", rotate, op, { confirm: randomUUID() }, 400);
-  await api("POST", rotate, op, { confirm: id }, 202);
+  const rotation = { confirm: id, revision: (await status()).revision };
+  await api("POST", rotate, author, rotation, 403);
+  await api("POST", rotate, op, { ...rotation, confirm: randomUUID() }, 400);
+  await api("POST", rotate, op, rotation, 202);
   await replica("POST", `${workspace}/query`, author, { sql: "select 1" }, 409);
   await replica("PATCH", manage, op, { state: "retired" }, 409);
   await finish();
-  assert.equal((await api("GET", ADMIN, op)).automation.operations[0].step, "rotated");
+  assert.equal((await status()).step, "rotated");
+  await replica("POST", rotate, op, rotation, 409);
   assert.deepEqual((await replica("POST", graphql, author, read)).data.allNotes.nodes, [
     { body: "recorded" },
   ]);
   await api("PATCH", manage, op, { state: "retired" });
-  await api("POST", rotate, op, { confirm: id }, 409);
+  await api("POST", rotate, op, { confirm: id, revision: (await status()).revision }, 409);
   const purge = () => api("DELETE", manage, op, { confirm: id });
   const removed = (await purge()).workspace;
   assert.equal(removed.cleanupPending, true);
@@ -270,14 +376,14 @@ test("opting in preserves an outstanding manual request without adopting its cre
   assert.equal(created.id, id);
   assert.equal(created.owner_id, actor.identityId);
   await assert.rejects(
-    registry.hostAction(operator, id, "rotate", async () => operator),
+    registry.hostAction(operator, id, "rotate", 1, async () => operator),
     { status: 409 },
   );
   assert.deepEqual((await registry.automation!.status(pool)).operations, []);
 });
 
 test("activation needs a fresh viewer and the same verified login generation", async (t) => {
-  const { registry, actor, operator, worker, host, finish } = await storageHostHarness(t);
+  const { registry, actor, operator, worker, host, finish, pool } = await storageHostHarness(t);
   await registry.setCreatorSite(operator, actor.trustedSiteId, true);
   await worker().runOnce();
   const input = { creationKey: "regeneration", label: "Accounts" };
@@ -301,11 +407,22 @@ test("activation needs a fresh viewer and the same verified login generation", a
   await host.rotate(name, host.credentials.get(name)!.id);
   await assert.rejects(create(), { status: 409, code: "storage-conflict" });
   assert.deepEqual(await registry.list(actor), []);
-  await registry.hostAction(operator, id, "cancel", async () => operator);
+  const status = async () => (await registry.automation!.status(pool)).operations[0];
+  await registry.hostAction(
+    operator,
+    id,
+    "cancel",
+    (await status()).revision,
+    async () => operator,
+  );
   await finish();
   assert.equal(host.credentials.size, 0);
   await assert.rejects(create(), { code: "storage-request-canceled" });
-  const again = await registry.create(actor, { ...input, restart: true }, async () => actor);
+  const again = await registry.create(
+    actor,
+    { ...input, restartGeneration: (await status()).generation },
+    async () => actor,
+  );
   assert.ok("request" in again);
   assert.equal(again.request.id, id);
 });

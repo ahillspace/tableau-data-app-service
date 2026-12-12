@@ -177,6 +177,7 @@ The worker role serves the same two routes on `WORKER_HEALTH_PORT`, where readin
 Storage uses the admitted Tableau identity and the workspace grant.
 Enabling creation on a site allows every admitted user there to request a workspace.
 For automated provisioning, the worker checks the original requester before preparing new logins and the API rechecks the creator on activation.
+To restart a canceled or expired creation after cleanup, copy `error.restartGeneration` from the 409 response into the create request as `restartGeneration`.
 The response to a workspace detail request includes the actions available to that caller.
 See [Relational Storage](storage.md#http-reference) for request bodies, response fields and CLI examples.
 
@@ -200,7 +201,9 @@ For canceled or expired requests, follow [Resume creation](storage.md#resume-cre
 
 The operator guard applies to each route.
 The database provisioning mode determines who creates the three PostgreSQL logins for each workspace.
-For the three automated login actions and for purge, send `{"confirm":"<id>"}` with the ID from the path.
+For purge, send `{"confirm":"<id>"}` with the ID from the path.
+For automated login actions, also send the integer `revision` of the operation reviewed in `automation.operations` from `GET /v1/admin/storage`.
+A stale revision returns 409 and requires a new review.
 An automated action returns 202 with `operation` and its status can be checked in `GET /v1/admin/storage`.
 
 | Method and path | Auth | Owner | Purpose |

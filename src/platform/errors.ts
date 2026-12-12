@@ -10,6 +10,7 @@ export type ServiceErrorBody = {
     upstream?: UpstreamState;
     upstreamStatus?: number;
     retryAfterSeconds?: number;
+    restartGeneration?: number;
     confirmedResource?: ConfirmedResource;
   };
 };
@@ -21,6 +22,7 @@ export class ServiceError extends Error {
   readonly fields: FieldError[] | undefined;
   readonly upstream: UpstreamState | undefined;
   readonly upstreamStatus: number | undefined;
+  readonly restartGeneration: number | undefined;
   readonly retryAfterSeconds: number | undefined;
   readonly confirmedResource: ConfirmedResource | undefined;
 
@@ -33,6 +35,7 @@ export class ServiceError extends Error {
       upstream?: UpstreamState;
       upstreamStatus?: number;
       retryAfterSeconds?: number;
+      restartGeneration?: number;
       confirmedResource?: ConfirmedResource;
       cause?: unknown;
     } = {},
@@ -44,6 +47,7 @@ export class ServiceError extends Error {
     this.fields = extra.fields;
     this.upstream = extra.upstream;
     this.upstreamStatus = extra.upstreamStatus;
+    this.restartGeneration = extra.restartGeneration;
     this.retryAfterSeconds = extra.retryAfterSeconds;
     this.confirmedResource = extra.confirmedResource;
   }
@@ -57,6 +61,9 @@ export class ServiceError extends Error {
         ...(this.fields ? { fields: this.fields } : {}),
         ...(this.upstream ? { upstream: this.upstream } : {}),
         ...(this.upstreamStatus !== undefined ? { upstreamStatus: this.upstreamStatus } : {}),
+        ...(this.restartGeneration !== undefined
+          ? { restartGeneration: this.restartGeneration }
+          : {}),
         ...(this.retryAfterSeconds !== undefined
           ? { retryAfterSeconds: this.retryAfterSeconds }
           : {}),

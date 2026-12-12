@@ -10,11 +10,21 @@ import { storageHostHarness } from "./support/storage-host.ts";
 async function configured(t: TestContext) {
   const fixture = await storageHostHarness(t);
   const { actor, operator, registry, pool } = fixture;
-  const request = (key = "purchase", restart = false) =>
-    registry.create(actor, { label: "Purchasing", creationKey: key, restart }, async () => actor);
+  const request = (key = "purchase", restartGeneration?: number) =>
+    registry.create(
+      actor,
+      { label: "Purchasing", creationKey: key, restartGeneration },
+      async () => actor,
+    );
   const status = () => registry.automation!.status(pool);
-  const control = (id: string, action: "rotate" | "cancel" | "retry") =>
-    registry.hostAction(operator, id, action, async () => operator);
+  const control = async (id: string, action: "rotate" | "cancel" | "retry") =>
+    registry.hostAction(
+      operator,
+      id,
+      action,
+      (await status()).operations.find((op) => op.id === id).revision,
+      async () => operator,
+    );
   await registry.setCreatorSite(operator, actor.trustedSiteId, true);
   const begin = async () => {
     await fixture.worker().runOnce();
@@ -174,7 +184,7 @@ test("Storage enrollment rechecks the requester, defers outages, and cleans part
   assert.equal(host.credentials.size, 0);
   assert.equal((await status()).operations[0].operation, "closed");
   await assert.rejects(request(), { code: "storage-request-canceled" });
-  assert.ok("request" in (await request("purchase", true)));
+  assert.ok("request" in (await request("purchase", (await status()).operations[0].generation)));
   await finish();
   assert.equal((await status()).operations[0].state, "ready");
   await pool.query("update storage_control.host_operations set due_at=clock_timestamp()");
@@ -208,7 +218,7 @@ test("A lost create response cannot confer ownership or release its reserved slo
   await control(id, "retry");
   await worker().runOnce();
   assert.equal((await status()).operations[0].operation, "closed");
-  await request("purchase", true);
+  await request("purchase", (await status()).operations[0].generation);
   host.create = create;
   await finish();
   const result = await request();
@@ -261,13 +271,15 @@ test("A reclaimed lease never replays an unconfirmed create, and expiry closes a
   await pool.query(
     "update storage_control.host_operations set expires_at=clock_timestamp()-interval '1 second'",
   );
-  await assert.rejects(request(), { code: "storage-request-expired" });
+  const restartGeneration = (await status()).operations[0].generation + 1;
+  const expired = { code: "storage-request-expired", restartGeneration };
+  await assert.rejects(request(), expired);
   await worker().runOnce();
-  await assert.rejects(request("purchase", true), { code: "storage-request-expired" });
+  await assert.rejects(request("purchase", restartGeneration), expired);
   await finish();
   assert.equal(host.credentials.size, 0);
-  await assert.rejects(request(), { code: "storage-request-expired" });
-  assert.ok("request" in (await request("purchase", true)));
+  await assert.rejects(request(), expired);
+  assert.ok("request" in (await request("purchase", restartGeneration)));
 });
 
 test("Managed rotation drains sessions and keeps workspace data and ownership until an operator purges", async (t) => {

@@ -58,7 +58,7 @@ const loginInput = z.strictObject({
 const create = z.strictObject({
   label,
   creationKey: key,
-  restart: z.boolean().optional(),
+  restartGeneration: revision.positive().optional(),
   attribution: z
     .strictObject({
       appId: z.string().max(200).optional(),
@@ -334,9 +334,8 @@ class Storage {
     const operator = (run: Parameters<typeof handle>[1]) => handle(guards.requireOperator, run);
     const byId = `${WORKSPACES}/:id`;
     const requestedId = (request: FastifyRequest) => id(parameter(request, "id"));
-    const confirmedId = (request: FastifyRequest) => {
+    const confirmedId = (request: FastifyRequest, confirm: string) => {
       const id = requestedId(request);
-      const { confirm } = parse(z.strictObject({ confirm: uuid }), request.body);
       if (confirm !== id) throw invalid([{ path: "confirm", rule: "matches-workspace-id" }]);
       return id;
     };
@@ -551,9 +550,17 @@ class Storage {
         app.post(
           `${operatorLogins}/${action}`,
           operator(async (request, reply, principal) => {
-            const id = confirmedId(request);
-            const operation = await this.#registry.hostAction(principal, id, action, () =>
-              guards.requireOperator(request),
+            const input = parse(
+              z.strictObject({ confirm: uuid, revision: revision.positive() }),
+              request.body,
+            );
+            const id = confirmedId(request, input.confirm);
+            const operation = await this.#registry.hostAction(
+              principal,
+              id,
+              action,
+              input.revision,
+              () => guards.requireOperator(request),
             );
             return reply.code(202).send({ operation });
           }),
@@ -587,7 +594,8 @@ class Storage {
     app.delete(
       `${ADMIN}/workspaces/:id`,
       operator(async (request, _reply, principal) => {
-        const id = confirmedId(request);
+        const { confirm } = parse(z.strictObject({ confirm: uuid }), request.body);
+        const id = confirmedId(request, confirm);
         return {
           workspace: await this.#registry.purge(principal, id, () =>
             guards.requireOperator(request),

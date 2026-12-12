@@ -8,8 +8,8 @@ import { ApiError, type CliDeps, type Client, type Options, signedIn, UsageError
 import { readSecret } from "./secret-input.ts";
 
 export const storageUsage = `Storage authoring (tdas login --viewer):
-  storage create --name <label> [--restart]            Create or resume using tdas-storage.json
-                                                       Restart a canceled or expired request after cleanup
+  storage create --name <label> [--restart <generation>]  Create or resume using tdas-storage.json
+                                                            Restart a canceled or expired request after cleanup
   storage list
   storage show
   storage rename --name <label>
@@ -27,9 +27,10 @@ Storage operations (tdas login):
   storage status
   storage logins <workspaceId>                             Show required host login names
   storage set-logins <workspaceId>                         Enroll or refresh three login URLs on piped stdin
-  storage rotate-logins <workspaceId> --confirm <workspaceId>
-  storage cancel-logins <requestId> --confirm <requestId>
-  storage retry-logins <id> --confirm <id>                 Retry after reconciling outstanding host operations
+  storage rotate-logins <workspaceId> --confirm <workspaceId> --revision <revision>
+  storage cancel-logins <requestId> --confirm <requestId> --revision <revision>
+  storage retry-logins <id> --confirm <id> --revision <revision>
+  Use the revision reviewed in storage status. Reconcile outstanding host calls before retrying.
   storage enable|disable <siteId>
   storage suspend|resume|retire <workspaceId>
   storage purge <workspaceId> --confirm <workspaceId>
@@ -74,6 +75,12 @@ function workspaceLabel(value: string | undefined): string {
   const label = need(value?.trim(), "--name");
   if (label.length > 200) throw new UsageError("--name accepts up to 200 characters");
   return label;
+}
+
+function positiveInteger(value: string | undefined, option: string) {
+  if (!value || !/^[1-9]\d*$/.test(value) || Number(value) > 2147483647)
+    throw new UsageError(`--${option} requires a positive integer`);
+  return Number(value);
 }
 
 function pathId(value: string): string {
@@ -176,7 +183,7 @@ async function requestWorkspace(
   client: Client,
   file: string,
   creation: Creation,
-  restart: boolean,
+  restartGeneration: number | undefined,
 ) {
   const input = { label: creation.label, creationKey: creation.key };
   const config = file === configName ? "" : ` --config ${shellArgument(file)}`;
@@ -188,13 +195,13 @@ async function requestWorkspace(
   const deadline = performance.now() + createWaitMs;
   const signal = AbortSignal.any([interrupt.signal, AbortSignal.timeout(createWaitMs)]);
   process.once("SIGINT", stop);
+  let pending: string | undefined;
   try {
-    let pending: string | undefined;
     for (;;) {
       const result = await client.call<WorkspaceResponse | Pending>(
         "POST",
         storage,
-        restart && !pending ? { ...input, restart: true } : input,
+        restartGeneration && !pending ? { ...input, restartGeneration } : input,
         signal,
       );
       const id = "request" in result ? result.request.id : result.workspace.id;
@@ -216,16 +223,25 @@ async function requestWorkspace(
       await wait(retryAfterSeconds * 1000, undefined, { signal });
     }
   } catch (error) {
+    const retry =
+      restartGeneration && !pending ? `${resume} --restart ${restartGeneration}` : resume;
     if (error instanceof ApiError) {
-      const code = object(error.body) && object(error.body.error) && error.body.error.code;
-      if (code === "storage-request-expired" || code === "storage-request-canceled")
+      const detail = object(error.body) && object(error.body.error) ? error.body.error : undefined;
+      const generation = detail?.restartGeneration;
+      if (
+        (detail?.code === "storage-request-expired" ||
+          detail?.code === "storage-request-canceled") &&
+        typeof generation === "number" &&
+        Number.isSafeInteger(generation) &&
+        generation > 0
+      )
         deps.err(
-          `After cleanup, start a fresh request from this directory with ${resume} --restart`,
+          `After cleanup, start a fresh request from this directory with ${resume} --restart ${generation}`,
         );
       if (error.status === 401)
-        deps.err(`After signing in, resume from this directory with ${resume}`);
+        deps.err(`After signing in, resume from this directory with ${retry}`);
     } else {
-      deps.err(`Resume from this directory with ${resume}`);
+      deps.err(`Resume from this directory with ${retry}`);
       if (interrupt.signal.aborted) throw new Error("Stopped waiting for Storage");
       if (signal.aborted) throw new Error("Timed out waiting for Storage");
     }
@@ -241,9 +257,9 @@ async function createWorkspace(
   file: string,
   existing: Config | undefined,
   label: string,
-  restart: boolean,
+  restartGeneration: number | undefined,
 ) {
-  if (restart && (!existing?.creation || existing.workspaceId))
+  if (restartGeneration && (!existing?.creation || existing.workspaceId))
     throw new UsageError("--restart requires a saved pending request");
   const { identity } = await client.call<{
     identity: { deploymentId: string; siteId: string; userId: string };
@@ -275,7 +291,7 @@ async function createWorkspace(
     throw new UsageError(`There is already a different Storage workspace setup in ${file}`);
   await mkdir(join(dirname(file), "migrations"), { recursive: true });
 
-  const result = await requestWorkspace(deps, client, file, creation, restart);
+  const result = await requestWorkspace(deps, client, file, creation, restartGeneration);
   if ("request" in result) return result;
   const { id, roles } = result.workspace;
   if (config.workspaceId && config.workspaceId !== id)
@@ -350,6 +366,7 @@ async function adminCommand(
   action: string,
   [first, second, extra]: string[],
   confirmation?: string,
+  revision?: string,
 ) {
   if (extra !== undefined || (second !== undefined && action !== "transfer"))
     throw new UsageError("Unexpected Storage operator arguments");
@@ -371,7 +388,10 @@ async function adminCommand(
     if (operation) {
       if (confirmation !== first)
         throw new UsageError(`${action} requires --confirm with the same ID`);
-      return client.call("POST", `${target}/${operation}`, { confirm: confirmation });
+      return client.call("POST", `${target}/${operation}`, {
+        confirm: confirmation,
+        revision: positiveInteger(revision, "revision"),
+      });
     }
     const info = await client.call<{ logins: Logins }>("GET", target);
     if (action === "logins") return info;
@@ -406,6 +426,7 @@ export async function storageCommand(
       if (
         name !== "service" &&
         name !== "operator" &&
+        !(loginOperations.has(action) && name === "revision") &&
         !((action === "purge" || loginOperations.has(action)) && name === "confirm")
       )
         throw new UsageError(`--${name} is not an option for this Storage operator command`);
@@ -417,6 +438,7 @@ export async function storageCommand(
         action,
         args,
         options.get("confirm")?.at(-1),
+        options.get("revision")?.at(-1),
       ),
     );
   }
@@ -444,7 +466,7 @@ export async function storageCommand(
         file,
         config,
         workspaceLabel(flag("name")),
-        options.has("restart"),
+        options.has("restart") ? positiveInteger(flag("restart"), "restart") : undefined,
       ),
     );
   if (action === "list") return print(await client.call("GET", storage));

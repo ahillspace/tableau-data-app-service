@@ -234,6 +234,7 @@ Consult `automation.capacity.used`, `reserved` and `availableWorkspaces` before 
 - If the host is full or unavailable, new automated requests return 503.
   Existing workspaces can keep serving, and accepted requests retain their IDs and last observed progress.
   If another administrator consumes reserved capacity, the worker can pause with `capacity-unavailable` until room is available again.
+  Use the `revision` from the operation you reconciled and review any new failure before authorizing another attempt.
   Check the [operation recovery guide](storage.md#recover-an-automated-operation) before retrying blocked work.
 - To rotate the automation token, replace `STORAGE_HEROKU_TOKEN` through protected config management and check that the worker verifies the same target and resumes outstanding work.
   Revoke the old token once the replacement is verified, or immediately on suspected compromise.
