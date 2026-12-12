@@ -46,6 +46,25 @@ function signedOut() {
   reload.hidden = tokenForm.hidden = workspace.hidden = true;
 }
 
+function viewerChanged() {
+  repository = undefined;
+  activePull = undefined;
+  confirmAction = undefined;
+  confirmation.close();
+  reviewBody.value = tokenValue.value = "";
+  repositories.clear();
+  repoSelect.replaceChildren();
+  repoContent.hidden =
+    detail.hidden =
+    workspace.hidden =
+    tokenForm.hidden =
+    disconnect.hidden =
+      true;
+  signIn.hidden = true;
+  reload.hidden = false;
+  identity.textContent = `Signed in to Tableau as ${service.session?.userName ?? "viewer"}. Reload the account before starting another action.`;
+}
+
 async function run(action: () => Promise<void>) {
   if (busy) return;
   busy = workspace.disabled = reload.disabled = signIn.disabled = true;
@@ -57,7 +76,10 @@ async function run(action: () => Promise<void>) {
     await action();
     if (status.textContent === "Working…") say("");
   } catch (error) {
-    if (error instanceof ServiceError && error.code === "sign-in-required") signedOut();
+    if (error instanceof ServiceError) {
+      if (error.code === "sign-in-required") signedOut();
+      if (error.code === "viewer-changed") viewerChanged();
+    }
     const message = error instanceof Error ? error.message : String(error);
     say(status.textContent === "Working…" ? message : `${status.textContent} ${message}`);
   } finally {
@@ -105,7 +127,11 @@ function pager<T>(
       next = page.next;
       more.hidden = !next;
     } catch (error) {
-      if (error instanceof ServiceError && error.code === "sign-in-required") throw error;
+      if (
+        error instanceof ServiceError &&
+        (error.code === "sign-in-required" || error.code === "viewer-changed")
+      )
+        throw error;
       if (append) throw error;
       target.replaceChildren(notice(error instanceof Error ? error.message : String(error)));
     }

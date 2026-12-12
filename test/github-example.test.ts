@@ -4,7 +4,7 @@ import { github, type Pull, type Repository } from "../examples/github/github.ts
 import { loadPagesTogether } from "../examples/github/parallel-pages.ts";
 import type { CatalogTemplate } from "../src/contracts/operator.ts";
 import { RESTORE_COOKIE } from "../src/http/cookies.ts";
-import { createService } from "../src/sdk/index.ts";
+import { createService, ServiceError } from "../src/sdk/index.ts";
 import { IntakeProvider, intakeHarness, type ProviderRequest } from "./support/intake-providers.ts";
 
 const repo: Repository = { full_name: "sample/emporium", default_branch: "main", private: true };
@@ -199,4 +199,12 @@ test("GitHub catalog and example use sealed personal auth and forward native RES
   assert.equal((await api.merge(repo, selected, "squash")).sha, "merge-sha");
   provider.assertComplete();
   await h.assertSafe([token], [JSON.stringify(connected), JSON.stringify(await h.view("github"))]);
+});
+
+test("parallel pages prioritize viewer recovery after every sibling has settled", async () => {
+  const changed = new ServiceError("viewer-changed", "Changed");
+  await assert.rejects(
+    loadPagesTogether(Promise.reject(new Error("other page failed")), Promise.reject(changed)),
+    (error) => error === changed,
+  );
 });

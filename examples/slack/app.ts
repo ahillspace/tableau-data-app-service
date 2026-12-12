@@ -59,8 +59,26 @@ async function attempt(action: () => Promise<void>): Promise<void> {
     const serviceError = error instanceof SlackUploadError ? error.serviceError : error;
     if (serviceError instanceof ServiceError && serviceError.code === "sign-in-required")
       showSignedOut();
+    if (serviceError instanceof ServiceError && serviceError.code === "viewer-changed")
+      viewerChanged();
     say(describe(error));
   }
+}
+
+function viewerChanged(): void {
+  subscription?.close();
+  subscription = undefined;
+  eventsToggle.textContent = "Listen for events";
+  eventLog.replaceChildren();
+  definitions = [];
+  definitionSelect.replaceChildren();
+  closeTokenForm();
+  output.textContent = "";
+  showSignedOut();
+  signIn.hidden = true;
+  identity.textContent = `Signed in as ${service.session?.userName ?? "viewer"} on ${service.session?.siteContentUrl ?? "your site"}. Reload the account before starting another action.`;
+  retrySession.textContent = "Reload account";
+  retrySession.hidden = false;
 }
 
 function showSignedOut(): void {
@@ -228,6 +246,7 @@ eventsToggle.addEventListener("click", () => {
     {
       onLoss: (reason) => note(`Events may have been missed (${reason}).`),
       onEnd: (reason) => {
+        if (reason === "viewer-changed") viewerChanged();
         note(`The event stream ended (${reason}).`);
         subscription = undefined;
         eventsToggle.textContent = "Listen for events";
