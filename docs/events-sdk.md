@@ -205,7 +205,8 @@ See [Relational Storage](storage.md) and [Files](files.md#http-routes).
 ### Native browser carrier
 
 The SDK opts in with `Tableau-Service-Native-Response: 1`; ordinary native HTTP clients retain their existing direct statuses and manual redirect behavior.
-A GET or HEAD with a supplied body, including an empty string, uses POST to the same route with `Tableau-Service-Native-Method` naming GET or HEAD.
+Every HEAD request, and a GET with a supplied body including an empty string, uses POST to the same route with `Tableau-Service-Native-Method` naming HEAD or GET.
+Using POST for HEAD keeps service error JSON readable, including `sign-in-required` for session recovery; the provider still receives HEAD and its response has no body.
 Other requests retain their normal method.
 FormData must omit an explicit Content-Type so the browser generates its matching boundary.
 Responses with native status 300-399 and responses to tunneled HEAD requests use physical status 200, `Tableau-Service-Native-Origin: provider` and `Tableau-Service-Native-Metadata`.

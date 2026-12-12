@@ -656,7 +656,7 @@ export class Service {
       throw new ServiceError("invalid-path", "The native path starts with /");
     const method = (init.method ?? "GET").toUpperCase();
     const tunneled =
-      (method === "GET" || method === "HEAD") && init.body !== undefined && init.body !== null;
+      method === "HEAD" || (method === "GET" && init.body !== undefined && init.body !== null);
     const headers = new Headers(init.headers);
     headers.set(NATIVE_CARRIER, "1");
     headers.delete(NATIVE_METHOD);

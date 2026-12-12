@@ -42,7 +42,11 @@ export function sessionResponse(body: SessionReply = {}): Response {
  * With a cookie this uses the actual API and first-party sign-in page; otherwise only bootstrap
  * is synthetic. Subsequent calls use the caller's fetch and window without interception.
  */
-export async function restorableService(options: ServiceOptions, signInCookie?: string) {
+export async function restorableService(
+  options: ServiceOptions,
+  signInCookie?: string,
+  factory: typeof createService = createService,
+) {
   let bootstrapping = true;
   let proofHash: string | undefined;
   const listeners = new Set<(event: MessageEvent) => void>();
@@ -103,7 +107,7 @@ export async function restorableService(options: ServiceOptions, signInCookie?: 
       else options.window?.removeEventListener(name, listener as EventListener);
     },
   } as unknown as Window;
-  const service = createService({
+  const service = factory({
     ...options,
     window,
     fetch: async (input, init) => {
