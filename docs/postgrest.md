@@ -84,6 +84,8 @@ Page size is 1-1000, default 100; offset is bounded to 1,000,000 locally.
 The database/API can enforce a smaller row cap.
 Ordering is required; use a stable unique final key to reduce offset-page duplicates or skips during concurrent changes.
 Supported filters are eq, neq, gt, gte, lt, lte, like, ilike, is and in, joined as ordinary repeated PostgREST predicates.
+Configured columns named `select`, `columns`, `on_conflict`, `order`, `limit`, `offset`, `and` or `or` remain usable as filters alongside projection, ordering and paging.
+The helper quotes those filter parameter keys using the field-name grammar in the [PostgREST v16.8 query parser](https://github.com/PostgREST/postgrest/blob/v16.8/src/library/PostgREST/ApiRequest/QueryParams.hs).
 Use `is` with null/true/false/unknown instead of equality against SQL null.
 Scalar filters send the supplied text as the operator value.
 Within an `in` filter, string elements are quoted and escaped before the complete parameter is URL encoded.

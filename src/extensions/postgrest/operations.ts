@@ -37,6 +37,16 @@ const options = z
     (v) => new Set(v.tables.map((t) => `${t.schema}.${t.table}`)).size === v.tables.length,
     "Schema/table bindings must be unique",
   );
+const reservedParameters = new Set([
+  "select",
+  "columns",
+  "on_conflict",
+  "order",
+  "limit",
+  "offset",
+  "and",
+  "or",
+]);
 const scalar = z.union([z.string().max(4096), z.number().finite(), z.boolean()]);
 const filter = z.discriminatedUnion("operator", [
   z.strictObject({
@@ -155,7 +165,7 @@ function prepare(
   });
   for (const f of input.filters)
     query.append(
-      f.column,
+      reservedParameters.has(f.column) ? `"${f.column}"` : f.column,
       `${f.operator}.${f.operator === "in" ? `(${f.value.map(listElement).join(",")})` : f.value}`,
     );
   if ("order" in input) {

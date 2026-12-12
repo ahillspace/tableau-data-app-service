@@ -236,3 +236,43 @@ test("templates distinguish current gateway API keys and user JWT authorization"
     else assert.deepEqual(request.headers, [["apikey", key]]);
   }
 });
+
+test("reserved PostgREST column filters coexist with projection, order and paging", async () => {
+  const columns = ["select", "columns", "on_conflict", "order", "limit", "offset", "and", "or"];
+  const configWithReserved = { ...config, tables: [{ schema: "public", table: "sales", columns }] };
+  for (const name of ["list", "count"]) {
+    const o = op(name);
+    let calls = 0;
+    await o.run({
+      input: o.input.parse({
+        schema: "public",
+        table: "sales",
+        filters: columns.flatMap((column) => [
+          { column, operator: "eq", value: 'a,b.(c) "d" \\ e' },
+          { column, operator: "in", value: ["x,y", 'z"w', "q\\r"] },
+        ]),
+        ...(name === "list" ? { columns, order: [{ column: "order" }], limit: 7, offset: 3 } : {}),
+      }),
+      options: o.options.parse(configWithReserved),
+      signal: AbortSignal.timeout(1000),
+      upstream: {
+        async request(req) {
+          calls++;
+          const q = new URL(req.path, config.apiBase).searchParams;
+          for (const column of columns) {
+            assert.deepEqual(q.getAll(`"${column}"`), [
+              'eq.a,b.(c) "d" \\ e',
+              'in.("x,y","z\\"w","q\\\\r")',
+            ]);
+          }
+          assert.equal(q.get("select"), name === "list" ? columns.join(",") : "select");
+          assert.equal(q.get("limit"), name === "list" ? "7" : "0");
+          assert.equal(q.get("order"), name === "list" ? "order.asc" : null);
+          assert.equal(q.get("offset"), name === "list" ? "3" : null);
+          return { ...reply([], "*/0"), body: Readable.from(name === "list" ? ["[]"] : []) };
+        },
+      },
+    });
+    assert.equal(calls, 1);
+  }
+});
