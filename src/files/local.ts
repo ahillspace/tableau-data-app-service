@@ -168,6 +168,16 @@ export class LocalStore implements FilesBackend {
     }
   }
 
+  async #requireRoot(): Promise<void> {
+    try {
+      if (!(await stat(this.#root)).isDirectory())
+        throw Object.assign(new Error("Files root is not a directory"), { code: "ENOTDIR" });
+      await access(this.#root, constants.R_OK | constants.X_OK);
+    } catch (error) {
+      throw backendError(error, "root");
+    }
+  }
+
   async #readRefPath(path: string, verifyRootOnMissing = false): Promise<ObjectRef | undefined> {
     try {
       const ref = parseRef(await readFile(path, "utf8"));
@@ -175,15 +185,7 @@ export class LocalStore implements FilesBackend {
       return ref;
     } catch (error) {
       if (isCode(error, "ENOENT") || isCode(error, "ENOTDIR")) {
-        if (verifyRootOnMissing) {
-          try {
-            if (!(await stat(this.#root)).isDirectory())
-              throw Object.assign(new Error("Files root is not a directory"), { code: "ENOTDIR" });
-            await access(this.#root, constants.R_OK | constants.X_OK);
-          } catch (rootError) {
-            throw backendError(rootError, "bucket");
-          }
-        }
+        if (verifyRootOnMissing) await this.#requireRoot();
         return undefined;
       }
       throw backendError(error, "read");
@@ -420,6 +422,8 @@ export class LocalStore implements FilesBackend {
             if (!isCode(error, "ENOENT")) throw error;
           });
         await this.#reclaim(dir);
+        // Missing keys are idempotent only while the local volume is still available.
+        await this.#requireRoot();
       });
     }
   }
