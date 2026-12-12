@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { templates } from "../../catalog/index.ts";
 import { type Extensions, operationRequiresConnection } from "../../connections/extensions.ts";
 import type { ConnectionStatus } from "../../connections/service.ts";
@@ -42,9 +42,12 @@ const assets = [
   [links.storageSdk, "sdk/storage.js", "text/javascript"],
   [links.storageSdkTypes, "sdk/sdk/storage.d.ts", "text/plain"],
   [links.filesSdkTypes, "sdk/sdk/files.d.ts", "text/plain"],
+] as const;
+const inventoryAssets = [
   [links.providerCatalog, "release/providers/index.json", "application/json"],
   [links.slackCapabilities, "release/providers/slack.json", "application/json"],
 ] as const;
+const inventoryPaths = new Set<string>(inventoryAssets.map(([href]) => href));
 /** The HTML pages, with the script and style that exist only for the Slack reference page. */
 const documentationAssets = [
   [links.sdkExample, "release/example/index.html", "text/html"],
@@ -195,47 +198,78 @@ export async function discoveryRoutes(app: FastifyInstance, services: Services):
   const archive = await readFile(new URL(`release/${filename}`, releaseFiles));
   if (archive.byteLength !== bytes || createHash("sha256").update(archive).digest("hex") !== sha256)
     throw new Error("CLI artifact does not match its release manifest");
-  const archiveHref = `/v1/tools/${filename}`;
+  const downloadFilename = "tdas-cli.tgz";
+  const archiveHref = `/v1/tools/${downloadFilename}`;
   app.get(archiveHref, async (_request, reply) =>
     reply
       .type("application/gzip")
-      .header("content-disposition", `attachment; filename="${filename}"`)
+      .header("content-disposition", `attachment; filename="${downloadFilename}"`)
       .send(archive),
   );
   // With the documentation off its files are never read, so a release may omit them.
-  const documentation = services.toolsHtmlEnabled !== false;
+  const documentation = services.toolsHtmlEnabled === true;
+  const authenticate = async (request: FastifyRequest, reply: FastifyReply): Promise<Principal> => {
+    reply.header("vary", BEARER_HEADER).header("cache-control", "private, no-store");
+    const bearer = readBearer(request);
+    const signedIn = await services.identity.authenticate(bearer);
+    if (!signedIn) throw signInRequired();
+    return signedIn.kind === "operator" ? services.identity.authenticateOperator(bearer) : signedIn;
+  };
   const assetSha256 = Object.fromEntries(
     await Promise.all(
-      [...assets, ...(documentation ? documentationAssets : [])].map(async ([href, file, type]) => {
-        const released = await readFile(new URL(file, releaseFiles));
-        const body =
-          href === links.providerCatalog && !documentation ? withoutGuideLinks(released) : released;
-        app.get(href, async (_request, reply) => reply.type(type).send(body));
-        return [href, createHash("sha256").update(body).digest("hex")];
-      }),
+      [...assets, ...inventoryAssets, ...(documentation ? documentationAssets : [])].map(
+        async ([href, file, type]) => {
+          const released = await readFile(new URL(file, releaseFiles));
+          const body =
+            href === links.providerCatalog && !documentation
+              ? withoutGuideLinks(released)
+              : released;
+          app.get(href, async (request, reply) => {
+            if (inventoryPaths.has(href)) await authenticate(request, reply);
+            return reply.type(type).send(body);
+          });
+          return [href, createHash("sha256").update(body).digest("hex")];
+        },
+      ),
     ),
   );
   const publicServices = (services.services ?? []).flatMap(({ id, mounted, publicHref }) =>
     mounted && publicHref ? [{ id, href: publicHref }] : [],
   );
 
-  const publicView = {
+  const cli = {
+    href: archiveHref,
+    bytes,
+    sha256,
+    nodeRange,
+    prerequisites: [
+      "npm registry access for runtime dependencies",
+      "A system credential store for operator and viewer sign-in",
+    ],
+    install: `Download the archive, verify SHA-256, then run npm install ./${downloadFilename}.`,
+  };
+  const bootstrapView = {
+    cli,
+    links: {
+      sdk: links.sdk,
+      sdkTypes: links.sdkTypes,
+      sdkContractTypes: links.sdkContractTypes,
+      ...(documentation
+        ? {
+            sdkExample: links.sdkExample,
+            documentation: links.documentation,
+            viewerSignIn: links.viewerSignIn,
+            operatorSignIn: links.operatorSignIn,
+          }
+        : {}),
+    },
+  };
+  const releaseView = {
     discoveryVersion: 1,
     apiMajor: API_MAJOR,
     serverVersion: version,
     supported: { authentication: authenticationMethods, ownership: ["shared", "personal"] },
-    cli: {
-      version,
-      href: archiveHref,
-      bytes,
-      sha256,
-      nodeRange,
-      prerequisites: [
-        "npm registry access for runtime dependencies",
-        "A system credential store for operator and viewer sign-in",
-      ],
-      install: `Download the archive, verify SHA-256, then run npm install ./${filename}.`,
-    },
+    cli: { version, ...cli },
     links: documentation ? links : withoutDocumentation(links),
     assetSha256,
     ...(publicServices.length ? { publicServices } : {}),
@@ -243,15 +277,8 @@ export async function discoveryRoutes(app: FastifyInstance, services: Services):
 
   app.get("/v1/discovery", async (request, reply) => {
     reply.header("vary", BEARER_HEADER);
-    if (request.headers[BEARER_HEADER] === undefined) return publicView;
-    reply.header("cache-control", "private, no-store");
-    const bearer = readBearer(request);
-    const signedIn = await services.identity.authenticate(bearer);
-    if (!signedIn) throw signInRequired();
-    const principal =
-      signedIn.kind === "operator"
-        ? await services.identity.authenticateOperator(bearer)
-        : signedIn;
+    if (request.headers[BEARER_HEADER] === undefined) return bootstrapView;
+    const principal = await authenticate(request, reply);
     const operator = principal.kind === "operator";
     const extensions = services.connections.definitions.extensions;
     const install = {
@@ -264,7 +291,7 @@ export async function discoveryRoutes(app: FastifyInstance, services: Services):
     if (operator) {
       const definitions = await services.connections.definitions.listForOperators();
       return {
-        ...publicView,
+        ...releaseView,
         install,
         services: serviceState,
         providers: definitions.map((definition) => {
@@ -314,7 +341,7 @@ export async function discoveryRoutes(app: FastifyInstance, services: Services):
     }
     const providers = await services.connections.appDefinitions(principal);
     return {
-      ...publicView,
+      ...releaseView,
       install,
       services: serviceState,
       providers: providers.map(

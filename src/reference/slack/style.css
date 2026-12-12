@@ -85,6 +85,20 @@ h1 {
   white-space: nowrap;
   font-size: 0.9rem;
 }
+.download,
+.access button {
+  padding: 8px 14px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: white;
+  color: var(--accent);
+}
+.access p:empty {
+  display: none;
+}
+.access p {
+  color: var(--muted);
+}
 .layout {
   display: grid;
   grid-template-columns: minmax(175px, 23%) minmax(0, 1fr);

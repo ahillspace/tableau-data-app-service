@@ -1303,7 +1303,7 @@ describe("http", () => {
     assert.match(err.join("\n"), /No service/);
     const publicDiscovery = await cli("discover", "--service", origin);
     assert.equal(publicDiscovery.code, 0);
-    assert.equal(publicDiscovery.json().providers, undefined);
+    assert.deepEqual(Object.keys(publicDiscovery.json()).sort(), ["cli", "links"]);
     assert.equal((await cli("discover", "--service", origin, "--operator")).code, 2);
     assert.match(err.join("\n"), /run tdas login/);
     const login = await cli("login", "--service", origin);
@@ -1313,8 +1313,10 @@ describe("http", () => {
     assert.ok(bearer);
     assert.ok(!out.join("").includes(bearer), "the bearer is never printed");
     assert.equal(((await cli("whoami")).json().identity as { userId: string }).userId, "user-op");
-    assert.ok((await cli("discover", "--operator")).json().operator);
-    assert.equal((await cli("discover")).json().operator, undefined);
+    const operatorDiscovery = (await cli("discover", "--operator")).json();
+    assert.ok(operatorDiscovery.operator);
+    assert.equal(typeof operatorDiscovery.serverVersion, "string");
+    assert.deepEqual(Object.keys((await cli("discover")).json()).sort(), ["cli", "links"]);
 
     const added = await cli("sites", "add", "cloud-test", "beta");
     assert.equal(added.code, 0, err.join("\n"));
@@ -1445,6 +1447,11 @@ describe("http", () => {
 
     const discovery = await (await service.request("/v1/discovery")).json();
     assert.equal(discovery.operator, undefined);
+    for (const href of [discovery.links.providerCatalog, discovery.links.slackCapabilities]) {
+      const inventory = await service.request(href);
+      assert.equal(inventory.status, 200);
+      assert.match(inventory.headers.get("content-type") ?? "", /application\/json/);
+    }
     assert.deepEqual(
       discovery.providers.map(({ id }: { id: string }) => id),
       ["files", "work"],

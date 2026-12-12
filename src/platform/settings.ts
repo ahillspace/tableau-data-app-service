@@ -147,9 +147,10 @@ const schema = z.object({
     .enum(["true", "false"])
     .default("false")
     .transform((v) => v === "true"),
+  // HTML guides and examples are an explicit opt-in; protected JSON tools remain available.
   TOOLS_HTML_ENABLED: z
     .enum(["true", "false"])
-    .default("true")
+    .default("false")
     .transform((v) => v === "true"),
   WORKER_HEALTH_PORT: port.default(3001),
   SIGN_IN_LIMIT: positiveInt("seconds").optional(),

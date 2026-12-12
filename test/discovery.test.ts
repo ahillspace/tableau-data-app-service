@@ -12,6 +12,12 @@ import { Extensions } from "../src/connections/extensions.ts";
 import type { DefinitionView } from "../src/contracts/operator.ts";
 import type { ProviderPackage } from "../src/extensions/provider.ts";
 import { createApi } from "../src/http/app.ts";
+import { OPERATOR_COOKIE } from "../src/http/cookies.ts";
+import {
+  activateAdmission,
+  InstallationAdmission,
+  loadAdmissionPolicy,
+} from "../src/identity/admission.ts";
 import {
   addOperator,
   addSite,
@@ -159,7 +165,7 @@ test("provider package binds typed options per definition and scopes sends to th
     /duplicate operation/,
   );
   const keys = testKeys();
-  const start = async (withPackage: boolean) => {
+  const start = async (withPackage: boolean, authentication = identity.identity) => {
     const { connections } = connectionsHarness(database.db, {
       keys,
       outbound: identity.outbound,
@@ -170,7 +176,7 @@ test("provider package binds typed options per definition and scopes sends to th
     const app = await createApi({
       db: database.db,
       publicOrigin: SERVICE_ORIGIN,
-      identity: identity.identity,
+      identity: authentication,
       connections,
       router: new NativeRouter({ connections, outbound: identity.outbound, log }),
       jobs: new JobService({
@@ -437,23 +443,57 @@ test("provider package binds typed options per definition and scopes sends to th
     username: "backup@example.com",
   });
   await removeOperator(database.db, "test", remove.id);
-  assert.equal((await call(one, "/v1/discovery", actor.bearer)).statusCode, 403);
+  const protectedPaths = [
+    "/v1/discovery",
+    "/v1/tools/providers/index.json",
+    "/v1/tools/providers/slack.json",
+  ];
+  for (const path of protectedPaths)
+    assert.equal((await call(one, path, actor.bearer)).statusCode, 403);
   identity.clock.offsetMs = 8 * 86400 * 1000;
-  assert.equal((await call(one, "/v1/discovery", viewer.bearer)).statusCode, 401);
+  for (const path of protectedPaths)
+    assert.equal((await call(one, path, viewer.bearer)).statusCode, 401);
   identity.clock.offsetMs = 0;
   await identity.identity.endSession(
     (await identity.identity.authenticate(viewer.bearer))?.sessionId as string,
   );
-  assert.equal((await call(one, "/v1/discovery", viewer.bearer)).statusCode, 401);
-  assert.equal(
-    (
-      await one.inject({
-        url: "/v1/discovery",
-        headers: { "tableau-service-authorization": "Basic bad" },
-      })
-    ).statusCode,
-    401,
+  for (const path of protectedPaths) {
+    assert.equal((await call(one, path, viewer.bearer)).statusCode, 401);
+    assert.equal(
+      (await one.inject({ url: path, headers: { "tableau-service-authorization": "Basic bad" } }))
+        .statusCode,
+      401,
+    );
+  }
+  const log = new Log(() => {});
+  const policy = loadAdmissionPolicy(
+    {
+      TDAS_ADMISSION_POLICY: JSON.stringify({
+        sites: [
+          { deploymentId: DEPLOYMENT, siteId: appUser.siteId, usernames: ["other@example.com"] },
+        ],
+      }),
+    },
+    {
+      ...bootstrap,
+      deployments: [{ id: DEPLOYMENT, kind: "tableau-cloud", podOrigin: tableau.origin }],
+    },
+    log,
   );
+  await activateAdmission(database.db, policy);
+  const restricted = await identityHarness(database.db, tableau, {
+    admission: new InstallationAdmission({ db: database.db, clock: identity.clock, policy, log }),
+  });
+  t.after(restricted.close);
+  const denied = await start(true, restricted.identity);
+  for (const path of protectedPaths) {
+    const unavailable = await call(one, path, operatorApp.bearer);
+    assert.equal(unavailable.statusCode, 503);
+    assert.equal(unavailable.json().error.code, "admission-unavailable");
+    const unadmitted = await call(denied, path, operatorApp.bearer);
+    assert.equal(unadmitted.statusCode, 403);
+    assert.equal(unadmitted.json().error.code, "admission-denied");
+  }
 });
 
 test("direct service composition allocates enabled resources, isolates outages, and closes in host order", async (t) => {
@@ -475,6 +515,8 @@ test("direct service composition allocates enabled resources, isolates outages, 
       DATABASE_CA_CERT: process.env.TDAS_TEST_PG_CA,
       SEALING_KEYS: sealingKeysEnv(testKeys()),
       BOOTSTRAP: bootstrapPath,
+      TOOLS_HTML_ENABLED: "true",
+      CONSOLE_ENABLED: "true",
     },
     new Log(() => {}),
   );
@@ -530,6 +572,25 @@ test("direct service composition allocates enabled resources, isolates outages, 
     fetch(`http://127.0.0.1:${port}${path}`, bearer ? { headers: auth(bearer) } : {});
   assert.deepEqual(lifecycle, ["open"]);
   const anonymous = await (await request("/v1/discovery")).json();
+  assert.deepEqual(Object.keys(anonymous).sort(), ["cli", "links"]);
+  assert.deepEqual(Object.keys(anonymous.cli).sort(), [
+    "bytes",
+    "href",
+    "install",
+    "nodeRange",
+    "prerequisites",
+    "sha256",
+  ]);
+  assert.deepEqual(Object.keys(anonymous.links).sort(), [
+    "documentation",
+    "operatorSignIn",
+    "sdk",
+    "sdkContractTypes",
+    "sdkExample",
+    "sdkTypes",
+    "viewerSignIn",
+  ]);
+  assert.equal(anonymous.cli.href, "/v1/tools/tdas-cli.tgz");
   assert.equal(anonymous.services, undefined);
   assert.equal(anonymous.providers, undefined);
   const download = await request(anonymous.cli.href);
@@ -542,7 +603,40 @@ test("direct service composition allocates enabled resources, isolates outages, 
   assert.equal(createHash("sha256").update(archive).digest("hex"), anonymous.cli.sha256);
   for (const href of Object.values(anonymous.links) as string[])
     assert.equal((await request(href)).status, 200);
-  const referencePage = await request(anonymous.links.slackReference);
+  const view = await (await request("/v1/discovery", viewer.bearer)).json();
+  assert.equal(typeof view.serverVersion, "string");
+  assert.equal(view.cli.version, view.serverVersion);
+  for (const href of [view.links.providerCatalog, view.links.slackCapabilities]) {
+    const cookieOnly = await fetch(`http://127.0.0.1:${server.port}${href}`, {
+      headers: {
+        cookie: `${OPERATOR_COOKIE}=${operator.bearer}`,
+        origin: SERVICE_ORIGIN,
+        "sec-fetch-site": "same-origin",
+      },
+    });
+    assert.equal(cookieOnly.status, 401);
+  }
+  for (const bearer of [viewer.bearer, operator.bearer]) {
+    for (const href of [view.links.providerCatalog, view.links.slackCapabilities]) {
+      for (const invalid of [undefined, "invalid"]) {
+        const denied = await request(href, invalid);
+        assert.equal(denied.status, 401);
+        assert.equal(denied.headers.get("vary"), "tableau-service-authorization");
+        assert.equal(denied.headers.get("cache-control"), "private, no-store");
+      }
+      const asset = await request(href, bearer);
+      assert.equal(asset.status, 200);
+      assert.equal(asset.headers.get("vary"), "tableau-service-authorization");
+      assert.equal(asset.headers.get("cache-control"), "private, no-store");
+      assert.equal(
+        createHash("sha256")
+          .update(Buffer.from(await asset.arrayBuffer()))
+          .digest("hex"),
+        view.assetSha256[href],
+      );
+    }
+  }
+  const referencePage = await request(view.links.slackReference);
   assert.match(referencePage.headers.get("content-type") ?? "", /text\/html/);
   const referenceHtml = await referencePage.text();
   for (const [file, type] of [
@@ -558,18 +652,32 @@ test("direct service composition allocates enabled resources, isolates outages, 
       createHash("sha256")
         .update(Buffer.from(await asset.arrayBuffer()))
         .digest("hex"),
-      anonymous.assetSha256[href],
+      view.assetSha256[href],
     );
   }
-  const catalogResponse = await request(anonymous.links.providerCatalog);
+  const catalogResponse = await request(view.links.providerCatalog, viewer.bearer);
   assert.equal(catalogResponse.status, 200);
   const bytes = await catalogResponse.text();
   assert.equal(
     createHash("sha256").update(bytes).digest("hex"),
-    anonymous.assetSha256[anonymous.links.providerCatalog],
+    view.assetSha256[view.links.providerCatalog],
   );
   const catalog = JSON.parse(bytes);
   assert.equal(catalog.catalogVersion, 1);
+  const slackPackage = catalog.packages.find((p: { id: string }) => p.id === "slack");
+  assert.equal(slackPackage.reference, "/v1/tools/providers/slack.html");
+  assert.match(slackPackage.guide, /^\/v1\/tools\/specification\.html#/);
+  for (const [href, digest] of Object.entries(view.assetSha256)) {
+    const asset = await request(href, viewer.bearer);
+    assert.equal(asset.status, 200, href);
+    assert.equal(
+      createHash("sha256")
+        .update(Buffer.from(await asset.arrayBuffer()))
+        .digest("hex"),
+      digest,
+      href,
+    );
+  }
   const packages = catalog.packages as {
     id: string;
     version: string;
@@ -593,12 +701,12 @@ test("direct service composition allocates enabled resources, isolates outages, 
       ),
     ),
   );
-  const indexResponse = await request(anonymous.links.slackCapabilities);
+  const indexResponse = await request(view.links.slackCapabilities, viewer.bearer);
   assert.match(indexResponse.headers.get("content-type") ?? "", /application\/json/);
   const indexBody = await indexResponse.text();
   assert.equal(
     createHash("sha256").update(indexBody).digest("hex"),
-    anonymous.assetSha256[anonymous.links.slackCapabilities],
+    view.assetSha256[view.links.slackCapabilities],
   );
   const slack = JSON.parse(indexBody);
   const post = slack.methods.find((method: { name: string }) => method.name === "chat.postMessage");
@@ -615,7 +723,6 @@ test("direct service composition allocates enabled resources, isolates outages, 
   );
   assert.ok(slack.events.some((event: { name: string }) => event.name === "app_mention"));
   assert.equal((await request("/v1/fixture")).status, 401);
-  const view = await (await request("/v1/discovery", viewer.bearer)).json();
   assert.deepEqual(view.providers, []);
   assert.equal(view.services.length, 1);
   assert.equal((await request(view.services[0].contractHref, viewer.bearer)).status, 200);

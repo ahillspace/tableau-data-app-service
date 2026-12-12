@@ -54,7 +54,7 @@ export type Services = {
   events: EventService | undefined;
   log: Log;
   consoleEnabled?: boolean;
-  /** Serve the HTML documentation pages under /v1/tools; on unless set to false. */
+  /** Serve HTML documentation and its assets under /v1/tools only when explicitly true. */
   toolsHtmlEnabled?: boolean;
   metrics?: Metrics;
   operations?: Operations;

@@ -759,7 +759,7 @@ test("optional browser Storage SDK binds variables and surfaces GraphQL errors o
   assert.equal(send, 3);
 });
 
-test("discovery serves version-matched CLI and optional Storage SDK assets with hashes", async (test) => {
+test("anonymous bootstrap serves a verifiable CLI and keeps optional Storage SDK imports public", async (test) => {
   const app = Fastify();
   test.after(() => app.close());
   const services: Pick<Services, "services"> = {
@@ -775,24 +775,26 @@ test("discovery serves version-matched CLI and optional Storage SDK assets with 
   };
   await discoveryRoutes(app, services as Services);
   const discovery = (await app.inject("/v1/discovery")).json();
-  assert.deepEqual(discovery.publicServices, [{ id: "storage", href: "/docs/storage" }]);
+  assert.equal(discovery.publicServices, undefined);
   assert.equal(discovery.services, undefined);
-  assert.equal(discovery.cli.version, discovery.serverVersion);
+  assert.equal(discovery.cli.version, undefined);
+  assert.equal(discovery.serverVersion, undefined);
   const archive = await app.inject(discovery.cli.href);
   assert.equal(archive.statusCode, 200);
   assert.equal(createHash("sha256").update(archive.rawPayload).digest("hex"), discovery.cli.sha256);
-  for (const key of ["sdk", "sdkTypes", "storageSdk", "storageSdkTypes", "filesSdkTypes"]) {
-    const href = discovery.links[key];
-    assert.ok(href);
-    const file = await app.inject(href);
-    assert.equal(file.statusCode, 200);
-    assert.equal(
-      createHash("sha256").update(file.rawPayload).digest("hex"),
-      discovery.assetSha256[href],
-    );
+  for (const [key, file] of Object.entries({
+    sdk: "sdk/index.js",
+    sdkTypes: "sdk/index.d.ts",
+    storageSdk: "sdk/storage.js",
+    storageSdkTypes: "sdk/storage.d.ts",
+    filesSdkTypes: "sdk/files.d.ts",
+  })) {
+    const href = `/v1/tools/${file}`;
+    const asset = await app.inject(href);
+    assert.equal(asset.statusCode, 200);
     if (key === "storageSdk" || key === "storageSdkTypes")
-      assert.match(file.body, /StorageGraphQLError/);
-    else if (key === "filesSdkTypes") assert.match(file.body, /FilesApi|FilesObject|upload/);
-    else assert.doesNotMatch(file.body, /StorageGraphQLError/);
+      assert.match(asset.body, /StorageGraphQLError/);
+    else if (key === "filesSdkTypes") assert.match(asset.body, /FilesApi|FilesObject|upload/);
+    else assert.doesNotMatch(asset.body, /StorageGraphQLError/);
   }
 });

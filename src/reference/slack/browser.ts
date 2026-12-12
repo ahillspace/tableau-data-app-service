@@ -1,5 +1,6 @@
 import type source from "../../extensions/slack/index-data.json";
 import type supplemental from "../../extensions/slack/surfaces.json";
+import { createService, ServiceError } from "../../sdk/index.ts";
 
 type Index = Omit<typeof source, "methods"> & {
   methods: ((typeof source.methods)[number] & {
@@ -173,7 +174,7 @@ function item(row: Entry) {
   });
   return card;
 }
-async function start() {
+function showIndex(index: Index) {
   const search = document.querySelector<HTMLInputElement>("#search")!,
     named = document.querySelector<HTMLInputElement>("#named")!;
   const nav = document.querySelector<HTMLElement>("#sections")!,
@@ -181,9 +182,7 @@ async function start() {
     count = document.querySelector<HTMLOutputElement>("#count")!,
     heading = document.querySelector<HTMLElement>("#list-heading")!,
     more = document.querySelector<HTMLButtonElement>("#more")!;
-  const res = await fetch("slack.json", { credentials: "omit" });
-  if (!res.ok) throw new Error("index unavailable");
-  const data = entries((await res.json()) as Index),
+  const data = entries(index),
     url = new URL(location.href),
     initial = url.searchParams.get("section") ?? "all";
   let section: Section = Object.hasOwn(sections, initial) ? (initial as Section) : "all",
@@ -256,9 +255,64 @@ async function start() {
   };
   render();
 }
-start().catch(() => {
-  const count = document.querySelector<HTMLOutputElement>("#count")!;
-  count.value = "Index unavailable";
-  document.querySelector("#entries")!.textContent =
-    "Reload this page to try again, or open the JSON index.";
-});
+
+const service = createService({ origin: location.origin, appId: "tdas-slack-reference" });
+const signIn = document.querySelector<HTMLButtonElement>("#sign-in")!,
+  retry = document.querySelector<HTMLButtonElement>("#retry")!,
+  download = document.querySelector<HTMLButtonElement>("#download")!,
+  status = document.querySelector<HTMLElement>("#status")!;
+let authorizedIndex: Blob | undefined;
+
+function failed(error: unknown, signingIn = false) {
+  const needsSignIn =
+    signingIn || (error instanceof ServiceError && error.code === "sign-in-required");
+  status.textContent = needsSignIn
+    ? signingIn && error instanceof Error
+      ? `Sign-in could not be completed. ${error.message} Try signing in again.`
+      : "Sign in with Tableau to browse this reference. No Slack connection is required."
+    : error instanceof Error
+      ? `The index could not be loaded. ${error.message}`
+      : "The index could not be loaded. Try again.";
+  signIn.hidden = !needsSignIn;
+  retry.hidden = needsSignIn;
+}
+
+async function load(signInRequested = false) {
+  signIn.disabled = retry.disabled = true;
+  status.textContent = signInRequested
+    ? "Complete Tableau sign-in in the popup."
+    : "Loading the reference…";
+  let signingIn = signInRequested;
+  try {
+    // Called from the sign-in click, this opens the popup before the first await.
+    if (signInRequested) await service.signIn();
+    signingIn = false;
+    const response = await service.request("/v1/tools/providers/slack.json");
+    const bytes = await response.arrayBuffer();
+    const index = JSON.parse(new TextDecoder().decode(bytes)) as Index;
+    showIndex(index);
+    authorizedIndex = new Blob([bytes], { type: "application/json" });
+    download.hidden = false;
+    document.querySelector<HTMLElement>("#reference-layout")!.hidden = false;
+    document.querySelector<HTMLAnchorElement>("#skip-search")!.hidden = false;
+    signIn.hidden = retry.hidden = true;
+    status.textContent = "";
+  } catch (error) {
+    failed(error, signingIn);
+  } finally {
+    signIn.disabled = retry.disabled = false;
+  }
+}
+
+signIn.onclick = () => void load(true);
+retry.onclick = () => void load();
+download.onclick = () => {
+  if (!authorizedIndex) return;
+  const href = URL.createObjectURL(authorizedIndex);
+  const link = element("a");
+  link.href = href;
+  link.download = "slack.json";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(href), 1000);
+};
+signIn.hidden = false;

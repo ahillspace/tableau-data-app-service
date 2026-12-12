@@ -58,15 +58,15 @@ function paths(value: unknown, found = new Set<string>()): Set<string> {
   return found;
 }
 
-test("TOOLS_HTML_ENABLED defaults to true and accepts only true or false", () => {
+test("TOOLS_HTML_ENABLED defaults to false and accepts only true or false", () => {
   const env = {
     DATABASE_URL: "postgresql://u:p@db.example:5432/x",
     SEALING_KEYS: sealingKeysEnv(testKeys()),
     PUBLIC_ORIGIN: "https://service.example",
     BOOTSTRAP: "/etc/tdas/bootstrap.json",
   };
-  assert.equal(loadSettings(env).toolsHtmlEnabled, true);
-  assert.equal(loadSettings({ ...env, TOOLS_HTML_ENABLED: "" }).toolsHtmlEnabled, true);
+  assert.equal(loadSettings(env).toolsHtmlEnabled, false);
+  assert.equal(loadSettings({ ...env, TOOLS_HTML_ENABLED: "" }).toolsHtmlEnabled, false);
   assert.equal(loadSettings({ ...env, TOOLS_HTML_ENABLED: "true" }).toolsHtmlEnabled, true);
   assert.equal(loadSettings({ ...env, TOOLS_HTML_ENABLED: "false" }).toolsHtmlEnabled, false);
   try {
@@ -78,23 +78,33 @@ test("TOOLS_HTML_ENABLED defaults to true and accepts only true or false", () =>
   }
 });
 
-test("by default discovery serves and links the HTML documentation pages", async (t) => {
+test("omitted HTML configuration leaves only the minimal anonymous bootstrap", async (t) => {
   const app = Fastify();
   t.after(() => app.close());
   await discoveryRoutes(app, {} as Services);
   const discovery = (await app.inject("/v1/discovery")).json();
-  for (const key of pageLinks) assert.ok(discovery.links[key], key);
+  assert.deepEqual(Object.keys(discovery).sort(), ["cli", "links"]);
+  assert.deepEqual(Object.keys(discovery.links).sort(), ["sdk", "sdkContractTypes", "sdkTypes"]);
+  assert.equal(discovery.cli.href, "/v1/tools/tdas-cli.tgz");
+  for (const href of [...pages, ...pageAssets])
+    assert.equal((await app.inject(href)).statusCode, 404, href);
+});
+
+test("explicit HTML opt-in keeps the anonymous sign-in shell without package inventory links", async (t) => {
+  const app = Fastify();
+  t.after(() => app.close());
+  await discoveryRoutes(app, { toolsHtmlEnabled: true } as Services);
+  const discovery = (await app.inject("/v1/discovery")).json();
+  for (const key of ["sdkExample", "documentation", "viewerSignIn", "operatorSignIn"])
+    assert.ok(discovery.links[key], key);
+  for (const key of ["providerCatalog", "slackCapabilities", "slackReference"])
+    assert.equal(discovery.links[key], undefined, key);
   for (const href of [...pages, ...pageAssets]) {
     const response = await app.inject(href);
     assert.equal(response.statusCode, 200, href);
-    assert.ok(discovery.assetSha256[href], href);
   }
   for (const href of pages)
     assert.match((await app.inject(href)).headers["content-type"] as string, /^text\/html/);
-  const catalog = (await app.inject(discovery.links.providerCatalog)).json();
-  const slack = catalog.packages.find((p: { id: string }) => p.id === "slack");
-  assert.equal(slack.reference, "/v1/tools/providers/slack.html");
-  assert.match(slack.guide, /^\/v1\/tools\/specification\.html#/);
 });
 
 test("with TOOLS_HTML_ENABLED=false no advertised route serves HTML and the pages may be absent", {
@@ -173,39 +183,37 @@ test("with TOOLS_HTML_ENABLED=false no advertised route serves HTML and the page
 
   const anonymous = await (await request("/v1/discovery")).json();
   for (const key of pageLinks) assert.equal(anonymous.links[key], undefined, key);
-  for (const key of [
-    "sdk",
-    "sdkTypes",
-    "sdkContractTypes",
-    "storageSdk",
-    "storageSdkTypes",
-    "filesSdkTypes",
-    "providerCatalog",
-    "slackCapabilities",
-  ])
-    assert.ok(anonymous.links[key], key);
-  assert.deepEqual(anonymous.publicServices, [{ id: "fixture", href: "/v1/fixture" }]);
-  assert.equal(anonymous.cli.version, anonymous.serverVersion);
-  for (const href of Object.keys(anonymous.assetSha256))
-    assert.ok(!/\.html|slack-reference/.test(href), href);
-
-  const catalogResponse = await request(anonymous.links.providerCatalog);
-  const catalogBody = await catalogResponse.text();
-  assert.equal(
-    createHash("sha256").update(catalogBody).digest("hex"),
-    anonymous.assetSha256[anonymous.links.providerCatalog],
-  );
-  const catalog = JSON.parse(catalogBody);
-  assert.ok(catalog.packages.some((p: { id: string }) => p.id === "slack"));
-  assert.ok(catalog.packages.every((p: object) => !("guide" in p) && !("reference" in p)));
+  assert.deepEqual(Object.keys(anonymous.links).sort(), ["sdk", "sdkContractTypes", "sdkTypes"]);
+  assert.equal(anonymous.publicServices, undefined);
+  assert.equal(anonymous.serverVersion, undefined);
+  assert.equal(anonymous.cli.version, undefined);
+  for (const href of ["/v1/tools/providers/index.json", "/v1/tools/providers/slack.json"])
+    assert.equal((await request(href)).status, 401);
 
   const signedIn = await tableauSignIn(identity, tableau, operatorUser);
   const viewer = await appSignIn(identity, signedIn.cookie);
   const operator = await operatorSignIn(identity, signedIn.cookie);
+  const viewerView = await (await request("/v1/discovery", viewer.bearer)).json();
+  const catalogResponse = await request(viewerView.links.providerCatalog, viewer.bearer);
+  const catalogBody = await catalogResponse.text();
+  assert.equal(
+    createHash("sha256").update(catalogBody).digest("hex"),
+    viewerView.assetSha256[viewerView.links.providerCatalog],
+  );
+  const catalog = JSON.parse(catalogBody);
+  assert.ok(catalog.packages.some((p: { id: string }) => p.id === "slack"));
+  assert.ok(catalog.packages.every((p: object) => !("guide" in p) && !("reference" in p)));
+  assert.equal(viewerView.cli.version, viewerView.serverVersion);
+  assert.deepEqual(viewerView.publicServices, [{ id: "fixture", href: "/v1/fixture" }]);
+  for (const href of Object.keys(viewerView.assetSha256))
+    assert.ok(!/\.html|slack-reference/.test(href), href);
+  for (const bearer of [viewer.bearer, operator.bearer])
+    for (const href of ["/v1/tools/providers/index.json", "/v1/tools/providers/slack.json"])
+      assert.equal((await request(href, bearer)).status, 200);
   const views = [
     { body: anonymous, bearer: undefined },
-    { body: catalog, bearer: undefined },
-    { body: await (await request("/v1/discovery", viewer.bearer)).json(), bearer: viewer.bearer },
+    { body: catalog, bearer: viewer.bearer },
+    { body: viewerView, bearer: viewer.bearer },
     {
       body: await (await request("/v1/discovery", operator.bearer)).json(),
       bearer: operator.bearer,
