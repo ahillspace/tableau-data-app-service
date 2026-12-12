@@ -77,6 +77,29 @@ test("Host capacity is reserved atomically and a stale or failed probe only bloc
   assert.doesNotMatch(JSON.stringify([logs, await status()]), /synthetic-private-token/);
 });
 
+test("A delayed create failure preserves a newer successful host verification", async (t) => {
+  const { begin, worker, host, status, request } = await configured(t);
+  const active = worker();
+  await active.runOnce();
+  await begin();
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  host.create = async () => {
+    entered.resolve();
+    await release.promise;
+    throw new HostError("unavailable");
+  };
+  const delayed = active.runOnce();
+  await entered.promise;
+  await worker().runOnce();
+  release.resolve();
+  await delayed;
+  assert.equal((await status()).operations[0].reason, "host-unavailable");
+  assert.equal((await status()).ready, true);
+  assert.ok("request" in (await request("second")));
+  assert.deepEqual(host.mutations, []);
+});
+
 test("shutdown during host preflight releases the unsent operation for immediate retry", async (t) => {
   const { begin, worker, host, pool, finish } = await configured(t);
   await begin();

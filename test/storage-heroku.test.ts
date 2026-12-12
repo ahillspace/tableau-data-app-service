@@ -186,6 +186,41 @@ test("Heroku preflight can pause a reserved create or expire it before launching
   assert.deepEqual(host.mutations, []);
 });
 
+test("A failed create inventory closes new reservations until the host is verified again", async (t) => {
+  const { binding, pool, registry, adapter, actor, operator, authorization, state, host } =
+    await fixture(t);
+  const worker = new StorageProvisioner({
+    ...binding,
+    pool,
+    registry,
+    host: adapter,
+    authorization,
+    log: new Log(() => {}),
+  });
+  const request = (creationKey: string) =>
+    registry.create(actor, { label: "Purchases", creationKey }, async () => actor);
+  const status = () => registry.automation!.status(pool);
+  await registry.setCreatorSite(operator, actor.trustedSiteId, true);
+  await worker.runOnce();
+  assert.ok("request" in (await request("first")));
+  assert.equal((await status()).ready, true);
+
+  state.extraRows = "other rotating";
+  await worker.runOnce();
+  const paused = await status();
+  assert.equal(paused.operations[0].reason, "host-unavailable");
+  assert.equal(paused.ready, false);
+  await assert.rejects(request("second"), { status: 503, code: "storage-host-unavailable" });
+  assert.ok("request" in (await request("first")));
+  assert.deepEqual(host.mutations, []);
+  assert.equal(state.creates, 0);
+
+  state.extraRows = "";
+  await worker.runOnce();
+  assert.equal((await status()).ready, true);
+  assert.ok("request" in (await request("second")));
+});
+
 test("Heroku rejects unverified targets, incomplete host inventory and arbitrary roles", async (t) => {
   const { adapter, state, addon, host, url } = await fixture(t);
   await assert.rejects(adapter.create("default", sendDirectly), fails("conflict"));

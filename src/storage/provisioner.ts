@@ -30,7 +30,13 @@ type Options = HostBinding & {
   log: Log;
 };
 type Intent = NonNullable<HostOperation["intent"]>;
-type Claim = { row: HostOperation; lease: string; intent: Intent | null; dispatched: boolean };
+type Claim = {
+  row: HostOperation;
+  lease: string;
+  intent: Intent | null;
+  dispatched: boolean;
+  started: string;
+};
 
 // Preserve the stop signal across the host adapter's error boundary.
 class Shutdown extends HostError {
@@ -165,8 +171,9 @@ export class StorageProvisioner {
     return transaction(this.#options.pool, async (db) => {
       const {
         rows: [row],
-      } = await db.query<HostOperation & { expired: boolean }>(
-        `select *,expires_at<=clock_timestamp() as expired from storage_control.host_operations
+      } = await db.query<HostOperation & { expired: boolean; started: string }>(
+        `select *,expires_at<=clock_timestamp() as expired,transaction_timestamp()::text as started
+         from storage_control.host_operations
          where operation in ('create','rotate','cleanup') and (lease is null or lease_until<=clock_timestamp())
            and ((operation='create' and expires_at<=clock_timestamp()) or
              ($1 and state<>'blocked' and due_at<=clock_timestamp()))
@@ -185,7 +192,7 @@ export class StorageProvisioner {
         observed_at=clock_timestamp(), state=case when state='ready' then state else 'running' end where id=$1`,
         [row.id, lease],
       );
-      return { row, lease, intent, dispatched: false };
+      return { row, lease, intent, dispatched: false, started: row.started };
     });
   }
 
@@ -469,6 +476,18 @@ export class StorageProvisioner {
 
   async #fail(claim: Claim, error: unknown) {
     const { row, lease } = claim;
+    if (
+      claim.intent?.action === "create" &&
+      !row.intent &&
+      error instanceof HostError &&
+      error.kind === "unavailable" &&
+      !(error instanceof Shutdown)
+    ) {
+      // A failed create preflight withdraws older capacity evidence. A newer successful
+      // probe or dispatch still wins, including when this lease has been revoked.
+      await recordInventory(this.#options.pool, null, claim.started);
+      this.#nextProbe = 0;
+    }
     await transaction(this.#options.pool, async (db) => {
       const {
         rows: [current],
