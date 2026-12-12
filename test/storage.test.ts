@@ -337,6 +337,53 @@ ${migrationSql(one.roles.editor, one.roles.reader)}
     ).rows,
     [{ parent: null, child: null, unique_table: null }],
   );
+  const interruptedWorkspace = await reg.find(author.principal, one.id);
+  for (const action of ["query", "migrations"]) {
+    const sleeping = `select pg_sleep(10) /* interrupted_${action} */`;
+    const pending = app(
+      `${w}/${action}`,
+      author.bearer,
+      "POST",
+      action === "query"
+        ? { sql: sleeping }
+        : {
+            id: "interrupted",
+            predecessor: 1,
+            sql: `create table interrupted_table (id int); ${sleeping}`,
+          },
+      503,
+    );
+    // Attach the request rejection before polling the local fixture's active statement.
+    const outcome = pending.then(
+      (value) => ({ value }),
+      (error: unknown) => ({ error }),
+    );
+    const deadline = Date.now() + 5000;
+    let pid: number | undefined;
+    while (!pid) {
+      const result = await databaseAdmin.query<{ pid: number }>(
+        "select pid from pg_stat_activity where usename=$1 and query=$2 and state='active'",
+        [interruptedWorkspace.model, sleeping],
+      );
+      pid = result.rows[0]?.pid;
+      assert.ok(Date.now() < deadline, "Expected the workspace statement to start");
+      if (!pid) await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    await databaseAdmin.query("select pg_terminate_backend($1)", [pid]);
+    const completed = await outcome;
+    if ("error" in completed) throw completed.error;
+    assert.equal(completed.value.error.code, "storage-unavailable");
+    assert.equal((await app(w)).workspace.revision, 1);
+    assert.notEqual((await app("/v1/definitions")).definitions, undefined);
+    assert.deepEqual(
+      (
+        await app(`${w}/query`, author.bearer, "POST", {
+          sql: "select to_regclass('interrupted_table') as relation",
+        })
+      ).rows,
+      [{ relation: null }],
+    );
+  }
   const explored = await app(`${w}/query`, author.bearer, "POST", {
     sql: "select price from product where sku = $1",
     values: ["pencil"],

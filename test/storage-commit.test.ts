@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
 import { test } from "node:test";
 import pg from "pg";
 import { ServiceError } from "../src/platform/errors.ts";
 import { onScopedConnection } from "../src/storage/postgres.ts";
+import { statementFailure } from "../src/storage/sql.ts";
 
 const serverError = (code: string) =>
   Object.assign(new pg.DatabaseError("synthetic database diagnostic", 0, "error"), { code });
@@ -10,7 +12,7 @@ const serverError = (code: string) =>
 async function commitFailure(error: unknown, migrating = true, readOnly = false) {
   const commands: string[] = [];
   let released: boolean | undefined;
-  const client = {
+  const client = Object.assign(new EventEmitter(), {
     async query(text: string) {
       commands.push(text);
       if (text === "commit") throw error;
@@ -19,7 +21,7 @@ async function commitFailure(error: unknown, migrating = true, readOnly = false)
     release(destroy: boolean) {
       released = destroy;
     },
-  } as unknown as pg.PoolClient;
+  }) as unknown as pg.PoolClient;
   const pool = { connect: async () => client } as unknown as pg.Pool;
   const result = await onScopedConnection(
     pool,
@@ -95,4 +97,24 @@ test("commit preserves existing service errors and non-migration behavior", asyn
   assert.equal(await commitFailure(sqlError, true, true), sqlError);
   const clientError = Object.assign(new Error("synthetic broken pipe"), { code: "EPIPE" });
   assert.equal(await commitFailure(clientError, false), clientError);
+});
+
+test("statement diagnostics distinguish authored SQL from database availability and transport failures", () => {
+  for (const error of [
+    ...["08006", "57P01", "57P02", "57P03", "53100", "40001", "40P01", "58000", "XX000"].map(
+      serverError,
+    ),
+    Object.assign(new Error("synthetic broken pipe"), { code: "EPIPE" }),
+    Object.assign(new Error("synthetic transport failure"), { code: "23503" }),
+  ]) {
+    assert.throws(
+      () => statementFailure(error, 2),
+      (failure) => failure === error,
+    );
+  }
+  for (const code of ["23503", "42P01", "22012", "P0001", "55P03", "57014", "TD002"]) {
+    const failure = statementFailure(serverError(code), 2);
+    assert.equal(failure.fields?.[0]?.rule, "statement:2");
+    assert.ok(failure.fields?.some(({ rule }) => rule === `sqlState:${code}`));
+  }
 });

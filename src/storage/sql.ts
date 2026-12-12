@@ -1,5 +1,5 @@
 import { parse } from "libpg-query";
-import type pg from "pg";
+import pg from "pg";
 import { ServiceError } from "../platform/errors.ts";
 
 // PostgreSQL enforces all remaining SQL authority and the surrounding transaction. These
@@ -77,10 +77,10 @@ export async function explorationStatement(source: string): Promise<void> {
 }
 
 export type DatabaseDiagnostic = {
-  code?: string;
-  constraint?: string;
-  column?: string;
-  position?: string;
+  code?: string | undefined;
+  constraint?: string | undefined;
+  column?: string | undefined;
+  position?: string | undefined;
 };
 
 export function safeDiagnostic(diagnostic: DatabaseDiagnostic) {
@@ -97,9 +97,16 @@ export function safeDiagnostic(diagnostic: DatabaseDiagnostic) {
 
 export function statementFailure(error: unknown, statement?: number): ServiceError {
   if (error instanceof ServiceError) return error;
-  const diagnostic = safeDiagnostic((error || {}) as DatabaseDiagnostic);
+  if (!(error instanceof pg.DatabaseError)) throw error;
+  const diagnostic = safeDiagnostic(error);
   const { sqlState } = diagnostic;
-  if (!sqlState || sqlState.startsWith("08")) throw error;
+  // Infrastructure and retryable transaction failures do not reject the author's SQL.
+  if (
+    !sqlState ||
+    /^(08|40|53|58|F0|XX)/.test(sqlState) ||
+    (sqlState.startsWith("57") && sqlState !== "57014")
+  )
+    throw error;
   const detail = Object.entries(diagnostic).map(([key, value]) => ({
     path: "sql",
     rule: `${key}:${value}`,

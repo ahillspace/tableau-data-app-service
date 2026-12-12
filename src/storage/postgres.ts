@@ -109,6 +109,12 @@ export async function onScopedConnection<T>(
   migrating = false,
 ): Promise<T> {
   const client = await pool.connect();
+  let connectionError: Error | undefined;
+  const failed = (error: Error) => {
+    connectionError ??= error;
+  };
+  // Checked-out clients emit connection errors separately from query rejections.
+  client.on("error", failed);
   let clean = false;
   try {
     await client.query(readOnly ? "begin read only" : "begin");
@@ -137,6 +143,7 @@ export async function onScopedConnection<T>(
           "The model changed during execution admission. Refresh the schema and try again.",
         );
       const result = await work(client);
+      if (connectionError) throw connectionError;
       try {
         const commit = await client.query("commit");
         if (commit.command !== "COMMIT")
@@ -179,11 +186,15 @@ export async function onScopedConnection<T>(
   } finally {
     try {
       await client.query("discard all");
-      clean = true;
+      clean = !connectionError;
     } catch {
       // A failed reset destroys the connection without changing an acknowledged commit.
     } finally {
-      client.release(!clean);
+      try {
+        client.release(!clean);
+      } finally {
+        client.off("error", failed);
+      }
     }
   }
 }
