@@ -427,6 +427,72 @@ describe("events", () => {
     });
   });
 
+  test("one shared event frame serves fast and buffered subscribers without repeated serialization", async (t) => {
+    const r = await replica();
+    await until(() => r.service.ready, "redis");
+    const sinks = Array.from({ length: 12 }, () => new Sink());
+    for (const [i, sink] of sinks.entries()) {
+      sink.full = i >= 6;
+      await r.service.open(a, ["slack-bot"], sink);
+    }
+    const expired = new Sink();
+    await r.service.open(
+      { ...a, expiresAt: new Date(h.clock.now().getTime() + 60_000) },
+      ["slack-bot"],
+      expired,
+    );
+    h.clock.offsetMs += 61_000;
+    const stringify = JSON.stringify;
+    let serialized = 0;
+    t.mock.method(JSON, "stringify", (...args: Parameters<typeof JSON.stringify>) => {
+      const value = args[0];
+      if (
+        value &&
+        typeof value === "object" &&
+        "definitionId" in value &&
+        value.definitionId === "slack-bot" &&
+        "id" in value &&
+        typeof value.id === "string" &&
+        value.id.startsWith("shared-")
+      )
+        serialized++;
+      return stringify(...args);
+    });
+    for (let i = 0; i < 25; i++) {
+      const event = {
+        ...message(`shared-${i}`),
+        event: { type: "message", text: "x".repeat(32768) },
+      };
+      await (await r.service.ingest("slack-bot", signedDelivery(event))).publish();
+    }
+    await until(
+      () => sinks[0]!.frames().filter((f) => f.event === "event").length === 25,
+      "shared feed",
+    );
+    // Each event is encoded once for Redis and once for all local SSE subscribers.
+    assert.equal(serialized, 50);
+    const expected = sinks[0]!.frames().filter((f) => f.event === "event");
+    for (const [i, sink] of sinks.entries()) {
+      if (i >= 6) {
+        assert.equal(sink.frames().filter((f) => f.event === "event").length, 0);
+        sink.drain();
+      }
+      assert.deepEqual(
+        sink.frames().filter((f) => f.event === "event"),
+        expected,
+      );
+    }
+    assert.ok(expired.ended);
+    assert.deepEqual(
+      expired.frames().map((f) => [f.event, f.data.reason]),
+      [
+        ["possible-loss", "stream-start"],
+        ["end", "session-expired"],
+      ],
+    );
+    assert.equal(r.service.streamCount, 12);
+  });
+
   test("a slow client's buffer is bounded and it is told about loss", async () => {
     const r = await replica();
     await until(() => r.service.ready, "redis");

@@ -88,12 +88,12 @@ class Stream {
     this.#flush();
   }
 
-  event(event: ServiceEvent): void {
+  event(serialized: string): void {
     if (this.#queue.length >= STREAM_BUFFER) {
       this.#queue.shift();
       this.#lost ??= "slow-client";
     }
-    this.#queue.push(frame("event", event, event.id));
+    this.#queue.push(serialized);
     this.#flush();
   }
 
@@ -298,13 +298,15 @@ export class EventService {
     const definition = await this.#connections.definitions.get(event.definitionId);
     if (!definition || !definition.enabled || definition.retired) return;
     const now = this.#clock.now().getTime();
+    let serialized: string | undefined;
     for (const stream of this.#streams) {
       if (!stream.definitions.has(event.definitionId)) continue;
       if (stream.principal.expiresAt.getTime() <= now) {
         stream.close("session-expired");
         continue;
       }
-      if (definition.audience.includes(stream.principal.trustedSiteId)) stream.event(event);
+      if (definition.audience.includes(stream.principal.trustedSiteId))
+        stream.event((serialized ??= frame("event", event, event.id)));
     }
   }
 
