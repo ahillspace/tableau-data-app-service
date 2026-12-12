@@ -378,31 +378,35 @@ test("a project replacement at final publication wins over the delayed completio
   }
 });
 
-test("Storage resumes the same key after a writer exits during attachment", async (test) => {
-  const temp = await mkdtemp(join(tmpdir(), "tdas-storage-interrupted-"));
-  test.after(() => rm(temp, { recursive: true, force: true }));
-  const file = join(temp, "tdas-storage.json");
-  const keys: string[] = [];
-  const t = cli(async (request, init) => {
-    if (String(request) === `${origin}/v1/session`) return Response.json(session);
-    keys.push(body(init).creationKey);
-    if (keys.length === 1) throw new Error("Lost response");
-    return Response.json({ workspace: { id } });
+for (const restored of [false, true]) {
+  test(`Storage resumes the same key after a writer exits during ${restored ? "recovery" : "attachment"}`, async (test) => {
+    const temp = await mkdtemp(join(tmpdir(), "tdas-storage-interrupted-"));
+    test.after(() => rm(temp, { recursive: true, force: true }));
+    const file = join(temp, "tdas-storage.json");
+    const keys: string[] = [];
+    const t = cli(async (request, init) => {
+      if (String(request) === `${origin}/v1/session`) return Response.json(session);
+      keys.push(body(init).creationKey);
+      if (keys.length === 1) throw new Error("Lost response");
+      return Response.json({ workspace: { id } });
+    });
+    t.credentials.set(`viewer:${origin}`, "viewer-token");
+    const create = () =>
+      t.run("storage", "create", "--service", origin, "--name", "Purchasing", "--config", file);
+    assert.equal(await create(), 1);
+    // Reproduce the on-disk state after the pending config was moved aside.
+    const pid = execFileSync(process.execPath, ["-p", "process.pid"], { encoding: "utf8" }).trim();
+    const owner = join(`${file}.attaching`, `${pid}-${"a".repeat(43)}`);
+    await mkdir(owner, { recursive: true });
+    await writeFile(join(owner, "next"), "unpublished");
+    await fs.rename(file, join(owner, "previous"));
+    if (restored) await fs.link(join(owner, "previous"), file);
+    assert.equal(await create(), 0, t.err.join("\n"));
+    assert.deepEqual(keys, [keys[0], keys[0]]);
+    assert.equal(JSON.parse(await readFile(file, "utf8")).workspaceId, id);
+    assert.deepEqual((await fs.readdir(temp)).sort(), ["migrations", "tdas-storage.json"]);
   });
-  t.credentials.set(`viewer:${origin}`, "viewer-token");
-  const create = () =>
-    t.run("storage", "create", "--service", origin, "--name", "Purchasing", "--config", file);
-  assert.equal(await create(), 1);
-  // Reproduce the on-disk state after the pending config was moved aside.
-  const pid = execFileSync(process.execPath, ["-p", "process.pid"], { encoding: "utf8" }).trim();
-  const owner = join(`${file}.attaching`, `${pid}-${"a".repeat(43)}`);
-  await mkdir(owner, { recursive: true });
-  await writeFile(join(owner, "next"), "unpublished");
-  await fs.rename(file, join(owner, "previous"));
-  assert.equal(await create(), 0, t.err.join("\n"));
-  assert.deepEqual(keys, [keys[0], keys[0]]);
-  assert.equal(JSON.parse(await readFile(file, "utf8")).workspaceId, id);
-});
+}
 
 test("concurrent Storage creators persist and attach one request", async (test) => {
   const temp = await mkdtemp(join(tmpdir(), "tdas-storage-concurrent-"));

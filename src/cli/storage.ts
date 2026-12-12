@@ -138,6 +138,11 @@ function fileError(error: unknown) {
   return (error as NodeJS.ErrnoException).code;
 }
 
+async function sameFile(left: string, right: string) {
+  const [a, b] = await Promise.all([lstat(left, { bigint: true }), lstat(right, { bigint: true })]);
+  return a.dev === b.dev && a.ino === b.ino;
+}
+
 // A nonempty directory can be installed by rename but cannot be replaced by
 // another writer. Only remove the unique owner's files, even during recovery.
 async function releaseConfig(file: string, owner: string, published: boolean) {
@@ -148,10 +153,13 @@ async function releaseConfig(file: string, owner: string, published: boolean) {
       await link(previous, file);
     } catch (error) {
       if (fileError(error) === "EEXIST") {
-        // A checkout won. Preserve both versions if the displaced file was
-        // itself a replacement, or a process died before checking it.
-        saved = await mkdtemp(join(dirname(file), ".tdas-recovered-"));
-        await rename(previous, join(saved, configName));
+        // A recovery that exited after the link already restored this file.
+        if (!(await sameFile(previous, file))) {
+          // A checkout won. Preserve both versions if the displaced file was
+          // itself a replacement, or a process died before checking it.
+          saved = await mkdtemp(join(dirname(file), ".tdas-recovered-"));
+          await rename(previous, join(saved, configName));
+        }
       } else if (fileError(error) !== "ENOENT") throw error;
     }
   }
@@ -179,8 +187,7 @@ async function recoverConfig(file: string, owner: string) {
   // A process can exit after publication but before lock cleanup.
   let published = false;
   try {
-    const [next, current] = await Promise.all([lstat(join(owner, "next")), lstat(file)]);
-    published = next.dev === current.dev && next.ino === current.ino;
+    published = await sameFile(join(owner, "next"), file);
   } catch (error) {
     if (fileError(error) !== "ENOENT") throw error;
   }
