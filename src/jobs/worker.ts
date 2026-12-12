@@ -479,6 +479,12 @@ export class JobWorker {
       );
       return;
     }
+    // A returned failure settles the attempt even when the deadline timer already dispatched.
+    // `#fail` still gives a recorded cancel precedence and prevents retries past the deadline.
+    if (step?.kind === "failed") {
+      await this.#fail(job, handler, { code: step.code, message: step.message }, "settled");
+      return;
+    }
     // A cancel is settled under the row lock by `#end` and `#fail`, whatever the attempt produced.
     if (stop?.why === "deadline") {
       await this.#end(job, runtimeExceeded(enteredHandler));
@@ -522,9 +528,6 @@ export class JobWorker {
         await this.#end(job, { state: "succeeded", result: canonical.text, size: canonical.bytes });
         return;
       }
-      case "failed":
-        await this.#fail(job, handler, { code: step.code, message: step.message }, "settled");
-        return;
       case "cancelled":
         await this.#end(job, {
           state: "cancelled",

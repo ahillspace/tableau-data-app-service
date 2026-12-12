@@ -93,7 +93,7 @@ Existing rows have no recorded settlement evidence, so their task IDs remain con
 A Job's next state is committed under a lock on its row, and the time, the deadline, the claim and any cancel are read after that lock is held.
 At that commit a recorded cancel comes first, then the deadline, then the attempt's own outcome.
 An attempt that commits at or after its deadline is not published as a success; it ends `failed` with `runtime-exceeded` and `remoteEffectsUnknown`, and its finish time is the time of that commit.
-A failure that commits after its deadline ends as the handler reported it and is not retried.
+A failure that commits after its deadline ends as the handler reported it and is not retried, including when the handler returns that failure after its deadline abort signal.
 
 ## Cancellation
 

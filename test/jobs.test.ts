@@ -1762,6 +1762,58 @@ describe("jobs", () => {
     }
   });
 
+  for (const dispatched of [false, true]) {
+    for (const priorUncertainty of [false, true]) {
+      test(`a settled failure past the deadline survives timer dispatch=${dispatched}, prior uncertainty=${priorUncertainty}`, async (t) => {
+        const w = worker();
+        behaviors.set("settlement", async () => ({
+          kind: "wait",
+          externalTaskId: "settled-late-task",
+          checkAt: h.clock.now(),
+        }));
+        const { job } = await submit(a, "settlement", null, "late-settled-failure");
+        await step(w);
+        await w.sweep();
+        const claim = await w.claim();
+        assert.ok(claim);
+        claim.deadline_at = new Date(h.clock.now().getTime() + 60_000);
+        await db
+          .updateTable("jobs")
+          .set({ deadline_at: claim.deadline_at, earlier_effects_unknown: priorUncertainty })
+          .where("id", "=", job.id)
+          .execute();
+        behaviors.set("settlement", async ({ signal, externalTaskId }) => {
+          assert.equal(externalTaskId, "settled-late-task");
+          h.clock.offsetMs += 61_000;
+          if (dispatched) t.mock.timers.tick(60_000);
+          assert.equal(signal.aborted, dispatched);
+          return { kind: "failed", code: "provider-rejected", message: "The task was rejected" };
+        });
+        t.mock.timers.enable({ apis: ["setTimeout"] });
+        try {
+          await w.execute(claim);
+        } finally {
+          t.mock.timers.reset();
+        }
+        const ended = await jobs.get(a, job.id);
+        assert.equal(ended.state, "failed");
+        assert.deepEqual(ended.error, {
+          code: "provider-rejected",
+          message: "The task was rejected",
+        });
+        assert.equal(ended.remoteEffectsUnknown, priorUncertainty);
+        assert.equal(await w.claim(), undefined);
+        assert.deepEqual(cancels, []);
+        const stored = await db
+          .selectFrom("jobs")
+          .select("external_task_settled")
+          .where("id", "=", job.id)
+          .executeTakeFirstOrThrow();
+        assert.equal(stored.external_task_settled, true);
+      });
+    }
+  }
+
   test("a success that reaches its commit after the deadline is not published", async () => {
     const w = worker();
     const shortDeadline = async () => {
