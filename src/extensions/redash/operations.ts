@@ -71,7 +71,7 @@ const result = z.object({
         .array(
           z.object({
             name: z.string(),
-            type: z.string().optional(),
+            type: z.string().nullable().optional(),
             friendly_name: z.string().optional(),
           }),
         )

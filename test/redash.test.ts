@@ -194,3 +194,46 @@ test("query and user keys use the native Key header at only the saved endpoint",
   }
   assert.throws(() => destination(definition, "/queries/1", "https://untrusted.invalid/api"));
 });
+
+async function readCached(name: "queries.cached" | "results.get", body: unknown) {
+  const operation = op(name);
+  let calls = 0;
+  try {
+    const output = await operation.run({
+      input: operation.input.parse(operation.example),
+      options: operation.options.parse(config),
+      signal: AbortSignal.timeout(1000),
+      upstream: {
+        async request() {
+          calls++;
+          return {
+            status: 200,
+            headers: [],
+            body: Readable.from([typeof body === "string" ? body : JSON.stringify(body)]),
+          };
+        },
+      },
+    });
+    operation.output.parse(output);
+    return output as { result: { query_result: { data: unknown } } };
+  } finally {
+    assert.equal(calls, 1);
+  }
+}
+
+test("Redash cached reads preserve native null and absent column types", async () => {
+  const data = {
+    columns: [{ name: "text", type: null }, { name: "untyped" }, { name: "typed", type: "string" }],
+    rows: [{ text: "ordinary text", untyped: null, typed: "value" }],
+  };
+  for (const name of ["queries.cached", "results.get"] as const) {
+    const output = await readCached(name, { query_result: { id: 1, data } });
+    assert.deepEqual(output.result.query_result.data, data);
+    await assert.rejects(
+      readCached(name, {
+        query_result: { id: 1, data: { ...data, columns: [{ name: "text", type: 5 }] } },
+      }),
+      { code: "redash-invalid-response", upstream: "may-have-been-sent" },
+    );
+  }
+});
