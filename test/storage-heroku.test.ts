@@ -7,10 +7,13 @@ import { join } from "node:path";
 import { json } from "node:stream/consumers";
 import { type TestContext, test } from "node:test";
 import { inspect } from "node:util";
+import { ServiceError } from "../src/platform/errors.ts";
 import { Log } from "../src/platform/log.ts";
+import { Outbound } from "../src/platform/outbound.ts";
 import { HerokuStorageHost } from "../src/storage/heroku.ts";
 import { HostError } from "../src/storage/host.ts";
 import { StorageProvisioner } from "../src/storage/provisioner.ts";
+import { loopback, standIn, testCa } from "./support/https.ts";
 import { readDirectly, sendDirectly, storageHostHarness } from "./support/storage-host.ts";
 
 const role = "w_cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd_reader";
@@ -150,7 +153,7 @@ fetch("http://127.0.0.1:${address.port}/", {method: "POST", body: JSON.stringify
   );
   process.env.PATH = `${dir}:${path}`;
   const adapter = new HerokuStorageHost(config, url, pool, fetcher);
-  return { ...harness, adapter, state, addon };
+  return { ...harness, adapter, state, addon, config };
 }
 
 test("Heroku preflight can pause a reserved create or expire it before launching the command", async (t) => {
@@ -584,4 +587,153 @@ test("A lost create response never authorizes adoption by name and never leaks C
   assert.ok(await host.inspect(role));
   await assert.rejects(adapter.create(role, sendDirectly, readDirectly), fails("conflict"));
   assert.deepEqual(host.mutations, [`create:${role}`]);
+});
+
+for (const action of ["rotate", "cleanup"] as const) {
+  test(`Heroku retries an earlier ${action} intent after consecutive add-on lookup body outages`, async (t) => {
+    const {
+      binding,
+      pool,
+      registry,
+      actor,
+      operator,
+      authorization,
+      state,
+      host,
+      addon,
+      config,
+      url,
+    } = await fixture(t);
+    let lookupFailure: "stall" | "interrupt" | undefined;
+    const server = await standIn((_req, res) => {
+      res.writeHead(200, { "content-type": "application/json" });
+      if (lookupFailure) {
+        res.write("{");
+        if (lookupFailure === "interrupt") setImmediate(() => res.destroy());
+      } else res.end(JSON.stringify(addon));
+    });
+    const outbound = new Outbound({
+      connectTimeoutMs: 2000,
+      headersTimeoutMs: 2000,
+      idleTimeoutMs: 100,
+      resolver: loopback,
+      extraCa: [testCa()],
+    });
+    t.after(async () => {
+      await outbound.close();
+      await server.close();
+    });
+    const fetch = outbound.fetcher(true);
+    const adapter = new HerokuStorageHost(config, url, pool, (input, init) => {
+      assert.equal(input, `https://api.heroku.com/addons/${binding.addonId}`);
+      return fetch(server.origin, init);
+    });
+    const worker = new StorageProvisioner({
+      ...binding,
+      pool,
+      registry,
+      host: adapter,
+      authorization,
+      log: new Log(() => {}),
+    });
+    const status = () => registry.automation!.status(pool);
+    const request = () =>
+      registry.create(actor, { label: "Purchases", creationKey: "first" }, async () => actor);
+    await registry.setCreatorSite(operator, actor.trustedSiteId, true);
+    await worker.runOnce();
+    assert.ok("request" in (await request()));
+    for (let step = 0; step < 4; step++) await worker.runOnce();
+    const workspace = await request();
+    assert.ok("id" in workspace);
+    if (action === "rotate") {
+      await registry.hostAction(
+        operator,
+        workspace.id,
+        "rotate",
+        (await status()).operations[0].revision,
+        async () => operator,
+      );
+    } else {
+      await registry.operate(operator, workspace.id, { state: "retired" }, async () => {});
+      await registry.purge(operator, workspace.id, async () => operator);
+    }
+    state.loseResponse = true;
+    await worker.runOnce();
+    assert.equal((await status()).operations[0].reason, "outcome-unknown");
+    const pending = (await pool.query("select intent from storage_control.host_operations")).rows[0]
+      .intent;
+    assert.equal(pending.action, action);
+    const mutations = [...host.mutations];
+    const calls = state.calls;
+    state.loseResponse = false;
+    for (const kind of ["stall", "interrupt"] as const) {
+      lookupFailure = kind;
+      await pool.query("update storage_control.host_operations set due_at=clock_timestamp()");
+      await worker.runOnce();
+      const unavailable = (await status()).operations[0];
+      assert.equal(unavailable.state, "retrying");
+      assert.equal(unavailable.reason, "host-unavailable");
+      assert.deepEqual(
+        (await pool.query("select intent from storage_control.host_operations")).rows[0].intent,
+        pending,
+      );
+      assert.deepEqual(host.mutations, mutations);
+      assert.equal(state.calls, calls);
+    }
+    lookupFailure = undefined;
+    await pool.query("update storage_control.host_operations set due_at=clock_timestamp()");
+    for (let step = 0; step < 4; step++) await worker.runOnce();
+    assert.equal(
+      (await status()).operations[0].operation,
+      action === "rotate" ? "active" : "closed",
+    );
+    assert.equal((await status()).operations[0].pendingAction, null);
+    assert.equal(
+      host.mutations.filter((value) =>
+        value.startsWith(action === "rotate" ? "rotate:" : "destroy:"),
+      ).length,
+      3,
+    );
+  });
+}
+
+test("Heroku preserves callback ServiceErrors before dispatch and uncertainty after a mutation", async (t) => {
+  const { adapter, host } = await fixture(t);
+  const refusal = new ServiceError(
+    503,
+    "storage-host-unavailable",
+    "Storage capacity is unavailable",
+  );
+  await assert.rejects(
+    adapter.inventory(async () => {
+      throw refusal;
+    }),
+    (error) => error === refusal,
+  );
+  const created = await adapter.create(role, sendDirectly, readDirectly);
+  await assert.rejects(
+    adapter.rotate(
+      role,
+      created.id,
+      async () => {
+        throw refusal;
+      },
+      readDirectly,
+    ),
+    (error) => error === refusal,
+  );
+  assert.deepEqual(host.mutations, [`create:${role}`]);
+  await assert.rejects(
+    adapter.rotate(
+      role,
+      created.id,
+      async (_inventory, send) => {
+        await send();
+        throw refusal;
+      },
+      readDirectly,
+    ),
+    fails("unknown"),
+  );
+  assert.deepEqual(host.mutations, [`create:${role}`, `rotate:${role}`]);
 });

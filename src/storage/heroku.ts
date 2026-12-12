@@ -85,14 +85,20 @@ export class HerokuStorageHost implements StorageHost {
     const signal = AbortSignal.timeout(timeoutMs);
     let dispatched = false;
     try {
-      const response = await this.#fetch(`https://api.heroku.com/addons/${addonId}`, {
-        headers: {
-          Accept: "application/vnd.heroku+json; version=3",
-          Authorization: `Bearer ${token}`,
-        },
-        redirect: "error",
-        signal,
-      });
+      let response: Response;
+      try {
+        response = await this.#fetch(`https://api.heroku.com/addons/${addonId}`, {
+          headers: {
+            Accept: "application/vnd.heroku+json; version=3",
+            Authorization: `Bearer ${token}`,
+          },
+          redirect: "error",
+          signal,
+        });
+      } catch {
+        // This read-only lookup cannot dispatch a credential mutation.
+        throw new HostError("unavailable");
+      }
       if (response.status !== 200) throw new HostError("unavailable");
       const target = addon.parse(await response.json());
       if (target.id !== addonId || target.app.id !== appId) throw new HostError("conflict");
