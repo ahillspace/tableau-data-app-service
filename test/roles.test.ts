@@ -120,6 +120,26 @@ describe("roles", () => {
     assert.equal(await again.exited, 0);
   });
 
+  test("migrate, API and worker share DATABASE_SCHEMA with URL timezone options", async () => {
+    const url = new URL(await freshDatabaseUrl());
+    url.searchParams.set("options", "-c timezone=UTC");
+    const settings = { ...env, DATABASE_URL: url.href, DATABASE_SCHEMA: "tdas_roles" };
+    const migrated = start("migrate", settings);
+    assert.equal(await migrated.exited, 0, migrated.output());
+    const loaded = load(settings, new Log(() => {}));
+    const api = await runApi(loaded);
+    try {
+      const worker = await runWorker(loaded);
+      try {
+        assert.equal((await status(`http://127.0.0.1:${api.port}/health/ready`))?.status, 200);
+      } finally {
+        await worker.stop();
+      }
+    } finally {
+      await api.stop();
+    }
+  });
+
   test("only explicit host activation changes the installation policy on API and worker replicas", async (t) => {
     const { url, close } = await freshDatabase();
     t.after(close);

@@ -67,6 +67,13 @@ export function openDatabase(options: DatabaseOptions): { db: Db; pool: pg.Pool 
   const url = new URL(options.url);
   for (const name of [...url.searchParams.keys()])
     if (name.startsWith("ssl") || name === "uselibpqcompat") url.searchParams.delete(name);
+  // The driver gives URL options precedence over pool options. Keep other URL settings,
+  // then apply the configured schema last so every connection uses the same search path.
+  if (options.schema)
+    url.searchParams.set(
+      "options",
+      `${url.searchParams.getAll("options").at(-1) ?? ""} -c search_path=${options.schema}`.trim(),
+    );
   const pool = new pg.Pool({
     connectionString: url.href,
     ssl: verifiedTls(options.tls),
@@ -74,7 +81,6 @@ export function openDatabase(options: DatabaseOptions): { db: Db; pool: pg.Pool 
     connectionTimeoutMillis: 10_000,
     idleTimeoutMillis: 30_000,
     application_name: options.applicationName,
-    ...(options.schema ? { options: `-c search_path=${options.schema}` } : {}),
     statement_timeout: STATEMENT_TIMEOUT_MS,
     lock_timeout: LOCK_TIMEOUT_MS,
     idle_in_transaction_session_timeout: 60_000,

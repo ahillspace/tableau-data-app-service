@@ -126,3 +126,98 @@ test("DATABASE_SCHEMA keeps the service's tables in their own schema, created by
     await Promise.all([west.destroy(), east.destroy(), plain.destroy()]);
   }
 });
+
+test("DATABASE_SCHEMA preserves URL options while keeping fresh tables and history together", async (t) => {
+  const url = new URL(await freshDatabaseUrl());
+  url.searchParams.set("options", "-c timezone=UTC -c work_mem=4MB");
+  url.searchParams.append(
+    "options",
+    "-c timezone=America/New_York -c work_mem=8MB -c search_path=public",
+  );
+  const { db, pool } = openDatabase({
+    url: url.href,
+    tls: { ca: caCert() },
+    schema: "tdas_options",
+    applicationName: "schema-options",
+  });
+  t.after(() => db.destroy());
+  const defaults = openDatabase({
+    url: url.href,
+    tls: { ca: caCert() },
+    applicationName: "default-options",
+  });
+  t.after(() => defaults.db.destroy());
+  const defaultOptions = await sql`
+    select current_schema() as schema, current_setting('TimeZone') as timezone,
+           current_setting('work_mem') as work_mem
+  `.execute(defaults.db);
+  assert.deepEqual(defaultOptions.rows[0], {
+    schema: "public",
+    timezone: "America/New_York",
+    work_mem: "8MB",
+  });
+  await migrate(db, { schema: "tdas_options" });
+  await assertSchemaCurrent(db);
+  const clients = await Promise.all([pool.connect(), pool.connect()]);
+  try {
+    for (const client of clients) {
+      const result = await client.query(`
+        select current_schema() as schema, current_setting('TimeZone') as timezone,
+               current_setting('work_mem') as work_mem,
+               to_regclass('public.installation_revision')::text as outside
+      `);
+      assert.deepEqual(result.rows[0], {
+        schema: "tdas_options",
+        timezone: "America/New_York",
+        work_mem: "8MB",
+        outside: null,
+      });
+    }
+  } finally {
+    for (const client of clients) client.release();
+  }
+  assert.equal(await currentRevision(db), 1n);
+  assert.deepEqual(await migrate(db, { schema: "tdas_options" }), []);
+});
+
+test("DATABASE_SCHEMA upgrades only its installation when the URL contains timezone options", async (t) => {
+  const url = new URL(await freshDatabaseUrl());
+  const tls = { ca: caCert() };
+  const plain = openDatabase({ url: url.href, tls, applicationName: "adjacent-installation" }).db;
+  const named = openDatabase({
+    url: url.href,
+    tls,
+    schema: "tdas_named",
+    applicationName: "named-installation",
+  }).db;
+  t.after(() => Promise.all([plain.destroy(), named.destroy()]));
+  for (const [db, schema] of [
+    [plain, undefined],
+    [named, "tdas_named"],
+  ] as const) {
+    const result = await migrator(db, schema).migrateTo("0005-service-admission");
+    assert.equal(result.error, undefined);
+  }
+  url.searchParams.set("options", "-c timezone=UTC");
+  const upgrading = openDatabase({
+    url: url.href,
+    tls,
+    schema: "tdas_named",
+    applicationName: "upgrade-options",
+  }).db;
+  t.after(() => upgrading.destroy());
+  assert.deepEqual(await migrate(upgrading, { schema: "tdas_named" }), [
+    "0006-session-child-indexes",
+  ]);
+  await assertSchemaCurrent(upgrading);
+  const indexes = await sql<{ schemaname: string; indexname: string }>`
+    select schemaname, indexname from pg_indexes
+    where indexname in ('app_sessions_sign_in_session', 'restore_tokens_sign_in_session')
+    order by indexname
+  `.execute(plain);
+  assert.deepEqual(indexes.rows, [
+    { schemaname: "tdas_named", indexname: "app_sessions_sign_in_session" },
+    { schemaname: "tdas_named", indexname: "restore_tokens_sign_in_session" },
+  ]);
+  await assert.rejects(assertSchemaCurrent(plain), { code: "schema-behind" });
+});
