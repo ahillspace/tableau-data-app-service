@@ -126,6 +126,9 @@ Confirmed IDs survive later field-validation failures; updates retain their requ
 If a returned identity differs from the requested `sys_id`, the helper refuses to present it as that record's verified result.
 A successful Table API transport response does not prove every submitted field was applied: business rules, the dictionary and ACLs remain authoritative, so inspect the returned fields or perform a deliberate follow-up read when the workflow requires it.
 
+Insert and update reject integer numbers outside JavaScript's safe integer range before sending a request.
+Send large business identifiers as strings to preserve their exact digits; finite fractional numbers and safe integer numbers remain supported.
+
 Insert and update are never replayed automatically.
 After a lost insert response, inspect the instance for the intended record before submitting again; the Table API workflow here has no invented idempotency key.
 No delete, domain bypass, configuration-table write or credential administration operation is provided.

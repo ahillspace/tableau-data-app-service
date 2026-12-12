@@ -272,7 +272,14 @@ function operation<I extends z.ZodType>(
 }
 const exampleId = "00000000000000000000000000000001";
 const values = z
-  .record(writeField, scalar)
+  .record(
+    writeField,
+    scalar.refine(
+      (value) =>
+        typeof value !== "number" || !Number.isInteger(value) || Number.isSafeInteger(value),
+      "Use a string for integers outside the safe numeric range",
+    ),
+  )
   .refine(
     (value) => Object.keys(value).length > 0 && Object.keys(value).length <= 100,
     "Supply 1-100 permitted fields",

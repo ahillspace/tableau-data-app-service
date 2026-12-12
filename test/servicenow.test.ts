@@ -8,6 +8,7 @@ import type { ConnectionDefinition } from "../src/connections/types.ts";
 import { validateDefinition } from "../src/connections/validation.ts";
 import { servicenowProvider } from "../src/extensions/servicenow/operations.ts";
 import { ServiceError } from "../src/platform/errors.ts";
+import type { OutboundRequest } from "../src/platform/outbound.ts";
 import { destination } from "../src/router/router.ts";
 
 const sys_id = "00000000000000000000000000000001";
@@ -352,4 +353,70 @@ test("ServiceNow write bodies are bounded before the upstream request", async ()
       error instanceof ServiceError && error.code === "servicenow-request-too-large",
   );
   assert.equal(calls, 0);
+});
+
+test("ServiceNow rejects unsafe numeric business identifiers through HTTP before insert or update", {
+  timeout: 25000,
+}, async (t) => {
+  const { intakeFixture } = await import("./support/intake.ts");
+  const f = await intakeFixture(false, [servicenowProvider]);
+  t.after(() => f.close());
+  const names = ["servicenow.records.insert", "servicenow.records.update"];
+  const config = { ...options, writeFields: ["u_external_id", "priority"] };
+  const create = await f.call("/v1/admin/definitions", {
+    body: {
+      id: "snow",
+      displayName: "ServiceNow",
+      ownership: "shared",
+      authentication: { method: "static" },
+      credentialPlacement: { kind: "bearer" },
+      credential: { kind: "token", value: "synthetic-token" },
+      apiHosts: [`${options.instanceOrigin}/api/now/v2/table/incident`],
+      audience: [f.siteId],
+      scopes: [],
+      enabled: true,
+      operations: Object.fromEntries(
+        names.map((name) => [name, { enabled: true, contractMajor: 1, options: config }]),
+      ),
+    },
+  });
+  assert.equal(create.status, 201, await create.clone().text());
+  let calls = 0;
+  const original = f.h.outbound.request.bind(f.h.outbound);
+  t.mock.method(f.h.outbound, "request", async (url: URL, init: OutboundRequest) => {
+    if (url.hostname !== "fixture.service-now.com") return original(url, init);
+    calls++;
+    assert.deepEqual(JSON.parse(String(init.body)), {
+      u_external_id: "9007199254740993",
+      priority: 1.5,
+    });
+    return response({ result: { sys_id } }, init.method === "POST" ? 201 : 200);
+  });
+  for (const name of names) {
+    const identity = name.endsWith("update") ? `"sys_id":"${sys_id}",` : "";
+    for (const literal of ["9007199254740993", "-9007199254740993", "1e30"]) {
+      const result = await fetch(`${f.origin}/v1/capabilities/snow/${name}`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "Tableau-Service-Authorization": `Bearer ${f.app.bearer}`,
+        },
+        body: `{"input":{${identity}"values":{"u_external_id":${literal}}}}`,
+      });
+      assert.equal(result.status, 400, await result.clone().text());
+      assert.equal(calls, names.indexOf(name));
+    }
+    const valid = await f.call(`/v1/capabilities/snow/${name}`, {
+      bearer: f.app.bearer,
+      body: {
+        input: {
+          ...(name.endsWith("update") ? { sys_id } : {}),
+          values: { u_external_id: "9007199254740993", priority: 1.5 },
+        },
+      },
+    });
+    assert.equal(valid.status, 200, await valid.clone().text());
+    assert.equal((await valid.json()).result.outcome, "success");
+  }
+  assert.equal(calls, 2);
 });
