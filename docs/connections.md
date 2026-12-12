@@ -117,6 +117,10 @@ A personal definition has at most one active connection per verified identity.
 A personal checkout never falls back to a shared connection or another identity.
 A connection records its definition generation, credential generation, account metadata, granted scopes, authorization time, expiry and status.
 Its status is connected, needs-authorization or disconnected.
+The operator connection list preserves `owner` as the internal identity record ID and adds `ownerIdentity` with `deploymentId`, `siteId`, `userId`, `siteContentUrl` and `userName` from the owner's latest verified Tableau identity.
+Both fields are null for shared connections.
+Use the deployment, site and user IDs together to identify a personal owner because usernames can change or repeat across sites.
+Provider account metadata is separate and may be absent.
 The lease holds an opened credential for one request or one Job step and is never serialized.
 Every checkout checks the caller's [service admission](identity.md#service-admission), audience, enabled or retired state, connection generation and reauthorization interval before issuing a lease.
 For a Job, the caller is the submitting identity even when the credential is shared.

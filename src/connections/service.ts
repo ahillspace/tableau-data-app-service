@@ -68,6 +68,13 @@ export type ConnectionRecord = {
   credentialGeneration: number;
   credential: { set: boolean; setAt: string | null };
   owner: string | null;
+  ownerIdentity: {
+    deploymentId: string;
+    siteId: string;
+    userId: string;
+    siteContentUrl: string;
+    userName: string;
+  } | null;
   status: "connected" | "needs-authorization" | "disconnected";
   account: Account | null;
   scopes: string[];
@@ -1255,6 +1262,7 @@ export class ConnectionService {
     let query = this.#db
       .selectFrom("connections as c")
       .innerJoin("definitions as d", "d.id", "c.definition_id")
+      .leftJoin("identities as i", "i.id", "c.owner_identity_id")
       .select([
         "c.id",
         "c.definition_id",
@@ -1262,6 +1270,11 @@ export class ConnectionService {
         "c.credential_generation",
         "c.credential_set_at",
         "c.owner_identity_id",
+        "i.deployment_id as owner_deployment_id",
+        "i.site_id as owner_site_id",
+        "i.user_id as owner_user_id",
+        "i.site_content_url as owner_site_content_url",
+        "i.user_name as owner_user_name",
         "c.status",
         "c.account",
         "c.account_name",
@@ -1319,6 +1332,15 @@ export class ConnectionService {
         setAt: r.credential_set ? r.credential_set_at.toISOString() : null,
       },
       owner: r.owner_identity_id,
+      ownerIdentity: r.owner_identity_id
+        ? {
+            deploymentId: r.owner_deployment_id!,
+            siteId: r.owner_site_id!,
+            userId: r.owner_user_id!,
+            siteContentUrl: r.owner_site_content_url!,
+            userName: r.owner_user_name!,
+          }
+        : null,
       status: r.status,
       account: r.account ? { id: r.account, name: r.account_name } : null,
       scopes: r.scopes,

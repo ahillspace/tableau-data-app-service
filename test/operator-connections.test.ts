@@ -49,6 +49,12 @@ test("operators page to older matching personal connections through the API and 
     from connections c cross join identities i where c.id = ${oldest.id}::uuid and i.user_id like 'synthetic-%'`.execute(
     f.db,
   );
+  // A repeated username on another site must retain its distinct Tableau identity.
+  await f.db
+    .updateTable("identities")
+    .set({ site_id: "site-b", site_content_url: "beta", user_name: "Viewer 2" })
+    .where("user_id", "=", "synthetic-1")
+    .execute();
   const response = await f.call(
     "/v1/admin/connections?definition=personal&status=connected&limit=1000",
   );
@@ -63,6 +69,23 @@ test("operators page to older matching personal connections through the API and 
     (await tied.json()).connections.map((row: ConnectionRecord) => row.id),
     [...first.slice(1).map((row) => row.id), oldest.id],
   );
+  const identityRows = await f.db.selectFrom("identities").selectAll().execute();
+  const expectedOwners = new Map(
+    identityRows.map((row) => [
+      row.id,
+      {
+        deploymentId: row.deployment_id,
+        siteId: row.site_id,
+        userId: row.user_id,
+        siteContentUrl: row.site_content_url,
+        userName: row.user_name,
+      },
+    ]),
+  );
+  for (const row of first) {
+    assert.equal(row.account, null);
+    assert.deepEqual(row.ownerIdentity, expectedOwners.get(row.owner!));
+  }
   const boundary = first.at(-1)!.id;
   const path = `/v1/admin/connections?definition=personal&status=connected&limit=1000&before=${boundary}`;
   const second = await f.call(path);
@@ -112,9 +135,33 @@ test("operators page to older matching personal connections through the API and 
       0,
       errors.join("\n"),
     );
+    const records: ConnectionRecord[] = JSON.parse(output.join("\n")).connections;
     assert.deepEqual(
-      JSON.parse(output.join("\n")).connections.map((row: ConnectionRecord) => row.id),
+      records.map((row) => row.id),
       [oldest.id],
     );
+    assert.deepEqual(records[0]!.ownerIdentity, expectedOwners.get(f.app.principal.identityId));
   }
+});
+
+test("owner identity details are scoped to listed connections and shared owners stay null", async (t) => {
+  const f = await intakeFixture();
+  t.after(() => f.close());
+  await f.c.definitions.create("test", {
+    id: "shared",
+    displayName: "Shared",
+    ownership: "shared",
+    audience: [f.siteId],
+    authentication: { method: "static" },
+    apiHosts: ["https://provider.example"],
+    credential: { kind: "token", value: "synthetic-shared-key" },
+  });
+  const result = await f.call("/v1/admin/connections?definition=shared");
+  assert.equal(result.status, 200);
+  const rows = (await result.json()).connections;
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].owner, null);
+  assert.equal(rows[0].ownerIdentity, null);
+  assert.ok(!JSON.stringify(rows).includes(f.app.principal.userName));
+  assert.equal((await f.call("/v1/admin/connections", { bearer: f.app.bearer })).status, 403);
 });
