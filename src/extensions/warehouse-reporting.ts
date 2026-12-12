@@ -29,7 +29,13 @@ export const warehouseScalar = z.union([
     .string()
     .max(4096)
     .refine((v) => !v.includes("\0"), "NUL is not supported"),
-  z.number().finite(),
+  z
+    .number()
+    .finite()
+    .refine(
+      (value) => !Number.isInteger(value) || Number.isSafeInteger(value),
+      "Use an exact string for integers outside safe JSON number precision",
+    ),
   z.boolean(),
 ]);
 export const warehouseSubmit = z.strictObject({
@@ -77,7 +83,9 @@ export function buildWarehouseSelect(
 ) {
   if (
     Object.keys(params).length !== report.parameters.length ||
-    report.parameters.some((p) => typeof params[p.name] !== p.type)
+    report.parameters.some(
+      (p) => typeof params[p.name] !== p.type || !warehouseScalar.safeParse(params[p.name]).success,
+    )
   )
     throw new ServiceError(
       400,
