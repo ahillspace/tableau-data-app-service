@@ -331,3 +331,60 @@ test("search and aggregation retain existing numeric term filter inputs", () => 
     assert.equal(parsed.success, true);
   }
 });
+
+test(`${namespace} selected fields reject imprecise integer identifiers without replay`, async () => {
+  const operation = op("search");
+  for (const integer of ["9007199254740992", "9007199254740993", "-9007199254740993"]) {
+    let calls = 0;
+    const raw = JSON.stringify({
+      ...envelope,
+      hits: {
+        ...envelope.hits,
+        hits: [{ ...envelope.hits.hits[0], fields: { customer: [{ nested: "RAW_INTEGER" }] } }],
+      },
+    }).replace('"RAW_INTEGER"', integer);
+    await assert.rejects(
+      operation.run({
+        input: operation.input.parse({ fields: ["customer"] }),
+        options: operation.options.parse(config),
+        signal: AbortSignal.timeout(1000),
+        upstream: {
+          request: async () => {
+            calls++;
+            return { status: 200, headers: [], body: Readable.from([raw]) };
+          },
+        },
+      }),
+      { code: `${namespace}-invalid-response`, upstream: "may-have-been-sent" },
+    );
+    assert.equal(calls, 1);
+  }
+});
+
+test(`${namespace} selected fields retain safe numbers and exact string identifiers`, async () => {
+  const operation = op("search");
+  const fields = {
+    customer: [Number.MAX_SAFE_INTEGER, Number.MIN_SAFE_INTEGER, 1.25, "9007199254740993", null],
+  };
+  const result = await operation.run({
+    input: operation.input.parse({ fields: ["customer"] }),
+    options: operation.options.parse(config),
+    signal: AbortSignal.timeout(1000),
+    upstream: {
+      request: async () =>
+        reply({
+          ...envelope,
+          hits: {
+            ...envelope.hits,
+            hits: [
+              { ...envelope.hits.hits[0], fields: { ...fields, private: [9007199254740992] } },
+            ],
+          },
+        }),
+    },
+  });
+  const parsed = operation.output.parse(result) as {
+    result: { hits: { hits: { fields: unknown }[] } };
+  };
+  assert.deepEqual(parsed.result.hits.hits[0]!.fields, fields);
+});

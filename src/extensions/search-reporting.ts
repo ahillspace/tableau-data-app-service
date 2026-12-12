@@ -203,6 +203,14 @@ function query(input: z.output<typeof filters>) {
       };
 }
 
+function hasUnsafeInteger(value: unknown): boolean {
+  if (typeof value === "number") return Number.isInteger(value) && !Number.isSafeInteger(value);
+  if (Array.isArray(value)) return value.some(hasUnsafeInteger);
+  if (value !== null && typeof value === "object")
+    return Object.values(value).some(hasUnsafeInteger);
+  return false;
+}
+
 /** Common supported REST subset only; each provider keeps its own package, credentials and official availability documentation. */
 export function createIndexReportingProvider(
   product: "Elasticsearch" | "OpenSearch",
@@ -297,11 +305,16 @@ export function createIndexReportingProvider(
           throw failure(`${product} omitted the requested aggregations`);
         if (!aggregate) {
           const allowed = new Set((input as z.output<typeof searchInput>).fields);
-          for (const item of result.hits.hits)
-            if (item.fields)
-              item.fields = Object.fromEntries(
-                Object.entries(item.fields).filter(([k]) => allowed.has(k)),
+          for (const item of result.hits.hits) {
+            if (!item.fields) continue;
+            item.fields = Object.fromEntries(
+              Object.entries(item.fields).filter(([k]) => allowed.has(k)),
+            );
+            if (hasUnsafeInteger(item.fields))
+              throw failure(
+                `${product} returned an integer field outside exact JSON number precision`,
               );
+          }
         }
         const last = result.hits.hits.at(-1);
         return {
