@@ -110,6 +110,8 @@ Keep host monitoring extensions and their objects in schemas closed to workspace
 The operator maintains these permissions on the host throughout the workspace's life.
 Keep the host management credential out of Data Apps and author projects.
 Both enrollment paths check each role's privileges, memberships and password against the configured Storage database.
+Manual login enrollment, manual login refresh and workspace activation return HTTP 503 with `storage-login-unavailable` and a retry hint when a database outage or full login connections prevent password verification.
+Restore database availability and retry the same settings after that interval.
 Each login must be a plain login without other memberships, unrelated grants or role-specific settings.
 The Storage owner must be able to assume each role and use its privileges, as checked by PostgreSQL's `pg_has_role` with `SET` and `USAGE`.
 

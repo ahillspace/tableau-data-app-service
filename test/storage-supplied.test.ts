@@ -277,6 +277,42 @@ test("supplied Storage logins are verified, provisioned and released without CRE
     null,
   );
 
+  const withFullLogin = async (password: string, action: () => Promise<void>) => {
+    const occupied = storagePool(url(logins.editor, password, "storage"), { ca }, 1);
+    try {
+      await occupied.query("select 1");
+      const { rows } = await hostStorage.query<{ count: number }>(
+        "select count(*)::int as count from pg_stat_activity where usename=$1",
+        [logins.editor],
+      );
+      await host.query(
+        `alter role ${identifier(logins.editor)} connection limit ${rows[0]!.count}`,
+      );
+      const probe = storagePool(url(logins.editor, password, "storage"), { ca }, 1);
+      try {
+        await assert.rejects(probe.query("select 1"), { code: "53300" });
+      } finally {
+        await probe.end();
+      }
+      await action();
+    } finally {
+      await host.query(`alter role ${identifier(logins.editor)} connection limit -1`);
+      await occupied.end();
+    }
+  };
+  const unavailable = async (href: string, bearer: string, method: string, body: unknown) => {
+    const { json, text } = await request(href, bearer, method, body, 503);
+    assert.equal(json.error.code, "storage-login-unavailable");
+    assert.equal(json.error.retryAfterSeconds, 5);
+    for (const value of Object.values(passwords)) assert.equal(text.includes(value), false);
+  };
+  await t.test("manual enrollment defers an occupied host login", async () => {
+    await withFullLogin(passwords.editor, async () => {
+      await unavailable(endpoint, op.bearer, "PUT", { passwords });
+      assert.equal((await request(endpoint, op.bearer)).json.state, "awaiting-logins");
+    });
+  });
+
   // Disabling creation cancels outstanding requests and removes any staged credentials.
   await request(endpoint, op.bearer, "PUT", { passwords });
   await request(`${ADMIN}/sites/${site.id}`, op.bearer, "PUT", { enabled: false });
@@ -299,6 +335,17 @@ test("supplied Storage logins are verified, provisioned and released without CRE
   ]);
   await request(endpoint, op.bearer, "PUT", { passwords });
   assert.equal((await request(endpoint, op.bearer)).json.state, "enrolled");
+  await t.test("manual activation retains enrollment while a host login is occupied", async () => {
+    await withFullLogin(passwords.editor, async () => {
+      await unavailable(WORKSPACES, author.bearer, "POST", offer);
+      assert.equal((await request(endpoint, op.bearer)).json.state, "enrolled");
+      assert.equal(
+        (await control.query("select from storage_control.workspaces where id=$1", [pending.id]))
+          .rowCount,
+        0,
+      );
+    });
+  });
   const [first, second] = await Promise.all([
     request(WORKSPACES, author.bearer, "POST", offer, 200, origin),
     request(WORKSPACES, author.bearer, "POST", offer, 200, replica),
@@ -465,6 +512,15 @@ test("supplied Storage logins are verified, provisioned and released without CRE
   );
   await refused({ passwords: rotated }, /plain login|outside|privileges/i);
   await hostStorage.query("drop table public.host_note");
+  await t.test(
+    "manual refresh retains current credentials while a host login is occupied",
+    async () => {
+      await withFullLogin(rotated.editor, async () => {
+        await unavailable(endpoint, op.bearer, "PUT", { passwords: rotated });
+        assert.deepEqual(await state(), old);
+      });
+    },
+  );
   await request(endpoint, op.bearer, "PUT", { passwords: rotated });
   await request(endpoint, op.bearer, "PUT", { passwords: rotated });
   assert.deepEqual(await state(), { ...old, credential_version: old.credential_version + 1 });

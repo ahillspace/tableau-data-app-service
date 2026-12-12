@@ -470,7 +470,6 @@ export class StorageProvisioner {
       row.id,
       passwords,
       workspace ? "provisioned" : "new",
-      "managed",
     );
     if (workspace) {
       await registry.verifyRetiredPasswords(workspace);
