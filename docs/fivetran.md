@@ -22,6 +22,7 @@ Join connection `group_id` to groups/destinations for a portfolio view.
 Connection status and historical sync failure remain reporting data, not a successful-data-quality verdict.
 Free-form failure reasons, task/warning diagnostics and row-filter literals are omitted because they can contain source data or credentials.
 Sync stage volumes are native megabytes, nullable when unavailable, and are not row counts or billed usage.
+In `fivetran.connections.list` and `fivetran.connections.get`, `sync_frequency` and `daily_sync_time` can be null or absent.
 Schedule metadata remains descriptive; the package never changes scheduling.
 
 All list operations retrieve one page with a 1-1000 `limit`, locally defaulting to 100, and preserve opaque `next_cursor` when supplied.
@@ -49,5 +50,5 @@ The package never retries, walks cursors or replays business actions.
 
 Evidence: [current official OpenAPI definition](https://fivetran.com/assets-docs/openapi/file_v1.json), [scoped key and Basic authentication](https://fivetran.com/docs/developer-resources/rest-api/getting-started/authentication), [connection resource](https://fivetran.com/docs/developer-resources/rest-api/api-reference/connections), [history bounds](https://fivetran.com/docs/developer-resources/rest-api/api-reference/connections/retrieve-connection-sync-history), and [rate limits](https://fivetran.com/docs/developer-resources/rest-api/getting-started/rate-limiting).
 The inspected OpenAPI artifact reports update `2026-11-22T20:07:36.840Z` and source hash `57487faa9f7f0feff9305fbeeb306a5ec8a9f39333a7be8b0305612dbe2dba81`.
-Six synthetic tests verify installation, exact routes/media versions/cursors, secret projection, schema identifiers, history and errors.
+`test/fivetran.test.ts` uses synthetic responses to verify installation, exact routes/media versions/cursors, secret projection, schema identifiers, nullable connection schedule metadata, history and errors.
 No authenticated account call or remote write was used.
