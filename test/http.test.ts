@@ -478,6 +478,53 @@ describe("http", () => {
     }
   });
 
+  test("Tableau callback outages differ from ordinary sign-in refusal in the popup", async (t) => {
+    for (const error of [
+      "server_error",
+      "temporarily_unavailable",
+      "access_denied",
+      "invalid_request",
+      "invalid_scope",
+      "unauthorized_client",
+      "unsupported_response_type",
+    ]) {
+      await t.test(error, async () => {
+        const browser = new Browser(alice);
+        const begun = await browser.request("/tableau/sign-in");
+        assert.equal(begun.status, 302);
+        const authorization = new URL(begun.headers.get("location") as string);
+        const state = authorization.searchParams.get("state");
+        assert.ok(state);
+        const tokenCalls = tableau.tokenCalls;
+        const sessions = await db.selectFrom("sign_in_sessions").select("id").execute();
+        const callback = new URLSearchParams({ error, state });
+        const response = await browser.request(`/tableau/callback?${callback}`);
+        const outage = error === "server_error" || error === "temporarily_unavailable";
+        const code = outage ? "tableau-unavailable" : "tableau-sign-in-denied";
+        assert.equal(response.status, outage ? 503 : 401);
+        const page = await response.text();
+        assert.ok(page.includes(`<p class="code">${code}</p>`));
+        assert.ok(
+          page.includes(
+            `window.opener.postMessage({"type":"tableau-service:error","code":"${code}"}, "*")`,
+          ),
+        );
+        assert.equal(tableau.tokenCalls, tokenCalls);
+        assert.deepEqual(await db.selectFrom("sign_in_sessions").select("id").execute(), sessions);
+        assert.equal(browser.jar.has("__Host-tdas-sign-in"), false);
+        assert.equal(
+          [...browser.jar.keys()].some((name) => name.includes("tableau-tx-")),
+          false,
+        );
+        const replay = await browser.request(`/tableau/callback?${callback}`);
+        assert.equal(replay.status, 400);
+        assert.match(await replay.text(), /sign-in-transaction-invalid/);
+        assert.equal((await browser.visit("/tableau/sign-in")).status, 200);
+        assert.equal(browser.jar.has("__Host-tdas-sign-in"), true);
+      });
+    }
+  });
+
   test("two sign-in windows in one browser keep independent transaction cookies", async () => {
     const browser = new Browser(alice);
     const first = await browser.request("/tableau/sign-in");

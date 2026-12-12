@@ -148,8 +148,11 @@ export class TableauCloudAdapter implements DeploymentAdapter {
     try {
       parameters = oauth.validateAuthResponse(this.#as, this.#client, input.callback, input.state);
     } catch (error) {
-      if (error instanceof oauth.AuthorizationResponseError)
+      if (error instanceof oauth.AuthorizationResponseError) {
+        if (error.error === "server_error" || error.error === "temporarily_unavailable")
+          throw unavailable();
         throw new ServiceError(401, "tableau-sign-in-denied", "Tableau sign-in did not complete");
+      }
       throw failed("state");
     }
     const call = async <T>(step: string, fn: () => Promise<T>): Promise<T> => {
