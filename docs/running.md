@@ -141,7 +141,7 @@ tdas apps
 | `apps` | App registry. |
 | `jobs list [--state <state>] [--handler <name>] [--before <jobId>]`, `jobs cancel <jobId>` | Every Job. |
 | `sessions revoke <deployment:siteId:userId>` | End every session for an identity. |
-| `audit [--limit <n>] [--before <id>]` | Audit log. |
+| `audit [--definition <id>] [--limit <n>] [--before <id>]` | Audit log, optionally restricted to definition and connection activity for one definition before pagination. |
 
 Host-local commands, run where the service runs with the same settings:
 

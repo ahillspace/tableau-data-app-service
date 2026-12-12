@@ -122,7 +122,7 @@ const USAGE = `Usage: tdas <command>
   jobs list [--state <state>] [--handler <name>] [--before <jobId>]
   jobs cancel <jobId>
   sessions revoke <deployment:siteId:userId>
-  audit [--limit <n>] [--before <id>]
+  audit [--definition <id>] [--limit <n>] [--before <id>]
 
 ${storageUsage}
 
@@ -288,7 +288,7 @@ async function run(argv: string[], deps: CliDeps): Promise<void> {
       return print(
         await (await signedIn(deps, options)).call(
           "GET",
-          `/v1/admin/audit${filters(["limit", "before"])}`,
+          `/v1/admin/audit${filters(["definition", "limit", "before"])}`,
         ),
       );
   }

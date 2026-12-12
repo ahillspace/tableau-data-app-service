@@ -156,3 +156,36 @@ test("CLI requires a site ID when the default-site content URL is ambiguous", as
   }
   assert.equal((await run("sites", "disable", site.id)).site.enabled, false);
 });
+
+test("CLI audit filters definitions before applying pagination", async (t) => {
+  const { f, invoke, run, create } = await cliFixture(t);
+  await create("reports");
+  await run("definitions", "update", "reports", "--disable");
+  await create("supplies");
+  assert.equal((await run("audit", "--limit", "1")).entries[0].subject, "supplies");
+  const response = await f.call("/v1/admin/audit?definition=reports&limit=1");
+  assert.equal(response.status, 200);
+  const expected = await response.json();
+  assert.equal(expected.entries[0].subject, "reports");
+  const first = await run("audit", "--definition", "reports", "--limit", "1");
+  assert.deepEqual(first, expected);
+  const second = await run(
+    "audit",
+    "--definition",
+    "reports",
+    "--limit",
+    "1",
+    "--before",
+    first.entries[0].id,
+  );
+  assert.equal(second.entries.length, 1);
+  assert.equal(second.entries[0].subject, "reports");
+  assert.ok(BigInt(second.entries[0].id) < BigInt(first.entries[0].id));
+  assert.deepEqual(
+    await run("audit", "--definition", "reports", "--before", second.entries[0].id),
+    { entries: [] },
+  );
+  assert.deepEqual(await run("audit", "--definition", "missing"), { entries: [] });
+  assert.equal((await invoke("audit", "--definition", "Reports")).code, 1);
+  assert.equal((await invoke("audit", "--definition")).code, 2);
+});
