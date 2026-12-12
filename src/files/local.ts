@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { statSync } from "node:fs";
 import {
   access,
   constants,
@@ -25,6 +26,7 @@ import {
   MAX_FILE_KEY_LENGTH,
   stableId,
 } from "./backend.ts";
+import type { LocalRootIdentity } from "./config.ts";
 
 const REF_NAME = "_object.json";
 const PAYLOAD_PATTERN = /^[0-9a-f-]{36}\.bin$/;
@@ -106,10 +108,15 @@ export class LocalStore implements FilesBackend {
   readonly #uploads = new Map<string, number>();
   readonly #pendingReclaims = new Set<string>();
   #recovery: Promise<void> | undefined;
-  #rootIdentity: { dev: number; ino: number } | undefined;
+  readonly #rootIdentity: LocalRootIdentity;
 
-  constructor(options: { root: string }) {
+  constructor(options: { root: string; rootIdentity?: LocalRootIdentity }) {
     this.#root = options.root;
+    try {
+      this.#rootIdentity = options.rootIdentity ?? statSync(options.root);
+    } catch (error) {
+      throw backendError(error, "root");
+    }
   }
 
   async close(): Promise<void> {}
@@ -176,13 +183,9 @@ export class LocalStore implements FilesBackend {
       const root = await stat(this.#root);
       if (!root.isDirectory())
         throw Object.assign(new Error("Files root is not a directory"), { code: "ENOTDIR" });
-      if (
-        this.#rootIdentity &&
-        (root.dev !== this.#rootIdentity.dev || root.ino !== this.#rootIdentity.ino)
-      )
+      if (root.dev !== this.#rootIdentity.dev || root.ino !== this.#rootIdentity.ino)
         throw Object.assign(new Error("Files root has changed"), { code: "ESTALE" });
       if (checkAccess) await access(this.#root, constants.R_OK | constants.X_OK);
-      this.#rootIdentity ??= { dev: root.dev, ino: root.ino };
     } catch (error) {
       throw backendError(error, "root");
     }
@@ -273,7 +276,6 @@ export class LocalStore implements FilesBackend {
   }
 
   async bucketExists(workspaceId: string, bucket: string): Promise<boolean> {
-    if (!this.#rootIdentity) await this.#requireRoot();
     return (
       (await this.#readRefPath(
         join(this.#dirForKey(this.#bucketMarkerKey(workspaceId, bucket)), REF_NAME),

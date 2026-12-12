@@ -13,8 +13,8 @@ Discovery availability reports configured Files routes and working workspace aut
 Backend outages are reported by the attempted object operation.
 A missing or inaccessible local root fails listing and bucket lookup with a backend error instead of returning an empty workspace or a missing bucket.
 An absent bucket on the original readable, traversable root still returns not-found.
-Local Files checks the observed root identity at write-batch entry, before listing and after a successful reference read.
-If one of those checks observes a different directory, the operation returns a backend error.
+Local Files retains the root identity checked during startup configuration and compares it at write-batch entry, before listing and after a successful reference read.
+If one of those checks observes a different directory, the operation returns a backend error, including before the first Files request.
 Restore the intended volume before retrying, or restart the service against an intentionally replaced volume.
 These checks do not make filesystem mount changes atomic with an operation.
 Marker reads do not require a writable root, so existing data remains readable when a local volume is read-only.

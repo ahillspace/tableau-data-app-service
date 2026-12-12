@@ -13,9 +13,11 @@ export type RemoteFilesConfiguration = {
   ca?: string | undefined;
 };
 
+export type LocalRootIdentity = { dev: number; ino: number };
+
 export type FilesConfiguration =
   | RemoteFilesConfiguration
-  | { backend: "local"; root: string }
+  | { backend: "local"; root: string; rootIdentity: LocalRootIdentity }
   | { reason: string };
 
 const s3Keys = [
@@ -70,10 +72,15 @@ export function filesConfiguration(
     if (!root || !isAbsolute(root))
       return { reason: "FILES_LOCAL_ROOT must be an absolute directory path" };
     try {
-      if (!statSync(root).isDirectory())
-        return { reason: "FILES_LOCAL_ROOT must be an existing directory" };
-      accessSync(root, constants.R_OK | constants.W_OK | constants.X_OK);
-      return { backend: "local", root: realpathSync(root) };
+      const canonicalRoot = realpathSync(root);
+      const info = statSync(canonicalRoot);
+      if (!info.isDirectory()) return { reason: "FILES_LOCAL_ROOT must be an existing directory" };
+      accessSync(canonicalRoot, constants.R_OK | constants.W_OK | constants.X_OK);
+      return {
+        backend: "local",
+        root: canonicalRoot,
+        rootIdentity: { dev: info.dev, ino: info.ino },
+      };
     } catch {
       return { reason: "FILES_LOCAL_ROOT must be an existing readable and writable directory" };
     }

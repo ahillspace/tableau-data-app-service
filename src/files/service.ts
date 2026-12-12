@@ -469,7 +469,7 @@ export function filesDeployment(
       if ("reason" in config) return unavailable(config.reason);
       if ("unavailable" in authority) return unavailable(authority.unavailable);
       const store: FilesBackend =
-        config.backend === "local" ? new LocalStore({ root: config.root }) : new S3Store(config);
+        config.backend === "local" ? new LocalStore(config) : new S3Store(config);
       // Local links keep their original wire format and cannot authorize reads from a remote store.
       const downloads = new Downloads(
         options.sealer,
