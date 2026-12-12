@@ -110,7 +110,7 @@ export class TableauCloudAdapter implements DeploymentAdapter {
 
   constructor(options: TableauCloudOptions) {
     this.deploymentId = options.deploymentId;
-    this.#podOrigin = options.podOrigin;
+    this.#podOrigin = new URL(options.podOrigin).origin;
     this.#client = { client_id: options.clientId, id_token_signed_response_alg: "ES256" };
     this.#fetch = options.fetch;
     this.#as = options.metadata ?? TABLEAU_CLOUD_METADATA;
