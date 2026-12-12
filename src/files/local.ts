@@ -104,6 +104,7 @@ export class LocalStore implements FilesBackend {
   readonly #root: string;
   readonly #locks = new Map<string, Promise<void>>();
   readonly #uploads = new Map<string, number>();
+  readonly #pendingReclaims = new Set<string>();
   #recovery: Promise<void> | undefined;
   #rootIdentity: { dev: number; ino: number } | undefined;
 
@@ -301,6 +302,7 @@ export class LocalStore implements FilesBackend {
     ifNoneMatch?: boolean;
   }): Promise<{ etag?: string | undefined }> {
     await this.#recover();
+    await this.#retryReclaim();
     const dir = this.#dirForKey(input.key);
     this.#uploads.set(dir, (this.#uploads.get(dir) ?? 0) + 1);
     try {
@@ -311,13 +313,31 @@ export class LocalStore implements FilesBackend {
       else {
         this.#uploads.delete(dir);
         try {
-          await this.#withKey(input.key, () => this.#reclaim(dir));
+          await this.#withKey(input.key, async () => {
+            await this.#reclaim(dir);
+            this.#pendingReclaims.delete(dir);
+          });
         } catch {
-          // Publication decides the result; retry deferred cleanup before the next writer.
-          this.#recovery = undefined;
+          // Publication decides the result; later writers retry this key under its lock.
+          this.#pendingReclaims.add(dir);
         }
       }
     }
+  }
+
+  /** Retry one affected key per write, rotating persistent failures without blocking other keys. */
+  async #retryReclaim(): Promise<void> {
+    const dir = this.#pendingReclaims.values().next().value;
+    if (dir === undefined) return;
+    await this.#withDirectory(dir, async () => {
+      if (!this.#pendingReclaims.delete(dir)) return;
+      try {
+        if (this.#uploads.has(dir)) this.#pendingReclaims.add(dir);
+        else await this.#reclaim(dir);
+      } catch {
+        this.#pendingReclaims.add(dir);
+      }
+    });
   }
 
   async #reclaim(dir: string): Promise<void> {
@@ -415,6 +435,7 @@ export class LocalStore implements FilesBackend {
 
   async deleteObjects(keys: string[]): Promise<void> {
     await this.#recover();
+    await this.#retryReclaim();
     for (const key of keys) {
       const dir = this.#dirForKey(key);
       await this.#withKey(key, async () => {

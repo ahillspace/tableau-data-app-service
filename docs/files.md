@@ -160,7 +160,8 @@ S3 and GCS map the provider conflict to TDAS `400 files-already-exists`.
 Local publishes a fully streamed file and its small reference with an atomic link for create-only uploads and an atomic rename for replacements.
 A local upload that fails before publication leaves the old object intact.
 After publication, a cleanup failure does not turn the committed upload into an error.
-The next writer retries recovery before proceeding.
+Later writes retry cleanup for affected keys under the same per-key coordination as publication.
+Each write attempts one pending key, and a persistent cleanup fault does not fail an unrelated write.
 
 Local removal treats an absent object as already removed only while the original root is available.
 If a known reference cannot be removed, the operation fails without deleting its payload.
