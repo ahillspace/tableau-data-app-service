@@ -107,7 +107,9 @@ function nextAfter(
   )
     throw invalid();
   for (const [key, value] of url.searchParams) {
-    if (url.searchParams.getAll(key).length !== 1 || (key !== "after" && query.get(key) !== value))
+    // Only users.groups omits limit; Okta defaults that endpoint to 200.
+    const expected = query.get(key) ?? (key === "limit" ? "200" : null);
+    if (url.searchParams.getAll(key).length !== 1 || (key !== "after" && expected !== value))
       throw invalid();
   }
   const after = url.searchParams.get("after");
@@ -121,7 +123,6 @@ function list<I extends z.ZodType, R extends z.ZodType>(
   route: (i: z.output<I>) => string,
   parameters: (i: z.output<I>) => URLSearchParams,
   example: z.JSONType,
-  paginated = true,
 ) {
   const output = z.object({
     items: z.array(row),
@@ -196,9 +197,7 @@ function list<I extends z.ZodType, R extends z.ZodType>(
         : body;
       const parsed = z.array(row).safeParse(normalized);
       if (!parsed.success) throw invalid();
-      const after = paginated
-        ? nextAfter(response.headers, context.options.orgOrigin, path, query)
-        : undefined;
+      const after = nextAfter(response.headers, context.options.orgOrigin, path, query);
       return {
         items: parsed.data as z.input<R>[],
         pagination: after === undefined ? {} : { nextAfter: after },
@@ -276,12 +275,19 @@ export const oktaProvider: ProviderPackage = {
     ),
     list(
       "users.groups",
-      z.strictObject({ userId: id }),
+      z.strictObject({
+        userId: id,
+        after: page.after,
+        limit: page.limit.removeDefault().optional(),
+      }),
       group,
       (i) => `/users/${i.userId}/groups`,
-      () => new URLSearchParams(),
+      (i) =>
+        new URLSearchParams({
+          ...(i.after ? { after: i.after } : {}),
+          ...(i.limit === undefined ? {} : { limit: String(i.limit) }),
+        }),
       { userId: "00uExample" },
-      false,
     ),
   ],
 };

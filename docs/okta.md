@@ -28,7 +28,10 @@ Directory pages use an opaque `after` cursor with `limit` from 1 to 200.
 Copy `pagination.nextAfter` into the same operation with the original inputs and definition.
 Only same-origin, same-path Link continuations with unchanged echoed query parameters are accepted; provider URLs are never followed as arbitrary transport destinations.
 An absent next cursor means that bounded query has finished.
-`users.groups` has no documented paging parameters and returns the provider's bounded JSON response directly.
+[`users.groups`](https://developer.okta.com/docs/api/openapi/okta-management/management/tags/userresources/other/listusergroups) also accepts `after` and an optional `limit` from 1 to 200.
+Omitting its limit preserves Okta's default page size of 200.
+Follow its `pagination.nextAfter` until absent to retrieve all memberships.
+The current endpoint reference documents these parameters even though the pinned management OpenAPI below omits them.
 The shared JSON reader bounds all response bodies to 8 MiB.
 
 [Listing users](https://developer.okta.com/docs/api/openapi/okta-management/management/tags/user/) excludes deprovisioned users by default.

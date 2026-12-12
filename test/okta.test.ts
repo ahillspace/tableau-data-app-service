@@ -203,3 +203,49 @@ test("all Okta reads return JSON on their final or empty page", async () => {
     pagination: {},
   });
 });
+
+test("Okta user memberships expose continuation without changing the default request size", async () => {
+  const link =
+    '<https://example.okta.com/api/v1/users/00u1/groups?after=next&limit=200>; rel="next"';
+  const first = await run(
+    "users.groups",
+    { userId: "00u1" },
+    [{ id: "00g1" }],
+    [["Link", link]],
+    200,
+    (request) => assert.equal(request.path, "/users/00u1/groups"),
+  );
+  assert.deepEqual(first, { items: [{ id: "00g1" }], pagination: { nextAfter: "next" } });
+  assert.deepEqual(
+    await run(
+      "users.groups",
+      { userId: "00u1", after: "next" },
+      [{ id: "00g2" }],
+      [],
+      200,
+      (request) => assert.equal(request.path, "/users/00u1/groups?after=next"),
+    ),
+    { items: [{ id: "00g2" }], pagination: {} },
+  );
+  await run(
+    "users.groups",
+    { userId: "00u1", limit: 25 },
+    [],
+    [["Link", link.replace("200", "25")]],
+    200,
+    (request) => assert.equal(request.path, "/users/00u1/groups?limit=25"),
+  );
+  for (const bad of [
+    link.replace("200", "100"),
+    link.replace("00u1", "00u2"),
+    link.replace("example.okta.com", "other.okta.com"),
+  ]) {
+    await assert.rejects(run("users.groups", { userId: "00u1" }, [], [["Link", bad]]), {
+      code: "okta-invalid-response",
+    });
+  }
+  await assert.rejects(
+    run("users.groups", { userId: "00u1", after: "next" }, [], [["Link", link]]),
+    { code: "okta-invalid-response" },
+  );
+});
