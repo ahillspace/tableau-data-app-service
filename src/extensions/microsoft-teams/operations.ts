@@ -11,6 +11,7 @@ import {
 
 const host = "https://graph.microsoft.com/v1.0/teams";
 const empty = z.strictObject({});
+const cursor = z.string().min(1).max(16384);
 const teamId = z.uuid();
 const channelId = z
   .string()
@@ -124,6 +125,12 @@ function page(
     );
   }
 }
+function samePage(next: string, previous: string) {
+  const current = new URL(next).searchParams;
+  const prior = new URL(previous).searchParams;
+  return ["$skiptoken", "$skip"].every((key) => current.get(key) === prior.get(key));
+}
+
 async function read(context: ProviderContext, path: string) {
   return readProviderJson(
     await context.upstream.request({
@@ -169,7 +176,7 @@ function single<I extends z.ZodType, O extends z.ZodType, C extends z.ZodType>(
 }
 const pageInput = {
   top: z.int().min(1).max(50).default(20),
-  cursor: z.string().min(1).max(16384).optional(),
+  cursor: cursor.optional(),
 };
 const operations = [
   single(
@@ -224,7 +231,7 @@ function messages(replies: boolean) {
     requirements: readRequirements,
     options: channelOptions,
     input,
-    output: z.object({ value: z.array(message).max(50), next: z.string().nullable() }),
+    output: z.object({ value: z.array(message).max(50), next: cursor.nullable() }),
     example: replies ? { messageId: "1700000000000", top: 20 } : { top: 20 },
     errors,
     async run(context) {
@@ -236,7 +243,7 @@ function messages(replies: boolean) {
       const parsed = z
         .object({
           value: z.array(message).max(context.input.top),
-          "@odata.nextLink": z.string().optional(),
+          "@odata.nextLink": cursor.optional(),
         })
         .safeParse(await read(context, target));
       if (!parsed.success) throw invalid();
@@ -250,7 +257,7 @@ function messages(replies: boolean) {
       const next = parsed.data["@odata.nextLink"] ?? null;
       if (next) {
         page(next, `/teams${path}`, params, "response");
-        if (next === context.input.cursor) throw invalid();
+        if (context.input.cursor && samePage(next, context.input.cursor)) throw invalid();
       }
       return { value: parsed.data.value, next };
     },
@@ -321,8 +328,8 @@ export const microsoftTeamsProvider: ProviderPackage = {
         "List channel metadata within the exact bound team; private/shared visibility follows Graph permissions and membership",
       requirements: readRequirements,
       options: teamOptions,
-      input: z.strictObject({ cursor: z.string().min(1).max(16384).optional() }),
-      output: z.object({ value: z.array(channel).max(1000), next: z.string().nullable() }),
+      input: z.strictObject({ cursor: cursor.optional() }),
+      output: z.object({ value: z.array(channel).max(1000), next: cursor.nullable() }),
       example: {},
       errors,
       async run(context) {
@@ -332,13 +339,13 @@ export const microsoftTeamsProvider: ProviderPackage = {
           ? page(context.input.cursor, `/teams${path}`, params).replace(/^\/teams/, "")
           : path;
         const parsed = z
-          .object({ value: z.array(channel).max(1000), "@odata.nextLink": z.string().optional() })
+          .object({ value: z.array(channel).max(1000), "@odata.nextLink": cursor.optional() })
           .safeParse(await read(context, target));
         if (!parsed.success) throw invalid();
         const next = parsed.data["@odata.nextLink"] ?? null;
         if (next) {
           page(next, `/teams${path}`, params, "response");
-          if (next === context.input.cursor) throw invalid();
+          if (context.input.cursor && samePage(next, context.input.cursor)) throw invalid();
         }
         return { value: parsed.data.value, next };
       },

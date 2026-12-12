@@ -315,3 +315,53 @@ test("Teams requires an opaque token when a message continuation omits top", asy
     }
   }
 });
+
+test("Teams rejects unusable response cursors on every list", async () => {
+  for (const name of ["messages.list", "replies.list", "channels.list"]) {
+    const path = `/teams/${teamId}/channels${name === "channels.list" ? "" : `/${channelId}/messages${name === "replies.list" ? `/${parent}/replies` : ""}`}`;
+    const input =
+      name === "channels.list"
+        ? {}
+        : { top: 3, ...(name === "replies.list" ? { messageId: parent } : {}) };
+    for (const next of [
+      "",
+      `https://graph.microsoft.com/v1.0${path}?$skiptoken=${"x".repeat(16384)}`,
+    ]) {
+      await assert.rejects(run(name, input, { value: [], "@odata.nextLink": next }), {
+        status: 502,
+        code: "teams-invalid-response",
+        upstream: "may-have-been-sent",
+      });
+    }
+    assert.deepEqual(await run(name, input, { value: [] }), { value: [], next: null });
+  }
+});
+
+test("Teams detects equivalent continuation repeats and preserves distinct token requests", async () => {
+  for (const name of ["messages.list", "replies.list", "channels.list"]) {
+    const path = `/teams/${teamId}/channels${name === "channels.list" ? "" : `/${channelId}/messages${name === "replies.list" ? `/${parent}/replies` : ""}`}`;
+    const input =
+      name === "channels.list"
+        ? {}
+        : { top: 3, ...(name === "replies.list" ? { messageId: parent } : {}) };
+    const cursor = `https://graph.microsoft.com/v1.0${path}?${name === "channels.list" ? "" : "$top=3&"}$skiptoken=abc%2B`;
+    const equivalents = [
+      cursor,
+      cursor.replace(channelId, encodeURIComponent(channelId)).replace("%2B", "%2b"),
+    ];
+    if (name !== "channels.list") equivalents.push(cursor.replace("$top=3&", ""));
+    for (const next of equivalents) {
+      await assert.rejects(
+        run(name, { ...input, cursor }, { value: [], "@odata.nextLink": next }),
+        { status: 502, code: "teams-invalid-response", upstream: "may-have-been-sent" },
+      );
+    }
+    const captures: ProviderRequest[] = [];
+    const next = cursor.replace("abc%2B", "different%2B");
+    assert.deepEqual(
+      await run(name, { ...input, cursor }, { value: [], "@odata.nextLink": next }, captures),
+      { value: [], next },
+    );
+    assert.ok(captures[0]?.path.endsWith(cursor.slice(cursor.indexOf("?"))));
+  }
+});
