@@ -34,7 +34,7 @@ Named query-ID allowlists do not restrict native transport beyond the saved dest
 | `redash.queries.cached` | `/queries/{queryId}/results` | Approved query ID; preferred query-key result route. |
 | `redash.results.get` | `/query_results/{resultId}` | Explicit user key and known result ID. |
 | `redash.dashboards.list` | `/dashboards` | Explicit user key, one metadata page. |
-| `redash.dashboards.get` | `/dashboards/{dashboardSlug}` | Explicit user key and exact slug. |
+| `redash.dashboards.get` | `/dashboards/{dashboardSlug}?legacy=true` | Explicit user key and verified exact slug. |
 
 The public API guide explicitly labels its endpoint list as V9-era documentation and warns that endpoints can change.
 The selected current routes, envelopes, pagination and serializers were independently checked against the [official Redash source at commit f561a53dc55eeb3f20615be951560dc78bb23f4c](https://github.com/getredash/redash/tree/f561a53dc55eeb3f20615be951560dc78bb23f4c).
@@ -51,6 +51,12 @@ Metadata projection excludes native query text, query API keys, parameter defaul
 Query records retain identity, name, selected state/dates, tags, data-source ID and latest_query_data_id when present.
 The cached result ID is evidence of an available recorded result, not a freshness guarantee.
 Dashboard reads retain compact widget/visualization/query references rather than automatically retrieving every chart's data.
+Dashboard inventory preserves `widgets: null` when widget details have not been loaded; this does not mean that the dashboard has no widgets.
+An empty widget array means that the returned detail contains no widgets.
+`redash.dashboards.get` accepts `dashboardSlug`, including a numeric slug, and selects Redash's legacy slug lookup explicitly.
+It requires the returned displayed slug to equal the requested slug exactly.
+In the pinned Redash version, the stored legacy lookup slug can differ from the displayed slug after a name change or a conflicting generated slug.
+Such a response fails as `redash-invalid-response` because it does not verify the requested exact slug; the helper does not retry by ID or accept a different slug.
 Names/descriptions and tags remain organization-specific potentially sensitive metadata.
 
 ## Cached results and freshness
@@ -64,7 +70,9 @@ The package deliberately accepts no SQL, max_age override, query refresh or para
 For a known result ID, `redash.results.get` uses a user key rather than pretending a query-scoped key can authenticate a route without query-ID context.
 It verifies the returned result identity; query metadata get similarly verifies the requested query ID.
 The returned query_result contains ID, column descriptors, row objects, optional data-source ID, runtime and retrieved_at.
-Raw source SQL and query hashes are omitted, while actual report cell values/nulls retain their JSON shape and must be suitable for the Data App.
+Raw source SQL and query hashes are omitted, while supported report cell values/nulls retain their JSON shape and must be suitable for the Data App.
+Both cached read operations reject integer cells outside JavaScript's exact range of -9007199254740991 through 9007199254740991, including integers nested in arrays or objects, as `redash-invalid-response`.
+Return larger identifiers as text in the saved query and its cached result to preserve their exact digits; the helper preserves strings and does not convert rounded numeric cells to text.
 The [official QueryResult model serializer](https://github.com/getredash/redash/blob/f561a53dc55eeb3f20615be951560dc78bb23f4c/redash/models/__init__.py) establishes that result envelope.
 retrieved_at is when the provider result was obtained, not necessarily the source system's business-data freshness time.
 No re-execution, cache-age guarantee, cross-query snapshot or currency/time-zone conversion is inferred.

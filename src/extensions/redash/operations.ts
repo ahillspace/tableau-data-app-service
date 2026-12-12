@@ -164,11 +164,17 @@ function read<I extends z.ZodType, O extends z.ZodType>(
           "Redash returned an unexpected reporting response",
           { upstream: "may-have-been-sent" },
         );
-      const identity = parsed.data as { id?: number; query_result?: { id: number } };
+      const identity = parsed.data as {
+        id?: number;
+        slug?: string;
+        query_result?: { id: number };
+      };
       if (
         (name === "queries.get" && identity.id !== (input as { queryId: number }).queryId) ||
         (name === "results.get" &&
-          identity.query_result?.id !== (input as { resultId: number }).resultId)
+          identity.query_result?.id !== (input as { resultId: number }).resultId) ||
+        (name === "dashboards.get" &&
+          identity.slug !== (input as { dashboardSlug: string }).dashboardSlug)
       )
         throw new ServiceError(
           502,
@@ -260,7 +266,7 @@ export const redashProvider: ProviderPackage = {
       "dashboards.get",
       z.strictObject({ dashboardSlug: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,254}$/) }),
       dashboard,
-      (v) => `/dashboards/${v.dashboardSlug}`,
+      (v) => `/dashboards/${v.dashboardSlug}?legacy=true`,
       { dashboardSlug: "business" },
       "Read one dashboard identity and compact widget/query references; omit text, SQL, keys and visualization configuration.",
       true,

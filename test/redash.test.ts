@@ -320,3 +320,52 @@ test("Redash dashboard discovery preserves unknown widgets and reaches the next 
     assert.equal(calls, 1);
   }
 });
+
+test("Redash dashboard detail uses legacy lookup for ordinary and numeric slugs", async () => {
+  const operation = op("dashboards.get");
+  for (const slug of ["business", "123"]) {
+    let calls = 0;
+    const output = await operation.run({
+      input: operation.input.parse({ dashboardSlug: slug }),
+      options: operation.options.parse(config),
+      signal: AbortSignal.timeout(1000),
+      upstream: {
+        async request(req) {
+          calls++;
+          assert.equal(req.method, "GET");
+          assert.equal(req.path, `/dashboards/${slug}?legacy=true`);
+          return response({ ...dashboard, id: 42, slug });
+        },
+      },
+    });
+    operation.output.parse(output);
+    assert.equal((output as { result: { id: number } }).result.id, 42);
+    assert.equal(calls, 1);
+  }
+});
+
+test("Redash dashboard detail rejects an unverified changed or conflicting slug", async () => {
+  const operation = op("dashboards.get");
+  for (const [requested, returned] of [
+    ["business", "renamed"],
+    ["123", "other-dashboard"],
+    ["business", "Business"],
+  ]) {
+    let calls = 0;
+    await assert.rejects(
+      operation.run({
+        input: operation.input.parse({ dashboardSlug: requested }),
+        options: operation.options.parse(config),
+        signal: AbortSignal.timeout(1000),
+        upstream: {
+          async request() {
+            calls++;
+            return response({ ...dashboard, slug: returned });
+          },
+        },
+      }),
+      { status: 502, code: "redash-invalid-response", upstream: "may-have-been-sent" },
+    );
+    assert.equal(calls, 1);
+  }
+});
