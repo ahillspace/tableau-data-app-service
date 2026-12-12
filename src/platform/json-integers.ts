@@ -48,17 +48,20 @@ export function inexactInputIntegers(json: string): FieldError[] {
     },
   );
   const errors: FieldError[] = [];
-  const visit = (value: unknown, path: string): void => {
-    if (value === null || typeof value !== "object" || errors.length >= 30) return;
-    const keys = inexact.get(value);
-    for (const [key, child] of Object.entries(value)) {
+  const visit = (holder: object, key: string, path: string): void => {
+    if (errors.length >= 30) return;
+    if (inexact.get(holder)?.has(key)) {
+      errors.push({ path, rule: "integer:lossless" });
+      return;
+    }
+    const value = (holder as Record<string, unknown>)[key];
+    if (value === null || typeof value !== "object") return;
+    for (const childKey of Object.keys(value)) {
       if (errors.length >= 30) break;
-      const childPath = `${path}.${key}`;
-      if (keys?.has(key)) errors.push({ path: childPath, rule: "integer:lossless" });
-      else visit(child, childPath);
+      visit(value, childKey, `${path}.${childKey}`);
     }
   };
   if (body !== null && typeof body === "object" && Object.hasOwn(body, "input"))
-    visit((body as Record<string, unknown>).input, "input");
+    visit(body, "input", "input");
   return errors;
 }

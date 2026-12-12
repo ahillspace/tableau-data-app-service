@@ -18,6 +18,25 @@ async function fixture(t: TestContext) {
       apiMajor: 1,
       operations: [
         defineOperation({
+          name: "fixture.scalar",
+          contractMajor: 1,
+          description: "Send one numeric scalar with the integer precision policy.",
+          exactInputIntegers: true,
+          options: z.strictObject({}),
+          input: z.number(),
+          output: z.number(),
+          example: 1,
+          async run({ input, upstream }) {
+            const response = await upstream.request({
+              method: "POST",
+              path: "/scalar",
+              body: JSON.stringify(input),
+            });
+            await response.body.toArray();
+            return input;
+          },
+        }),
+        defineOperation({
           name: "fixture.echo",
           contractMajor: 1,
           description: "Echo an ordinary JSON number without an integer precision policy.",
@@ -48,6 +67,7 @@ async function fixture(t: TestContext) {
         enabled: true,
         operations: {
           "fixture.echo": { enabled: true, contractMajor: 1, options: {} },
+          "fixture.scalar": { enabled: true, contractMajor: 1, options: {} },
           ...Object.fromEntries(
             ["search", "aggregations.query"].map((name) => [
               `${namespace}.${name}`,
@@ -192,4 +212,43 @@ test("capability HTTP retains ordinary number semantics and JSON transport error
   );
   assert.equal(invalidBom.status, 400, await invalidBom.clone().text());
   assert.equal(f.sent.length, 1);
+});
+
+test("opted-in HTTP operations validate scalar input integers at the input property", {
+  timeout: 25000,
+}, async (t) => {
+  const f = await fixture(t);
+  for (const literal of [
+    "9007199254740993",
+    "-9007199254740993",
+    "9007199254740993.0",
+    "-9.007199254740993e15",
+  ]) {
+    const response = await f.callBody("elasticsearch", "fixture.scalar", `{"input":${literal}}`);
+    assert.equal(response.status, 400, await response.clone().text());
+    assert.deepEqual((await response.json()).error.fields, [
+      { path: "input", rule: "integer:lossless" },
+    ]);
+    assert.deepEqual(f.sent, []);
+  }
+  for (const literal of [
+    "9007199254740992",
+    "-9007199254740992",
+    "9007199254740992.0",
+    "9.007199254740992e15",
+    "1e30",
+    "1.25",
+    "42",
+    "0",
+  ]) {
+    const response = await f.callBody(
+      "elasticsearch",
+      "fixture.scalar",
+      `{"input":${literal},"unrelated":9007199254740993}`,
+    );
+    assert.equal(response.status, 200, await response.clone().text());
+    assert.deepEqual(await response.json(), { result: Number(literal) });
+    assert.equal(f.sent.at(-1), JSON.stringify(Number(literal)));
+  }
+  assert.equal(f.sent.length, 8);
 });
