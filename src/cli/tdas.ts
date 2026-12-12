@@ -439,9 +439,14 @@ async function run(argv: string[], deps: CliDeps): Promise<void> {
       );
       const audienceOps = options.get("audience") ?? [];
       if (audienceOps.length) {
-        const definition = current;
+        if (
+          Object.hasOwn(changes, "audience") &&
+          (!Array.isArray(changes.audience) ||
+            changes.audience.some((site) => typeof site !== "string"))
+        )
+          throw new UsageError("The replacement audience must be an array of site record IDs");
         const audience = new Set(
-          Array.isArray(changes.audience) ? (changes.audience as string[]) : definition.audience,
+          Object.hasOwn(changes, "audience") ? (changes.audience as string[]) : current.audience,
         );
         for (const op of audienceOps) {
           const [verb, ...site] = op.split(":");

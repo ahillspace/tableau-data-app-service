@@ -101,6 +101,8 @@ The separate `tdas-admin` executable is available on the service host.
 `--service` defaults to `TDAS_SERVICE`, then to the service of the last login.
 Wherever a command takes `<site>`, it accepts the trusted site's record ID or its content URL, when that names one site.
 A definition file's `audience` takes record IDs, which `tdas sites list` shows.
+When an update combines a changes file with audience flags, the flags modify the file's replacement audience, or the current audience if the file omits it.
+A malformed replacement audience is rejected without saving any changes.
 
 ```sh
 tdas discover --service https://service.example
