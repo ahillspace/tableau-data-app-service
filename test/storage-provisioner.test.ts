@@ -77,6 +77,67 @@ test("Host capacity is reserved atomically and a stale or failed probe only bloc
   assert.doesNotMatch(JSON.stringify([logs, await status()]), /synthetic-private-token/);
 });
 
+test("shutdown during host preflight releases the unsent operation for immediate retry", async (t) => {
+  const { begin, worker, host, pool, finish } = await configured(t);
+  await begin();
+  const w = worker();
+  const inventory = host.inventory.bind(host);
+  let reads = 0;
+  host.inventory = async () => {
+    if (++reads === 2) await w.stop();
+    return inventory();
+  };
+  await w.runOnce();
+  assert.equal(reads, 2);
+  assert.deepEqual(host.mutations, []);
+  assert.deepEqual(
+    (await pool.query("select lease, intent, state, attempts from storage_control.host_operations"))
+      .rows,
+    [{ lease: null, intent: null, state: "waiting", attempts: 0 }],
+  );
+  await finish();
+  assert.equal(host.credentials.size, 3);
+});
+
+test("shutdown skips the remaining login inspections", async (t) => {
+  const { begin, worker, host } = await configured(t);
+  const id = await begin();
+  for (let i = 0; i < 3; i++) await worker().runOnce();
+  const w = worker();
+  const names: string[] = [];
+  host.inspect = async (name) => {
+    names.push(name);
+    await w.stop();
+    return host.credentials.get(name);
+  };
+  await w.runOnce();
+  assert.deepEqual(names, [workspaceNames(id).model]);
+});
+
+test("shutdown after leasing preserves an earlier uncertain intent for reconciliation", async (t) => {
+  const { begin, worker, host, pool, registry, status } = await configured(t);
+  await begin();
+  await pool.query(
+    `update storage_control.host_operations set intent='{"action":"create","role":"model"}'`,
+  );
+  const w = worker();
+  const canCreate = registry.canCreate.bind(registry);
+  registry.canCreate = async (...args) => {
+    await w.stop();
+    return canCreate(...args);
+  };
+  const inspect = t.mock.method(host, "inspect");
+  await w.runOnce();
+  assert.equal(inspect.mock.callCount(), 0);
+  const pending = (await status()).operations[0];
+  assert.equal(pending.pendingRole, "model");
+  assert.equal(pending.state, "waiting");
+  await worker().runOnce();
+  assert.equal(inspect.mock.callCount(), 1);
+  assert.equal((await status()).operations[0].state, "blocked");
+  assert.deepEqual(host.mutations, []);
+});
+
 test("Role creation stops if the grant expires or the lease is lost during preflight", async (t) => {
   const { begin, worker, host, pool, status } = await configured(t);
   const active = worker();

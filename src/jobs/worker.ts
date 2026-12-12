@@ -167,14 +167,19 @@ export class JobWorker {
   async stop(graceMs = 10_000): Promise<void> {
     this.#stopping = true;
     this.#wake?.();
-    await this.#loop;
-    this.#loop = undefined;
-    const pending = [...this.#running.values()];
-    const timer = setTimeout(() => {
+    // A pending claim can wait on a database lock. Running attempts get grace from stop.
+    let expired = false;
+    const abort = () => {
+      expired = true;
       for (const run of this.#running.values()) run.controller.abort(new Stop("shutdown"));
-    }, graceMs);
-    await Promise.all(pending.map((run) => run.done));
+    };
+    const timer = setTimeout(abort, graceMs);
+    await this.#loop;
+    // A claim already committing when stop began may have joined the drain after the timer.
+    if (expired) abort();
+    await Promise.all([...this.#running.values()].map((run) => run.done));
     clearTimeout(timer);
+    this.#loop = undefined;
   }
 
   async #run(): Promise<void> {
@@ -204,6 +209,21 @@ export class JobWorker {
 
   /** Claims one due Job, or nothing. */
   async claim(): Promise<Claimed | undefined> {
+    if (this.#stopping) return undefined;
+    try {
+      return await transaction(this.#db, async (tx) => {
+        const claimed = await this.#claim(tx);
+        // Roll back the entire attempt, including its deadline and any consumed callback.
+        if (this.#stopping) throw new Stop("shutdown");
+        return claimed;
+      });
+    } catch (error) {
+      if (error instanceof Stop && error.why === "shutdown") return undefined;
+      throw error;
+    }
+  }
+
+  async #claim(tx: Tx): Promise<Claimed | undefined> {
     const now = this.#clock.now();
     const token = randomUUID();
     const runtime = this.#jobs.limits.runtimeSeconds;
@@ -230,13 +250,13 @@ export class JobWorker {
         jobs.owner_identity_id, jobs.input, jobs.resuming as resumed,
         (jobs.resuming is not null) as has_resume, jobs.attempt, jobs.deadline_at,
         jobs.external_task_id, jobs.external_task_settled
-    `.execute(this.#db);
+    `.execute(tx);
     const row = result.rows[0];
     if (!row) return undefined;
     // A handler's own runtime limit can be lower than the installation's.
     const handler = this.#connections.definitions.extensions.handler(row.handler)?.handler;
     if (handler?.limits?.runtimeSeconds !== undefined) {
-      const started = await this.#db
+      const started = await tx
         .selectFrom("jobs")
         .select("started_at")
         .where("id", "=", row.id)
@@ -247,7 +267,7 @@ export class JobWorker {
       );
       if (own < row.deadline_at) {
         row.deadline_at = own;
-        await this.#db
+        await tx
           .updateTable("jobs")
           .set({ deadline_at: own })
           .where("id", "=", row.id)

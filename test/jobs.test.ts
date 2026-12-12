@@ -247,6 +247,44 @@ describe("jobs", () => {
     await c.connections.setPersonalCredential(a, "work", { kind: "token", value: "alice-key" });
   });
 
+  test("shutdown rolls back a claim waiting for the Jobs table lock", async () => {
+    await submit(a, "small", null, "pending-claim");
+    const snapshot = () => db.selectFrom("jobs").selectAll().executeTakeFirstOrThrow();
+    const before = await snapshot();
+    let starts = 0;
+    behaviors.set("small", async () => {
+      starts++;
+      return { kind: "succeeded", result: null };
+    });
+    const w = worker();
+    // Only the claim should contend with this table lock.
+    w.sweep = async () => {};
+    let drain: Promise<void> | undefined;
+    try {
+      await db.transaction().execute(async (holder) => {
+        await sql`lock table jobs in share mode`.execute(holder);
+        w.start();
+        const deadline = Date.now() + 5000;
+        while (
+          !(
+            await sql`select from pg_locks where relation='jobs'::regclass
+          and not granted and pg_backend_pid()=any(pg_blocking_pids(pid))`.execute(holder)
+          ).rows.length
+        ) {
+          assert.ok(Date.now() < deadline, "claim did not reach the lock");
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        }
+        drain = w.stop();
+      });
+    } finally {
+      await (drain ?? w.stop());
+    }
+    assert.equal(starts, 0);
+    assert.deepEqual(await snapshot(), before);
+    assert.equal(await step(worker()), before.id);
+    assert.equal(starts, 1);
+  });
+
   test("shutdown cancels a handler fetch that omits an explicit signal", async () => {
     let started!: () => void;
     const incoming = new Promise<void>((resolve) => {

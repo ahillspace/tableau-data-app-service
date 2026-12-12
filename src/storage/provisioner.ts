@@ -31,6 +31,13 @@ type Options = HostBinding & {
 type Intent = NonNullable<HostOperation["intent"]>;
 type Claim = { row: HostOperation; lease: string; intent: Intent | null; dispatched: boolean };
 
+// Preserve the stop signal across the host adapter's error boundary.
+class Shutdown extends HostError {
+  constructor() {
+    super("unavailable");
+  }
+}
+
 function nextIntent(row: HostOperation): Intent | null {
   if (row.intent) return row.intent;
   const action = row.operation;
@@ -131,6 +138,10 @@ export class StorageProvisioner {
     await this.#running;
   }
 
+  #requireRunning() {
+    if (this.#stopping) throw new Shutdown();
+  }
+
   async #probe() {
     const { pool, host } = this.#options;
     await transaction(pool, async (db) => {
@@ -195,6 +206,7 @@ export class StorageProvisioner {
         !intent && row.operation !== "cleanup" && row.state !== "ready"
           ? await this.#inspect(row)
           : undefined;
+      this.#requireRunning();
       await this.#advance(claim, passwords);
     } catch (error) {
       await this.#fail(claim, error);
@@ -240,6 +252,7 @@ export class StorageProvisioner {
             throw new HostError("conflict");
         }
         if (!intent || row.intent) await this.#lockClaim(db, claim);
+        this.#requireRunning();
         const step = intent
           ? await this.#mutate(db, row, intent, this.#dispatch(db, claim), workspace)
           : await this.#finish(db, row, workspace, passwords);
@@ -284,8 +297,10 @@ export class StorageProvisioner {
     const { row, lease, intent } = claim;
     const { pool } = this.#options;
     return async <T>(inventory: string[], send: () => Promise<T>) => {
+      this.#requireRunning();
       const issue = async (until?: Date) => {
         if (row.operation === "create") await hostCapacity(db, inventory);
+        this.#requireRunning();
         // Commit intent independently so a crash after dispatch cannot erase it.
         const armed = await pool.query(
           `update storage_control.host_operations set intent=$4
@@ -296,6 +311,7 @@ export class StorageProvisioner {
         await this.#lockClaim(db, claim);
         if (!armed.rowCount) throw new HostError("conflict");
         requireFreshAdmission(until);
+        this.#requireRunning();
         claim.dispatched = true;
         return send();
       };
@@ -350,6 +366,7 @@ export class StorageProvisioner {
       const expected = row.ownership[role];
       if (!expected) throw new HostError("conflict");
       const login = await hostRoleId(db, name, expected);
+      this.#requireRunning();
       if (action === "cleanup") {
         if (login) {
           if (row.intent) throw new HostError("unknown");
@@ -387,6 +404,7 @@ export class StorageProvisioner {
   async #inspect(row: HostOperation) {
     const names = workspaceNames(row.id);
     const read = async (role: Role) => {
+      this.#requireRunning();
       const login = await this.#options.host.inspect(names[role]);
       if (!login || login.id !== row.ownership[role]) throw new HostError("conflict");
       return login.password;
@@ -453,6 +471,15 @@ export class StorageProvisioner {
         [row.id, row.generation, lease],
       );
       if (!current) return;
+      if (error instanceof Shutdown && !claim.dispatched) {
+        // Undo only this lease's preparation. Earlier uncertain intent still needs reconciliation.
+        await db.query(
+          `update storage_control.host_operations set lease=null,lease_until=null,state=$2,
+            intent=$3,observed_at=clock_timestamp() where id=$1`,
+          [row.id, row.state === "running" ? "waiting" : row.state, row.intent],
+        );
+        return;
+      }
       if (
         row.operation === "create" &&
         error instanceof ServiceError &&
