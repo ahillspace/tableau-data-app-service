@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { Readable } from "node:stream";
 import test from "node:test";
+import { z } from "zod";
 import { loadCatalog } from "../src/catalog/index.ts";
 import earth from "../src/catalog/templates/stac-earth-search.json" with { type: "json" };
 import planetary from "../src/catalog/templates/stac-planetary-computer.json" with { type: "json" };
@@ -31,7 +32,7 @@ async function run(
   status = 200,
 ) {
   const o = op(name);
-  return o.run({
+  const result = await o.run({
     input: o.input.parse(args),
     options: o.options.parse({ provider, collection: "sentinel-2-l2a" }),
     signal: AbortSignal.timeout(1000),
@@ -46,6 +47,7 @@ async function run(
       },
     },
   });
+  return z.json().parse(o.output.parse(result));
 }
 test("STAC public templates and bounded contracts", () => {
   loadCatalog([earth, planetary]);
@@ -142,4 +144,30 @@ test("STAC rejects mismatched collection, too many features and propagates rates
       !e.message.includes("hidden"),
   );
   assert.equal(requests.length, 1);
+});
+
+test("both STAC providers return JSON assets with optional metadata absent", async () => {
+  for (const provider of ["earth-search", "planetary-computer"]) {
+    for (const metadata of [
+      {},
+      { type: "image/tiff" },
+      { title: "Red" },
+      { type: "image/tiff", title: "Red" },
+    ]) {
+      const body = {
+        ...feature,
+        assets: { red: { href: "https://private.invalid", ...metadata } },
+      };
+      const expected = [{ key: "red", roles: [], ...metadata }];
+      const detail = await run("item.get", body, { id: feature.id }, provider);
+      assert.deepEqual((detail as { assets: unknown[] }).assets, expected);
+      const page = await run(
+        "items.search",
+        { type: "FeatureCollection", features: [body], links: [] },
+        input,
+        provider,
+      );
+      assert.deepEqual((page as { items: { assets: unknown[] }[] }).items[0]?.assets, expected);
+    }
+  }
 });

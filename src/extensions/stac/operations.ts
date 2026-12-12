@@ -97,10 +97,9 @@ function project(value: unknown, collection: string) {
   const result = item.safeParse({
     ...raw.data,
     assets: Object.entries(raw.data.assets).map(([key, a]) => ({
+      ...a,
       key,
       roles: a.roles ?? [],
-      type: a.type,
-      title: a.title,
     })),
   });
   if (!result.success) throw invalid();
