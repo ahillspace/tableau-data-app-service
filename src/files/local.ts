@@ -115,10 +115,10 @@ export class LocalStore implements FilesBackend {
   async close(): Promise<void> {}
 
   /** Recover before admitting this instance's first writer; reads remain read-only. */
-  #recover(): Promise<void> {
+  async #recover(): Promise<void> {
+    await this.#requireRoot(false);
     this.#recovery ??= (async () => {
       try {
-        await this.#requireRoot();
         for (const entry of await readdir(this.#root, { withFileTypes: true })) {
           if (entry.isDirectory() && PHYSICAL_PATTERN.test(entry.name)) {
             try {
@@ -171,7 +171,7 @@ export class LocalStore implements FilesBackend {
     }
   }
 
-  async #requireRoot(): Promise<void> {
+  async #requireRoot(checkAccess = true): Promise<void> {
     try {
       const root = await stat(this.#root);
       if (!root.isDirectory())
@@ -181,34 +181,23 @@ export class LocalStore implements FilesBackend {
         (root.dev !== this.#rootIdentity.dev || root.ino !== this.#rootIdentity.ino)
       )
         throw Object.assign(new Error("Files root has changed"), { code: "ESTALE" });
-      await access(this.#root, constants.R_OK | constants.X_OK);
+      if (checkAccess) await access(this.#root, constants.R_OK | constants.X_OK);
       this.#rootIdentity ??= { dev: root.dev, ino: root.ino };
     } catch (error) {
       throw backendError(error, "root");
     }
   }
 
-  async #readRefPath(path: string, verifyAbsence = false): Promise<ObjectRef | undefined> {
+  async #readRefPath(path: string, verifyRootOnMissing = false): Promise<ObjectRef | undefined> {
     try {
       const ref = parseRef(await readFile(path, "utf8"));
       if (!ref) throw new InvalidReference();
+      await this.#requireRoot(false);
       return ref;
     } catch (error) {
       if (isCode(error, "ENOENT") || isCode(error, "ENOTDIR")) {
-        if (!verifyAbsence) return undefined;
-        await this.#requireRoot();
-        try {
-          await access(path);
-        } catch (missing) {
-          if (isCode(missing, "ENOENT") || isCode(missing, "ENOTDIR")) return undefined;
-          throw backendError(missing, "read");
-        }
-        throw backendError(
-          Object.assign(new Error("Files reference reappeared while checking absence"), {
-            code: "ESTALE",
-          }),
-          "read",
-        );
+        if (verifyRootOnMissing) await this.#requireRoot();
+        return undefined;
       }
       throw backendError(error, "read");
     }
@@ -459,7 +448,24 @@ export class LocalStore implements FilesBackend {
       await this.#withKey(key, async () => {
         const path = join(dir, REF_NAME);
         const ref = await this.#readRefPath(path, true);
-        if (ref) {
+        if (!ref) {
+          // Only removal must confirm absence before acknowledging a destructive result.
+          let absent = false;
+          try {
+            await access(path);
+          } catch (error) {
+            if (!isCode(error, "ENOENT") && !isCode(error, "ENOTDIR"))
+              throw backendError(error, "remove");
+            absent = true;
+          }
+          if (!absent)
+            throw backendError(
+              Object.assign(new Error("Files reference reappeared while checking absence"), {
+                code: "ESTALE",
+              }),
+              "remove",
+            );
+        } else {
           // A known reference must be removed before its payload can be reclaimed.
           await unlink(path).catch((error: unknown) => {
             throw backendError(error, "remove");

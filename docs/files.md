@@ -13,7 +13,10 @@ Discovery availability reports configured Files routes and working workspace aut
 Backend outages are reported by the attempted object operation.
 A missing or inaccessible local root fails listing and bucket lookup with a backend error instead of returning an empty workspace or a missing bucket.
 An absent bucket on the original readable, traversable root still returns not-found.
-A different directory at the configured local root is a backend error until the original volume returns or the service restarts against the intended volume.
+Local Files checks the observed root identity at write-batch entry, before listing and after a successful reference read.
+If one of those checks observes a different directory, the operation returns a backend error.
+Restore the intended volume before retrying, or restart the service against an intentionally replaced volume.
+These checks do not make filesystem mount changes atomic with an operation.
 Marker reads do not require a writable root, so existing data remains readable when a local volume is read-only.
 When Files is disabled, Storage workspaces and data remain unchanged.
 
@@ -167,7 +170,9 @@ Each write attempts one pending key, and a persistent cleanup fault does not fai
 An I/O fault during initial recovery can still fail the first writer.
 
 Local removal confirms an absent reference by checking the observed root identity and verifying that the reference is still absent.
-A reference that reappears during that check returns a backend error, so the caller can retry against the restored volume.
+A reference that reappears during removal's absence check returns a backend error, so the caller can retry against the restored volume.
+A read-only listing can omit a concurrently created reference.
+A bucket lookup can report not-found if creation completes after its read.
 If a known reference cannot be removed, the operation fails without deleting its payload.
 A batch failure may leave earlier objects removed.
 After restoring the volume, retrying the same removal is safe.
