@@ -2127,36 +2127,45 @@ describe("jobs", () => {
       });
       await step(w);
       await jobs.callback(job.id, verifier, { task: "a" });
-      const started = Promise.withResolvers<void>();
+      const started = Promise.withResolvers<unknown>();
       behaviors.set("safe", async (ctx) => {
-        assert.deepEqual(ctx.resume, { task: "a" });
-        if (replacementCallback !== "none") {
-          const next = await ctx.callback();
-          if (replacementCallback === "early")
-            await jobs.callback(job.id, next.verifier, { task: "b" });
+        try {
+          if (replacementCallback !== "none") {
+            const next = await ctx.callback();
+            if (replacementCallback === "early")
+              await jobs.callback(job.id, next.verifier, { task: "b" });
+          }
+          started.resolve(ctx.resume);
+          await new Promise<void>((resolve) =>
+            ctx.signal.addEventListener("abort", () => resolve(), { once: true }),
+          );
+          return { kind: "wait", externalTaskId: "b", checkAt: h.clock.now() };
+        } catch (error) {
+          started.reject(error);
+          throw error;
         }
-        started.resolve();
-        await new Promise<void>((resolve) =>
-          ctx.signal.addEventListener("abort", () => resolve(), { once: true }),
-        );
-        return { kind: "wait", externalTaskId: "b", checkAt: h.clock.now() };
       });
       w.start();
       try {
-        await started.promise;
-        await w.stop(0);
+        assert.deepEqual(await within(started.promise, 2_000), { task: "a" });
+        await within(w.stop(0), 2_000);
       } finally {
-        await w.stop(0);
+        await within(w.stop(0), 2_000);
       }
       behaviors.set("safe", async (ctx) => {
-        assert.equal(ctx.externalTaskId, "b");
-        return { kind: "succeeded", result: ctx.resume ?? null };
+        return {
+          kind: "succeeded",
+          result: {
+            externalTaskId: ctx.externalTaskId,
+            resume: ctx.resume ?? null,
+          },
+        };
       });
       await step(worker());
-      assert.deepEqual(
-        await jobs.result(a, job.id),
-        replacementCallback === "early" ? { task: "b" } : null,
-      );
+      assert.deepEqual(await jobs.result(a, job.id), {
+        externalTaskId: "b",
+        resume: replacementCallback === "early" ? { task: "b" } : null,
+      });
     });
   }
 
@@ -2170,9 +2179,9 @@ describe("jobs", () => {
     });
     await step(w);
     await jobs.callback(job.id, verifier, { task: "same" });
-    const started = Promise.withResolvers<void>();
+    const started = Promise.withResolvers<unknown>();
     behaviors.set("safe", async (ctx) => {
-      started.resolve();
+      started.resolve(ctx.resume);
       await new Promise<void>((resolve) =>
         ctx.signal.addEventListener("abort", () => resolve(), { once: true }),
       );
@@ -2180,10 +2189,10 @@ describe("jobs", () => {
     });
     w.start();
     try {
-      await started.promise;
-      await w.stop(0);
+      assert.deepEqual(await within(started.promise, 2_000), { task: "same" });
+      await within(w.stop(0), 2_000);
     } finally {
-      await w.stop(0);
+      await within(w.stop(0), 2_000);
     }
     behaviors.set("safe", async (ctx) => ({ kind: "succeeded", result: ctx.resume }));
     await step(worker());
