@@ -162,9 +162,13 @@ export class HerokuStorageHost implements StorageHost {
     return decodeURIComponent(url.password);
   }
 
-  async #inventory(run: Run) {
+  async #verifyOwner(run: Run) {
     const owner = await this.#password(run, "default");
     if (!sameSecret(owner, decodeURIComponent(this.#url.password))) throw new HostError("conflict");
+  }
+
+  async #inventory(run: Run) {
+    await this.#verifyOwner(run);
     return credentials(run);
   }
 
@@ -176,9 +180,10 @@ export class HerokuStorageHost implements StorageHost {
   }
 
   async inventory(check: HostInventoryCheck): Promise<string[]> {
-    return this.#onHost(READ_TIMEOUT_MS, (run) =>
-      check(async () => [...(await this.#inventory(run)).keys()]),
-    );
+    return this.#onHost(READ_TIMEOUT_MS, async (run) => {
+      await this.#verifyOwner(run);
+      return check(async () => [...(await credentials(run)).keys()]);
+    });
   }
 
   async inspect(name: string): Promise<HostCredential | undefined> {
@@ -198,7 +203,8 @@ export class HerokuStorageHost implements StorageHost {
   ): Promise<HostCredential> {
     requireWorkspaceLogin(name);
     return this.#onHost(MUTATION_TIMEOUT_MS, async (run) => {
-      const inventory = await check(async () => [...(await this.#inventory(run)).keys()]);
+      await this.#verifyOwner(run);
+      const inventory = await check(async () => [...(await credentials(run)).keys()]);
       if (inventory.includes(name) || (await hostRoleId(this.#pool, name)))
         throw new HostError("conflict");
       await dispatch(inventory, () => run("pg:credentials:create", "--name", name));

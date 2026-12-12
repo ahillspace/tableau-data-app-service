@@ -42,6 +42,7 @@ async function fixture(t: TestContext) {
     extraRows: "",
     beforeInventory: async () => {},
     beforeTarget: async () => {},
+    beforeOwner: async () => {},
     loseResponse: false,
     calls: 0,
     creates: 0,
@@ -85,6 +86,7 @@ async function fixture(t: TestContext) {
     const current = host.credentials.get(name);
     if (cmd === "pg:credentials:url") {
       assert.deepEqual(rest, []);
+      if (name === "default") await state.beforeOwner();
       const db = new URL(state.owner);
       db.protocol = "postgres:";
       if (name !== "default") {
@@ -327,6 +329,100 @@ test("A failed periodic target verification withdraws readiness before reading i
   await worker().runOnce();
   assert.equal((await registry.automation!.status(pool)).ready, false);
   assert.equal(state.calls, calls);
+});
+
+for (const action of ["create", "probe"] as const) {
+  for (const failsLater of [true, false]) {
+    test(`A ${action} delayed during owner confirmation publishes its later ${failsLater ? "failed" : "healthy"} inventory`, async (t) => {
+      const { binding, pool, registry, adapter, actor, operator, authorization, state, host } =
+        await fixture(t);
+      const worker = () =>
+        new StorageProvisioner({
+          ...binding,
+          pool,
+          registry,
+          host: adapter,
+          authorization,
+          log: new Log(() => {}),
+        });
+      const active = worker();
+      const status = () => registry.automation!.status(pool);
+      const request = (creationKey: string) =>
+        registry.create(actor, { label: "Purchases", creationKey }, async () => actor);
+      await registry.setCreatorSite(operator, actor.trustedSiteId, true);
+      await active.runOnce();
+      if (action === "create") assert.ok("request" in (await request("first")));
+      const entered = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      let owners = 0;
+      let lists = 0;
+      state.beforeOwner = async () => {
+        if (++owners !== 1) return;
+        entered.resolve();
+        await release.promise;
+      };
+      state.beforeInventory = async () => {
+        lists++;
+      };
+      const checking = action === "create" ? active.runOnce() : worker().runOnce();
+      await entered.promise;
+      try {
+        assert.equal(lists, 0);
+        state.extraRows = failsLater ? "" : "other rotating";
+        await worker().runOnce();
+        assert.equal(lists, 1);
+        assert.equal((await status()).ready, failsLater);
+        state.extraRows = failsLater ? "other rotating" : "";
+      } finally {
+        release.resolve();
+        await checking;
+      }
+      assert.equal(lists, 2);
+      assert.equal((await status()).ready, !failsLater);
+      if (failsLater) {
+        if (action === "create")
+          assert.equal((await status()).operations[0].reason, "host-unavailable");
+        assert.deepEqual(host.mutations, []);
+        await assert.rejects(request("second"), { status: 503, code: "storage-host-unavailable" });
+        if (action === "create") assert.ok("request" in (await request("first")));
+      } else {
+        assert.equal(host.credentials.size, action === "create" ? 1 : 0);
+        assert.ok("request" in (await request("second")));
+      }
+    });
+  }
+}
+
+test("Owner confirmation failure retains create readiness and withdraws periodic readiness before listing", async (t) => {
+  const { binding, pool, registry, adapter, actor, operator, authorization, state } =
+    await fixture(t);
+  const worker = () =>
+    new StorageProvisioner({
+      ...binding,
+      pool,
+      registry,
+      host: adapter,
+      authorization,
+      log: new Log(() => {}),
+    });
+  const active = worker();
+  const status = () => registry.automation!.status(pool);
+  await registry.setCreatorSite(operator, actor.trustedSiteId, true);
+  await active.runOnce();
+  await registry.create(actor, { label: "Purchases", creationKey: "purchase" }, async () => actor);
+  const verified = await status();
+  let lists = 0;
+  state.beforeInventory = async () => {
+    lists++;
+  };
+  state.owner.password = "different";
+  await active.runOnce();
+  assert.equal((await status()).operations[0].reason, "ownership-conflict");
+  assert.equal((await status()).ready, true);
+  assert.deepEqual((await status()).lastVerifiedAt, verified.lastVerifiedAt);
+  await worker().runOnce();
+  assert.equal((await status()).ready, false);
+  assert.equal(lists, 0);
 });
 
 test("Heroku rejects unverified targets, incomplete host inventory and arbitrary roles", async (t) => {
