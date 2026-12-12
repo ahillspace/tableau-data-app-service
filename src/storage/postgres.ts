@@ -61,8 +61,8 @@ export function exploreStatement(client: pg.PoolClient, text: string, values: un
       queryMode: "extended",
       types: {
         getTypeParser: (oid, format) => {
-          // Keep full PostgreSQL temporal precision and explicit nonfinite float values.
-          if (format !== "binary" && [1182, 1115, 1185].includes(oid))
+          // Keep exact decimal and temporal values, plus explicit nonfinite float values.
+          if (format !== "binary" && [1231, 1182, 1115, 1185].includes(oid))
             return (value: string) => parseArray(value);
           if (format !== "binary" && [1021, 1022].includes(oid))
             return (value: string) =>

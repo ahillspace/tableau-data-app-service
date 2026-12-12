@@ -307,6 +307,23 @@ test("opt-in relational Storage serves two Tableau identities and workspace role
   ]);
   assert.match(arrays.rows[0].zoned[0], /\.123987[+-]/);
   assert.equal(new Date(arrays.rows[0].zoned[0]).toISOString(), "2026-01-01T01:02:03.123Z");
+  const decimals = await app(`${w}/query`, author.bearer, "POST", {
+    sql: `select array_agg(price) as prices,
+      array[[123456789012345678.125000000001::numeric,null],
+            ['NaN'::numeric,'Infinity'::numeric]] as special,
+      array[]::numeric[] as empty
+      from product`,
+  });
+  assert.deepEqual(decimals.rows, [
+    {
+      prices: ["123456789012345678.125000000001"],
+      special: [
+        ["123456789012345678.125000000001", null],
+        ["NaN", "Infinity"],
+      ],
+      empty: [],
+    },
+  ]);
   const page = await app(`${w}/query`, author.bearer, "POST", {
     sql: "select i, repeat('x',1024) as value from generate_series(1,9000) i order by i",
   });
