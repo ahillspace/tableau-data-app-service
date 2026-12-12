@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { type TestContext, test } from "node:test";
 import Fastify from "fastify";
 import { caller, operator } from "../src/http/auth.ts";
@@ -20,6 +21,19 @@ import {
 } from "./support/identity.ts";
 import { readDirectly, sendDirectly, storageHostHarness } from "./support/storage-host.ts";
 import { TableauStandIn } from "./support/tableau.ts";
+
+// Exercise the public guide's body with the operation ID and revision reviewed by the caller.
+async function guideLoginCommand(id: string, revision: number): Promise<Record<string, unknown>> {
+  const guide = await readFile(new URL("../docs/storage.md", import.meta.url), "utf8");
+  const example = /`(\{[^`\n]*"confirm"\s*:\s*"<id>"[^`\n]*\})`/.exec(guide)?.[1];
+  assert.ok(example, "The guide includes a login command JSON example");
+  const body = JSON.parse(example.replace("<id>", id)) as Record<string, unknown>;
+  assert.ok(
+    typeof body.revision === "number" && Number.isSafeInteger(body.revision) && body.revision > 0,
+    "The guide includes a valid positive integer revision",
+  );
+  return { ...body, revision };
+}
 
 async function automationApi(t: TestContext, deadline?: () => Date) {
   const { pool, url, tls, sealer, host, binding, worker, finish } = await storageHostHarness(t);
@@ -201,7 +215,7 @@ test("a delayed restart or cancellation cannot change a later creation", async (
     { ...request, creationKey: "other", restartGeneration: 2 },
     409,
   );
-  const first = { confirm: id, revision: (await status()).revision };
+  const first = await guideLoginCommand(id, (await status()).revision);
   await api("POST", cancel, op, first, 202);
   await finish();
   const { error } = await api("POST", WORKSPACES, author, request, 409);
@@ -248,7 +262,7 @@ test("a delayed retry cannot clear a later unresolved role in the same generatio
   const model = await status();
   assert.equal(model.pendingRole, "model");
   assert.equal(await host.inspect(names.model), undefined);
-  const body = { confirm: id, revision: model.revision };
+  const body = await guideLoginCommand(id, model.revision);
   await api("POST", retry, op, { confirm: id }, 400);
   await api("POST", retry, op, body, 202);
   await worker().runOnce();
@@ -343,7 +357,7 @@ test("a verified viewer activates only prepared, private Storage and the host ma
     { body: "recorded" },
   ]);
 
-  const rotation = { confirm: id, revision: (await status()).revision };
+  const rotation = await guideLoginCommand(id, (await status()).revision);
   await api("POST", rotate, author, rotation, 403);
   await api("POST", rotate, op, { ...rotation, confirm: randomUUID() }, 400);
   await api("POST", rotate, op, rotation, 202);

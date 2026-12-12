@@ -521,5 +521,6 @@ See [Resume creation](#resume-creation) for error handling.
 | `DELETE /v1/admin/storage/workspaces/:id` | Purge a retired workspace with `confirm` equal to its ID and check `loginsToRemove` or `cleanupPending` for supplied logins. |
 
 The three login POST routes exist only on installations with automation.
-They accept a JSON body such as `{"confirm":"<id>"}` and return HTTP 202 with the operation.
+They accept a JSON body such as `{"confirm":"<id>","revision":7}` and return HTTP 202 with the operation.
+Replace `<id>` with the operation ID and `7` with its reviewed `revision` from `GET /v1/admin/storage`.
 Use `GET /v1/admin/storage` to verify completion.
