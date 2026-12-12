@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdtemp, rename, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -101,15 +100,19 @@ test("by default discovery serves and links the HTML documentation pages", async
 test("with TOOLS_HTML_ENABLED=false no advertised route serves HTML and the pages may be absent", {
   timeout: 25000,
 }, async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), "tdas-tools-html-"));
-  // Move the released pages aside to prove the API never reads them when documentation is off.
-  for (const [index, file] of releasedPages.entries())
-    await rename(join(release, file), join(dir, `page-${index}`));
+  const dir = await mkdtemp(join(release, ".tdas-tools-html-"));
+  const moved: string[] = [];
   t.after(async () => {
-    for (const [index, file] of releasedPages.entries())
-      await rename(join(dir, `page-${index}`), join(release, file));
+    await Promise.all(
+      moved.map((file, index) => rename(join(dir, `page-${index}`), join(release, file))),
+    );
     await rm(dir, { recursive: true, force: true });
   });
+  // Keep renames on the release filesystem and restore every successfully moved page on failure.
+  for (const [index, file] of releasedPages.entries()) {
+    await rename(join(release, file), join(dir, `page-${index}`));
+    moved.push(file);
+  }
   const database = await freshDatabase();
   const tableau = await new TableauStandIn().start();
   const identity = await identityHarness(database.db, tableau);
