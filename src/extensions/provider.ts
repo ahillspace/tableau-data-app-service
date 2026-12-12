@@ -74,6 +74,8 @@ type OperationContract = {
   requirements?: OperationRequirements;
   example: z.JSONType;
   errors?: readonly string[];
+  /** Reject HTTP integer literals whose value would change when serialized upstream. */
+  exactInputIntegers?: boolean;
 };
 
 export type ProviderOperation = OperationContract & {

@@ -34,6 +34,10 @@ The token remains the true permission boundary; an index option does not restric
 The [Search API](https://www.elastic.co/docs/api/doc/elasticsearch/operation/operation-search) and [field capabilities API](https://www.elastic.co/docs/api/doc/elasticsearch/operation/operation-field-caps) are the source contracts.
 The helper allows term, terms, exists and bounded range filters joined in a Boolean filter conjunction.
 No arbitrary query DSL, query string, scripts, runtime mappings, templates or document writes are accepted.
+Numeric term, terms and range filters return `invalid-request` before sending when JSON number handling would change the supplied integer value.
+Use a string for an integer identifier that cannot survive number handling, such as `"9007199254740993"`.
+Numeric values such as `9007199254740992` remain accepted, including equivalent decimal and exponent spellings.
+If a client has already rounded a number before sending it, the service cannot recover the original identifier.
 Each search runs with `_source: false`; optional `fields` become `docvalue_fields` and results are projected to those exact keys.
 Doc-value fields must be supported by the mapping, typically keyword, numeric or date fields; nested/text fields and unmapped values may be absent.
 No source document is returned by default, and field retrieval does not reconstruct the original JSON representation.
@@ -78,6 +82,9 @@ Malformed or unexpected successful JSON is `elasticsearch-invalid-response`.
 Responses are bounded at 8 MiB by the shared reader; no request is automatically retried.
 Native REST can access broader documented read APIs within the saved base and credential authority; those requests do not receive named input validation, projections or result normalization.
 No cluster administration, credential administration, ingestion or mutation is a named workflow.
+Returned document fields, search-after values and terms bucket keys reject integer numbers outside the safe integer range with `elasticsearch-invalid-response`, including exactly representable values above that range.
+String-valued identities remain exact.
+Metrics, document counts and approximation metadata keep their native numeric semantics.
 
 `test/elasticsearch.test.ts` resolves the real package against a validated template using synthetic responses.
 It checks filter DSL, selected-field projection, API-key and Basic placement, total-hit lower bounds, search-after values, partial timeout/shard data, aggregation approximation metadata, field conflicts, unsafe input rejection, exact host enforcement and single-attempt safe failures.

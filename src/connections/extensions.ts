@@ -161,6 +161,8 @@ function installOperation(operation: ProviderOperation): InstalledOperation {
       typeof description !== "string" ||
       !description.trim() ||
       typeof run !== "function" ||
+      (operation.exactInputIntegers !== undefined &&
+        typeof operation.exactInputIntegers !== "boolean") ||
       (requirements !== undefined && !requirementsSchema.safeParse(requirements).success) ||
       !z.array(z.string().min(1)).safeParse(errors).success ||
       !z.json().safeParse(example).success ||

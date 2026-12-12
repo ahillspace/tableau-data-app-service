@@ -237,6 +237,7 @@ export function createIndexReportingProvider(
     return defineOperation({
       name: `${namespace}.${aggregate ? "aggregations.query" : "search"}`,
       contractMajor: 1,
+      exactInputIntegers: true,
       description: aggregate
         ? "Read bounded metric and optional bucket aggregations without scripts or raw query DSL; preserve native approximation metadata."
         : "Read selected doc-value fields and metadata from one search page, preserving total-hit relation, timeout and shard-failure signals.",

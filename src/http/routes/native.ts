@@ -164,21 +164,37 @@ export function nativeRoutes(app: FastifyInstance, services: Services): void {
     });
   });
 
-  app.post("/v1/capabilities/:definitionId/:name", async (request, reply) => {
-    const controller = new AbortController();
-    reply.raw.once("close", () => {
-      if (!reply.raw.writableFinished)
-        controller.abort(new ServiceError(499, "client-closed", "The client closed the request"));
-    });
-    const principal = await caller(services.identity, request);
-    const result = await services.router.capability(
-      principal,
-      param(request, "definitionId"),
-      param(request, "name"),
-      objectBody(request).input,
-      controller.signal,
+  app.register(async (scope) => {
+    const jsonBodies = new WeakMap<FastifyRequest, string>();
+    const parseJson = scope.getDefaultJsonParser("error", "error");
+    scope.removeContentTypeParser("application/json");
+    // Retain number spellings for operations that require lossless integer inputs.
+    // The default parser still owns JSON acceptance and transport errors.
+    scope.addContentTypeParser<string>(
+      "application/json",
+      { parseAs: "string" },
+      (request, body, done) => {
+        jsonBodies.set(request, body);
+        parseJson(request, body, done);
+      },
     );
-    return { result: result ?? null };
+    scope.post("/v1/capabilities/:definitionId/:name", async (request, reply) => {
+      const controller = new AbortController();
+      reply.raw.once("close", () => {
+        if (!reply.raw.writableFinished)
+          controller.abort(new ServiceError(499, "client-closed", "The client closed the request"));
+      });
+      const principal = await caller(services.identity, request);
+      const result = await services.router.capability(
+        principal,
+        param(request, "definitionId"),
+        param(request, "name"),
+        objectBody(request).input,
+        controller.signal,
+        jsonBodies.get(request),
+      );
+      return { result: result ?? null };
+    });
   });
 }
 

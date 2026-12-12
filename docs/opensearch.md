@@ -45,6 +45,10 @@ Do not substitute an AWS access key, secret or session token into a Basic/JWT fi
 The [Search API](https://docs.opensearch.org/latest/api-reference/search-apis/search/) and [field capabilities API](https://docs.opensearch.org/latest/api-reference/search-apis/field-caps/) document these routes and parameters.
 The helper supports explicit term, terms, range and exists filters joined as Boolean filter conditions.
 Raw DSL, scripts, runtime mappings, search templates, ingest and mutation requests are not named inputs.
+Numeric term, terms and range filters return `invalid-request` before sending when JSON number handling would change the supplied integer value.
+Use a string for an integer identifier that cannot survive number handling, such as `"9007199254740993"`.
+Numeric values such as `9007199254740992` remain accepted, including equivalent decimal and exponent spellings.
+If a client has already rounded a number before sending it, the service cannot recover the original identifier.
 Search size is bounded 1-500, default 100.
 `_source` is always false and optional `fields` are requested as exact `docvalue_fields`; only those field keys are exposed in each hit.
 Mappings and field permissions determine availability; doc values are suited to keyword, numeric and date reporting rather than reconstructing full text/source documents.
@@ -88,6 +92,9 @@ Malformed or unexpected successful JSON is `opensearch-invalid-response`.
 The shared JSON reader limits responses to 8 MiB and never retries.
 Native REST offers broader documented reads under the saved origin and credential authority; they do not receive named shape restrictions or projections.
 No administration, credential changes, indexing, deletion or AWS signing capability is claimed.
+Returned document fields, search-after values and terms bucket keys reject integer numbers outside the safe integer range with `opensearch-invalid-response`, including exactly representable values above that range.
+String-valued identities remain exact.
+Metrics, document counts and approximation metadata keep their native numeric semantics.
 
 `test/opensearch.test.ts` resolves all three operations through the real registered package and validated template against synthetic responses.
 It checks generated DSL, field projection, total-hit relation, search-after values, partial shard/timeout behavior, aggregate approximation metadata, field conflicts, invalid inputs, exact destinations, Basic and JWT placement, and safe single-attempt failures.

@@ -314,6 +314,7 @@ Provider operations and Job handlers are explicit code extensions.
 An independently built provider package can import `defineOperation` and `ProviderPackage` from `tableau-data-app-service/provider`.
 The package declares an ID, package version, supported TDAS API major and qualified operation names under its ID.
 Each operation declares a contract major, description and JSON-compatible validation schemas for input, output and nonsecret options.
+An operation can set `exactInputIntegers: true` to reject HTTP input integer literals whose value would change when serialized upstream, while retaining exact numeric values and ordinary fractional number semantics.
 It can require particular authentication methods, ownership, configured API destinations, credential placement kinds or a connected provider.
 The deployment imports trusted provider packages explicitly in `src/extensions/index.ts`; duplicate or invalid descriptors prevent startup.
 Templates prefill native setup independently of the packages present in an installation.

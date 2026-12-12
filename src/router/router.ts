@@ -13,6 +13,7 @@ import { SERVICE_COOKIE_PREFIX } from "../http/cookies.ts";
 import type { Principal } from "../identity/types.ts";
 import type { Metrics } from "../operations/metrics.ts";
 import { invalid, notFound, ServiceError } from "../platform/errors.ts";
+import { inexactInputIntegers } from "../platform/json-integers.ts";
 import type { Log } from "../platform/log.ts";
 import type { Outbound } from "../platform/outbound.ts";
 import { fieldErrors } from "../platform/validation.ts";
@@ -345,6 +346,7 @@ export class NativeRouter {
     name: string,
     input: unknown,
     signal: AbortSignal,
+    jsonBody?: string,
   ): Promise<unknown> {
     const [admission] = await this.#connections.appDefinitions(principal, definitionId);
     const definition = admission?.definition;
@@ -359,6 +361,10 @@ export class NativeRouter {
     const { operation } = resolved.installed;
     const args = operation.input.safeParse(input);
     if (!args.success) throw invalid(fieldErrors(args.error, "input"));
+    if (operation.exactInputIntegers && jsonBody !== undefined) {
+      const errors = inexactInputIntegers(jsonBody);
+      if (errors.length) throw invalid(errors);
+    }
     if (operationRequiresConnection(operation, definition) && admission.view.status !== "connected")
       throw checkoutError(admission.view.status);
 
