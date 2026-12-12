@@ -100,6 +100,8 @@ You can also run the CLI from the service checkout with `node dist/cli/tdas.js`.
 The separate `tdas-admin` executable is available on the service host.
 `--service` defaults to `TDAS_SERVICE`, then to the service of the last login.
 Wherever a command takes `<site>`, it accepts the trusted site's record ID or its content URL, when that names one site.
+Content URLs are matched without case sensitivity across all deployments.
+Use the record ID when several sites match, including names that differ only in case.
 For the default site, pass an explicit empty argument, such as `tdas sites disable ''` or `tdas definitions update crm --audience add ''`.
 If several deployments have a default site, use its record ID instead.
 A definition file's `audience` takes record IDs, which `tdas sites list` shows.

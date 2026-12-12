@@ -157,6 +157,65 @@ test("CLI requires a site ID when the default-site content URL is ambiguous", as
   assert.equal((await run("sites", "disable", site.id)).site.enabled, false);
 });
 
+test("CLI matches a unique site content URL without case sensitivity", async (t) => {
+  const { f, run, create } = await cliFixture(t);
+  const { site } = await run("sites", "add", DEPLOYMENT, "Finance");
+  assert.equal((await run("sites", "disable", "finance")).site.id, site.id);
+  assert.equal((await run("sites", "enable", "FINANCE")).site.enabled, true);
+  await create("reports");
+  assert.deepEqual(
+    (await run("definitions", "update", "reports", "--audience", "add", "fInAnCe")).definition
+      .audience,
+    [f.siteId, site.id],
+  );
+  assert.deepEqual(
+    (await run("definitions", "update", "reports", "--audience", "remove", "FINANCE")).definition
+      .audience,
+    [f.siteId],
+  );
+  assert.deepEqual(await run("sites", "remove", "finance"), { removed: true });
+});
+
+test("CLI rejects case-insensitive site ambiguity before site or audience changes", async (t) => {
+  const { f, invoke, run, create } = await cliFixture(t);
+  const { site: first } = await run("sites", "add", DEPLOYMENT, "Finance");
+  await f.db
+    .insertInto("deployments")
+    .values({ id: "cloud-other", kind: "tableau-cloud", pod_origin: "https://other.test" })
+    .execute();
+  const { site: second } = await run("sites", "add", "cloud-other", "finance");
+  await create("reports");
+  await run("definitions", "update", "reports", "--audience", "add", first.id);
+  await run("definitions", "update", "reports", "--audience", "add", second.id);
+  const sites = await run("sites", "list");
+  const definition = await run("definitions", "show", "reports");
+  for (const name of ["finance", "Finance", "FINANCE", "fInAnCe"])
+    for (const args of [
+      ["sites", "disable", name],
+      ["sites", "enable", name],
+      ["sites", "remove", name],
+      ["definitions", "update", "reports", "--audience", "add", name],
+      ["definitions", "update", "reports", "--audience", "remove", name],
+    ]) {
+      const result = await invoke(...args);
+      assert.equal(result.code, 2, `${args.join(" ")} selected an ambiguous site`);
+      assert.match(result.error, /several deployments; use the site ID/);
+      assert.deepEqual(await run("sites", "list"), sites);
+      assert.deepEqual(await run("definitions", "show", "reports"), definition);
+    }
+  assert.equal((await run("sites", "disable", first.id)).site.id, first.id);
+  assert.equal((await run("sites", "enable", first.id)).site.enabled, true);
+  assert.deepEqual(
+    (await run("definitions", "update", "reports", "--audience", "remove", first.id)).definition
+      .audience,
+    [f.siteId, second.id],
+  );
+  assert.deepEqual(await run("sites", "remove", first.id), { removed: true });
+  assert.ok(
+    (await run("sites", "list")).sites.some((site: { id: string }) => site.id === second.id),
+  );
+});
+
 test("CLI audit filters definitions before applying pagination", async (t) => {
   const { f, invoke, run, create } = await cliFixture(t);
   await create("reports");

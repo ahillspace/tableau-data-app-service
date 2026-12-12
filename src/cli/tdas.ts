@@ -213,7 +213,8 @@ async function resolveSite(client: Client, name: string | undefined): Promise<Si
   const { sites } = await client.call<{ sites: Site[] }>("GET", "/v1/admin/sites");
   const byId = sites.find((s) => s.id === name);
   if (byId) return byId;
-  const matches = sites.filter((s) => s.contentUrl === name);
+  const contentUrl = name.toLowerCase();
+  const matches = sites.filter((s) => s.contentUrl.toLowerCase() === contentUrl);
   if (matches.length === 1) return matches[0] as Site;
   if (matches.length > 1)
     throw new UsageError(`${name} names sites on several deployments; use the site ID`);
