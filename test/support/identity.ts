@@ -65,7 +65,7 @@ export async function identityHarness(
       firstSite: { deploymentId: DEPLOYMENT, contentUrl: options.site ?? "alpha" },
       firstOperator: {
         deploymentId: DEPLOYMENT,
-        siteContentUrl: options.operator?.site ?? "alpha",
+        siteContentUrl: options.operator?.site ?? options.site ?? "alpha",
         username: options.operator?.username ?? "op@example.com",
       },
     },

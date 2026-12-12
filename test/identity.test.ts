@@ -728,3 +728,22 @@ test("initial operator must name a trusted bootstrap site but populated restarts
     assert.deepEqual(await listOperators(database.db), operators);
   }
 });
+
+test("identity fixture defaults its operator to the selected site and preserves explicit bootstrap names", async (t) => {
+  const database = await freshDatabase();
+  t.after(() => database.close());
+  const tableau = await new TableauStandIn().start();
+  t.after(() => tableau.close());
+  const explicit = { site: "beta", operator: { site: "alpha", username: "operator" } };
+  assert.equal(await code(identityHarness(database.db, tableau, explicit)), "invalid-bootstrap");
+  const first = await identityHarness(database.db, tableau, { site: "beta" });
+  t.after(() => first.close());
+  const sites = await listSites(database.db);
+  const operators = await listOperators(database.db);
+  assert.equal(sites[0]?.contentUrl, "beta");
+  assert.equal(operators[0]?.siteContentUrl, "beta");
+  const second = await identityHarness(database.db, tableau, explicit);
+  t.after(() => second.close());
+  assert.deepEqual(await listSites(database.db), sites);
+  assert.deepEqual(await listOperators(database.db), operators);
+});
