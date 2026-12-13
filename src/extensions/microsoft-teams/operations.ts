@@ -37,7 +37,7 @@ const channel = z.object({
   membershipType: z.string().optional(),
   createdDateTime: time,
   isArchived: z.boolean().optional(),
-  isFavoriteByDefault: z.boolean().optional(),
+  isFavoriteByDefault: z.boolean().nullable().optional(),
   tenantId: z.string().optional(),
 });
 const message = z.object({

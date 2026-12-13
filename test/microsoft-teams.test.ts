@@ -104,6 +104,38 @@ test("team and channel metadata use bound IDs and strip arbitrary links", async 
     { value: [{ id: channelId, displayName: "Reports" }], next: null },
   );
 });
+test("channel metadata preserves nullable favorite settings in details and paginated inventory", async () => {
+  const next = `https://graph.microsoft.com/v1.0/teams/${teamId}/channels?$skiptoken=next`;
+  const rows = [null, false, true, undefined].map((favorite, index) => ({
+    id: index === 0 ? channelId : `19:channel${index}@thread.tacv2`,
+    membershipType: "shared",
+    ...(favorite === undefined ? {} : { isFavoriteByDefault: favorite }),
+  }));
+  assert.deepEqual(await run("channels.list", {}, { value: rows, "@odata.nextLink": next }), {
+    value: rows,
+    next,
+  });
+  const captures: ProviderRequest[] = [];
+  assert.deepEqual(await run("channels.list", { cursor: next }, { value: [] }, captures), {
+    value: [],
+    next: null,
+  });
+  assert.equal(captures[0]?.path, `/${teamId}/channels?$skiptoken=next`);
+  for (const row of rows) {
+    const detail = { ...row, id: channelId };
+    assert.deepEqual(await run("channel.get", {}, detail), detail);
+  }
+  for (const name of ["channels.list", "channel.get"]) {
+    const invalid = { id: channelId, isFavoriteByDefault: "false" };
+    await assert.rejects(run(name, {}, name === "channels.list" ? { value: [invalid] } : invalid), {
+      code: "teams-invalid-response",
+    });
+  }
+  await assert.rejects(
+    run("channel.get", {}, { id: "19:other@thread.tacv2", isFavoriteByDefault: null }),
+    { code: "teams-invalid-response" },
+  );
+});
 test("message/reply metadata preserves native order without message bodies/people or unsupported OData", async () => {
   const captures: ProviderRequest[] = [];
   const result = (await run(
