@@ -239,7 +239,7 @@ export class JobWorker {
     const now = this.#clock.now();
     const token = randomUUID();
     const runtime = this.#jobs.limits.runtimeSeconds;
-    const result = await sql<Claimed>`
+    const result = await sql<Claimed & { started_at: Date }>`
       with picked as (
         select id from jobs
         where state = 'queued' and run_after <= ${now} and not cancel_requested
@@ -261,21 +261,16 @@ export class JobWorker {
       returning jobs.id, jobs.lease_owner as lease, jobs.handler, jobs.definition_id,
         jobs.owner_identity_id, jobs.input, jobs.resuming as resumed,
         (jobs.resuming is not null) as has_resume, jobs.attempt, jobs.deadline_at,
-        jobs.external_task_id, jobs.external_task_settled
+        jobs.external_task_id, jobs.external_task_settled, jobs.started_at
     `.execute(tx);
-    const row = result.rows[0];
-    if (!row) return undefined;
+    const claimed = result.rows[0];
+    if (!claimed) return undefined;
+    const { started_at: startedAt, ...row } = claimed;
     // A handler's own runtime limit can be lower than the installation's.
     const handler = this.#connections.definitions.extensions.handler(row.handler)?.handler;
     if (handler?.limits?.runtimeSeconds !== undefined) {
-      const started = await tx
-        .selectFrom("jobs")
-        .select("started_at")
-        .where("id", "=", row.id)
-        .executeTakeFirst();
       const own = new Date(
-        (started?.started_at ?? now).getTime() +
-          limitsFor(this.#jobs.limits, handler).runtimeSeconds * 1000,
+        startedAt.getTime() + limitsFor(this.#jobs.limits, handler).runtimeSeconds * 1000,
       );
       if (own < row.deadline_at) {
         row.deadline_at = own;
