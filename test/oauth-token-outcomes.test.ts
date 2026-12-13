@@ -400,7 +400,8 @@ for (const [variant, predicate] of [
     const denial = { error: variant === "domo" ? "invalid_client" : "invalid_grant" };
     const deniedToken: Record<string, unknown> = { ...valid, ...denial };
     if (predicate === "missing") delete deniedToken[omittedField];
-    const rejectedBodies = [denial, deniedToken];
+    const rejectedBodies =
+      predicate === "missing" ? [denial, deniedToken, {}] : [denial, deniedToken];
     const parameters: Record<string, string> =
       auth.method === "jwt_bearer"
         ? {
@@ -409,7 +410,7 @@ for (const [variant, predicate] of [
           }
         : { grant_type: "client_credentials" };
     async function exchange(
-      body: Record<string, unknown>,
+      body: Record<string, unknown> | string,
       status = 200,
       failure?: ServiceError,
       resume = false,
@@ -442,7 +443,9 @@ for (const [variant, predicate] of [
           return {
             status: reply.status,
             headers: [],
-            body: Readable.from([JSON.stringify(reply.body)]),
+            body: Readable.from([
+              typeof reply.body === "string" ? reply.body : JSON.stringify(reply.body),
+            ]),
           };
         },
       };
@@ -506,6 +509,26 @@ for (const [variant, predicate] of [
         }
       }
     }
+    for (const unreadable of ["", "not-json", '{"token_type":"Bearer"']) {
+      for (const status of [200, 400, 429, 503]) {
+        const invalid = await exchange(unreadable, status);
+        assert.deepEqual(invalid.reading, {
+          kind: "error",
+          definitive: status === 400,
+          rejectsGrant: false,
+        });
+        assert.equal(invalid.calls, variant === "data360-final" ? 2 : 1);
+        if (variant === "data360-final") {
+          const resumed = await exchange(unreadable, status, undefined, true);
+          assert.deepEqual(resumed.reading, {
+            kind: "error",
+            definitive: status === 400,
+            rejectsGrant: false,
+          });
+          assert.equal(resumed.calls, 3, "unreadable saved reply never repeats the core grant");
+        }
+      }
+    }
     const malformed = { ...valid, token_type: "not-a-bearer" };
     assert.deepEqual((await exchange(malformed)).reading, {
       kind: "error",
@@ -541,5 +564,88 @@ for (const [variant, predicate] of [
       );
       await assert.rejects(exchange(valid, 200, failure), (error) => error === failure);
     }
+  });
+}
+
+for (const [format, unreadable] of [
+  ["json", ""],
+  ["json", "not-json"],
+  ["json", '{"scope":"read"'],
+  ["form", ""],
+] as const) {
+  test(`OAuth ${format} refresh keeps authority after unreadable ${JSON.stringify(unreadable)} and rejects a real omission`, async (t) => {
+    const { provider, h } = await fixture(t);
+    const auth = authorization(provider);
+    auth.response = {
+      ...tokenResponse,
+      rules: { successStatuses: [200], rejectedGrant: [{ path: ["scope"], exists: false }] },
+      mapping: { ...tokenResponse.mapping, refreshToken: ["refresh_token"] },
+    };
+    auth.refreshResponse = { ...auth.response, format };
+    await h.create(h.definition("unreadable", { authentication: auth }));
+    const flow = await beginOAuth(h, "unreadable");
+    const token = {
+      access_token: "fixture-initial-token",
+      refresh_token: "fixture-refresh",
+      expires_in: "120",
+      scope: "read",
+    };
+    provider.expect("/token", () => {}, { json: token });
+    assert.equal((await flow.finish()).status, 200);
+    const before = await h.db
+      .selectFrom("connections")
+      .selectAll()
+      .where("definition_id", "=", "unreadable")
+      .executeTakeFirstOrThrow();
+    h.identity.clock.offsetMs += 130_000;
+    provider.expect("/token", () => {}, { body: unreadable });
+    const failed = await h.native("unreadable");
+    assert.equal(failed.status, 502);
+    assert.equal((await failed.json()).error.code, "refresh-uncertain");
+    const after = await h.db
+      .selectFrom("connections")
+      .selectAll()
+      .where("id", "=", before.id)
+      .executeTakeFirstOrThrow();
+    assert.deepEqual(
+      after,
+      before,
+      "unreadable responses preserve the stored connection and credential",
+    );
+    const apps = await h.request("/v1/definitions", { bearer: h.app.bearer });
+    assert.equal(
+      (await apps.json()).definitions.find((row: { id: string }) => row.id === "unreadable").status,
+      "connected",
+    );
+    const recovered = { ...token, access_token: "fixture-recovered-token" };
+    provider.expect(
+      "/token",
+      () => {},
+      format === "json" ? { json: recovered } : { body: new URLSearchParams(recovered).toString() },
+    );
+    provider.expect("/native", (request) =>
+      assert.equal(request.headers.authorization, "Bearer fixture-recovered-token"),
+    );
+    assert.equal((await h.native("unreadable")).status, 200);
+    h.identity.clock.offsetMs += 130_000;
+    provider.expect(
+      "/token",
+      () => {},
+      format === "json" ? { json: {} } : { body: "error=invalid_grant" },
+    );
+    const denied = await h.native("unreadable");
+    assert.equal(denied.status, 403);
+    assert.equal((await denied.json()).error.code, "needs-authorization");
+    assert.equal(
+      (
+        await h.db
+          .selectFrom("connections")
+          .select("status")
+          .where("id", "=", before.id)
+          .executeTakeFirstOrThrow()
+      ).status,
+      "needs-authorization",
+    );
+    provider.assertComplete();
   });
 }

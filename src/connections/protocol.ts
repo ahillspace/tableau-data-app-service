@@ -214,7 +214,9 @@ export async function readProtocolBody(body: Readable, format: "json" | "form"):
   }
   try {
     const text = Buffer.concat(chunks).toString("utf8");
-    return format === "json" ? JSON.parse(text) : Object.fromEntries(new URLSearchParams(text));
+    if (format === "json") return JSON.parse(text);
+    const form = new URLSearchParams(text);
+    return form.size ? Object.fromEntries(form) : null;
   } catch {
     return null;
   }
@@ -236,7 +238,11 @@ export type TokenReading =
   | { kind: "error"; definitive: boolean; rejectsGrant: boolean };
 function grantRejected(status: number, body: unknown, rules: ResponseRules): boolean {
   return (
-    status < 500 && status !== 429 && (rules.rejectedGrant ?? []).some((p) => matches(body, p))
+    body !== null &&
+    body !== undefined &&
+    status < 500 &&
+    status !== 429 &&
+    (rules.rejectedGrant ?? []).some((p) => matches(body, p))
   );
 }
 export type TokenResponse = {
