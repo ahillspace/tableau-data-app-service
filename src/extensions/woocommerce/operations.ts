@@ -121,6 +121,7 @@ export const woocommerceProvider: ProviderPackage = {
       description:
         "One bounded created-date order page projected to totals/currency/status/refund summaries; no contacts or addresses.",
       requirements,
+      requiredApiHosts: (options) => [options.apiBase],
       options,
       input: z
         .strictObject({
@@ -184,6 +185,7 @@ export const woocommerceProvider: ProviderPackage = {
       description:
         "One fixed catalog/inventory projection with operator-declared catalog currency; no links/custom metadata.",
       requirements,
+      requiredApiHosts: (options) => [options.apiBase],
       options,
       input: z.strictObject(page),
       output: z.object({
@@ -223,6 +225,7 @@ export const woocommerceProvider: ProviderPackage = {
       description:
         "One product-bound variation stock/price projection; parent-managed inventory remains explicit.",
       requirements,
+      requiredApiHosts: (options) => [options.apiBase],
       options,
       input: z.strictObject({ ...page, productId: z.int().positive() }),
       output: z.object({

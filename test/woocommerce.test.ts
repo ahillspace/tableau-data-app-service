@@ -3,9 +3,12 @@ import { readFileSync } from "node:fs";
 import { Readable } from "node:stream";
 import test from "node:test";
 import { Extensions } from "../src/connections/extensions.ts";
+import { selectApiHost } from "../src/connections/hosts.ts";
+import type { ConnectionDefinition } from "../src/connections/types.ts";
 import { definitionTemplateSchema } from "../src/connections/validation.ts";
 import type { ProviderRequest } from "../src/extensions/provider.ts";
 import { woocommerceProvider as provider } from "../src/extensions/woocommerce/operations.ts";
+import { intakeFixture } from "./support/intake.ts";
 
 const options = { apiBase: "https://shop.example.invalid/wp-json/wc/v3", catalogCurrency: "USD" };
 async function call(
@@ -127,4 +130,145 @@ test("WooCommerce rejects missing/duplicate paging, provider errors, unbounded d
     "https://shop.invalid/wp-json/wc/v3?token=x",
   ])
     assert.throws(() => provider.operations[0]!.options.parse({ ...options, apiBase }));
+});
+
+test("WooCommerce binding destinations use the router's host and base-path matching", () => {
+  const registry = new Extensions({ providerPackages: [provider] });
+  const template = JSON.parse(
+    readFileSync(new URL("../src/catalog/templates/woocommerce.json", import.meta.url), "utf8"),
+  );
+  for (const [host, apiBase, allowed] of [
+    ["https://shop.example.invalid/wp-json/wc/v3", options.apiBase, true],
+    ["https://new.example.invalid/wp-json/wc/v3", options.apiBase, false],
+    ["https://shop.example.invalid", "https://shop.example.invalid/store/wp-json/wc/v3", true],
+    [
+      "https://shop.example.invalid/store",
+      "https://shop.example.invalid/store/wp-json/wc/v3",
+      true,
+    ],
+    [
+      "https://shop.example.invalid/store",
+      "https://shop.example.invalid/storefront/wp-json/wc/v3",
+      false,
+    ],
+    ["https://shop.example.invalid/wp-json/wc/v3/orders", options.apiBase, false],
+    ["https://*.example.invalid", options.apiBase, true],
+    ["https://shop.example.invalid:444", options.apiBase, false],
+  ] as const) {
+    const definition = {
+      ...definitionTemplateSchema.parse(template.definition),
+      apiHosts: [host],
+      id: "shop",
+      version: 1,
+      generation: 1,
+    } as ConnectionDefinition;
+    for (const operation of provider.operations) {
+      const binding = { contractMajor: 1, enabled: true, options: { ...options, apiBase } };
+      const candidate = { ...definition, operations: { [operation.name]: binding } };
+      assert.deepEqual(
+        registry.validateBindings(candidate).errors,
+        allowed
+          ? []
+          : [{ path: `operations.${operation.name}`, rule: "operation-definition-requirements" }],
+        `${operation.name}: ${host} -> ${apiBase}`,
+      );
+      assert.equal(registry.resolve(operation.name, binding, definition).ready, allowed);
+      if (allowed) assert.equal(selectApiHost([host], apiBase), apiBase);
+      else assert.throws(() => selectApiHost([host], apiBase));
+    }
+  }
+});
+
+test("WooCommerce redefinition retains disabled options and requires the new store before reattachment", async (t) => {
+  const f = await intakeFixture(false, [provider]);
+  t.after(() => f.close());
+  const template = JSON.parse(
+    readFileSync(new URL("../src/catalog/templates/woocommerce.json", import.meta.url), "utf8"),
+  );
+  const operations = Object.fromEntries(
+    provider.operations.map((operation) => [
+      operation.name,
+      { contractMajor: 1, enabled: true, options },
+    ]),
+  );
+  const definition = {
+    ...template.definition,
+    id: "shop",
+    apiHosts: [options.apiBase],
+    audience: [f.siteId],
+    operations,
+  };
+  let view = await f.c.definitions.create("test", definition);
+  const newBase = "https://new.example.invalid/store/wp-json/wc/v3";
+  const replacement = { ...definition, apiHosts: [newBase] };
+  const { operations: _old, ...newDefinition } = replacement;
+  assert.ok(_old);
+  const redefined = await f.c.definitions.redefine("test", "shop", {
+    ...newDefinition,
+    expectedVersion: view.version,
+  });
+  view = redefined.view;
+  assert.ok(view.operations);
+  for (const binding of Object.values(view.operations)) {
+    assert.equal(binding.enabled, false);
+    assert.deepEqual(binding.options, options);
+  }
+  await assert.rejects(
+    f.c.definitions.patch("test", "shop", { expectedVersion: view.version, operations }),
+    { code: "invalid-request" },
+  );
+  view = await f.c.definitions.patch("test", "shop", {
+    expectedVersion: view.version,
+    displayName: "New store",
+  });
+  const repaired = Object.fromEntries(
+    provider.operations.map((operation) => [
+      operation.name,
+      { contractMajor: 1, enabled: true, options: { ...options, apiBase: newBase } },
+    ]),
+  );
+  view = await f.c.definitions.patch("test", "shop", {
+    expectedVersion: view.version,
+    operations: repaired,
+  });
+  const configured = await f.c.definitions.get("shop");
+  assert.ok(configured);
+  assert.ok(view.operations);
+  for (const operation of provider.operations)
+    assert.equal(
+      f.c.definitions.extensions.resolve(
+        operation.name,
+        view.operations[operation.name]!,
+        configured,
+      ).ready,
+      true,
+    );
+  // Model a legacy enabled binding after an operator reattached its retained options.
+  const row = await f.db
+    .selectFrom("definitions")
+    .select("configuration")
+    .where("id", "=", "shop")
+    .executeTakeFirstOrThrow();
+  await f.db
+    .updateTable("definitions")
+    .set({ configuration: JSON.stringify({ ...row.configuration, operations }) })
+    .where("id", "=", "shop")
+    .execute();
+  await f.c.definitions.current({ force: true });
+  const discovery = await (await f.call("/v1/discovery", { bearer: f.app.bearer })).json();
+  for (const operation of discovery.providers[0].operations) {
+    assert.equal(operation.state, "unavailable");
+    assert.equal(operation.reason, "definition-requirements");
+    const response = await f.call(`/v1/capabilities/shop/${operation.name}`, {
+      bearer: f.app.bearer,
+      body: { input: provider.operations.find((item) => item.name === operation.name)!.example },
+    });
+    assert.equal(response.status, 503);
+    assert.equal((await response.json()).error.upstream, "not-sent");
+  }
+  view = await f.c.definitions.patch("test", "shop", {
+    expectedVersion: view.version,
+    displayName: "Repairable store",
+  });
+  await f.c.definitions.patch("test", "shop", { expectedVersion: view.version, operations: {} });
 });
