@@ -39,6 +39,7 @@ class Element {
     this.hidden = true;
   }
   click() {
+    if (this.disabled) return;
     this.onclick?.();
     this.listeners.get("click")?.();
   }
@@ -101,7 +102,11 @@ async function savedRestore() {
 async function mount(
   app: "github" | "slack",
   entry: "request" | "pager" | "events" | "idle",
-  initial: { restore?: boolean; definitionsFailure?: "http" | "network" } = {},
+  initial: {
+    restore?: boolean;
+    definitionsFailure?: "http" | "network";
+    slackPair?: boolean;
+  } = {},
 ) {
   const nodes = new Map<string, Element>();
   const node = (id: string) => {
@@ -133,11 +138,22 @@ async function mount(
       {
         id: "example",
         displayName: "Example",
-        ownership: "personal",
+        ownership: initial.slackPair ? "shared" : "personal",
         status: "connected",
         setup: { credential: true, oauth: false },
         account: { id: restores ? "b" : "a", name: restores ? "Account B" : "Account A" },
       },
+      ...(initial.slackPair
+        ? [
+            {
+              id: "unused",
+              displayName: "Personal Slack",
+              ownership: "personal",
+              status: "connected",
+              setup: { credential: true, oauth: false },
+            },
+          ]
+        : []),
     ],
   });
   const bundled = await build({
@@ -528,6 +544,75 @@ for (const restore of [false, true]) {
         authenticationCalls,
       );
       assert.equal(h.calls.filter((call) => call === "/v1/definitions").length, 2);
+    });
+  }
+}
+
+for (const phase of ["prepare", "transfer", "complete"] as const) {
+  for (const succeeds of [true, false]) {
+    test(`Slack keeps Upload disabled during ${phase} across a personal disconnect, then recovers after ${succeeds ? "success" : "failure"}`, async () => {
+      const h = await mount("slack", "idle", { slackPair: true });
+      let pending = h.holdNext("/v1/native/example/files.getUploadURLExternal");
+      h.node("upload-file").files = [new File(["data"], "report.csv")];
+      h.node("upload").click();
+      await pending.started;
+      if (phase !== "prepare") {
+        const preparation = pending;
+        pending = h.holdNext("/v1/native/example/upload/v1/ABC");
+        preparation.release(
+          Response.json({
+            ok: true,
+            file_id: "F1",
+            upload_url: "https://files.slack.com/upload/v1/ABC",
+          }),
+        );
+        await pending.started;
+      }
+      if (phase === "complete") {
+        const transfer = pending;
+        pending = h.holdNext("/v1/native/example/files.completeUploadExternal");
+        transfer.release(new Response("OK"));
+        await pending.started;
+      }
+      const controls = h.node("definitions").children[1]!.children[2]!.children;
+      const disconnect = controls.find((control) => control.textContent === "Disconnect");
+      assert.ok(disconnect);
+      disconnect.click();
+      await h.settle();
+      assert.equal(h.calls.filter((path) => path === "/v1/definitions").length, 2);
+      assert.equal(h.node("upload").disabled, true);
+      h.node("upload").click();
+      assert.equal(
+        h.calls.filter((path) => path.endsWith("/files.getUploadURLExternal")).length,
+        1,
+      );
+      pending.release(
+        !succeeds
+          ? new Response(null, { status: 500 })
+          : phase === "prepare"
+            ? Response.json({
+                ok: true,
+                file_id: "F1",
+                upload_url: "https://files.slack.com/upload/v1/ABC",
+              })
+            : phase === "transfer"
+              ? new Response("OK")
+              : Response.json({ ok: true, files: [{ id: "F1" }] }),
+      );
+      await h.settle();
+      assert.equal(h.node("upload").disabled, false);
+      assert.match(h.node("upload-status").textContent, succeeds ? /Uploaded F1/ : /failed during/);
+      assert.equal(
+        h.calls.filter((path) => path.endsWith("/files.completeUploadExternal")).length,
+        succeeds || phase === "complete" ? 1 : 0,
+      );
+      h.node("upload").click();
+      await h.settle();
+      assert.equal(
+        h.calls.filter((path) => path.endsWith("/files.getUploadURLExternal")).length,
+        2,
+      );
+      assert.equal(h.node("upload").disabled, false);
     });
   }
 }

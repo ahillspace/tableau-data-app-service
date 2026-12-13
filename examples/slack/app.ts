@@ -42,6 +42,7 @@ let viewer = new AbortController();
 let definitions: Definition[] = [];
 let subscription: Subscription | undefined;
 let tokenDefinition: string | undefined;
+let uploading = false;
 
 function say(text: string): void {
   status.textContent = text;
@@ -78,6 +79,7 @@ function showSignedOut(): void {
   eventsToggle.textContent = "Listen for events";
   eventLog.replaceChildren();
   definitions = [];
+  uploading = false;
   definitionSelect.replaceChildren();
   closeTokenForm();
   output.textContent = "";
@@ -141,7 +143,7 @@ async function refresh(signal: AbortSignal): Promise<void> {
     ),
   );
   send.disabled = definitions.length === 0;
-  element<HTMLButtonElement>("upload").disabled = definitions.length === 0;
+  element<HTMLButtonElement>("upload").disabled = uploading || definitions.length === 0;
   eventsToggle.disabled = definitions.length === 0;
   if (!definitions.length) say("Neither Slack definition is available to your site.");
 }
@@ -325,6 +327,7 @@ retrySession.onclick = () => void attempt(service.session ? showSignedIn : resto
 void attempt(restoreSession);
 
 element<HTMLButtonElement>("upload").addEventListener("click", () => {
+  if (uploading) return;
   const file = element<HTMLInputElement>("upload-file").files?.[0];
   const uploadStatus = element<HTMLParagraphElement>("upload-status");
   if (!file) {
@@ -335,6 +338,7 @@ element<HTMLButtonElement>("upload").addEventListener("click", () => {
   const control = element<HTMLButtonElement>("upload");
   const definitionId = definitionSelect.value;
   const channelId = element<HTMLInputElement>("upload-channel").value.trim();
+  uploading = true;
   control.disabled = true;
   void attempt(async (signal) => {
     try {
@@ -357,7 +361,10 @@ element<HTMLButtonElement>("upload").addEventListener("click", () => {
       output.textContent = describe(error);
       throw error;
     } finally {
-      if (!signal.aborted) control.disabled = !service.session || definitions.length === 0;
+      if (!signal.aborted) {
+        uploading = false;
+        control.disabled = !service.session || definitions.length === 0;
+      }
     }
   });
 });
