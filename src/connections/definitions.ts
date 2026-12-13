@@ -347,7 +347,7 @@ export class DefinitionStore {
       connectionCounts,
     };
   }
-  async #prepareWrite(tx: Tx, d: Definition, write: CheckedWrite): Promise<PreparedWrite> {
+  #prepareWrite(d: Definition, write: CheckedWrite, retainedSigningKey?: string): PreparedWrite {
     const auth = d.authentication;
     const errors: FieldError[] = [];
     let credential: PreparedWrite["credential"];
@@ -365,10 +365,8 @@ export class DefinitionStore {
       errors.push({ path: "credential", rule: "shared-credential-only" });
     for (const field of SECRET_FIELDS) {
       const value =
-        field === "signingPrivateKey" &&
-        write.secrets[field] === undefined &&
-        requiredApplicationSecret(d) === "signingPrivateKey"
-          ? await readDefinitionSecret(tx, this.#sealer, d.id, field)
+        field === "signingPrivateKey" && write.secrets[field] === undefined
+          ? retainedSigningKey
           : write.secrets[field];
       if (value === undefined || value === null) continue;
       if (field === "clientSecret" && requiredApplicationSecret(d) !== "clientSecret")
@@ -556,7 +554,7 @@ export class DefinitionStore {
         const { definition: d, write: checked } = await this.#validate(write.definition, tx, write);
         const { errors, operations } = this.extensions.validateBindings(d);
         if (errors.length) throw invalid(errors);
-        const prepared = await this.#prepareWrite(tx, d, checked);
+        const prepared = this.#prepareWrite(d, checked);
         const row = await tx
           .insertInto("definitions")
           .values({ id: d.id, ...columns({ ...d, operations }), updated_at: this.#clock.now() })
@@ -616,7 +614,7 @@ export class DefinitionStore {
       await this.#writeSecrets(
         tx,
         { ...current, ...updated },
-        await this.#prepareWrite(tx, updated, checked),
+        this.#prepareWrite(updated, checked),
         actor,
       );
       await tx
@@ -671,7 +669,13 @@ export class DefinitionStore {
           { ...binding, enabled: false },
         ]),
       );
-      const prepared = await this.#prepareWrite(tx, d, checked);
+      // Only redefinition can change the algorithm while retaining a write-only key.
+      const retainedSigningKey =
+        checked.secrets.signingPrivateKey === undefined &&
+        requiredApplicationSecret(d) === "signingPrivateKey"
+          ? await readDefinitionSecret(tx, this.#sealer, id, "signingPrivateKey")
+          : undefined;
+      const prepared = this.#prepareWrite(d, checked, retainedSigningKey);
       const now = this.#clock.now();
       const generation = existing.generation + 1;
       const updated = await tx

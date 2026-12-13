@@ -446,6 +446,13 @@ test("machine redefinition validates retained signing keys before changing autho
   assert.equal(authentication.clientAuthentication.method, "private_key_jwt");
   authentication.clientAuthentication.jwt.algorithm = "ES256";
   const { secrets: _secrets, ...retained } = original;
+  const duplicate = await h.request("/v1/admin/definitions", {
+    method: "POST",
+    json: { ...retained, authentication },
+  });
+  assert.equal(duplicate.status, 409, await duplicate.clone().text());
+  assert.equal((await duplicate.json()).error.code, "definition-exists");
+  assert.deepEqual(await h.view(original.id), initialView);
   const rejected = await h.request(`/v1/admin/definitions/${original.id}`, {
     method: "PUT",
     json: { ...retained, authentication, expectedVersion: initialView.version },
@@ -517,5 +524,75 @@ test("machine redefinition validates retained signing keys before changing autho
     actions: ["set-secrets", "connect"],
   });
   assert.equal((await h.native(original.id)).status, 403);
+  provider.assertComplete();
+});
+
+test("operators can disable a stored machine definition with a mismatched retained key", async (t) => {
+  const { provider, h } = await fixture(t);
+  const original = machine(h, provider, "legacy-signing-algorithm", "private_key_jwt");
+  await h.create(original);
+  assert.equal(original.authentication.method, "client_credentials");
+  const authentication = structuredClone(original.authentication);
+  assert.equal(authentication.clientAuthentication.method, "private_key_jwt");
+  authentication.clientAuthentication.jwt.algorithm = "ES256";
+  // Reconstruct a persisted redefinition accepted before retained keys were validated.
+  const { secrets: _secrets, ...definition } = original;
+  await h.db
+    .updateTable("definitions")
+    .set({
+      configuration: JSON.stringify({ ...definition, authentication }),
+      generation: 2,
+      version: 2,
+    })
+    .where("id", "=", original.id)
+    .execute();
+  await h.db
+    .updateTable("connections")
+    .set({ generation: 2 })
+    .where("definition_id", "=", original.id)
+    .execute();
+  const storedKey = () =>
+    h.db
+      .selectFrom("definition_secrets")
+      .selectAll()
+      .where("definition_id", "=", original.id)
+      .where("field", "=", "signingPrivateKey")
+      .executeTakeFirstOrThrow();
+  const before = await storedKey();
+  const open = h.sealer.open;
+  let keyReads = 0;
+  h.sealer.open = (...args) => {
+    if (args[0] === "signing-private-key") keyReads++;
+    return open.call(h.sealer, ...args);
+  };
+  try {
+    const disabled = await h.request(`/v1/admin/definitions/${original.id}`, {
+      method: "PATCH",
+      json: { expectedVersion: 2, enabled: false },
+    });
+    assert.equal(disabled.status, 200, await disabled.clone().text());
+    const view = (await disabled.json()).definition;
+    assert.equal(view.enabled, false);
+    assert.equal(view.setup.state, "disabled");
+    assert.equal(view.version, 3);
+    assert.equal(view.generation, 2);
+    assert.deepEqual(await storedKey(), before);
+    assert.equal(keyReads, 0, "disabling does not open the omitted stored key");
+    assert.equal((await h.native(original.id)).status, 403);
+
+    const rejected = await h.request(`/v1/admin/definitions/${original.id}/secrets`, {
+      method: "PUT",
+      json: { expectedVersion: view.version, secrets: original.secrets },
+    });
+    assert.equal(rejected.status, 400);
+    assert.deepEqual((await rejected.json()).error.fields, [
+      { path: "secrets.signingPrivateKey", rule: "supported-signing-key" },
+    ]);
+    assert.equal((await h.view(original.id)).version, view.version);
+    assert.deepEqual(await storedKey(), before);
+  } finally {
+    h.sealer.open = open;
+  }
+  assert.equal(provider.requests.length, 0);
   provider.assertComplete();
 });
