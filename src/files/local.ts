@@ -490,11 +490,10 @@ export class LocalStore implements FilesBackend {
           await unlink(path).catch((error: unknown) => {
             throw backendError(error, "remove");
           });
-          await unlink(join(dir, ref.payload)).catch((error: unknown) => {
-            if (!isCode(error, "ENOENT")) throw error;
-          });
         }
+        this.#pendingReclaims.add(dir);
         await this.#reclaim(dir);
+        this.#pendingReclaims.delete(dir);
       });
     }
   }
