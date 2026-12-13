@@ -64,10 +64,25 @@ const dashboard = z.object({
     .nullable()
     .optional(),
 });
-function hasUnsafeInteger(value: z.JSONType): boolean {
-  if (typeof value === "number") return Number.isInteger(value) && !Number.isSafeInteger(value);
-  if (value !== null && typeof value === "object")
-    return Object.values(value).some(hasUnsafeInteger);
+// Keep JSON shape and number safety in one walk without reparsing and copying every nested cell.
+function isExactJson(value: unknown): boolean {
+  if (typeof value === "number")
+    return Number.isFinite(value) && (!Number.isInteger(value) || Number.isSafeInteger(value));
+  if (value === null || typeof value === "string" || typeof value === "boolean") return true;
+  if (Array.isArray(value)) {
+    for (const entry of value) if (!isExactJson(entry)) return false;
+    return true;
+  }
+  if (typeof value === "object") {
+    const prototype = Object.getPrototypeOf(value);
+    return (
+      (prototype === Object.prototype || prototype === null) &&
+      Object.getOwnPropertySymbols(value).every(
+        (key) => !Object.prototype.propertyIsEnumerable.call(value, key),
+      ) &&
+      Object.values(value).every(isExactJson)
+    );
+  }
   return false;
 }
 const result = z.object({
@@ -83,14 +98,7 @@ const result = z.object({
           }),
         )
         .max(500),
-      rows: z
-        .array(
-          z.record(
-            z.string(),
-            z.json().refine((value) => !hasUnsafeInteger(value)),
-          ),
-        )
-        .max(10000),
+      rows: z.array(z.record(z.string(), z.unknown())).max(10000).refine(isExactJson),
     }),
     runtime: z.number().finite().nonnegative().optional(),
     retrieved_at: z.string().optional(),

@@ -369,3 +369,81 @@ test("Redash dashboard detail rejects an unverified changed or conflicting slug"
     assert.equal(calls, 1);
   }
 });
+
+test("Redash cached reads enforce row, column and exact result identity bounds", async () => {
+  for (const name of ["queries.cached", "results.get"] as const) {
+    for (const data of [
+      { columns: [], rows: [null] },
+      { columns: [], rows: [[]] },
+      { columns: [], rows: ["row"] },
+      { columns: [], rows: Array.from({ length: 10001 }, () => ({})) },
+      { columns: Array.from({ length: 501 }, () => ({ name: "column" })), rows: [] },
+    ]) {
+      await assert.rejects(readCached(name, { query_result: { id: 1, data } }), {
+        status: 502,
+        code: "redash-invalid-response",
+        upstream: "may-have-been-sent",
+      });
+    }
+    await assert.rejects(
+      readCached(
+        name,
+        '{"query_result":{"id":1,"data":{"columns":[],"rows":[{"cell":{"nested":[1e309]}}]}}}',
+      ),
+      { status: 502, code: "redash-invalid-response" },
+    );
+  }
+  await assert.rejects(
+    readCached("results.get", { query_result: { ...result.query_result, id: 2 } }),
+    {
+      status: 502,
+      code: "redash-invalid-response",
+    },
+  );
+});
+
+test("Redash cached output independently validates nested JSON cell values", () => {
+  for (const name of ["queries.cached", "results.get"]) {
+    const output = op(name).output;
+    const envelope = (cell: unknown) => ({
+      httpStatus: 200,
+      result: { query_result: { id: 1, data: { columns: [], rows: [{ cell }] } } },
+      nextPage: null,
+      limitReached: false,
+    });
+    for (const cell of [
+      null,
+      true,
+      false,
+      "text",
+      0,
+      1.25,
+      Number.MAX_SAFE_INTEGER,
+      Number.MIN_SAFE_INTEGER,
+      [],
+      {},
+      [null, { text: "9007199254740993", values: [true, 0.5] }],
+    ]) {
+      assert.deepEqual(output.parse(envelope(cell)), envelope(cell));
+    }
+    for (const cell of [
+      undefined,
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      Number.NEGATIVE_INFINITY,
+      Number.MAX_SAFE_INTEGER + 1,
+      Number.MIN_SAFE_INTEGER - 1,
+      1n,
+      Symbol("invalid"),
+      { [Symbol("invalid")]: "value" },
+      () => {},
+      new Date(),
+      new Map(),
+      new Set(),
+    ]) {
+      assert.equal(output.safeParse(envelope(cell)).success, false);
+      assert.equal(output.safeParse(envelope({ nested: [cell] })).success, false);
+    }
+    assert.equal(output.safeParse(envelope(Array(1))).success, false);
+  }
+});
