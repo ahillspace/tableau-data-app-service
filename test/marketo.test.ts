@@ -2,30 +2,67 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { Readable } from "node:stream";
 import { test } from "node:test";
+import { Extensions } from "../src/connections/extensions.ts";
+import type { ConnectionService } from "../src/connections/service.ts";
+import type { ConnectionDefinition } from "../src/connections/types.ts";
 import { validateDefinition } from "../src/connections/validation.ts";
 import { marketoProvider } from "../src/extensions/marketo/operations.ts";
+import type { Principal } from "../src/identity/types.ts";
+import { Log } from "../src/platform/log.ts";
+import type { Outbound } from "../src/platform/outbound.ts";
+import { NativeRouter } from "../src/router/router.ts";
 
 async function run(name: string, input: unknown, body: unknown, status = 200) {
-  const op = marketoProvider.operations.find((o) => o.name === `marketo.${name}`)!;
-  let path = "";
-  const result = await op.run({
-    input: op.input.parse(input),
-    options: op.options.parse({
-      instanceOrigin: "https://example-123.mktorest.com",
-      activityTypeIds: [1],
-      leadIds: [7],
-    }),
-    signal: AbortSignal.timeout(1000),
-    upstream: {
-      async request(r) {
-        assert.equal(r.host, "https://example-123.mktorest.com/rest");
-        assert.equal(r.method, "GET");
-        assert.doesNotMatch(r.path, /access_token|client_secret/);
-        path = r.path;
-        return { status, headers: [], body: Readable.from([JSON.stringify(body)]) };
+  const operationName = `marketo.${name}`;
+  const template = JSON.parse(
+    readFileSync(new URL("../src/catalog/templates/marketo.json", import.meta.url), "utf8"),
+  );
+  const definition = {
+    ...template.definition,
+    id: "marketo",
+    generation: 1,
+    apiHosts: ["https://example-123.mktorest.com/rest"],
+    operations: {
+      [operationName]: {
+        contractMajor: 1,
+        enabled: true,
+        options: {
+          instanceOrigin: "https://example-123.mktorest.com",
+          activityTypeIds: [1],
+          leadIds: [7],
+        },
       },
     },
+  } as ConnectionDefinition;
+  const connections = {
+    definitions: { extensions: new Extensions({ providerPackages: [marketoProvider] }) },
+    appDefinitions: async () => [{ definition, view: { status: "connected" } }],
+    checkout: async () => ({ definition, connectionId: null, apply: () => {} }),
+  } as unknown as ConnectionService;
+  let path = "";
+  let calls = 0;
+  const router = new NativeRouter({
+    connections,
+    log: new Log(() => {}),
+    outbound: {
+      async request(url: URL, r: { method: string; rawTarget: string }) {
+        calls++;
+        assert.equal(url.origin, "https://example-123.mktorest.com");
+        assert.equal(r.method, "GET");
+        assert.doesNotMatch(r.rawTarget, /access_token|client_secret/);
+        path = r.rawTarget.replace(/^\/rest/, "");
+        return { status, headers: [], body: Readable.from([JSON.stringify(body)]) };
+      },
+    } as unknown as Outbound,
   });
+  const result = await router.capability(
+    {} as Principal,
+    definition.id,
+    operationName,
+    input,
+    AbortSignal.timeout(1000),
+  );
+  assert.equal(calls, 1);
   return { result: result as any, path };
 }
 test("Marketo token and activity pages preserve cursor and omit identifying values", async () => {
@@ -155,4 +192,45 @@ test("Marketo activity metadata and program detail use their explicit route and 
       { success: true, result: [{ id: 1, leadId: 99, activityDate: "x", activityTypeId: 1 }] },
     ),
   );
+});
+
+test("Marketo optional request identifiers preserve token, rows and failure outcomes through the router", async () => {
+  for (const request of [{}, { requestId: "request-123" }]) {
+    for (const [name, input, envelope, expected] of [
+      [
+        "activities.token",
+        { sinceDatetime: "2026-01-01T00:00:00Z" },
+        { success: true, nextPageToken: "opaque+/=" },
+        { outcome: "success", nextPageToken: "opaque+/=", result: [], errorCodes: [] },
+      ],
+      [
+        "activities.token",
+        { sinceDatetime: "2026-01-01T00:00:00Z" },
+        { success: false, errors: [{ code: "606" }] },
+        { outcome: "error", nextPageToken: null, result: [], errorCodes: ["606"] },
+      ],
+      [
+        "programs.list",
+        {},
+        { success: true, result: [{ id: 8, name: "Launch" }] },
+        {
+          outcome: "success",
+          nextPageToken: null,
+          result: [{ id: 8, name: "Launch" }],
+          errorCodes: [],
+        },
+      ],
+      [
+        "programs.list",
+        {},
+        { success: false, errors: [{ code: "606" }] },
+        { outcome: "error", nextPageToken: null, result: [], errorCodes: ["606"] },
+      ],
+    ] as const) {
+      const { result } = await run(name, input, { ...envelope, ...request });
+      for (const [key, value] of Object.entries(expected)) assert.deepEqual(result[key], value);
+      assert.equal(Object.hasOwn(result, "requestId"), "requestId" in request);
+      assert.equal(result.requestId, "requestId" in request ? request.requestId : undefined);
+    }
+  }
 });

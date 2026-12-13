@@ -42,6 +42,7 @@ Program browsing is metadata reporting, not a campaign performance or revenue ag
 
 Marketo can return HTTP 200 with `success: false`.
 The helper returns explicit `success`, `partial` or `error` outcomes, safe numeric error codes, a warning count and any confirmed projected rows; raw error/warning messages are not exposed.
+A supplied `requestId` is preserved; the result omits that field when the envelope has none.
 HTTP failures and 429 hints use the shared bounded reader without retries.
 Missing paging tokens, wrong activity types and oversized pages fail explicitly.
 Native definition permissions remain separate from named projections and can grant broader API authority if an operator chooses them.

@@ -185,7 +185,7 @@ function operation(
             : rows.length
               ? ("partial" as const)
               : ("error" as const),
-        requestId: r.requestId,
+        ...(r.requestId === undefined ? {} : { requestId: r.requestId }),
         result: rows,
         nextPageToken: r.nextPageToken ?? null,
         moreResult: r.moreResult ?? null,
