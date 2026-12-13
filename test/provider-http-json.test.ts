@@ -147,3 +147,41 @@ test("plain text acknowledgments and binary exports retain their own decoding be
   assert.equal(await readProviderText(response([bytes]), "Fixture"), "\ufeffok�");
   assert.equal(await readProviderText(response([Buffer.from("ok")]), "Slack"), "ok");
 });
+
+test("integer preservation selects document fields across an explicit array segment", async () => {
+  const text =
+    '{"result":[{"_id":9007199254740993,"_createdAt":9007199254740993,"fields":{"id":9007199254740993,"values":[-9007199254740993,9.007199254740993e15,1.25,"9007199254740993"],"0":9007199254740993}}, {"_id":"9007199254740993","fields":{"id":9007199254740993}}],"ms":9007199254740993}';
+  const read = (body: string, path: readonly (string | null)[]) =>
+    readProviderJson({ status: 200, headers: [], body: Readable.from([body]) }, "Provider", {
+      preserveUnsafeIntegers: path,
+    });
+  const native = JSON.parse(text);
+  const actual = await read(text, ["result", null, "fields"]);
+  assert.deepEqual(actual, {
+    ...native,
+    result: [
+      {
+        ...native.result[0],
+        fields: {
+          id: "9007199254740993",
+          values: ["-9007199254740993", "9.007199254740993e15", 1.25, "9007199254740993"],
+          "0": "9007199254740993",
+        },
+      },
+      { ...native.result[1], fields: { id: "9007199254740993" } },
+    ],
+  });
+  for (const wrong of [
+    '{"result":{"fields":{"id":9007199254740993}}}',
+    '{"result":[null,9007199254740993,{"other":{"id":9007199254740993}}]}',
+    '{"elsewhere":[{"fields":{"id":9007199254740993}}]}',
+  ])
+    assert.deepEqual(await read(wrong, ["result", null, "fields"]), JSON.parse(wrong));
+  const keyed = '{"result":{"null":{"id":9007199254740993},"0":{"id":9007199254740993}}}';
+  assert.deepEqual(await read(keyed, ["result", "null"]), {
+    result: { null: { id: "9007199254740993" }, "0": { id: JSON.parse(keyed).result["0"].id } },
+  });
+  assert.deepEqual(await read(keyed, ["result", "0"]), {
+    result: { null: { id: JSON.parse(keyed).result.null.id }, "0": { id: "9007199254740993" } },
+  });
+});

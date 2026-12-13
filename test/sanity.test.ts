@@ -193,11 +193,25 @@ test("Sanity HTTP refuses unsafe list/count filters and preserves parameter and 
   });
   assert.equal(created.status, 201, await created.clone().text());
   const sent: { query: string; params: Record<string, unknown> }[] = [];
+  let metadataField: string | undefined;
   const original = f.h.outbound.request.bind(f.h.outbound);
   t.mock.method(f.h.outbound, "request", async (url: URL, init: OutboundRequest) => {
     if (url.hostname !== "project123.api.sanity.io") return original(url, init);
     const request = JSON.parse(String(init.body));
     sent.push(request);
+    if (metadataField)
+      return response(
+        JSON.stringify({
+          result: [
+            {
+              _id: "9007199254740993",
+              _type: "article",
+              fields: { title: "valid" },
+              [metadataField]: "numeric-placeholder",
+            },
+          ],
+        }).replace('"numeric-placeholder"', "9007199254740993"),
+      );
     return response(
       request.query.startsWith("count(")
         ? { result: 1, ms: 1.25 }
@@ -246,5 +260,79 @@ test("Sanity HTTP refuses unsafe list/count filters and preserves parameter and 
           slug: ["-9007199254740993", 1.25, "9007199254740993"],
         });
     }
+  }
+  for (const kind of ["list", "get"]) {
+    for (const key of ["_id", "_createdAt", "_updatedAt"]) {
+      metadataField = key;
+      const response = await f.call(`/v1/capabilities/sanity/sanity.documents.${kind}`, {
+        bearer: f.app.bearer,
+        body: {
+          input: {
+            type: "article",
+            ...(kind === "get" ? { id: "9007199254740993" } : { limit: 1 }),
+          },
+        },
+      });
+      assert.equal(response.status, 502, await response.clone().text());
+      assert.equal((await response.json()).error.code, "sanity-invalid-response");
+    }
+  }
+});
+
+test("Sanity rejects numeric document metadata while preserving quoted IDs and field integers", async () => {
+  for (const index of [0, 1]) {
+    const operation = sanityProvider.operations[index]!;
+    for (const key of ["_id", "_createdAt", "_updatedAt"]) {
+      const raw = JSON.stringify({
+        result: [
+          {
+            _id: "9007199254740993",
+            _type: "article",
+            fields: { title: "valid" },
+            [key]: "numeric-placeholder",
+          },
+        ],
+      }).replace('"numeric-placeholder"', "9007199254740993");
+      await assert.rejects(
+        operation.run({
+          input: operation.input.parse(
+            index === 0
+              ? { type: "article", limit: 1 }
+              : { type: "article", id: "9007199254740993" },
+          ),
+          options: operation.options.parse(options),
+          signal: AbortSignal.timeout(1000),
+          upstream: {
+            async request() {
+              return response(raw);
+            },
+          },
+        }),
+        { code: "sanity-invalid-response" },
+      );
+    }
+    const raw =
+      '{"result":[{"_id":"9007199254740993","_type":"article","_createdAt":"2026-01-01T00:00:00Z","_updatedAt":"2026-01-02T00:00:00Z","fields":{"title":9007199254740993,"slug":[-9007199254740993,9.007199254740993e15,1.25,"9007199254740993"]}}]}';
+    const result = operation.output.parse(
+      await operation.run({
+        input: operation.input.parse(
+          index === 0 ? { type: "article" } : { type: "article", id: "9007199254740993" },
+        ),
+        options: operation.options.parse(options),
+        signal: AbortSignal.timeout(1000),
+        upstream: {
+          async request() {
+            return response(raw);
+          },
+        },
+      }),
+    ) as { documents: { _id: string; _createdAt: string; _updatedAt: string; fields: unknown }[] };
+    assert.equal(result.documents[0]!._id, "9007199254740993");
+    assert.equal(result.documents[0]!._createdAt, "2026-01-01T00:00:00Z");
+    assert.equal(result.documents[0]!._updatedAt, "2026-01-02T00:00:00Z");
+    assert.deepEqual(result.documents[0]!.fields, {
+      title: "9007199254740993",
+      slug: ["-9007199254740993", "9.007199254740993e15", 1.25, "9007199254740993"],
+    });
   }
 });

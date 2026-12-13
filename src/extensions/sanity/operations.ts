@@ -132,7 +132,7 @@ function operation(kind: "list" | "get" | "count") {
         body: JSON.stringify({ query, params, returnQuery: false }),
       });
       const raw = await readProviderJson(response, "Sanity", {
-        preserveUnsafeIntegers: ["result"],
+        preserveUnsafeIntegers: ["result", null, "fields"],
       });
       const parsed = z
         .object({

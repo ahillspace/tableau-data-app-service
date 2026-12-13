@@ -5,8 +5,8 @@ import type { ProviderResponse } from "./provider.ts";
 
 const maximumResponseBytes = 8 * 1024 * 1024;
 type JsonReadOptions = {
-  /** Preserve throughout the body, or only within the selected root-relative payload path. */
-  preserveUnsafeIntegers?: boolean | readonly string[];
+  /** Preserve throughout the body, or within a root-relative path. A null segment selects each array entry. */
+  preserveUnsafeIntegers?: boolean | readonly (string | null)[];
 };
 
 async function readBytes(response: ProviderResponse, provider: string): Promise<Buffer> {
@@ -74,13 +74,7 @@ function parseJson(text: string, provider: string, options: JsonReadOptions = {}
         : undefined,
     );
     if (path && sources && sources.size > 0) {
-      // The reviver runs bottom-up; retain source text until the selected subtree is known.
-      let selected: unknown = parsed;
-      for (const key of path) {
-        if (typeof selected !== "object" || selected === null || !Object.hasOwn(selected, key))
-          return parsed;
-        selected = (selected as Record<string, unknown>)[key];
-      }
+      // The reviver runs bottom-up; retain source text until the selected subtrees are known.
       const preserve = (value: unknown): void => {
         if (typeof value !== "object" || value === null) return;
         const integers = sources.get(value);
@@ -90,7 +84,23 @@ function parseJson(text: string, provider: string, options: JsonReadOptions = {}
           else preserve((value as Record<string, unknown>)[key]);
         }
       };
-      preserve(selected);
+      const select = (value: unknown, index: number): void => {
+        if (index === path.length) {
+          preserve(value);
+          return;
+        }
+        const key = path[index];
+        if (key === null) {
+          if (Array.isArray(value)) for (const entry of value) select(entry, index + 1);
+        } else if (
+          typeof key === "string" &&
+          typeof value === "object" &&
+          value !== null &&
+          Object.hasOwn(value, key)
+        )
+          select((value as Record<string, unknown>)[key], index + 1);
+      };
+      select(parsed, 0);
     }
     return parsed;
   } catch {
