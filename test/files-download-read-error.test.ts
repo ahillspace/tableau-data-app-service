@@ -1,0 +1,98 @@
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import { createServer } from "node:http";
+import { syncBuiltinESMExports } from "node:module";
+import { test } from "node:test";
+import { S3Store } from "../src/files/s3.ts";
+import { filesHttp } from "./support/files-http.ts";
+
+const { open } = fs;
+
+test("first-byte local download failures return service errors without attachment metadata", async (t) => {
+  const { app, store, id, bucket } = await filesHttp(t);
+  await store.putObject({
+    key: `${id}/files/buckets/assets/file`,
+    body: Buffer.from("preserved"),
+    contentType: "image/png",
+  });
+  const signed = await app.inject({
+    method: "POST",
+    url: `${bucket}/sign`,
+    payload: { path: "file", expiresIn: 60 },
+  });
+  assert.equal(signed.statusCode, 200, signed.body);
+  const link = new URL(signed.json().data.signedUrl);
+  const origin = await app.listen({ host: "127.0.0.1", port: 0 });
+  let failedReads = 0;
+  fs.open = (async (path, ...options) => {
+    const handle = await Reflect.apply(open, fs, [path, ...options]);
+    if (String(path).endsWith(".bin")) {
+      t.mock.method(handle, "read", async () => {
+        failedReads++;
+        throw Object.assign(new Error("fixture read fault"), { code: "EIO" });
+      });
+    }
+    return handle;
+  }) as typeof open;
+  syncBuiltinESMExports();
+  try {
+    for (const [url, browser] of [
+      [`${bucket}/objects?path=file`, false],
+      [`${link.pathname}${link.search}`, false],
+      [`${link.pathname}${link.search}&download=1`, true],
+    ] as const) {
+      const response = await fetch(`${origin}${url}`, {
+        headers: browser ? { "sec-fetch-dest": "document" } : {},
+      });
+      const body = await response.text();
+      assert.equal(response.status, 502, body);
+      assert.equal(response.headers.get("content-disposition"), null);
+      assert.equal(response.headers.get("etag"), null);
+      if (browser) {
+        assert.match(response.headers.get("content-type") ?? "", /^text\/html/);
+        assert.match(body, /files-backend-error/);
+      } else {
+        assert.match(response.headers.get("content-type") ?? "", /^application\/json/);
+        assert.equal(JSON.parse(body).error.code, "files-backend-error");
+        assert.deepEqual(JSON.parse(body).error.fields, [{ path: "storage", rule: "local:EIO" }]);
+      }
+    }
+    assert.equal(failedReads, 3);
+  } finally {
+    fs.open = open;
+    syncBuiltinESMExports();
+    t.mock.restoreAll();
+  }
+  const restored = await fetch(`${origin}${bucket}/objects?path=file`);
+  assert.equal(restored.status, 200);
+  assert.equal(await restored.text(), "preserved");
+});
+
+test("remote download failures before body bytes retain the backend error", async (t) => {
+  const server = createServer((_request, response) => {
+    response.writeHead(200, { "content-length": "9" });
+    response.flushHeaders();
+    setImmediate(() => response.destroy());
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const store = new S3Store({
+    backend: "s3",
+    endpoint: `http://127.0.0.1:${address.port}`,
+    region: "us-east-1",
+    bucket: "synthetic",
+    accessKeyId: "synthetic",
+    secretAccessKey: "synthetic",
+    forcePathStyle: true,
+  });
+  t.after(async () => {
+    await store.close();
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
+  await assert.rejects(store.getObject("workspace/files/buckets/assets/file"), {
+    status: 502,
+    code: "files-backend-error",
+  });
+});

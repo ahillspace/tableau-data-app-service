@@ -12,7 +12,13 @@ import {
 } from "@aws-sdk/client-s3";
 import { NodeHttpHandler } from "@smithy/node-http-handler";
 import { invalid, ServiceError } from "../platform/errors.ts";
-import { compareKeys, type FilesBackend, type ListedObject, stableId } from "./backend.ts";
+import {
+  compareKeys,
+  type FilesBackend,
+  type ListedObject,
+  prepareDownload,
+  stableId,
+} from "./backend.ts";
 import type { RemoteFilesConfiguration } from "./config.ts";
 import { GcsHmacSigner } from "./gcs-signer.ts";
 
@@ -224,6 +230,7 @@ export class S3Store implements FilesBackend {
       if (!body) throw new ServiceError(404, "files-not-found", "Object not found");
       const stream =
         body instanceof Readable ? body : Readable.fromWeb(body.transformToWebStream() as any);
+      await prepareDownload(stream);
       return {
         body: stream,
         ...(response.ContentLength !== undefined ? { size: response.ContentLength } : {}),

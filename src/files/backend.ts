@@ -38,6 +38,46 @@ export interface FilesBackend {
   ): Promise<ListedObject[]>;
 }
 
+/** Read the first bytes before callers commit successful download headers. */
+export async function prepareDownload(body: Readable): Promise<void> {
+  if (body.errored) throw body.errored;
+  if (body.readableLength || body.readableEnded) return;
+  await new Promise<void>((resolve, reject) => {
+    const cleanup = () => {
+      body.off("readable", ready);
+      body.off("end", ready);
+      body.off("error", failed);
+      body.off("close", closed);
+    };
+    const ready = () => {
+      cleanup();
+      resolve();
+    };
+    const failed = (error: unknown) => {
+      cleanup();
+      reject(error);
+    };
+    const closed = () =>
+      failed(
+        Object.assign(new Error("Files download stream closed"), {
+          code: "ERR_STREAM_PREMATURE_CLOSE",
+        }),
+      );
+    body.once("readable", ready);
+    body.once("end", ready);
+    body.once("error", failed);
+    body.once("close", closed);
+    if (body.destroyed) closed();
+    else {
+      try {
+        body.read(0);
+      } catch (error) {
+        failed(error);
+      }
+    }
+  });
+}
+
 /** Object IDs are stable across backends and are not backend credentials. */
 export function stableId(key: string): string {
   return createHash("sha256").update(key).digest("hex").slice(0, 32);

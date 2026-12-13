@@ -24,6 +24,7 @@ import {
   type FilesBackend,
   type ListedObject,
   MAX_FILE_KEY_LENGTH,
+  prepareDownload,
   stableId,
 } from "./backend.ts";
 import type { LocalRootIdentity } from "./config.ts";
@@ -445,6 +446,7 @@ export class LocalStore implements FilesBackend {
     let body: Readable;
     try {
       body = handle.createReadStream();
+      await prepareDownload(body);
     } catch (error) {
       await handle.close().catch(() => {});
       throw backendError(error, "download");
