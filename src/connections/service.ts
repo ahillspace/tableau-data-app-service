@@ -914,7 +914,15 @@ export class ConnectionService {
             false,
             this.#clock.now(),
             input.signal ?? AbortSignal.timeout(TOKEN_TIMEOUT_MS),
-          );
+          ).catch((error: unknown) => {
+            if (error instanceof ServiceError && error.upstream === "not-sent") throw error;
+            throw new ServiceError(
+              502,
+              "exchange-uncertain",
+              "The token request outcome is unknown",
+              { upstream: "may-have-been-sent" },
+            );
+          });
           const reading = readTokens(auth.response, response, this.#clock.now());
           if (reading.kind === "error")
             throw new ServiceError(

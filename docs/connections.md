@@ -145,6 +145,8 @@ Missing paths are secrets.clientSecret, secrets.signingPrivateKey, credential an
 Required application secret paths are reported first; once those prerequisites are complete, a shared client_credentials definition without usable local authorization reports authorization, while other shared methods report credential.
 An optional webhook signingSecret is displayed separately and never blocks native readiness or checkout.
 Only authorization_code uses the browser connect flow.
+An interrupted or timed-out authorization-code exchange reports exchange-uncertain in the callback and saved setup outcome because the provider may have consumed the code.
+Start a new connection setup after that outcome.
 The existing connect transaction, identity match, state, callback and generation checks remain authoritative.
 Static or JWT credential input validates and seals a connection without making a provider business request.
 Creating or redefining shared client_credentials establishes initial local authorization when its application prerequisites are complete, unless the request explicitly clears credential with null.

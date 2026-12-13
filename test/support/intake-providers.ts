@@ -45,6 +45,7 @@ type Reply = {
   headers?: Record<string, string>;
   wait?: Promise<void>;
   drop?: boolean;
+  interruptBody?: boolean;
 };
 
 /** A provider oracle, with no service-side protocol execution or credential placement. */
@@ -105,6 +106,11 @@ export class IntakeProvider {
             "content-type": expected.reply.json === undefined ? "text/plain" : "application/json",
             ...expected.reply.headers,
           });
+          if (expected.reply.interruptBody) {
+            res.write('{"access_token":');
+            setImmediate(() => res.destroy());
+            return;
+          }
           res.end(
             expected.reply.json === undefined
               ? (expected.reply.body ?? "")
