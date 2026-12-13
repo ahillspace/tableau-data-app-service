@@ -63,8 +63,10 @@ It does not infer a snapshot or guarantee that multiple issue pages remain consi
 
 `sentry.events.counts` preserves native `start`, `end`, `intervals` and grouped totals/series from `stats_v2/`.
 Choose `groupBy` from outcome, category, reason and project; select `sum(quantity)` or `sum(times_seen)`.
+Include `category` in `groupBy` or supply a category filter; category-free reports are rejected before sending.
+For example, `{ "groupBy": ["category", "outcome"], "statsPeriod": "7d" }` reads seven days of counts grouped by category and outcome.
 Optional project IDs, category, outcome and reason filter the report.
-Relative `statsPeriod` defaults to 14 days; interval defaults to one hour and supports one day or one week.
+Relative `statsPeriod` defaults to 14 days; interval defaults to one hour and also supports one day; weekly intervals are rejected.
 The [event counts reference](https://docs.sentry.io/api/organizations/retrieve-event-counts-for-an-organization-v2/) explains that attachment quantity represents bytes, while times-seen represents attachment count.
 It also warns that project grouping can omit rows when many projects/intervals exist and does not support interval series for project grouping.
 Filter projects individually when that limit matters; a successful response does not prove complete project-group coverage.

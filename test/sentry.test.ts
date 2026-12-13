@@ -11,7 +11,9 @@ import type {
 } from "../src/connections/types.ts";
 import { validateDefinition } from "../src/connections/validation.ts";
 import { sentryProvider } from "../src/extensions/sentry/operations.ts";
+import type { OutboundRequest } from "../src/platform/outbound.ts";
 import { destination } from "../src/router/router.ts";
+import { intakeFixture } from "./support/intake.ts";
 
 const template = JSON.parse(
   readFileSync(new URL("../src/catalog/templates/sentry-auth-token.json", import.meta.url), "utf8"),
@@ -49,7 +51,7 @@ const fixtures: Record<string, unknown> = {
     intervals: ["2026-01-01T00:00:00Z"],
     groups: [
       {
-        by: { outcome: "invalid" },
+        by: { category: "error", outcome: "invalid" },
         totals: { "sum(quantity)": 5 },
         series: { "sum(quantity)": [5] },
       },
@@ -205,4 +207,75 @@ test("polling cursors are not reported as available pages", async () => {
   assert.equal((result as { hasMore: boolean }).hasMore, false);
   assert.equal((result as { nextCursor: null }).nextCursor, null);
   assert.equal((result as { result: { count: string }[] }).result[0]!.count, "12345678901234567");
+});
+
+test("event counts enforce category and interval requirements before provider dispatch", {
+  timeout: 25000,
+}, async (t) => {
+  const f = await intakeFixture(false, [sentryProvider]);
+  t.after(() => f.close());
+  const created = await f.call("/v1/admin/definitions", {
+    body: {
+      ...template.definition,
+      id: "sentry-counts",
+      ownership: "shared",
+      audience: [f.siteId],
+      credential: { kind: "token", value: "synthetic-sentry" },
+      operations: {
+        "sentry.events.counts": {
+          enabled: true,
+          contractMajor: 1,
+          options: { organization: "example-org" },
+        },
+      },
+    },
+  });
+  assert.equal(created.status, 201, await created.clone().text());
+  const sent: URL[] = [];
+  const original = f.h.outbound.request.bind(f.h.outbound);
+  t.mock.method(f.h.outbound, "request", async (url: URL, init: OutboundRequest) => {
+    if (url.hostname !== "us.sentry.io") return original(url, init);
+    sent.push(url);
+    assert.ok(
+      url.searchParams.has("category") || url.searchParams.getAll("groupBy").includes("category"),
+    );
+    assert.ok(["1h", "1d"].includes(url.searchParams.get("interval")!));
+    return {
+      status: 200,
+      headers: [],
+      body: Readable.from([JSON.stringify(fixtures["events.counts"])]),
+    };
+  });
+  for (const input of [
+    { groupBy: ["outcome"], statsPeriod: "7d" },
+    { groupBy: ["category"], interval: "1w", statsPeriod: "7d" },
+  ]) {
+    const rejected = await f.call("/v1/capabilities/sentry-counts/sentry.events.counts", {
+      bearer: f.app.bearer,
+      body: { input },
+    });
+    assert.equal(rejected.status, 400, await rejected.clone().text());
+    assert.equal((await rejected.json()).error.code, "invalid-request");
+    assert.equal(sent.length, 0);
+  }
+  for (const interval of ["1h", "1d"]) {
+    for (const selection of [
+      { groupBy: ["category", "outcome"] },
+      { groupBy: ["outcome"], category: "error" },
+    ]) {
+      const accepted = await f.call("/v1/capabilities/sentry-counts/sentry.events.counts", {
+        bearer: f.app.bearer,
+        body: { input: { ...selection, interval, statsPeriod: "7d" } },
+      });
+      assert.equal(accepted.status, 200, await accepted.clone().text());
+      assert.equal(sent.at(-1)!.searchParams.get("statsPeriod"), "7d");
+      assert.equal(sent.at(-1)!.searchParams.get("interval"), interval);
+      assert.deepEqual(sent.at(-1)!.searchParams.getAll("groupBy"), selection.groupBy);
+      assert.equal(
+        sent.at(-1)!.searchParams.get("category"),
+        "category" in selection ? selection.category : null,
+      );
+    }
+  }
+  assert.equal(sent.length, 4);
 });

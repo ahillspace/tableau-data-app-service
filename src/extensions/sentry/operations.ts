@@ -238,44 +238,49 @@ export const sentryProvider: ProviderPackage = {
     operation(
       "events.counts",
       "stats_v2",
-      z.strictObject({
-        groupBy: z
-          .array(z.enum(["outcome", "category", "reason", "project"]))
-          .min(1)
-          .max(4),
-        field: z.enum(["sum(quantity)", "sum(times_seen)"]).default("sum(quantity)"),
-        statsPeriod: period,
-        interval: z.enum(["1h", "1d", "1w"]).default("1h"),
-        project: z.array(id).min(1).max(100).optional(),
-        category: z
-          .enum([
-            "error",
-            "transaction",
-            "attachment",
-            "replay",
-            "profile",
-            "profile_duration",
-            "profile_duration_ui",
-            "profile_chunk",
-            "profile_chunk_ui",
-            "monitor",
-          ])
-          .optional(),
-        outcome: z
-          .enum([
-            "accepted",
-            "filtered",
-            "rate_limited",
-            "invalid",
-            "abuse",
-            "client_discard",
-            "cardinality_limited",
-          ])
-          .optional(),
-        reason: text.optional(),
-      }),
+      z
+        .strictObject({
+          groupBy: z
+            .array(z.enum(["outcome", "category", "reason", "project"]))
+            .min(1)
+            .max(4),
+          field: z.enum(["sum(quantity)", "sum(times_seen)"]).default("sum(quantity)"),
+          statsPeriod: period,
+          interval: z.enum(["1h", "1d"]).default("1h"),
+          project: z.array(id).min(1).max(100).optional(),
+          category: z
+            .enum([
+              "error",
+              "transaction",
+              "attachment",
+              "replay",
+              "profile",
+              "profile_duration",
+              "profile_duration_ui",
+              "profile_chunk",
+              "profile_chunk_ui",
+              "monitor",
+            ])
+            .optional(),
+          outcome: z
+            .enum([
+              "accepted",
+              "filtered",
+              "rate_limited",
+              "invalid",
+              "abuse",
+              "client_discard",
+              "cardinality_limited",
+            ])
+            .optional(),
+          reason: text.optional(),
+        })
+        .refine((v) => v.category !== undefined || v.groupBy.includes("category"), {
+          message: "Filter by category or include category in groupBy",
+          path: ["category"],
+        }),
       stats,
-      { groupBy: ["outcome"], statsPeriod: "7d" },
+      { groupBy: ["category", "outcome"], statsPeriod: "7d" },
       "Read native organization ingestion outcome counts and intervals; attachment quantity is bytes and project grouping can omit groups or series.",
       false,
     ),
