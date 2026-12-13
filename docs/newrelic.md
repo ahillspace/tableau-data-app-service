@@ -2,6 +2,7 @@
 
 `newrelicProvider` provides `newrelic.accounts.get` and `newrelic.nrql.aggregate`.
 Choose exactly one of `newrelic-us-user-key`, `newrelic-eu-user-key` or `newrelic-jp-user-key` and bind the matching `region` in operation settings.
+An omitted region defaults to US; binding validation rejects an effective region whose destination is absent from the definition, and existing incompatible bindings are unavailable.
 Their trusted origins are `https://api.newrelic.com`, `https://api.eu.newrelic.com` and `https://api.jp.newrelic.com`, respectively, with requests to `/graphql`.
 Use a New Relic user API key, placed by the connection engine in `API-Key`; ingest/license keys are not substitutes.
 The user's roles and account permissions still control reporting authority.
@@ -31,5 +32,5 @@ The user key can authorize broader GraphQL operations, so operator policy must r
 This named package does not ingest events, mutate entities, perform data exports or send query results to external recipients.
 Timeouts and provider limits remain relevant even for local bounds; see [NRQL rate limits](https://docs.newrelic.com/docs/nrql/using-nrql/rate-limits-nrql-queries/).
 
-`test/newrelic.test.ts` has eight synthetic tests covering the six real regional-template/operation combinations, generated request custody, GraphQL partial/error behavior, missing data, account mismatches and allowlists.
+`test/newrelic.test.ts` has synthetic tests covering the six real regional-template/operation combinations, regional binding compatibility, generated request custody, GraphQL partial/error behavior, missing data, account mismatches and allowlists.
 No real user key, account access or NerdGraph query was exercised.

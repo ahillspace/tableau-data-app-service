@@ -84,6 +84,7 @@ function operation(report: boolean) {
       : "Read the fixed account identity without user keys or personal profile data.",
     requirements: { authentication: ["static"], connection: true },
     options,
+    requiredApiHosts: (options) => [newrelicRegions[options.region]],
     input: report ? input : z.strictObject({}),
     output,
     example: report ? { eventType: "Transaction", since: 1767225600, until: 1767229200 } : {},

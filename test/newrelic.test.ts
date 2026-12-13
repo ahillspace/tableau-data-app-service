@@ -73,6 +73,49 @@ for (const region of ["us", "eu", "jp"] as const)
       });
       op.output.parse(result);
     });
+test("regional binding validation and availability use the effective destination", () => {
+  for (const definitionRegion of ["us", "eu", "jp"] as const) {
+    const template = JSON.parse(
+      readFileSync(
+        new URL(
+          `../src/catalog/templates/newrelic-${definitionRegion}-user-key.json`,
+          import.meta.url,
+        ),
+        "utf8",
+      ),
+    );
+    const checked = validateDefinition(
+      { ...template.definition, id: `nr-${definitionRegion}` },
+      { siteIds: new Set() },
+    );
+    assert.deepEqual(checked.errors, []);
+    const definition = { ...checked.definition, version: 1, generation: 1 } as ConnectionDefinition;
+    for (const operation of newrelicProvider.operations) {
+      for (const region of [undefined, "us", "eu", "jp"] as const) {
+        const binding = {
+          contractMajor: 1,
+          enabled: true,
+          options: { accountId: 123, ...(region ? { region } : {}) },
+        };
+        const compatible = (region ?? "us") === definitionRegion;
+        const validated = registry.validateBindings({
+          ...definition,
+          operations: { [operation.name]: binding },
+        });
+        assert.deepEqual(
+          validated.errors,
+          compatible
+            ? []
+            : [{ path: `operations.${operation.name}`, rule: "operation-definition-requirements" }],
+          `${operation.name}: ${definitionRegion} definition, ${region ?? "default"} region`,
+        );
+        const resolved = registry.resolve(operation.name, binding, definition);
+        assert.equal(resolved.ready, compatible);
+        if (!resolved.ready) assert.equal(resolved.reason, "definition-requirements");
+      }
+    }
+  }
+});
 const op = newrelicProvider.operations[1]!;
 const run = (body: unknown, status = 200) =>
   op.run({
