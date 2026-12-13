@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { Readable } from "node:stream";
-import { type TestContext, test } from "node:test";
+import { test } from "node:test";
 import { templates } from "../src/catalog/index.ts";
 import { readTokens, type TokenExchange, tokenRequest } from "../src/connections/protocol.ts";
 import type { ConnectionDefinition } from "../src/connections/types.ts";
@@ -9,26 +9,12 @@ import type { Authentication } from "../src/contracts/operator.ts";
 import { ServiceError } from "../src/platform/errors.ts";
 import {
   deferred,
+  intakeProviderFixture as fixture,
   type IntakeHarness,
   IntakeProvider,
-  intakeHarness,
   signingKey,
   tokenResponse,
 } from "./support/intake-providers.ts";
-
-async function fixture(t: TestContext) {
-  const provider = await new IntakeProvider().start();
-  let h: IntakeHarness | undefined;
-  t.after(async () => {
-    try {
-      await h?.close();
-    } finally {
-      await provider.close();
-    }
-  });
-  h = await intakeHarness(provider);
-  return { provider, h };
-}
 
 function authorization(
   provider: IntakeProvider,

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { type TestContext, test } from "node:test";
+import { test } from "node:test";
 import { sql } from "kysely";
 import { type CliDeps, tdas } from "../src/cli/tdas.ts";
 import { openCredential } from "../src/connections/store.ts";
@@ -9,24 +9,14 @@ import type {
   DefinitionWrite,
 } from "../src/contracts/operator.ts";
 import {
+  intakeProviderFixture as fixture,
   type IntakeHarness,
   IntakeProvider,
-  intakeHarness,
   signingKey,
   tokenResponse,
 } from "./support/intake-providers.ts";
 
 const METHODS = ["none", "client_secret_basic", "client_secret_post", "private_key_jwt"] as const;
-
-async function fixture(t: TestContext) {
-  const provider = await new IntakeProvider().start();
-  const h = await intakeHarness(provider);
-  t.after(async () => {
-    await h.close();
-    await provider.close();
-  });
-  return { provider, h };
-}
 
 function machine(
   h: IntakeHarness,

@@ -1,26 +1,16 @@
 import assert from "node:assert/strict";
-import { type TestContext, test } from "node:test";
+import { test } from "node:test";
 import { openCredential } from "../src/connections/store.ts";
 import type { Authentication } from "../src/contracts/operator.ts";
 import { connectionsHarness } from "./support/connections.ts";
 import { testKeys } from "./support/db.ts";
 import {
+  intakeProviderFixture as fixture,
   type IntakeHarness,
   IntakeProvider,
-  intakeHarness,
   signingKey,
   tokenResponse,
 } from "./support/intake-providers.ts";
-
-async function fixture(t: TestContext) {
-  const provider = await new IntakeProvider().start();
-  const h = await intakeHarness(provider);
-  t.after(async () => {
-    await h.close();
-    await provider.close();
-  });
-  return { provider, h };
-}
 
 async function currentConnection(h: IntakeHarness, id: string) {
   return h.db

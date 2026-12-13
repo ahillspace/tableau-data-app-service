@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { type TestContext, test } from "node:test";
+import { test } from "node:test";
 import { type KyselyPlugin, sql } from "kysely";
 import { ConnectionService } from "../src/connections/service.ts";
 import type { Authentication } from "../src/contracts/operator.ts";
@@ -7,21 +7,12 @@ import { Log } from "../src/platform/log.ts";
 import { appSignIn } from "./support/identity.ts";
 import {
   deferred,
+  intakeProviderFixture as fixture,
   type IntakeHarness,
   IntakeProvider,
-  intakeHarness,
   tokenResponse,
 } from "./support/intake-providers.ts";
 
-async function fixture(t: TestContext) {
-  const provider = await new IntakeProvider().start();
-  const h = await intakeHarness(provider);
-  t.after(async () => {
-    await h.close();
-    await provider.close();
-  });
-  return { provider, h };
-}
 const lookup = (provider: IntakeProvider) => ({
   url: `${provider.origin}/account`,
   method: "GET" as const,

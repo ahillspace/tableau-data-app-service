@@ -12,23 +12,13 @@ import { ServiceError } from "../src/platform/errors.ts";
 import { Log } from "../src/platform/log.ts";
 import {
   deferred,
+  intakeProviderFixture as fixture,
   type IntakeHarness,
   IntakeProvider,
-  intakeHarness,
   signingKey,
   tokenResponse,
   verifyJwt,
 } from "./support/intake-providers.ts";
-
-async function fixture(t: TestContext) {
-  const provider = await new IntakeProvider().start();
-  const h = await intakeHarness(provider);
-  t.after(async () => {
-    await h.close();
-    await provider.close();
-  });
-  return { provider, h };
-}
 
 function pauseDefinitionRead(db: Db) {
   const read = deferred();

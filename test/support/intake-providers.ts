@@ -6,6 +6,7 @@ import { createServer, type Server } from "node:https";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { TestContext } from "node:test";
 import type { DefinitionView, DefinitionWrite } from "../../src/contracts/operator.ts";
 import { createEvents } from "../../src/events/index.ts";
 import { createApi } from "../../src/http/app.ts";
@@ -387,6 +388,21 @@ export async function intakeHarness(provider: IntakeProvider, eventsEnabled = fa
 }
 
 export type IntakeHarness = Awaited<ReturnType<typeof intakeHarness>>;
+
+/** Own both the HTTPS provider and its harness for the entire test lifecycle. */
+export async function intakeProviderFixture(t: TestContext) {
+  const provider = await new IntakeProvider().start();
+  let h: IntakeHarness | undefined;
+  t.after(async () => {
+    try {
+      await h?.close();
+    } finally {
+      await provider.close();
+    }
+  });
+  h = await intakeHarness(provider);
+  return { provider, h };
+}
 
 export const tokenResponse = {
   format: "json" as const,
