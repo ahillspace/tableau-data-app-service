@@ -162,29 +162,33 @@ export class S3Store implements FilesBackend {
   }
 
   async listBuckets(workspaceId: string): Promise<{ name: string }[]> {
-    const prefix = `${workspaceId}/files/_meta/buckets/`;
-    const buckets: { name: string }[] = [];
-    let continuationToken: string | undefined;
-    const seenTokens = new Set<string>();
-    do {
-      const response = await this.#client.send(
-        new ListObjectsV2Command({
-          Bucket: this.#bucket,
-          Prefix: prefix,
-          ContinuationToken: continuationToken,
-          MaxKeys: 1000,
-        }),
-      );
-      for (const item of response.Contents ?? []) {
-        const key = item.Key ?? "";
-        if (key.startsWith(prefix) && key.endsWith(".json")) {
-          buckets.push({ name: key.slice(prefix.length, -5) });
+    try {
+      const prefix = `${workspaceId}/files/_meta/buckets/`;
+      const buckets: { name: string }[] = [];
+      let continuationToken: string | undefined;
+      const seenTokens = new Set<string>();
+      do {
+        const response = await this.#client.send(
+          new ListObjectsV2Command({
+            Bucket: this.#bucket,
+            Prefix: prefix,
+            ContinuationToken: continuationToken,
+            MaxKeys: 1000,
+          }),
+        );
+        for (const item of response.Contents ?? []) {
+          const key = item.Key ?? "";
+          if (key.startsWith(prefix) && key.endsWith(".json")) {
+            buckets.push({ name: key.slice(prefix.length, -5) });
+          }
         }
-      }
-      continuationToken = nextPage(response, seenTokens);
-    } while (continuationToken);
-    buckets.sort((a, b) => compareKeys(a.name, b.name));
-    return buckets;
+        continuationToken = nextPage(response, seenTokens);
+      } while (continuationToken);
+      buckets.sort((a, b) => compareKeys(a.name, b.name));
+      return buckets;
+    } catch (error) {
+      throw asServiceError(error, "listBuckets");
+    }
   }
 
   async putObject(input: {
