@@ -19,7 +19,7 @@ import { fieldErrorOptions, fieldErrors } from "../platform/validation.ts";
 import { definitionSecretRecordId } from "../sealing/reseal.ts";
 import type { Sealer } from "../sealing/sealer.ts";
 import type { Extensions } from "./extensions.ts";
-import { normalizeCredential, signingKey } from "./protocol.ts";
+import { normalizeCredential, signingKey, validateCredential } from "./protocol.ts";
 import {
   connectionNeedsAuthorization,
   invalidatePendingSetup,
@@ -36,7 +36,6 @@ import {
   type SecretField,
 } from "./types.ts";
 import {
-  credentialSchema,
   type DefinitionChecks,
   IN_PLACE_FIELDS,
   publicDefinition,
@@ -171,10 +170,11 @@ export class DefinitionStore {
     const errors = [...inputErrors, ...parsed.errors];
     let definition: Definition | undefined = parsed.definition;
     const checks = parsed.checks;
-    if (checks?.operations.success) {
-      let operations = checks.operations.data;
+    if (checks) {
+      let operations = checks.bindings;
       if (change.kind === "redefine") {
         if (
+          checks.operations.success &&
           raw.operations !== undefined &&
           !isDeepStrictEqual(operations, change.current.operations ?? {})
         )
@@ -399,53 +399,46 @@ export class DefinitionStore {
     const placement = checks?.credentialPlacement.success
       ? checks.credentialPlacement.data
       : undefined;
-    const credentialInput =
-      write.credential === undefined || write.credential === null
-        ? { success: true as const, data: write.credential }
-        : credentialSchema.safeParse(write.credential, fieldErrorOptions);
-    let credential: PreparedWrite["credential"];
-    let credentialValid = credentialInput.success;
-    if (!credentialInput.success) errors.push(...fieldErrors(credentialInput.error, "credential"));
-    else if (credentialInput.data === undefined || credentialInput.data === null)
-      credential = credentialInput.data;
-    else if (
-      authentication &&
-      (credentialInput.data.kind !== "import" || checks?.credentialImport.success) &&
-      (authentication.method !== "static" ||
-        (placement && (placement.kind !== "webhook-url" || checks?.apiHosts.success)))
-    ) {
-      try {
-        credential = normalizeCredential(
-          {
-            authentication,
-            ...(placement ? { credentialPlacement: placement } : {}),
-            ...(checks?.apiHosts.success ? { apiHosts: checks.apiHosts.data } : {}),
-            ...(checks?.credentialImport.success
-              ? { credentialImport: checks.credentialImport.data }
-              : {}),
-          },
-          credentialInput.data,
-          this.#clock.now(),
-        );
-      } catch (error) {
-        if (!(error instanceof ServiceError) || error.code !== "invalid-request" || !error.fields)
-          throw error;
-        credentialValid = false;
-        errors.push(...error.fields);
-      }
-    } else credentialValid = false;
-    if (
+    const ineligible =
       write.credential !== undefined &&
-      authentication &&
-      checks?.ownership.success &&
-      (checks.ownership.data !== "shared" || authentication.method === "none")
-    )
-      errors.push({ path: "credential", rule: "shared-credential-only" });
+      ((checks?.ownership.success && checks.ownership.data === "personal") ||
+        authentication?.method === "none");
+    if (ineligible) errors.push({ path: "credential", rule: "shared-credential-only" });
+    let credential: PreparedWrite["credential"];
+    let credentialValid = true;
+    if (write.credential === undefined || write.credential === null) credential = write.credential;
+    else {
+      const imported =
+        !!write.credential &&
+        typeof write.credential === "object" &&
+        (write.credential as Record<string, unknown>).kind === "import";
+      const context =
+        authentication &&
+        authentication.method !== "none" &&
+        (!imported || checks?.credentialImport.success) &&
+        (authentication.method !== "static" ||
+          (placement && (placement.kind !== "webhook-url" || checks?.apiHosts.success)))
+          ? {
+              authentication,
+              ...(placement ? { credentialPlacement: placement } : {}),
+              ...(checks?.apiHosts.success ? { apiHosts: checks.apiHosts.data } : {}),
+              ...(checks?.credentialImport.success
+                ? { credentialImport: checks.credentialImport.data }
+                : {}),
+            }
+          : undefined;
+      const validated = validateCredential(context, write.credential, this.#clock.now());
+      errors.push(...validated.errors);
+      credential = validated.credential;
+      credentialValid = validated.credential !== undefined;
+    }
     if (checks && rawSecrets && typeof rawSecrets === "object" && !Array.isArray(rawSecrets)) {
       for (const field of SECRET_FIELDS) {
-        const supplied = secretWritesSchema.shape[field].safeParse(
-          (rawSecrets as Record<string, unknown>)[field],
-        );
+        const supplied = secrets.success
+          ? { success: true as const, data: secrets.data[field] }
+          : secretWritesSchema.shape[field].safeParse(
+              (rawSecrets as Record<string, unknown>)[field],
+            );
         if (!supplied.success) continue;
         let value = supplied.data;
         if (

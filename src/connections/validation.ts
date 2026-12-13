@@ -520,6 +520,16 @@ export const secretWritesSchema = z.strictObject({
   signingSecret: secret.nullable().optional(),
   signingPrivateKey: secret.nullable().optional(),
 });
+const operationBindingNameSchema = z.string().regex(operationName);
+const operationBindingSchema = z.strictObject({
+  enabled: z.boolean(),
+  contractMajor: z.number().int().positive(),
+  options: z.record(z.string(), z.json()),
+});
+const operationBindingsSchema = z
+  .record(operationBindingNameSchema, operationBindingSchema)
+  .default({});
+
 const definitionSchema = z.strictObject({
   id: z.string().regex(/^[a-z][a-z0-9-]{0,62}$/),
   displayName: z
@@ -562,16 +572,7 @@ const definitionSchema = z.strictObject({
   accountLookup: accountLookup.optional(),
   revocation: protocolRequest.optional(),
   webhook: webhookSchema.optional(),
-  operations: z
-    .record(
-      z.string().regex(operationName),
-      z.strictObject({
-        enabled: z.boolean(),
-        contractMajor: z.number().int().positive(),
-        options: z.record(z.string(), z.json()),
-      }),
-    )
-    .default({}),
+  operations: operationBindingsSchema,
   credentialImport: z
     .strictObject({
       format: z.literal("json"),
@@ -585,17 +586,6 @@ const definitionSchema = z.strictObject({
     })
     .optional(),
 });
-const protocolDefinitionSchema = definitionSchema
-  .omit({
-    id: true,
-    displayName: true,
-    audience: true,
-    operations: true,
-    enabled: true,
-    reauthorizationInterval: true,
-    webhook: true,
-  })
-  .strip();
 /** Catalog defaults use the same field schemas; incomplete top-level setup stays editable. */
 export type ParsedDefinition = z.output<typeof definitionSchema>;
 export const definitionTemplateSchema = definitionSchema.omit({ operations: true }).partial();
@@ -621,22 +611,48 @@ export function unknownKeyErrors(
       rule: k in definitionSchema.shape ? "requires-redefine" : "unknown-field",
     }));
 }
-function definitionField<K extends keyof typeof definitionSchema.shape>(key: K, value: unknown) {
-  // Each schema is the validation boundary for the corresponding public definition field.
-  return definitionSchema.shape[key].safeParse(value) as z.ZodSafeParseResult<Definition[K]>;
+function definitionField<K extends keyof typeof definitionSchema.shape>(
+  key: K,
+  input: Record<string, unknown>,
+  full: ParsedDefinition | undefined,
+): z.ZodSafeParseResult<Definition[K]> {
+  if (full) return { success: true, data: full[key] as Definition[K] };
+  return definitionSchema.shape[key].safeParse(input[key]) as z.ZodSafeParseResult<Definition[K]>;
 }
 
-function definitionChecks(raw: unknown) {
+function definitionChecks(raw: unknown, full: ParsedDefinition | undefined) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
   const input = raw as Record<string, unknown>;
+  const operations = full
+    ? { success: true as const, data: full.operations }
+    : operationBindingsSchema.safeParse(input.operations);
+  const bindings = operations.success ? operations.data : {};
+  if (
+    !operations.success &&
+    input.operations &&
+    typeof input.operations === "object" &&
+    !Array.isArray(input.operations)
+  ) {
+    for (const [name, value] of Object.entries(input.operations)) {
+      const key = operationBindingNameSchema.safeParse(name);
+      const binding = operationBindingSchema.safeParse(value);
+      if (key.success && binding.success) bindings[key.data] = binding.data;
+    }
+  }
   return {
-    authentication: definitionField("authentication", input.authentication),
-    credentialPlacement: definitionField("credentialPlacement", input.credentialPlacement),
-    apiHosts: definitionField("apiHosts", input.apiHosts),
-    ownership: definitionField("ownership", input.ownership),
-    credentialImport: definitionField("credentialImport", input.credentialImport),
-    webhook: definitionField("webhook", input.webhook),
-    operations: definitionSchema.shape.operations.safeParse(input.operations),
+    authentication: definitionField("authentication", input, full),
+    credentialPlacement: definitionField("credentialPlacement", input, full),
+    apiHosts: definitionField("apiHosts", input, full),
+    ownership: definitionField("ownership", input, full),
+    credentialImport: definitionField("credentialImport", input, full),
+    webhook: definitionField("webhook", input, full),
+    scopes: definitionField("scopes", input, full),
+    privateHosts: definitionField("privateHosts", input, full),
+    accountLookup: definitionField("accountLookup", input, full),
+    revocation: definitionField("revocation", input, full),
+    audience: definitionField("audience", input, full),
+    operations,
+    bindings,
   };
 }
 export type DefinitionChecks = NonNullable<ReturnType<typeof definitionChecks>>;
@@ -650,9 +666,13 @@ export function validateDefinition(
   errors: FieldError[];
 } {
   const parsed = definitionSchema.safeParse(raw, fieldErrorOptions);
-  const checks = definitionChecks(raw);
+  const checks = definitionChecks(raw, parsed.success ? parsed.data : undefined);
   const errors = parsed.success ? [] : fieldErrors(parsed.error);
-  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+  if (checks?.audience.success) {
+    checks.audience.data.forEach((id, i) => {
+      if (!context.siteIds.has(id)) errors.push({ path: `audience.${i}`, rule: "trusted-site" });
+    });
+  } else if (raw && typeof raw === "object" && !Array.isArray(raw)) {
     const audience = (raw as Record<string, unknown>).audience;
     if (Array.isArray(audience))
       audience.forEach((value, i) => {
@@ -661,222 +681,201 @@ export function validateDefinition(
           errors.push({ path: `audience.${i}`, rule: "trusted-site" });
       });
   }
-  const ownership = definitionSchema
-    .pick({ authentication: true, ownership: true })
-    .strip()
-    .safeParse(raw);
-  if (
-    ownership.success &&
-    ownership.data.authentication.method === "client_credentials" &&
-    ownership.data.ownership !== "shared"
-  )
+  const a = checks?.authentication.success ? checks.authentication.data : undefined;
+  const p = checks?.credentialPlacement.success ? checks.credentialPlacement.data : undefined;
+  const hosts = checks?.apiHosts.success ? checks.apiHosts.data : undefined;
+  const ownership = checks?.ownership.success ? checks.ownership.data : undefined;
+  const scopes = checks?.scopes.success ? checks.scopes.data : undefined;
+  const privateHosts = checks?.privateHosts.success ? checks.privateHosts.data : undefined;
+  const accountLookup = checks?.accountLookup.success ? checks.accountLookup.data : undefined;
+  const revocation = checks?.revocation.success ? checks.revocation.data : undefined;
+  const credentialImport = checks?.credentialImport.success
+    ? checks.credentialImport.data
+    : undefined;
+  if (a?.method === "client_credentials" && ownership && ownership !== "shared")
     errors.push({ path: "ownership", rule: "client-credentials-shared-only" });
-  const protocol = protocolDefinitionSchema.safeParse(raw);
-  if (protocol.success) {
-    const d = protocol.data;
-    validateSalesforceIdentity(d, errors);
-    if (d.authentication.method === "authorization_code" && d.authentication.ebayRuName) {
-      const a = d.authentication;
-      const sandbox = a.authorizationEndpoint === "https://auth.sandbox.ebay.com/oauth2/authorize";
-      const domain = sandbox ? "sandbox.ebay.com" : "ebay.com";
-      if (
-        a.authorizationEndpoint !== `https://auth.${domain}/oauth2/authorize` ||
-        a.tokenEndpoint !== `https://api.${domain}/identity/v1/oauth2/token` ||
-        (a.refreshEndpoint && a.refreshEndpoint !== a.tokenEndpoint) ||
-        d.apiHosts.some(
-          (h) => !["api", "apiz"].some((sub) => new URL(h).origin === `https://${sub}.${domain}`),
-        ) ||
-        d.privateHosts
-      )
-        errors.push({ path: "authentication.ebayRuName", rule: "same-ebay-environment" });
-      if (
-        d.credentialPlacement.kind !== "bearer" ||
-        a.clientAuthentication.method !== "client_secret_basic" ||
-        a.pkce !== "none" ||
-        a.refreshRedirectUri ||
-        a.tokenRequestFormat === "json" ||
-        a.scopeParameter.name !== "scope" ||
-        a.scopeParameter.separator !== " " ||
-        d.accountLookup ||
-        d.revocation
-      )
-        errors.push({ path: "authentication", rule: "ebay-native-authorization-code" });
-    }
+  validateSalesforceIdentity(
+    {
+      ...(a ? { authentication: a } : {}),
+      ...(p ? { credentialPlacement: p } : {}),
+      ...(hosts ? { apiHosts: hosts } : {}),
+      ...(ownership ? { ownership } : {}),
+      ...(scopes ? { scopes } : {}),
+      ...(privateHosts !== undefined ? { privateHosts } : {}),
+      ...(accountLookup ? { accountLookup } : {}),
+      ...(revocation ? { revocation } : {}),
+    },
+    errors,
+  );
+  if (a?.method === "authorization_code" && a.ebayRuName) {
+    const sandbox = a.authorizationEndpoint === "https://auth.sandbox.ebay.com/oauth2/authorize";
+    const domain = sandbox ? "sandbox.ebay.com" : "ebay.com";
     if (
-      d.authentication.method === "client_credentials" &&
-      (d.authentication.tokenRequestFormat === "marketo-identity" ||
-        d.authentication.tokenRequestFormat === "domo-identity")
-    ) {
-      const a = d.authentication;
-      const marketo = a.tokenRequestFormat === "marketo-identity";
-      const origin = new URL(a.tokenEndpoint).origin;
-      const exactIdentity = marketo
-        ? marketoInstanceOrigin.safeParse(origin).success &&
-          a.tokenEndpoint === origin + "/identity/oauth/token"
-        : a.tokenEndpoint === "https://api.domo.com/oauth/token";
-      const base = marketo ? origin + "/rest" : "https://api.domo.com/v1/datasets";
-      if (!exactIdentity || d.apiHosts.length !== 1 || d.apiHosts[0] !== base || d.privateHosts)
-        errors.push({
-          path: "authentication.tokenEndpoint",
-          rule: marketo
-            ? "exact-marketo-identity-and-rest-instance"
-            : "exact-domo-identity-and-datasets",
-        });
-      const clientMethod = marketo ? "client_secret_post" : "client_secret_basic";
-      const scopes = marketo
-        ? d.scopes.length === 0
-        : isDeepStrictEqual(d.scopes, ["data"]) && a.scopeParameter.name === "scope";
-      if (
-        a.clientAuthentication.method !== clientMethod ||
-        d.credentialPlacement.kind !== "bearer" ||
-        !scopes ||
-        Object.keys(a.tokenParameters ?? {}).length ||
-        d.accountLookup ||
-        d.revocation
-      )
-        errors.push({
-          path: "authentication",
-          rule: marketo ? "marketo-custom-service-credentials" : "domo-dataset-client-credentials",
-        });
-      if (
-        a.response.format !== "json" ||
-        !isDeepStrictEqual(a.response.mapping, {
-          accessToken: ["access_token"],
-          expiresIn: ["expires_in"],
-        }) ||
-        !isDeepStrictEqual(a.response.rules.successStatuses, [200])
-      )
-        errors.push({ path: "authentication.response", rule: "expiring-service-bearer" });
-    }
-    if (d.credentialPlacement.kind === "plaid-item") {
-      if (
-        d.authentication.method !== "static" ||
-        d.scopes.length ||
-        d.privateHosts ||
-        d.accountLookup ||
-        d.revocation
-      )
-        errors.push({ path: "authentication", rule: "static-plaid-item-read-credentials" });
-      if (
-        d.apiHosts.length !== 1 ||
-        !["https://sandbox.plaid.com", "https://production.plaid.com"].includes(d.apiHosts[0]!)
-      )
-        errors.push({ path: "apiHosts", rule: "one-exact-plaid-environment" });
-    }
-    if (d.credentialPlacement.kind === "meta-app-secret-proof") {
-      if (d.authentication.method !== "static")
-        errors.push({ path: "authentication.method", rule: "static-meta-access-token" });
-      if (
-        d.apiHosts.length !== 1 ||
-        !/^https:\/\/graph\.facebook\.com\/v[1-9][0-9]{0,2}\.[0-9]{1,2}$/.test(d.apiHosts[0]!)
-      )
-        errors.push({ path: "apiHosts", rule: "versioned-meta-graph-base" });
-      if (d.accountLookup || d.revocation)
-        errors.push({
-          path: "credentialPlacement",
-          rule: "meta-proof-has-no-credential-callbacks",
-        });
-    }
-    if (d.credentialPlacement.kind === "bearer-client-id") {
-      const a = d.authentication;
-      if (
-        !("clientAuthentication" in a) ||
+      a.authorizationEndpoint !== `https://auth.${domain}/oauth2/authorize` ||
+      a.tokenEndpoint !== `https://api.${domain}/identity/v1/oauth2/token` ||
+      (a.refreshEndpoint && a.refreshEndpoint !== a.tokenEndpoint) ||
+      hosts?.some(
+        (h) => !["api", "apiz"].some((sub) => new URL(h).origin === `https://${sub}.${domain}`),
+      ) ||
+      privateHosts
+    )
+      errors.push({ path: "authentication.ebayRuName", rule: "same-ebay-environment" });
+    if (
+      (p && p.kind !== "bearer") ||
+      a.clientAuthentication.method !== "client_secret_basic" ||
+      a.pkce !== "none" ||
+      a.refreshRedirectUri ||
+      a.tokenRequestFormat === "json" ||
+      a.scopeParameter.name !== "scope" ||
+      a.scopeParameter.separator !== " " ||
+      accountLookup ||
+      revocation
+    )
+      errors.push({ path: "authentication", rule: "ebay-native-authorization-code" });
+  }
+  if (
+    a?.method === "client_credentials" &&
+    (a.tokenRequestFormat === "marketo-identity" || a.tokenRequestFormat === "domo-identity")
+  ) {
+    const marketo = a.tokenRequestFormat === "marketo-identity";
+    const origin = new URL(a.tokenEndpoint).origin;
+    const exactIdentity = marketo
+      ? marketoInstanceOrigin.safeParse(origin).success &&
+        a.tokenEndpoint === origin + "/identity/oauth/token"
+      : a.tokenEndpoint === "https://api.domo.com/oauth/token";
+    const base = marketo ? origin + "/rest" : "https://api.domo.com/v1/datasets";
+    if (!exactIdentity || (hosts && (hosts.length !== 1 || hosts[0] !== base)) || privateHosts)
+      errors.push({
+        path: "authentication.tokenEndpoint",
+        rule: marketo
+          ? "exact-marketo-identity-and-rest-instance"
+          : "exact-domo-identity-and-datasets",
+      });
+    if (
+      a.clientAuthentication.method !== (marketo ? "client_secret_post" : "client_secret_basic") ||
+      (p && p.kind !== "bearer") ||
+      (scopes && (marketo ? scopes.length !== 0 : !isDeepStrictEqual(scopes, ["data"]))) ||
+      (!marketo && a.scopeParameter.name !== "scope") ||
+      Object.keys(a.tokenParameters ?? {}).length ||
+      accountLookup ||
+      revocation
+    )
+      errors.push({
+        path: "authentication",
+        rule: marketo ? "marketo-custom-service-credentials" : "domo-dataset-client-credentials",
+      });
+    if (
+      a.response.format !== "json" ||
+      !isDeepStrictEqual(a.response.mapping, {
+        accessToken: ["access_token"],
+        expiresIn: ["expires_in"],
+      }) ||
+      !isDeepStrictEqual(a.response.rules.successStatuses, [200])
+    )
+      errors.push({ path: "authentication.response", rule: "expiring-service-bearer" });
+  }
+  if (p?.kind === "plaid-item") {
+    if (
+      (a && a.method !== "static") ||
+      scopes?.length ||
+      privateHosts ||
+      accountLookup ||
+      revocation
+    )
+      errors.push({ path: "authentication", rule: "static-plaid-item-read-credentials" });
+    if (
+      hosts &&
+      (hosts.length !== 1 ||
+        !["https://sandbox.plaid.com", "https://production.plaid.com"].includes(hosts[0]!))
+    )
+      errors.push({ path: "apiHosts", rule: "one-exact-plaid-environment" });
+  }
+  if (p?.kind === "meta-app-secret-proof") {
+    if (a && a.method !== "static")
+      errors.push({ path: "authentication.method", rule: "static-meta-access-token" });
+    if (
+      hosts &&
+      (hosts.length !== 1 ||
+        !/^https:\/\/graph\.facebook\.com\/v[1-9][0-9]{0,2}\.[0-9]{1,2}$/.test(hosts[0]!))
+    )
+      errors.push({ path: "apiHosts", rule: "versioned-meta-graph-base" });
+    if (accountLookup || revocation)
+      errors.push({ path: "credentialPlacement", rule: "meta-proof-has-no-credential-callbacks" });
+  }
+  if (p?.kind === "bearer-client-id") {
+    if (
+      a &&
+      (!("clientAuthentication" in a) ||
         !a.clientAuthentication.clientId ||
-        !/^[\x21-\x7e]+$/.test(a.clientAuthentication.clientId)
-      )
-        errors.push({
-          path: "authentication.clientAuthentication.clientId",
-          rule: "header-safe-oauth-client-id",
-        });
-      if (d.apiHosts.length !== 1 || d.apiHosts[0]!.includes("*"))
-        errors.push({ path: "apiHosts", rule: "one-concrete-api-base" });
-    }
-    if (d.authentication.method === "tableau_pat") {
-      const { siteId, apiVersion } = d.authentication;
-      const base = new URL(d.apiHosts[0]!);
+        !/^[\x21-\x7e]+$/.test(a.clientAuthentication.clientId))
+    )
+      errors.push({
+        path: "authentication.clientAuthentication.clientId",
+        rule: "header-safe-oauth-client-id",
+      });
+    if (hosts && (hosts.length !== 1 || hosts[0]!.includes("*")))
+      errors.push({ path: "apiHosts", rule: "one-concrete-api-base" });
+  }
+  if (a?.method === "tableau_pat") {
+    if (hosts) {
+      const base = new URL(hosts[0]!);
       if (
-        d.apiHosts.length !== 1 ||
+        hosts.length !== 1 ||
         base.hostname.includes("*") ||
-        base.pathname !== `/api/${apiVersion}/sites/${siteId}`
+        base.pathname !== `/api/${a.apiVersion}/sites/${a.siteId}`
       )
         errors.push({ path: "apiHosts", rule: "exact-tableau-site-base" });
-      if (
-        d.credentialPlacement.kind !== "header" ||
-        d.credentialPlacement.name.toLowerCase() !== "x-tableau-auth" ||
-        d.credentialPlacement.prefix
-      )
-        errors.push({ path: "credentialPlacement", rule: "tableau-session-header" });
-      if (d.scopes.length) errors.push({ path: "scopes", rule: "tableau-pat-site-permissions" });
-      if (d.revocation || d.accountLookup)
-        errors.push({ path: "authentication", rule: "tableau-managed-session" });
     }
-    if (
-      d.credentialPlacement.kind === "aws-sigv4" ||
-      d.credentialPlacement.kind === "aws-bedrock-model" ||
-      d.credentialPlacement.kind === "aws-s3-read"
-    ) {
-      const placement = d.credentialPlacement;
-      const { region } = placement;
-      const service =
-        placement.kind === "aws-s3-read"
-          ? "s3"
-          : placement.kind === "aws-bedrock-model"
-            ? "bedrock-runtime"
-            : placement.service;
-      const host = placement.kind === "aws-s3-read" ? `${placement.bucket}.s3` : service;
-      if (d.authentication.method !== "static")
-        errors.push({ path: "authentication.method", rule: "static-aws-signing-only" });
-      if (service === "ce" && region !== "us-east-1")
-        errors.push({ path: "credentialPlacement.region", rule: "cost-explorer-region" });
-      if (d.apiHosts.length !== 1 || d.apiHosts[0] !== `https://${host}.${region}.amazonaws.com`)
-        errors.push({ path: "apiHosts", rule: "exact-aws-signing-origin" });
-      if (d.accountLookup || d.revocation)
-        errors.push({
-          path: "credentialPlacement",
-          rule: "aws-signing-has-no-credential-callbacks",
-        });
-    }
-    if (d.credentialPlacement.kind === "webhook-url") {
-      if (d.authentication.method !== "static")
-        errors.push({ path: "credentialPlacement", rule: "static-webhook-only" });
-      if (d.apiHosts.length !== 1 || d.apiHosts[0]!.includes("*"))
-        errors.push({ path: "apiHosts", rule: "one-exact-webhook-base" });
-      if (d.accountLookup || d.revocation)
-        errors.push({ path: "credentialPlacement", rule: "webhook-has-no-credential-callbacks" });
-    }
-    if (
-      (d.credentialPlacement.kind === "basic" || d.credentialPlacement.kind === "basic-api-key") &&
-      d.authentication.method !== "static"
-    )
-      errors.push({ path: "credentialPlacement", rule: "static-basic-only" });
-    if (d.credentialPlacement.kind === "header-pair" && d.authentication.method !== "static")
-      errors.push({ path: "credentialPlacement", rule: "static-header-pair-only" });
-    if (
-      d.credentialImport &&
-      !["jwt_bearer", "signed_jwt_exchange", "signed_jwt_direct"].includes(d.authentication.method)
-    )
+    if (p && (p.kind !== "header" || p.name.toLowerCase() !== "x-tableau-auth" || p.prefix))
+      errors.push({ path: "credentialPlacement", rule: "tableau-session-header" });
+    if (scopes?.length) errors.push({ path: "scopes", rule: "tableau-pat-site-permissions" });
+    if (revocation || accountLookup)
+      errors.push({ path: "authentication", rule: "tableau-managed-session" });
+  }
+  if (p?.kind === "aws-sigv4" || p?.kind === "aws-bedrock-model" || p?.kind === "aws-s3-read") {
+    const { region } = p;
+    const service =
+      p.kind === "aws-s3-read"
+        ? "s3"
+        : p.kind === "aws-bedrock-model"
+          ? "bedrock-runtime"
+          : p.service;
+    const host = p.kind === "aws-s3-read" ? `${p.bucket}.s3` : service;
+    if (a && a.method !== "static")
+      errors.push({ path: "authentication.method", rule: "static-aws-signing-only" });
+    if (service === "ce" && region !== "us-east-1")
+      errors.push({ path: "credentialPlacement.region", rule: "cost-explorer-region" });
+    if (hosts && (hosts.length !== 1 || hosts[0] !== `https://${host}.${region}.amazonaws.com`))
+      errors.push({ path: "apiHosts", rule: "exact-aws-signing-origin" });
+    if (accountLookup || revocation)
+      errors.push({ path: "credentialPlacement", rule: "aws-signing-has-no-credential-callbacks" });
+  }
+  if (p?.kind === "webhook-url") {
+    if (a && a.method !== "static")
+      errors.push({ path: "credentialPlacement", rule: "static-webhook-only" });
+    if (hosts && (hosts.length !== 1 || hosts[0]!.includes("*")))
+      errors.push({ path: "apiHosts", rule: "one-exact-webhook-base" });
+    if (accountLookup || revocation)
+      errors.push({ path: "credentialPlacement", rule: "webhook-has-no-credential-callbacks" });
+  }
+  if ((p?.kind === "basic" || p?.kind === "basic-api-key") && a && a.method !== "static")
+    errors.push({ path: "credentialPlacement", rule: "static-basic-only" });
+  if (p?.kind === "header-pair" && a && a.method !== "static")
+    errors.push({ path: "credentialPlacement", rule: "static-header-pair-only" });
+  if (credentialImport && a) {
+    if (!["jwt_bearer", "signed_jwt_exchange", "signed_jwt_direct"].includes(a.method))
       errors.push({ path: "credentialImport", rule: "jwt-method-only" });
-    if (
-      context.protocolWrite !== false &&
-      d.credentialImport &&
-      "jwt" in d.authentication &&
-      typeof d.authentication.jwt.subject === "object" &&
-      d.authentication.jwt.subject.credential === "subject" &&
-      !d.credentialImport.fields.subject
-    )
-      errors.push({ path: "credentialImport.fields.subject", rule: "required" });
-    if (
-      context.protocolWrite !== false &&
-      d.credentialImport &&
-      "jwt" in d.authentication &&
-      requiresCredentialKeyId(d.authentication.jwt) &&
-      !d.credentialImport.fields.keyId
-    )
-      errors.push({ path: "credentialImport.fields.keyId", rule: "required" });
-    if (
-      d.credentialImport?.tokenEndpoint &&
-      !["jwt_bearer", "signed_jwt_exchange"].includes(d.authentication.method)
-    )
+    if (context.protocolWrite !== false && "jwt" in a) {
+      if (
+        typeof a.jwt.subject === "object" &&
+        a.jwt.subject.credential === "subject" &&
+        !credentialImport.fields.subject
+      )
+        errors.push({ path: "credentialImport.fields.subject", rule: "required" });
+      if (requiresCredentialKeyId(a.jwt) && !credentialImport.fields.keyId)
+        errors.push({ path: "credentialImport.fields.keyId", rule: "required" });
+    }
+    if (credentialImport.tokenEndpoint && !["jwt_bearer", "signed_jwt_exchange"].includes(a.method))
       errors.push({ path: "credentialImport.tokenEndpoint", rule: "token-endpoint-required" });
   }
   return { definition: parsed.success ? (parsed.data as Definition) : undefined, checks, errors };

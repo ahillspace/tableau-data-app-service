@@ -7,7 +7,7 @@ import {
   requiresCredentialPair,
   usesAwsCredentials,
 } from "../contracts/operator.ts";
-import { invalid, ServiceError } from "../platform/errors.ts";
+import { type FieldError, invalid, ServiceError } from "../platform/errors.ts";
 import type { Outbound } from "../platform/outbound.ts";
 import { fieldErrorOptions, fieldErrors } from "../platform/validation.ts";
 import type { Account } from "./extensions.ts";
@@ -142,14 +142,41 @@ export function normalizeCredential(
     method === "signed_jwt_direct"
   ) {
     if (input.kind !== "jwt") throw invalid([{ path: "credential.kind", rule: "jwt" }]);
-    signingKey(input.privateKey, definition.authentication.jwt.algorithm);
+    const errors: FieldError[] = [];
+    try {
+      signingKey(input.privateKey, definition.authentication.jwt.algorithm);
+    } catch (error) {
+      if (!(error instanceof ServiceError) || error.code !== "invalid-request" || !error.fields)
+        throw error;
+      errors.push(...error.fields);
+    }
     if (requiresCredentialKeyId(definition.authentication.jwt) && !input.keyId)
-      throw invalid([{ path: "credential.keyId", rule: "required" }]);
+      errors.push({ path: "credential.keyId", rule: "required" });
     const subject = definition.authentication.jwt.subject;
     if (typeof subject === "object" && subject.credential === "subject" && !input.subject)
-      throw invalid([{ path: "credential.subject", rule: "required" }]);
+      errors.push({ path: "credential.subject", rule: "required" });
+    if (errors.length) throw invalid(errors);
   } else throw invalid([{ path: "credential", rule: "method-has-no-input-credential" }]);
   return input as Exclude<CredentialInput, { kind: "import" }>;
+}
+
+/** Uses the personal-intake owner; absent prerequisites permit shape diagnostics only. */
+export function validateCredential(
+  definition: Parameters<typeof normalizeCredential>[0] | undefined,
+  raw: unknown,
+  now = new Date(),
+): { credential?: ReturnType<typeof normalizeCredential>; errors: FieldError[] } {
+  if (!definition) {
+    const parsed = credentialSchema.safeParse(raw, fieldErrorOptions);
+    return { errors: parsed.success ? [] : fieldErrors(parsed.error, "credential") };
+  }
+  try {
+    return { credential: normalizeCredential(definition, raw, now), errors: [] };
+  } catch (error) {
+    if (!(error instanceof ServiceError) || error.code !== "invalid-request" || !error.fields)
+      throw error;
+    return { errors: error.fields };
+  }
 }
 
 export function createJwt(

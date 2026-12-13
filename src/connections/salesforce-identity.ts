@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import type { FieldError } from "../platform/errors.ts";
-import type { ParsedDefinition } from "./validation.ts";
+import type { Definition } from "./types.ts";
 
 const label = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?";
 const myDomain = new RegExp("^https://" + label + "(?:\\.sandbox)?\\.my\\.salesforce\\.com$");
@@ -34,28 +34,31 @@ export const marketingCloudToken = bearer.extend({
 });
 
 export function validateSalesforceIdentity(
-  d: Pick<
-    ParsedDefinition,
-    | "authentication"
-    | "ownership"
-    | "privateHosts"
-    | "credentialPlacement"
-    | "accountLookup"
-    | "revocation"
-    | "apiHosts"
-    | "scopes"
+  d: Partial<
+    Pick<
+      Definition,
+      | "authentication"
+      | "ownership"
+      | "privateHosts"
+      | "credentialPlacement"
+      | "accountLookup"
+      | "revocation"
+      | "apiHosts"
+      | "scopes"
+    >
   >,
   errors: FieldError[],
 ) {
   const a = d.authentication;
+  if (!a) return;
   const sfmc = a.method === "client_credentials" && a.tokenRequestFormat === "sfmc-identity";
   const exchange = a.method === "jwt_bearer" ? a.dataCloudExchange : undefined;
   if (!sfmc && !exchange) return;
   if (!("response" in a)) return;
   if (
-    d.ownership !== "shared" ||
+    (d.ownership !== undefined && d.ownership !== "shared") ||
     d.privateHosts ||
-    d.credentialPlacement.kind !== "bearer" ||
+    (d.credentialPlacement && d.credentialPlacement.kind !== "bearer") ||
     d.accountLookup ||
     d.revocation ||
     a.response.format !== "json" ||
@@ -63,16 +66,19 @@ export function validateSalesforceIdentity(
     !isDeepStrictEqual(a.response.rules.successStatuses, [200])
   )
     errors.push({ path: "authentication", rule: "fixed-salesforce-shared-expiring-bearer" });
-  const origins = d.apiHosts.map((h) => new URL(h).origin);
+  const origins = d.apiHosts?.map((h) => new URL(h).origin);
   if (a.method === "client_credentials") {
     const tenant = marketingIdentity.exec(a.tokenEndpoint)?.[1];
-    if (!tenant || !origins.every((o) => o === `https://${tenant}.rest.marketingcloudapis.com`))
+    if (
+      !tenant ||
+      (origins && !origins.every((o) => o === `https://${tenant}.rest.marketingcloudapis.com`))
+    )
       errors.push({ path: "apiHosts", rule: "matching-marketing-cloud-tenant-origins" });
     if (
       a.clientAuthentication.method !== "client_secret_post" ||
       a.scopeParameter.name !== "scope" ||
       a.scopeParameter.separator !== " " ||
-      !isDeepStrictEqual(d.scopes, ["data_extensions_read"]) ||
+      (d.scopes && !isDeepStrictEqual(d.scopes, ["data_extensions_read"])) ||
       !a.tokenParameters ||
       Object.keys(a.tokenParameters).length !== 1 ||
       !/^[1-9]\d{0,14}$/.test(a.tokenParameters.account_id ?? "")
@@ -86,7 +92,7 @@ export function validateSalesforceIdentity(
     if (
       !myDomain.test(core) ||
       a.tokenEndpoint !== core + "/services/oauth2/token" ||
-      !origins.every((o) => o === origins[0] && dataCloud.test(o))
+      (origins && !origins.every((o) => o === origins[0] && dataCloud.test(o)))
     )
       errors.push({ path: "apiHosts", rule: "fixed-salesforce-mydomain-and-data-cloud-tenant" });
     if (
@@ -99,7 +105,7 @@ export function validateSalesforceIdentity(
         a.jwt.audience,
       ) ||
       a.jwt.scope ||
-      d.scopes.length ||
+      d.scopes?.length ||
       Object.keys(a.tokenParameters ?? {}).length
     )
       errors.push({ path: "authentication", rule: "salesforce-data-cloud-jwt-grant" });
