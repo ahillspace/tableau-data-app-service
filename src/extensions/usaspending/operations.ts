@@ -68,17 +68,22 @@ const errors = [
 ];
 const requirements = { authentication: ["none"] as const, connection: false, apiHosts: [host] };
 const options = z.strictObject({});
-function awardFields(loans: boolean) {
-  return [
-    "Award ID",
-    ...(loans
-      ? ["Issued Date", "Loan Value", "Subsidy Cost"]
-      : ["Start Date", "End Date", "Award Amount"]),
-    "Awarding Agency",
-    "Awarding Sub Agency",
-    "Award Type",
-    "generated_internal_id",
-  ];
+function awardProjection(codes: z.infer<typeof code>[]) {
+  const loans = codes.every((c) => c === "07" || c === "08");
+  const procurement = codes.some((c) => ["A", "B", "C", "D"].includes(c) || c.startsWith("IDV_"));
+  return {
+    fields: [
+      "Award ID",
+      ...(loans
+        ? ["Issued Date", "Loan Value", "Subsidy Cost"]
+        : ["Start Date", "End Date", "Award Amount"]),
+      "Awarding Agency",
+      "Awarding Sub Agency",
+      procurement ? "Contract Award Type" : "Award Type",
+      "generated_internal_id",
+    ],
+    sort: loans ? "Loan Value" : "Award Amount",
+  };
 }
 const award = z.object({
   internal_id: z.number(),
@@ -92,6 +97,7 @@ const award = z.object({
   "Awarding Agency": z.string().nullable().optional(),
   "Awarding Sub Agency": z.string().nullable().optional(),
   "Award Type": z.string().nullable().optional(),
+  "Contract Award Type": z.string().nullable().optional(),
   generated_internal_id: z.string().optional(),
 });
 const meta = z.object({
@@ -174,7 +180,7 @@ export const usaspendingProvider: ProviderPackage = {
       errors,
       async run(ctx) {
         const i = ctx.input;
-        const loans = i.awardTypeCodes.every((c) => c === "07" || c === "08");
+        const projection = awardProjection(i.awardTypeCodes);
         const p = parse(
           z.object({
             spending_level: z.literal("awards"),
@@ -194,11 +200,11 @@ export const usaspendingProvider: ProviderPackage = {
               ],
               body: JSON.stringify({
                 filters: filters(i),
-                fields: awardFields(loans),
+                fields: projection.fields,
                 spending_level: "awards",
                 page: i.page,
                 limit: i.limit,
-                sort: loans ? "Loan Value" : "Award Amount",
+                sort: projection.sort,
                 order: "desc",
               }),
             }),

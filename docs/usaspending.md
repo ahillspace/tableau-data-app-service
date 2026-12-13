@@ -32,6 +32,7 @@ Award search requires codes from exactly one provider group: contracts (A-D), ID
 The [award search contract](https://github.com/fedspendingtransparency/usaspending-api/blob/master/usaspending_api/api_contracts/contracts/v2/search/spending_by_award.md) describes the group-specific fields; the provider's [validation rules](https://github.com/fedspendingtransparency/usaspending-api/blob/master/usaspending_api/common/helpers/api_helper.py) reject searches that combine groups.
 Use the exact official top-tier agency name when filtering; a code alone is not substituted into that name filter.
 The award projection includes IDs, group-specific dates and amounts, type and awarding agency/subagency, without recipient names or addresses.
+Contracts and IDVs retain their native `Contract Award Type`; assistance and loans retain `Award Type`.
 Loan pages retain `Issued Date`, `Loan Value` and `Subsidy Cost` with their native labels, including nulls and zero values.
 Date filtering selects awards associated with the interval; `Award Amount` is the award-level total and can include activity outside that interval.
 For obligations over time use the transaction-level operation instead of summing award totals.

@@ -208,3 +208,61 @@ test("USAspending agency explicit fiscal year and exact identity", async () => {
     code: "provider-invalid-response",
   });
 });
+
+for (const [category, awardTypeCodes, typeField, label] of [
+  ["contracts", ["A", "B", "C", "D"], "Contract Award Type", "Delivery Order"],
+  [
+    "IDVs",
+    ["IDV_A", "IDV_B_A"],
+    "Contract Award Type",
+    "GWAC Government Wide Acquisition Contract",
+  ],
+  ["grants", ["02", "03", "04", "05"], "Award Type", "Project Grant"],
+  ["direct payments", ["06", "10"], "Award Type", "Direct Payment for Specified Use"],
+  ["other assistance", ["09", "11"], "Award Type", "Insurance"],
+] as const) {
+  test(`USAspending ${category} request and preserve their native award type`, async () => {
+    const unrelated = typeField === "Award Type" ? "Contract Award Type" : "Award Type";
+    const { output, request } = await call(
+      0,
+      {
+        spending_level: "awards",
+        limit: 25,
+        results: [
+          {
+            internal_id: 12,
+            "Award ID": "FIXTURE",
+            "Award Amount": 42,
+            "Start Date": "2025-01-01",
+            "End Date": null,
+            "Awarding Agency": "Fixture agency",
+            "Awarding Sub Agency": null,
+            generated_internal_id: "FIXTURE_12",
+            [typeField]: label,
+            [unrelated]: null,
+            "Recipient Name": "Excluded",
+            recipient_location_address_line1: "Excluded",
+          },
+        ],
+        page_metadata: { page: 1, hasNext: false },
+      },
+      { ...(provider.operations[0]!.example as object), awardTypeCodes },
+    );
+    const row = (output.results as Record<string, unknown>[])[0]!;
+    assert.equal(row[typeField], label);
+    assert.ok(row[unrelated] == null);
+    assert.equal(row["Award Amount"], 42);
+    assert.equal(row["Start Date"], "2025-01-01");
+    assert.equal(row["Recipient Name"], undefined);
+    assert.equal(row.recipient_location_address_line1, undefined);
+    const sent = JSON.parse(request!.body as string);
+    assert.equal(sent.sort, "Award Amount");
+    assert.equal(sent.fields.includes(typeField), true);
+    assert.equal(sent.fields.includes(unrelated), false);
+    assert.equal(
+      sent.fields.some((f: string) => /recipient/i.test(f)),
+      false,
+    );
+    assert.equal(output.nextPage, null);
+  });
+}
