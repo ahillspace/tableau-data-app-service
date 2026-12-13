@@ -123,7 +123,9 @@ A connection may be valid while the user lacks a specific table/field permission
 Malformed responses, transport failures or unverified successful writes produce an explicit `unknown` outcome.
 A create that reports success but returns no readable `sys_id` is also unknown for identity/recovery purposes.
 Confirmed IDs survive later field-validation failures; updates retain their requested ID after uncertainty.
-If a returned identity differs from the requested `sys_id`, the helper refuses to present it as that record's verified result.
+If a returned stored identity is malformed or differs from the requested `sys_id`, the helper returns unknown without a verified result.
+Identity comparison ignores letter case and uses raw values or a wrapper's `value`, never display-only labels.
+An ACL-omitted identity remains absent; a display-only response cannot confirm a newly created record's ID.
 A successful Table API transport response does not prove every submitted field was applied: business rules, the dictionary and ACLs remain authoritative, so inspect the returned fields or perform a deliberate follow-up read when the workflow requires it.
 
 Insert and update reject integer numbers outside JavaScript's safe integer range before sending a request.

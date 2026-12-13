@@ -188,20 +188,25 @@ async function run(
       };
     const nativeRecord = !Array.isArray(native) ? native : undefined;
     const rawId = nativeRecord?.sys_id;
-    const identity = sysId.safeParse(
-      typeof rawId === "object" && rawId !== null && !Array.isArray(rawId) ? rawId.value : rawId,
-    );
+    // Display-only scalars are labels, not evidence of the stored record identity.
+    const storedId =
+      typeof rawId === "object" && rawId !== null && !Array.isArray(rawId)
+        ? rawId.value
+        : input.displayValue === "true"
+          ? undefined
+          : rawId;
+    const identity = sysId.safeParse(storedId);
     const confirmed = identity.success ? { sys_id: identity.data } : {};
     if (
       input.sys_id &&
-      identity.success &&
-      input.sys_id.toLowerCase() !== identity.data.toLowerCase()
+      storedId !== undefined &&
+      (!identity.success || input.sys_id.toLowerCase() !== identity.data.toLowerCase())
     )
       return {
         ...known,
         httpStatus,
         outcome: "unknown",
-        message: "ServiceNow returned a different record identity",
+        message: "ServiceNow returned an inconsistent record identity",
       };
     const records = z
       .array(record)

@@ -420,3 +420,73 @@ test("ServiceNow rejects unsafe numeric business identifiers through HTTP before
   }
   assert.equal(calls, 2);
 });
+
+test("ServiceNow exact reads and updates verify stored identities without using display labels", async () => {
+  const requested = "a0000000000000000000000000000001";
+  for (const name of ["get", "update"]) {
+    const op = operation(name);
+    for (const [displayValue, identityFields, outcome] of [
+      ["false", { sys_id: "INC001" }, "unknown"],
+      ["false", { sys_id: null }, "unknown"],
+      ["false", { sys_id: 12 }, "unknown"],
+      ["all", { sys_id: { value: "INC001", display_value: requested } }, "unknown"],
+      ["all", { sys_id: { value: null, display_value: requested } }, "unknown"],
+      ["all", { sys_id: { value: "b0000000000000000000000000000002" } }, "unknown"],
+      ["true", { sys_id: { value: "INC001", display_value: requested } }, "unknown"],
+      ["false", { sys_id: requested.toUpperCase() }, "success"],
+      ["all", { sys_id: { value: requested.toUpperCase(), display_value: "INC001" } }, "success"],
+      ["false", {}, "success"],
+      ["all", { sys_id: { display_value: "INC001" } }, "success"],
+      ["true", { sys_id: "INC001" }, "success"],
+      ["true", { sys_id: "b0000000000000000000000000000002" }, "success"],
+    ] as const) {
+      let calls = 0;
+      const result = op.output.parse(
+        await op.run({
+          input: op.input.parse({
+            sys_id: requested,
+            displayValue,
+            ...(name === "update" ? { values: { state: "2" } } : {}),
+          }),
+          options: op.options.parse(options),
+          signal: AbortSignal.timeout(1000),
+          upstream: {
+            async request() {
+              calls++;
+              return response({ result: { ...identityFields, state: "2" } });
+            },
+          },
+        }),
+      ) as Record<string, unknown>;
+      assert.equal(result.outcome, outcome, JSON.stringify({ name, displayValue, identityFields }));
+      assert.equal(result.httpStatus, 200);
+      assert.equal(String(result.sys_id).toLowerCase(), requested);
+      if (outcome === "unknown") assert.equal("result" in result, false);
+      else assert.deepEqual(result.result, { ...identityFields, state: "2" });
+      assert.equal(calls, 1);
+    }
+  }
+});
+
+test("ServiceNow insert does not confirm a display-only identity", async () => {
+  const op = operation("insert");
+  let calls = 0;
+  const result = op.output.parse(
+    await op.run({
+      input: op.input.parse({ values: { state: "2" }, displayValue: "true" }),
+      options: op.options.parse(options),
+      signal: AbortSignal.timeout(1000),
+      upstream: {
+        async request() {
+          calls++;
+          return response({ result: { sys_id } }, 201);
+        },
+      },
+    }),
+  ) as Record<string, unknown>;
+  assert.equal(result.outcome, "unknown");
+  assert.equal(result.httpStatus, 201);
+  assert.equal("sys_id" in result, false);
+  assert.deepEqual(result.result, { sys_id });
+  assert.equal(calls, 1);
+});
