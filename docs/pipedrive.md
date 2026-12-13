@@ -48,6 +48,8 @@ Pass the cursor back only with the same filters, operation and connection.
 There is no automatic paging, total inferred from one page, or transactional snapshot guarantee.
 Sorting is fixed to ascending ID.
 Deal views optionally filter explicit owner, person, organisation, pipeline and stage IDs, documented status arrays, and ordered update-time bounds.
+The `updated_since` and `updated_until` bounds require RFC3339 timestamps with seconds and a UTC or numeric offset timezone, without fractional seconds.
+Fractional representations, including `.000Z` from `Date.toISOString()`, fail locally before sending; TDAS does not round or shift a reporting window.
 Status arrays are encoded as comma-separated values.
 `deals.list` excludes archived deals; use the separate archived operation to report that population.
 An update-time query does not by itself provide a complete deletion or audit history.

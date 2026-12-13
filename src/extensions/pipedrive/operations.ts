@@ -155,8 +155,8 @@ const dealsInput = z
       .min(1)
       .max(4)
       .optional(),
-    updated_since: z.iso.datetime({ offset: true }).optional(),
-    updated_until: z.iso.datetime({ offset: true }).optional(),
+    updated_since: z.iso.datetime({ offset: true, precision: 0 }).optional(),
+    updated_until: z.iso.datetime({ offset: true, precision: 0 }).optional(),
   })
   .refine(
     (i) =>

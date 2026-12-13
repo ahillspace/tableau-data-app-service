@@ -19,10 +19,11 @@ async function run(
   headers: [string, string][] = [],
 ) {
   const op = operation(name);
+  const parsedInput = op.input.parse(input);
   let calls = 0;
   try {
     return await op.run({
-      input: op.input.parse(input),
+      input: parsedInput,
       options: op.options.parse({ companyDomain: "example" }),
       signal: AbortSignal.timeout(1000),
       upstream: {
@@ -238,4 +239,52 @@ test("Pipedrive token custody uses x-api-token or confidential OAuth form exchan
     assert.deepEqual(definition.apiHosts, ["https://YOUR_COMPANY.pipedrive.com/api/v2"]);
   }
   assert.equal(calls, 2);
+});
+
+test("Pipedrive deal time windows require whole seconds before either route sends", async () => {
+  const body = { success: true, data: [], additional_data: { next_cursor: null } };
+  for (const name of ["deals.list", "deals.archived"]) {
+    for (const bound of ["updated_since", "updated_until"]) {
+      for (const time of [
+        "2026-02-01T12:02:00.000Z",
+        "2026-02-01T12:02:00.125Z",
+        "2026-02-01T13:02:00.125+01:00",
+      ]) {
+        let sends = 0;
+        await assert.rejects(
+          run(name, { [bound]: time }, body, () => {
+            sends++;
+          }),
+          { name: "ZodError" },
+        );
+        assert.equal(sends, 0);
+      }
+      for (const time of ["2026-02-01T12:02:00Z", "2026-02-01T13:02:00+01:00"]) {
+        await run(name, { [bound]: time }, body, (r) => {
+          assert.equal(r.path.split("?")[0], name === "deals.list" ? "/deals" : "/deals/archived");
+          const sent = new URL(r.path, "https://example.pipedrive.com").searchParams.get(bound);
+          assert.equal(sent, time);
+          assert.equal(Date.parse(sent!), Date.parse("2026-02-01T12:02:00Z"));
+        });
+      }
+    }
+    await run(
+      name,
+      { updated_since: "2026-02-01T13:02:00+01:00", updated_until: "2026-02-01T12:02:01Z" },
+      body,
+    );
+    let sends = 0;
+    await assert.rejects(
+      run(
+        name,
+        { updated_since: "2026-02-01T12:02:01Z", updated_until: "2026-02-01T13:02:00+01:00" },
+        body,
+        () => {
+          sends++;
+        },
+      ),
+      { name: "ZodError" },
+    );
+    assert.equal(sends, 0);
+  }
 });
