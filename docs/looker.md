@@ -102,9 +102,10 @@ The result contains `rows`, `requestedLimit` and `limitReached`.
 For larger datasets, explicitly design separate filtered/time-window queries or use native asynchronous query APIs with appropriate lifecycle handling.
 The service's bounded JSON decoder also rejects oversized decoded responses; a row bound does not guarantee a byte bound.
 Plain JSON rows preserve upstream field keys without promising database-native type fidelity.
-Unsafe JavaScript integer values in query rows, including nested values, are returned as strings containing their original JSON number text.
+Query-row numbers that decode as integers outside JavaScript's safe integer range are returned as strings containing their original JSON number text, including nested values.
 Keep these strings intact when matching IDs.
-Safe integers, fractions, booleans, nulls and existing strings retain their JSON types.
+Safe integers and numbers that decode with a fractional part remain numbers.
+Booleans, nulls and existing strings retain their JSON types.
 The [inline query reference](https://docs.cloud.google.com/looker/docs/reference/looker-api/latest/methods/Query/run_inline_query) also documents recommended `json_bi` metadata output and asynchronous alternatives for native use.
 Use `service.fetch` for other allowed Looker paths and formats when needed; CSV, XLSX, rendering, signed embedding and query-task polling have different response/lifecycle requirements and are not named operations here.
 HTTP failures, 429 responses, malformed JSON and invalid envelopes return normalized provider errors with no automatic retry or empty-success fallback.
