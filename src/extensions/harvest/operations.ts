@@ -73,8 +73,8 @@ const report = z.object({
   client_name: z.string(),
   total_hours: z.number(),
   billable_hours: z.number(),
-  currency: z.string(),
-  billable_amount: z.number(),
+  currency: z.string().nullish(),
+  billable_amount: z.number().nullish(),
   scheduled_hours: z.number().nullish(),
 });
 const pagination = z.object({

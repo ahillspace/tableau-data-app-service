@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { Readable } from "node:stream";
 import test from "node:test";
+import { z } from "zod";
 import { Extensions } from "../src/connections/extensions.ts";
 import { placeCredential } from "../src/connections/placement.ts";
 import { definitionTemplateSchema } from "../src/connections/validation.ts";
@@ -227,4 +228,46 @@ test("Harvest rate-limit failures issue one call without pagination fallback or 
     { code: "provider-rate-limited" },
   );
   assert.equal(calls, 1);
+});
+
+test("Harvest project hours preserve permission-dependent amounts and pagination", async () => {
+  const input = { from: "2026-11-01", to: "2026-11-24" };
+  const row = {
+    project_id: 42,
+    project_name: "Report",
+    client_id: 5,
+    client_name: "Client",
+    total_hours: 2,
+    billable_hours: 1,
+  };
+  const next =
+    "https://api.harvestapp.com/v2/reports/time/projects?per_page=100&from=20261101&to=20261124&page=2";
+  for (const amounts of [
+    {},
+    { currency: null, billable_amount: null },
+    { currency: "USD", billable_amount: 0 },
+    { currency: "EUR", billable_amount: 120 },
+    { currency: "USD" },
+    { billable_amount: 0 },
+  ]) {
+    const result = op("harvest.reports.projects").output.parse(
+      await invoke(
+        "harvest.reports.projects",
+        input,
+        page("results", [{ ...row, ...amounts }], next),
+      ),
+    ) as { items: unknown[]; nextCursor: string; pagination: unknown };
+    assert.deepEqual(result.items, [{ ...row, ...amounts }]);
+    assert.equal(result.nextCursor, next);
+    assert.deepEqual(result.pagination, { page: 1, perPage: 100, totalPages: 1, totalEntries: 1 });
+    assert.ok(z.json().safeParse(result).success);
+  }
+  for (const amounts of [{ currency: 42 }, { billable_amount: "120" }]) {
+    await assert.rejects(
+      invoke("harvest.reports.projects", input, page("results", [{ ...row, ...amounts }])),
+      {
+        code: "provider-invalid-response",
+      },
+    );
+  }
 });

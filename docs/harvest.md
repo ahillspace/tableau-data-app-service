@@ -93,7 +93,7 @@ Use the existing SDK:
 ```ts
 const first = await service.capability<{
   items: { project_id: number; project_name: string; total_hours: number;
-    billable_hours: number; currency: string; billable_amount: number }[];
+    billable_hours: number; currency?: string | null; billable_amount?: number | null }[];
   nextCursor: string | null;
 }>("harvest", "harvest.reports.projects", {
   from: "2026-11-01", to: "2026-11-24", perPage: 100,
@@ -112,6 +112,9 @@ The local inclusive date window is at most 365 days; split larger reporting peri
 The upstream report API likewise restricts its reporting timeframe.
 Time-entry listing uses the same local window bound and can additionally filter by project/user ID.
 The provider does not combine pages or currencies, calculate exchange rates, start timers or silently fetch every account.
+Harvest returns `currency` and `billable_amount` only when the connected user can view billable rates and amounts.
+These fields can be omitted or null; hours and pagination remain available without them.
+Treat unavailable amounts as unknown, and do not substitute zero or infer a currency.
 Do not sum `billable_amount` across different currencies as one monetary total.
 Running timers can change hours while a scan is in progress; report state flags and the retrieval context accordingly.
 A time report is not an invoice or a guarantee that a billable amount was charged or paid.
@@ -123,7 +126,7 @@ There is no automatic retry, fallback to query-string authentication or attempt 
 
 ## Verification
 
-Five synthetic tests capture all eight request contracts, Bearer placement, account/User-Agent headers and discovery without account selection.
+Six synthetic tests capture all eight request contracts, Bearer placement, account/User-Agent headers and discovery without account selection.
 They exercise provider page/cursor links, foreign/mutated next links, date bounds, compact field projection, malformed pagination and one-request HTTP429 handling.
 Biome and TypeScript pass locally.
 No Harvest token, user credentials, account records, live timer, invoice or write was accessed.
