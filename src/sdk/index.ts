@@ -981,13 +981,14 @@ export class Events {
         const { value, done } = await reader.read();
         signal.throwIfAborted();
         if (done) return undefined;
+        const elapsed = Date.now() - openedAt;
         buffer += decoder.decode(value, { stream: true }).replace(/\r\n?/g, "\n");
         let boundary: number;
         while ((boundary = buffer.indexOf("\n\n")) >= 0) {
           signal.throwIfAborted();
           const block = buffer.slice(0, boundary);
           // Traffic after one server heartbeat interval confirms a sustained connection.
-          if (Date.now() - openedAt >= 25_000) onHealthy();
+          if (elapsed >= 25_000) onHealthy();
           buffer = buffer.slice(boundary + 2);
           let name = "message";
           const data: string[] = [];

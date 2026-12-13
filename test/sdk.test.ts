@@ -779,7 +779,13 @@ test("event reconnect backoff survives interrupted responses and resets after he
     ["source", createService],
     ["bundle", bundled],
   ] as const) {
-    for (const failure of ["empty", "opening-only", "interrupted", "unavailable"] as const) {
+    for (const failure of [
+      "empty",
+      "opening-only",
+      "interrupted",
+      "unavailable",
+      "buffered-callback",
+    ] as const) {
       await t.test(`${label}: ${failure}`, async (t) => {
         let streams = 0;
         let healthy = false;
@@ -788,6 +794,8 @@ test("event reconnect backoff survives interrupted responses and resets after he
         const bodies: ReadableStream<Uint8Array>[] = [];
         const delivered: string[] = [];
         const ended: string[] = [];
+        const losses: string[] = [];
+        const callback = Promise.withResolvers<void>();
         const service = await restorableService(
           {
             origin: "https://service.test",
@@ -807,6 +815,12 @@ test("event reconnect backoff survives interrupted responses and resets after he
                 bodies.push(body);
                 return new Response(body);
               }
+              if (failure === "buffered-callback")
+                return new Response(
+                  streams === 3
+                    ? `${opening}event: possible-loss\ndata: {"reason":"fan-out-unavailable"}\n\n`
+                    : "",
+                );
               if (failure === "unavailable") return new Response(null, { status: 503 });
               if (failure !== "interrupted")
                 return new Response(failure === "empty" ? "" : opening);
@@ -834,6 +848,11 @@ test("event reconnect backoff survives interrupted responses and resets after he
           (event) => delivered.push(event.id),
           {
             onEnd: (reason) => ended.push(reason),
+            onLoss: (reason) => {
+              losses.push(reason);
+              if (failure === "buffered-callback" && streams === 3 && reason === "stream-start")
+                return callback.promise;
+            },
           },
         );
         const retryAfter = async (delay: number) => {
@@ -852,8 +871,19 @@ test("event reconnect backoff survives interrupted responses and resets after he
         try {
           await turn();
           assert.equal(streams, 1);
-          for (const delay of [1_000, 2_000, 5_000, 10_000, 30_000, 30_000])
+          for (const delay of [1_000, 2_000, 5_000, 10_000, 30_000, 30_000]) {
             await retryAfter(delay);
+            if (failure === "buffered-callback" && delay === 2_000) {
+              assert.deepEqual(losses, ["stream-start"]);
+              t.mock.timers.tick(25_000);
+              await turn();
+              assert.equal(streams, 3, "reconnect waits for the callback");
+              assert.deepEqual(losses, ["stream-start"], "buffered frames wait for the callback");
+              callback.resolve();
+              await turn();
+              assert.deepEqual(losses, ["stream-start", "fan-out-unavailable"]);
+            }
+          }
 
           const headers = Promise.withResolvers<Response>();
           delayed = headers.promise;
