@@ -769,6 +769,136 @@ test("event subscriptions await callbacks and dispose pending work on failure or
   }
 });
 
+test("event reconnect backoff survives interrupted responses and resets after healthy traffic", async (t) => {
+  const { file } = await buildSdk(mkdtempSync(join(tmpdir(), "tdas-sdk-reconnect-")));
+  const bundled = (await import(file)).createService as typeof createService;
+  const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
+  const opening = 'event: possible-loss\ndata: {"reason":"stream-start"}\n\n';
+  const encoder = new TextEncoder();
+  for (const [label, factory] of [
+    ["source", createService],
+    ["bundle", bundled],
+  ] as const) {
+    for (const failure of ["empty", "opening-only", "interrupted", "unavailable"] as const) {
+      await t.test(`${label}: ${failure}`, async (t) => {
+        let streams = 0;
+        let healthy = false;
+        let delayed: Promise<Response> | undefined;
+        let live!: ReadableStreamDefaultController<Uint8Array>;
+        const bodies: ReadableStream<Uint8Array>[] = [];
+        const delivered: string[] = [];
+        const ended: string[] = [];
+        const service = await restorableService(
+          {
+            origin: "https://service.test",
+            appId: "a",
+            attribution: {},
+            fetch: async (url) => {
+              if (String(url).endsWith("/restore")) return sessionResponse();
+              streams++;
+              if (delayed) return delayed;
+              if (healthy) {
+                const body = new ReadableStream<Uint8Array>({
+                  start(controller) {
+                    live = controller;
+                    controller.enqueue(encoder.encode(opening));
+                  },
+                });
+                bodies.push(body);
+                return new Response(body);
+              }
+              if (failure === "unavailable") return new Response(null, { status: 503 });
+              if (failure !== "interrupted")
+                return new Response(failure === "empty" ? "" : opening);
+              let started = false;
+              const body = new ReadableStream<Uint8Array>({
+                pull(controller) {
+                  if (started) controller.error(new TypeError("stream interrupted"));
+                  else {
+                    started = true;
+                    controller.enqueue(encoder.encode(`${opening}event: event\ndata: {`));
+                  }
+                },
+              });
+              bodies.push(body);
+              return new Response(body);
+            },
+          },
+          undefined,
+          factory,
+        );
+        await service.restore();
+        t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1_000 });
+        const subscription = service.events.subscribe(
+          ["fixture"],
+          (event) => delivered.push(event.id),
+          {
+            onEnd: (reason) => ended.push(reason),
+          },
+        );
+        const retryAfter = async (delay: number) => {
+          const before = streams;
+          t.mock.timers.tick(delay - 1);
+          await turn();
+          assert.equal(streams, before, `no reconnect before ${delay}ms`);
+          t.mock.timers.tick(1);
+          await turn();
+          assert.equal(streams, before + 1, `reconnect after ${delay}ms`);
+          assert.ok(
+            bodies.every((body) => !body.locked),
+            "failed readers are released",
+          );
+        };
+        try {
+          await turn();
+          assert.equal(streams, 1);
+          for (const delay of [1_000, 2_000, 5_000, 10_000, 30_000, 30_000])
+            await retryAfter(delay);
+
+          const headers = Promise.withResolvers<Response>();
+          delayed = headers.promise;
+          await retryAfter(30_000);
+          t.mock.timers.tick(60_000);
+          await turn();
+          headers.resolve(new Response(opening));
+          delayed = undefined;
+          await turn();
+          await retryAfter(30_000);
+
+          healthy = true;
+          t.mock.timers.tick(30_000);
+          await turn();
+          const recoveredStreams = streams;
+          live.enqueue(encoder.encode('event: event\ndata: {"id":"recovered"}\n\n'));
+          await turn();
+          assert.deepEqual(delivered, ["recovered"]);
+          t.mock.timers.tick(25_000);
+          live.enqueue(encoder.encode(": keep-alive\n\n"));
+          await turn();
+          assert.equal(streams, recoveredStreams, "healthy stream remains open");
+          healthy = false;
+          live.error(new TypeError("later interruption"));
+          await turn();
+          await retryAfter(1_000);
+          await retryAfter(2_000);
+          if (failure === "empty" || failure === "interrupted") subscription.close();
+          else service.signOut();
+          const stoppedStreams = streams;
+          t.mock.timers.tick(60_000);
+          await turn();
+          assert.equal(streams, stoppedStreams, "cancellation stops pending reconnects");
+          assert.deepEqual(
+            ended,
+            failure === "empty" || failure === "interrupted" ? [] : ["sign-in-required"],
+          );
+        } finally {
+          subscription.close();
+        }
+      });
+    }
+  }
+});
+
 test("native metadata protocol failures cancel the carrier without replay", async () => {
   let sends = 0,
     cancelled = false;

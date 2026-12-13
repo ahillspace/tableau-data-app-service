@@ -931,11 +931,12 @@ export class Events {
     options: SubscribeOptions = {},
   ): Subscription {
     const controller = new AbortController();
+    const { signal } = controller;
     const background = this.#service.backgroundSignal();
     let attempt = 0;
     const path = `/v1/events/stream?definitions=${segment(definitionIds.join(","))}`;
     const end = (reason: string, error?: ServiceError) => {
-      if (controller.signal.aborted) return;
+      if (signal.aborted) return;
       close();
       options.onEnd?.(reason, error);
     };
@@ -946,14 +947,15 @@ export class Events {
     const signedOut = () => end("sign-in-required", background.reason as ServiceError);
     background.addEventListener("abort", signedOut, { once: true });
     const run = async () => {
-      while (!controller.signal.aborted) {
+      while (!signal.aborted) {
         try {
-          const response = await this.#service.request(path, { signal: controller.signal });
-          attempt = 0;
-          const finished = await this.#read(response, onEvent, options, controller.signal);
+          const response = await this.#service.request(path, { signal });
+          const finished = await this.#read(response, onEvent, options, signal, () => {
+            attempt = 0;
+          });
           if (finished !== undefined) return end(finished);
         } catch (error) {
-          if (controller.signal.aborted) return;
+          if (signal.aborted) return;
           if (
             error instanceof ServiceError &&
             (error.code === "event-callback-failed" || (error.status >= 400 && error.status < 500))
@@ -961,7 +963,7 @@ export class Events {
             return end(error.code, error);
         }
         const delay = RECONNECT_MS[Math.min(attempt++, RECONNECT_MS.length - 1)] as number;
-        await pause(delay, controller.signal);
+        await pause(delay, signal);
       }
     };
     void run();
@@ -974,7 +976,9 @@ export class Events {
     onEvent: (event: ServiceEvent) => unknown,
     options: SubscribeOptions,
     signal: AbortSignal,
+    onHealthy: () => void,
   ): Promise<string | undefined> {
+    const openedAt = Date.now();
     const reader = (response.body as ReadableStream<Uint8Array>).getReader();
     const cancelled = () => reader.cancel().catch(() => {});
     signal.addEventListener("abort", cancelled, { once: true });
@@ -987,12 +991,13 @@ export class Events {
         signal.throwIfAborted();
         if (done) return undefined;
         buffer += decoder.decode(value, { stream: true }).replace(/\r\n?/g, "\n");
-        let boundary = buffer.indexOf("\n\n");
-        while (boundary >= 0) {
+        let boundary: number;
+        while ((boundary = buffer.indexOf("\n\n")) >= 0) {
           signal.throwIfAborted();
           const block = buffer.slice(0, boundary);
+          // Traffic after one server heartbeat interval confirms a sustained connection.
+          if (Date.now() - openedAt >= 25_000) onHealthy();
           buffer = buffer.slice(boundary + 2);
-          boundary = buffer.indexOf("\n\n");
           let name = "message";
           const data: string[] = [];
           for (const line of block.split("\n")) {
