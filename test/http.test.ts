@@ -89,7 +89,8 @@ describe("http", () => {
   let tableau: TableauStandIn;
   let provider: OAuthStandIn;
   let db: Db;
-  let closeDb: (() => Promise<void>) | undefined;
+  const suiteResources = new AsyncDisposableStack();
+  let caseResources = new AsyncDisposableStack();
   let h: IdentityHarness;
   let c: ConnectionsHarness;
   let jobs: JobService;
@@ -347,27 +348,27 @@ describe("http", () => {
 
   before(async () => {
     tableau = await new TableauStandIn().start();
+    suiteResources.adopt(tableau, (value) => value.close());
     provider = await new OAuthStandIn().start();
+    suiteResources.adopt(provider, (value) => value.close());
   });
   after(async () => {
-    await api?.close();
-    await events?.close();
-    await h.close();
-    await closeDb?.();
-    await provider.close();
-    await tableau.close();
+    try {
+      await caseResources.disposeAsync();
+    } finally {
+      await suiteResources.disposeAsync();
+    }
   });
   beforeEach(async () => {
+    await caseResources.disposeAsync();
+    caseResources = new AsyncDisposableStack();
     provider.reset();
     waitVerifier = undefined;
-    await api?.close();
-    await events?.close();
-    if (closeDb) {
-      await h.close();
-      await closeDb();
-    }
-    ({ db, close: closeDb } = await freshDatabase());
+    const database = await freshDatabase();
+    caseResources.adopt(database, (value) => value.close());
+    db = database.db;
     h = await identityHarness(db, tableau);
+    caseResources.adopt(h, (value) => value.close());
     c = connectionsHarness(db, {
       keys: testKeys(),
       outbound: h.outbound,
@@ -398,6 +399,7 @@ describe("http", () => {
       log,
       sessionUntil: (p) => h.identity.sessionUntil(p.sessionId),
     });
+    if (events) caseResources.adopt(events, (value) => value.close());
     await events?.start();
     metrics = new Metrics({
       db,
@@ -415,6 +417,7 @@ describe("http", () => {
       events,
       log,
     });
+    caseResources.adopt(api, (value) => value.close());
     await api.listen({ port: 0, host: "127.0.0.1" });
     origin = `http://127.0.0.1:${(api.server.address() as AddressInfo).port}`;
     // The trusted site binds to its Tableau site ID at the first sign-in.
