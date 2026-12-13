@@ -93,6 +93,7 @@ IDs are UUID strings or nonnegative integers representable exactly in JavaScript
 The named package intentionally rejects numeric uint64 values above `Number.MAX_SAFE_INTEGER`; do not round or stringify them as though numeric strings were valid UUID IDs.
 Use UUIDs for new application records when a larger ID space is needed.
 Point retrieval accepts 1-100 unique IDs and returns requested IDs, observed points and missing IDs.
+UUID uniqueness and reconciliation ignore hexadecimal letter case, while `requestedIds`, `submittedIds` and `missingIds` retain caller spellings.
 It can return payload/vector data only when explicitly requested; named-vector retrieval requests only the configured vector slot.
 Missing points are observations under the cluster's read/consistency behavior, not proof that an uncertain prior write never happened.
 Returned unrelated/duplicate IDs fail instead of being silently accepted.

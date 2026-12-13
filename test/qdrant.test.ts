@@ -193,3 +193,82 @@ test("Qdrant errors/HTTP429 never retry or silently change protocol", async () =
     code: "provider-invalid-response",
   });
 });
+
+test("Qdrant rejects repeated UUID identities before sending either read or write batches", async () => {
+  const lower = "550e8400-e29b-41d4-a716-446655440000";
+  const upper = lower.toUpperCase();
+  let calls = 0;
+  for (const ids of [
+    [upper, lower],
+    [lower, upper],
+    [lower, lower],
+    [1, 1],
+  ]) {
+    await assert.rejects(invoke("qdrant.points.get", { ids }, [], () => calls++));
+    await assert.rejects(
+      invoke(
+        "qdrant.points.upsert",
+        {
+          points: ids.map((id) => ({ id, values: [0.1, 0.2] })),
+        },
+        { operation_id: 1, status: "completed" },
+        () => calls++,
+        true,
+      ),
+    );
+  }
+  assert.equal(calls, 0);
+});
+
+test("Qdrant reconciles UUID identity across case while retaining caller and provider spellings", async () => {
+  const lower = "550e8400-e29b-41d4-a716-446655440000";
+  const other = "cfafbeb1-8037-4d0c-896e-a46fb27ff229";
+  for (const upperCaller of [true, false]) {
+    const requested = upperCaller ? lower.toUpperCase() : lower;
+    const returned = upperCaller ? lower : lower.toUpperCase();
+    const missing = upperCaller ? other.toUpperCase() : other;
+    const ids = [requested, missing, 0, Number.MAX_SAFE_INTEGER];
+    const requests: ProviderRequest[] = [];
+    const result = await invoke(
+      "qdrant.points.get",
+      { ids },
+      [{ id: returned }, { id: Number.MAX_SAFE_INTEGER }, { id: 0 }],
+      (r) => requests.push(r),
+    );
+    assert.deepEqual(result, {
+      ...envelope([{ id: returned }, { id: Number.MAX_SAFE_INTEGER }, { id: 0 }]),
+      requestedIds: ids,
+      missingIds: [missing],
+    });
+    assert.deepEqual(JSON.parse(String(requests[0]?.body)).ids, ids);
+    const submitted = await invoke(
+      "qdrant.points.upsert",
+      {
+        points: [
+          { id: requested, values: [0.1, 0.2] },
+          { id: 0, values: [0.2, 0.3] },
+        ],
+      },
+      { operation_id: 1, status: "completed" },
+      (r) => requests.push(r),
+      true,
+    );
+    assert.deepEqual((submitted as { submittedIds: (number | string)[] }).submittedIds, [
+      requested,
+      0,
+    ]);
+    assert.deepEqual(
+      JSON.parse(String(requests[1]?.body)).points.map((p: { id: number | string }) => p.id),
+      [requested, 0],
+    );
+    for (const result of [
+      [{ id: lower }, { id: lower.toUpperCase() }],
+      [{ id: other }],
+      [{ id: "not-a-uuid" }],
+    ]) {
+      await assert.rejects(invoke("qdrant.points.get", { ids: [requested] }, result), {
+        code: "provider-invalid-response",
+      });
+    }
+  }
+});

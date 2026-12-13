@@ -16,6 +16,7 @@ const options = base.extend({
 const writeOptions = options.extend({ allowWrites: z.boolean().default(false) });
 const empty = z.strictObject({});
 const pointId = z.union([z.int().min(0).max(Number.MAX_SAFE_INTEGER), z.uuid()]);
+const pointIdentity = (id: number | string) => (typeof id === "string" ? id.toLowerCase() : id);
 const values = z.array(z.number()).min(1).max(20000);
 const payload = z.record(z.string(), z.json());
 const point = z.object({
@@ -200,7 +201,7 @@ export const qdrantProvider: ProviderPackage = {
           .array(pointId)
           .min(1)
           .max(100)
-          .refine((v) => new Set(v).size === v.length),
+          .refine((v) => new Set(v.map(pointIdentity)).size === v.length),
         withPayload: z.boolean().default(false),
         withVector: z.boolean().default(false),
       }),
@@ -218,16 +219,18 @@ export const qdrantProvider: ProviderPackage = {
       }),
       project: (v, i) => {
         const p = envelope(z.array(point)).safeParse(v);
+        if (!p.success) return null;
+        const requested = new Set(i.ids.map(pointIdentity));
+        const observed = new Set(p.data.result.map((v) => pointIdentity(v.id)));
         if (
-          !p.success ||
-          p.data.result.some((v) => !i.ids.includes(v.id)) ||
-          new Set(p.data.result.map((v) => v.id)).size !== p.data.result.length
+          [...observed].some((id) => !requested.has(id)) ||
+          observed.size !== p.data.result.length
         )
           return null;
         return {
           ...p.data,
           requestedIds: i.ids,
-          missingIds: i.ids.filter((id) => !p.data.result.some((p) => p.id === id)),
+          missingIds: i.ids.filter((id) => !observed.has(pointIdentity(id))),
         };
       },
     }),
@@ -240,7 +243,7 @@ export const qdrantProvider: ProviderPackage = {
           .array(z.strictObject({ id: pointId, values, payload: payload.optional() }))
           .min(1)
           .max(100)
-          .refine((a) => new Set(a.map((v) => v.id)).size === a.length),
+          .refine((a) => new Set(a.map((v) => pointIdentity(v.id))).size === a.length),
       }),
       options: writeOptions,
       output: envelope(
