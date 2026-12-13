@@ -22,6 +22,7 @@ import {
   normalizeCredential,
   readTokens,
   type TokenExchange,
+  type TokenResponse,
   tokenRequest,
 } from "./protocol.ts";
 import { firstText } from "./selectors.ts";
@@ -469,7 +470,7 @@ export class ConnectionService {
               "signingPrivateKey",
             ),
           };
-          let response: { status: number; body: unknown };
+          let response: TokenResponse;
           try {
             const outbound: Pick<Outbound, "request"> = {
               request: async (url, init) => {

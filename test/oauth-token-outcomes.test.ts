@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { Readable } from "node:stream";
 import { type TestContext, test } from "node:test";
 import { templates } from "../src/catalog/index.ts";
-import { readTokens, tokenRequest } from "../src/connections/protocol.ts";
+import { readTokens, type TokenExchange, tokenRequest } from "../src/connections/protocol.ts";
 import type { ConnectionDefinition } from "../src/connections/types.ts";
 import { validateDefinition } from "../src/connections/validation.ts";
 import type { Authentication } from "../src/contracts/operator.ts";
@@ -332,20 +332,31 @@ test("OAuth callback reports an expressly configured HTTP 200 grant rejection as
   provider.assertComplete();
 });
 
-for (const variant of [
-  "domo",
-  "marketo-custom-service",
-  "salesforce-marketing-cloud",
-  "data360-core",
-  "data360-final",
+for (const [variant, predicate] of [
+  ["domo", "equals"],
+  ["domo", "missing"],
+  ["marketo-custom-service", "equals"],
+  ["marketo-custom-service", "missing"],
+  ["salesforce-marketing-cloud", "equals"],
+  ["salesforce-marketing-cloud", "missing"],
+  ["data360-core", "equals"],
+  ["data360-core", "missing"],
+  ["data360-final", "equals"],
+  ["data360-final", "missing"],
 ] as const) {
-  test(`${variant} preserves configured grant denial before token projection`, async () => {
+  test(`${variant} ${predicate} rejection is classified on the original response`, async () => {
     const templateId = variant.startsWith("data360-") ? "salesforce-data360" : variant;
     const template = structuredClone(
       templates.find((entry) => entry.id === templateId)?.definition,
     );
     assert.ok(template?.authentication && "response" in template.authentication);
-    if (variant !== "domo")
+    const omittedField =
+      variant === "domo" || variant === "marketo-custom-service" ? "scope" : "token_type";
+    if (predicate === "missing")
+      template.authentication.response.rules.rejectedGrant = [
+        { path: [omittedField], exists: false },
+      ];
+    else if (variant !== "domo")
       template.authentication.response.rules.rejectedGrant = [
         { path: ["error"], equals: "invalid_grant" },
       ];
@@ -368,6 +379,7 @@ for (const variant of [
       auth.method === "jwt_bearer" ? auth.dataCloudExchange?.salesforceOrigin : undefined;
     const base = {
       access_token: "fixture-specialized-token",
+      scope: "fixture-account-scope",
       token_type: "bearer",
       expires_in: 120,
     };
@@ -386,6 +398,9 @@ for (const variant of [
             ? { ...base, rest_instance_url: origin }
             : base;
     const denial = { error: variant === "domo" ? "invalid_client" : "invalid_grant" };
+    const deniedToken: Record<string, unknown> = { ...valid, ...denial };
+    if (predicate === "missing") delete deniedToken[omittedField];
+    const rejectedBodies = [denial, deniedToken];
     const parameters: Record<string, string> =
       auth.method === "jwt_bearer"
         ? {
@@ -393,7 +408,12 @@ for (const variant of [
             assertion: "fixture-assertion",
           }
         : { grant_type: "client_credentials" };
-    async function exchange(body: Record<string, unknown>, status = 200, failure?: ServiceError) {
+    async function exchange(
+      body: Record<string, unknown>,
+      status = 200,
+      failure?: ServiceError,
+      resume = false,
+    ) {
       const replies =
         variant === "data360-final"
           ? [
@@ -405,32 +425,46 @@ for (const variant of [
               ...(variant === "data360-core" ? [{ status: 200, body: finalToken }] : []),
             ];
       let calls = 0;
-      const operation = tokenRequest(
-        {
-          async request(url, init) {
-            const index = calls++;
-            assert.equal(init.signal?.aborted, false);
-            const initial = index === 0;
-            assert.equal(url.origin, initial ? initialOrigin : core);
-            if (failure && (variant !== "data360-final" || !initial)) throw failure;
-            const reply = replies[index];
-            assert.ok(reply, "no extra provider requests");
-            return {
-              status: reply.status,
-              headers: [],
-              body: Readable.from([JSON.stringify(reply.body)]),
-            };
-          },
+      let savedExchange: TokenExchange | undefined;
+      const unsent = new ServiceError(403, "admission-denied", "Synthetic admission expiry", {
+        upstream: "not-sent",
+      });
+      const outbound: Parameters<typeof tokenRequest>[0] = {
+        async request(url, init) {
+          const index = calls++;
+          assert.equal(init.signal?.aborted, false);
+          const initial = index === 0;
+          assert.equal(url.origin, initial ? initialOrigin : core);
+          if (failure && (variant !== "data360-final" || !initial)) throw failure;
+          if (resume && index === 1) throw unsent;
+          const reply = replies[resume && index === 2 ? 1 : index];
+          assert.ok(reply, "no extra provider requests");
+          return {
+            status: reply.status,
+            headers: [],
+            body: Readable.from([JSON.stringify(reply.body)]),
+          };
         },
+      };
+      const operation = tokenRequest(
+        outbound,
         definition,
         { clientSecret: "fixture-client-secret" },
         parameters,
         false,
         now,
         AbortSignal.timeout(1000),
+        (exchange) => {
+          savedExchange = exchange;
+        },
       );
       try {
-        const response = await operation;
+        let response: Awaited<ReturnType<typeof tokenRequest>>;
+        if (resume) {
+          await assert.rejects(operation, (error) => error === unsent);
+          assert.ok(savedExchange);
+          response = await savedExchange(outbound);
+        } else response = await operation;
         return { reading: readTokens(responseConfig, response, now), calls };
       } finally {
         if (failure) assert.equal(calls, variant === "data360-final" ? 2 : 1);
@@ -440,7 +474,7 @@ for (const variant of [
     assert.equal(success.reading.kind, "ok");
     assert.equal(success.calls, core ? 2 : 1);
     for (const status of [200, 400, 429, 503]) {
-      for (const body of [denial, { ...valid, ...denial }]) {
+      for (const body of rejectedBodies) {
         const outcome = await exchange(body, status);
         assert.deepEqual(
           outcome.reading,
@@ -452,6 +486,24 @@ for (const variant of [
           `${status} denial with ${Object.keys(body).join(",")}`,
         );
         assert.equal(outcome.calls, variant === "data360-final" ? 2 : 1);
+      }
+    }
+    if (variant === "data360-final") {
+      for (const status of [200, 400, 429, 503]) {
+        for (const [body, denied] of [
+          [valid, false],
+          ...rejectedBodies.map((body) => [body, true] as const),
+        ] as const) {
+          const resumed = await exchange(body, status, undefined, true);
+          assert.equal(resumed.calls, 3, "saved exchange resumes without repeating the core grant");
+          if (!denied && status === 200) assert.equal(resumed.reading.kind, "ok");
+          else
+            assert.deepEqual(resumed.reading, {
+              kind: "error",
+              definitive: status === 200 || status === 400,
+              rejectsGrant: denied && (status === 200 || status === 400),
+            });
+        }
       }
     }
     const malformed = { ...valid, token_type: "not-a-bearer" };
