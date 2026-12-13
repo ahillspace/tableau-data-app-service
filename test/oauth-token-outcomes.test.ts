@@ -155,6 +155,51 @@ for (const [initial, refresh] of [
   });
 }
 
+test("OAuth form preserves mixed raw Unicode, escapes and literal percent signs", async (t) => {
+  const { provider, h } = await fixture(t);
+  const auth = authorization(provider);
+  auth.response = {
+    ...tokenResponse,
+    format: "form",
+    mapping: {
+      ...tokenResponse.mapping,
+      refreshToken: ["refresh_token"],
+      accountId: [["account"]],
+      accountName: [["name"]],
+    },
+  };
+  await h.create(h.definition("mixed-form", { authentication: auth }));
+  const flow = await beginOAuth(h, "mixed-form");
+  const body =
+    "access_token=fixture-initial-token&expires_in=120" +
+    "&refresh_token=ignored&refresh_token=更新%2B%zz" +
+    "&account=利用者&name=ignored&na%6De=€+50%+更新%2B%26%3D";
+  provider.expect("/token", () => {}, { body });
+  assert.equal((await flow.finish()).status, 200);
+  h.identity.clock.offsetMs += 110_000;
+  provider.expect(
+    "/token",
+    (request) => {
+      assert.equal(request.form.get("grant_type"), "refresh_token");
+      assert.equal(request.form.get("refresh_token"), "更新+%zz");
+    },
+    { body: body.replace("fixture-initial-token", "fixture-renewed-token") },
+  );
+  provider.expect("/native", (request) => {
+    assert.equal(request.headers.authorization, "Bearer fixture-renewed-token");
+  });
+  const renewed = await h.native("mixed-form");
+  provider.assertComplete();
+  assert.equal(renewed.status, 200, await renewed.clone().text());
+  const connection = await h.db
+    .selectFrom("connections")
+    .select(["account", "account_name"])
+    .where("definition_id", "=", "mixed-form")
+    .executeTakeFirstOrThrow();
+  assert.equal(connection.account, "利用者");
+  assert.equal(connection.account_name, "€ 50% 更新+&=");
+});
+
 for (const encoding of ["json", "form-raw", "form-percent"] as const) {
   for (const corrupted of ["refresh_token", "accepted"] as const) {
     test(`unreadable UTF-8 in ${encoding} ${corrupted} preserves the OAuth grant`, async (t) => {

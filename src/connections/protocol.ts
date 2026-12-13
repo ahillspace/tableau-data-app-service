@@ -217,11 +217,12 @@ export async function readProtocolBody(body: Readable, format: "json" | "form"):
       Buffer.concat(chunks),
     );
     if (format === "json") return JSON.parse(text);
-    // URLSearchParams replaces malformed percent-encoded UTF-8. Validate it before
-    // mapping provider fields, while preserving literal percent signs and form syntax.
-    for (const component of text.split(/[&=]/))
-      decodeURIComponent(component.replace(/\+/g, " ").replace(/%(?![0-9a-f]{2})/gi, "%25"));
-    const form = new URLSearchParams(text);
+    // URLSearchParams replaces malformed percent-encoded UTF-8. Normalize literal
+    // percent signs once so validation and field mapping decode identical text.
+    const encoded = text.replace(/%(?![0-9a-f]{2})/gi, "%25");
+    for (const component of encoded.split(/[&=]/))
+      decodeURIComponent(component.replace(/\+/g, " "));
+    const form = new URLSearchParams(encoded);
     return form.size ? Object.fromEntries(form) : null;
   } catch {
     return null;
