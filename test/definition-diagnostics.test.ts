@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { templates } from "../src/catalog/index.ts";
 import { intakeFixture } from "./support/intake.ts";
+import { signingKey } from "./support/intake-providers.ts";
 
 test("definition writes report independent field errors together and leave state unchanged", async (t) => {
   const f = await intakeFixture();
@@ -112,4 +114,135 @@ test("definition writes report independent field errors together and leave state
     },
     { displayName: "min:1", "authentication.method": "invalid_union", "audience.0": "type:string" },
   );
+});
+
+test("definition writes collect binding, credential and secret diagnostics independently", async (t) => {
+  const f = await intakeFixture();
+  t.after(() => f.close());
+  const definition = {
+    id: "mixed-diagnostics",
+    displayName: "Mixed diagnostics",
+    ownership: "shared",
+    audience: [f.siteId],
+    apiHosts: ["https://provider.example"],
+    authentication: { method: "static" },
+  };
+  const created = await f.call("/v1/admin/definitions", {
+    body: { ...definition, credential: { kind: "token", value: "synthetic-existing-token" } },
+  });
+  assert.equal(created.status, 201, await created.clone().text());
+  const before = (await created.json()).definition;
+  const rows = async () => ({
+    definitions: await f.db.selectFrom("definitions").selectAll().execute(),
+    connections: await f.db.selectFrom("connections").selectAll().execute(),
+    secrets: await f.db.selectFrom("definition_secrets").selectAll().execute(),
+  });
+  const stored = await rows();
+  const writes = [
+    {
+      credential: { kind: "basic", username: "synthetic-user", password: "synthetic-password" },
+      secrets: { signingSecret: "synthetic-signing-secret" },
+      operations: { "missing.operation": { enabled: true, contractMajor: 1, options: {} } },
+      expected: [
+        "credential.kind",
+        "secrets.signingSecret",
+        "operations.missing.operation.contractMajor",
+      ],
+    },
+    {
+      credential: { kind: "token", value: "" },
+      secrets: { signingSecret: "synthetic-signing-secret" },
+      expected: ["credential.value", "secrets.signingSecret"],
+    },
+    {
+      credential: { kind: "basic", username: "synthetic-user", password: "synthetic-password" },
+      secrets: { clientSecret: "", signingSecret: "synthetic-signing-secret" },
+      expected: ["credential.kind", "secrets.clientSecret", "secrets.signingSecret"],
+    },
+  ];
+  for (const { expected, ...write } of writes) {
+    for (const method of ["POST", "PATCH", "PUT"]) {
+      const path =
+        method === "POST" ? "/v1/admin/definitions" : "/v1/admin/definitions/mixed-diagnostics";
+      const body =
+        method === "PATCH"
+          ? { ...write, expectedVersion: before.version }
+          : {
+              ...definition,
+              ...write,
+              ...(method === "POST"
+                ? { id: "rejected-mixed" }
+                : { expectedVersion: before.version }),
+            };
+      const response = await f.call(path, { method, body });
+      assert.equal(response.status, 400, await response.clone().text());
+      const result = await response.json();
+      const expectedPaths =
+        method === "PUT" && write.operations
+          ? [...expected.filter((path) => !path.startsWith("operations.")), "operations"]
+          : expected;
+      assert.deepEqual(
+        result.error.fields.map((field: { path: string }) => field.path).sort(),
+        [...expectedPaths].sort(),
+      );
+      for (const value of ["synthetic-user", "synthetic-password", "synthetic-signing-secret"])
+        assert.ok(!JSON.stringify(result).includes(value));
+      assert.deepEqual(await rows(), stored);
+    }
+  }
+});
+
+test("mixed JWT diagnostics preserve required key IDs and leave working credentials unchanged", async (t) => {
+  const f = await intakeFixture();
+  t.after(() => f.close());
+  const template = templates.find((entry) => entry.id === "app-store-connect")!;
+  const key = signingKey("ES256");
+  const credential = { kind: "jwt", privateKey: key.privateKey, issuer: "synthetic-issuer" };
+  const definition = {
+    ...template.definition,
+    id: "jwt-diagnostics",
+    audience: [f.siteId],
+    ownership: "shared",
+  };
+  const created = await f.call("/v1/admin/definitions", {
+    body: {
+      ...definition,
+      credential: { ...credential, keyId: "synthetic-key-id" },
+    },
+  });
+  assert.equal(created.status, 201, await created.clone().text());
+  const before = (await created.json()).definition;
+  const connections = await f.db.selectFrom("connections").selectAll().execute();
+  for (const method of ["POST", "PATCH", "PUT"]) {
+    const write = { credential, secrets: { signingSecret: "synthetic-unused-secret" } };
+    const response = await f.call(
+      method === "POST" ? "/v1/admin/definitions" : "/v1/admin/definitions/jwt-diagnostics",
+      {
+        method,
+        body:
+          method === "PATCH"
+            ? { ...write, expectedVersion: before.version }
+            : {
+                ...definition,
+                ...write,
+                ...(method === "POST"
+                  ? { id: "rejected-jwt-diagnostics" }
+                  : { expectedVersion: before.version }),
+              },
+      },
+    );
+    assert.equal(response.status, 400, await response.clone().text());
+    const result = await response.json();
+    assert.deepEqual(result.error.fields, [
+      { path: "credential.keyId", rule: "required" },
+      { path: "secrets.signingSecret", rule: "webhook-not-configured" },
+    ]);
+    assert.ok(!JSON.stringify(result).includes(key.privateKey));
+    assert.ok(!JSON.stringify(result).includes("synthetic-unused-secret"));
+    assert.deepEqual(
+      (await (await f.call("/v1/admin/definitions/jwt-diagnostics")).json()).definition,
+      before,
+    );
+    assert.deepEqual(await f.db.selectFrom("connections").selectAll().execute(), connections);
+  }
 });
