@@ -91,12 +91,13 @@ Names are omitted unless includeSecurityNames is enabled, while type/ticker meta
 `maxHoldings` defaults to 1,000 and cannot exceed 10,000; this endpoint is a snapshot, not an invented cursor-paged dataset, and oversized output fails rather than truncating positions.
 Institution value, cost basis, quantity, price and currency fields remain distinct and preserve null.
 Do not assume every quantity is a share count, derive valuations by multiplying fields blindly, equate retrievedAt with price time or combine currencies without a defined policy.
-All monetary/quantity values are the API's JSON numbers, with ordinary JavaScript floating-point precision, not arbitrary-precision ledger strings.
+Non-null monetary and quantity values use the API's JSON numbers with ordinary JavaScript floating-point precision.
 
 Accounts uses one upstream POST; ordinary Sync/Holdings uses two because of the identity/product preflight.
 All calls are bounded, use no automatic retry and return no raw upstream error text that might contain private data.
 The only native routes supported by this placement are JSON POST `/accounts/get`, `/transactions/sync` and `/investments/holdings/get`; other bodies/actions are outside this reporting custody contract.
 Native allowed reads still require independent account filtering/projection/cursor handling; the named fixed account is not a replacement for sealed Item authority.
-Four fixture tests verify templates, actual credential-free request bodies/version headers, snapshot projection, signs/nulls/currencies, mutation/item-limit handling, holdings identity and failure/product guards.
+Provider fixture tests verify templates, credential-free request bodies and version headers, snapshot projection, signs, nulls, currencies, mutation and item-limit handling, holdings identity, product guards and failure handling.
+Holdings fixtures also verify null quantity preservation, rejection of missing or string quantities, snapshots at the maximum supported size, shared security references, output order and rejection of missing or duplicate securities.
 Actual sealed-credential placement requires the separate service custody/integration checks; these provider fixtures do not impersonate a real Plaid session.
 No real key, Item access token, financial account connection, live/billed request or external write was used.
