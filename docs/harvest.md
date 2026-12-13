@@ -113,7 +113,8 @@ The upstream report API likewise restricts its reporting timeframe.
 Time-entry listing uses the same local window bound and can additionally filter by project/user ID.
 The provider does not combine pages or currencies, calculate exchange rates, start timers or silently fetch every account.
 Harvest returns `currency` and `billable_amount` only when the connected user can view billable rates and amounts.
-These fields can be omitted or null; hours and pagination remain available without them.
+These fields can be omitted or null.
+Hours and pagination remain available without them.
 Treat unavailable amounts as unknown, and do not substitute zero or infer a currency.
 Do not sum `billable_amount` across different currencies as one monetary total.
 Running timers can change hours while a scan is in progress; report state flags and the retrieval context accordingly.

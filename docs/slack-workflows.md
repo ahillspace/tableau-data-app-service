@@ -250,7 +250,8 @@ const reference = await service.capability<{
 
 [Remote add](https://docs.slack.dev/reference/methods/files.remote.add/) is an upsert: adding an existing external ID can update its existing reference.
 Neither add nor [update](https://docs.slack.dev/reference/methods/files.remote.update/) shares to a channel or sends a message.
-To share the registered reference, authorize `remote_files:share` on the connection and call Slack's native [files.remote.share](https://docs.slack.dev/reference/methods/files.remote.share/) method through `service.fetch`.
+Sharing the registered reference requires `remote_files:share` on the connection.
+Authorize that scope, then call Slack's native [files.remote.share](https://docs.slack.dev/reference/methods/files.remote.share/) method through `service.fetch`.
 Send a GET to `/files.remote.share` with the returned `reference.file.id` in the `file` query parameter and the intended comma-separated channel IDs in `channels`.
 Check both the HTTP status and Slack's JSON `ok` result before treating sharing as complete.
 Both methods publish Tier 2 limits and can fail for token type, scope, membership or provider processing constraints; no scopes are added automatically.

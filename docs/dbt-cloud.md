@@ -92,7 +92,8 @@ No named trigger is installed, so viewing a queue cannot enqueue a build or cons
 ## Artifact and manifest limits
 
 `dbt-cloud.manifest.nodes` accepts `runId`, optional integer `step` starting at one, and a local `limit`/`offset`.
-Omitting `step` selects the last run step; the local page `offset` still starts at zero.
+Omitting `step` selects the last run step.
+The local page `offset` still starts at zero.
 It downloads only the fixed `manifest.json` artifact through the authenticated Administrative route.
 It sorts manifest `nodes` keys and returns a page containing `uniqueId`, name, resource type, optional description and direct dependency IDs.
 It returns selected manifest version/timestamp metadata, `totalNodes` and `nextOffset` or null.

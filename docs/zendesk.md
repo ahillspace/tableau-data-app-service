@@ -212,7 +212,8 @@ Choose smaller page sizes when reporting responses exceed the named bound.
 `test/zendesk.test.ts` checks exact tenant setup, Basic email/token placement with synthetic material, twelve operation contracts, cursor encoding, export checkpoint/end-of-stream/lag, the search cap, create HTTP 201, explicit visibility, safe update/409 and no retries.
 A synthetic test uses the real protocol functions for confidential PKCE JSON code exchange, token HTTP 201, expiry and rotating refresh mapping at the exact tenant endpoint.
 The local API test checks UTF-8 comment byte limits for both writes, unchanged accepted text and rejection before provider dispatch.
-With the [local test prerequisites](running.md#test), including Postgres and Redis, installed, run:
+The [local test prerequisites](running.md#test), including Postgres and Redis, must be installed.
+Run the following local checks.
 
 ```sh
 npm run build

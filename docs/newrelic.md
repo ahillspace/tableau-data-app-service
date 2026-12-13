@@ -2,7 +2,9 @@
 
 `newrelicProvider` provides `newrelic.accounts.get` and `newrelic.nrql.aggregate`.
 Choose exactly one of `newrelic-us-user-key`, `newrelic-eu-user-key` or `newrelic-jp-user-key` and bind the matching `region` in operation settings.
-An omitted region defaults to US; binding validation rejects an effective region whose destination is absent from the definition, and existing incompatible bindings are unavailable.
+An omitted region defaults to US.
+Binding validation rejects an effective region whose destination is absent from the definition.
+Existing incompatible bindings are unavailable.
 Their trusted origins are `https://api.newrelic.com`, `https://api.eu.newrelic.com` and `https://api.jp.newrelic.com`, respectively, with requests to `/graphql`.
 Use a New Relic user API key, placed by the connection engine in `API-Key`; ingest/license keys are not substitutes.
 The user's roles and account permissions still control reporting authority.

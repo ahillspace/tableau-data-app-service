@@ -12,7 +12,8 @@ Shared ownership deliberately shares that IAM principal's reporting authority wi
 Bind with `{region, catalogId, database, jobName?, qualityTable?}`.
 `catalogId` is the fixed 12-digit AWS account/root catalog identifier, and `database` fixes the table namespace.
 `jobName` is required for job-run metadata and `qualityTable` is required for quality reads.
-Their operation contracts require these settings when a binding is saved; existing incomplete bindings are unavailable until corrected.
+Their operation contracts require these settings when a binding is saved.
+Existing incomplete bindings are unavailable until corrected.
 Catalog, database and table reads require neither setting.
 The root catalog list can show child catalogs; traversing arbitrary hierarchical/federated catalog IDs is not exposed as a caller input.
 Actual access remains subject to IAM, resource policies and Lake Formation, not the mere presence of a catalog ID.

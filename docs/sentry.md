@@ -63,10 +63,13 @@ It does not infer a snapshot or guarantee that multiple issue pages remain consi
 
 `sentry.events.counts` preserves native `start`, `end`, `intervals` and grouped totals/series from `stats_v2/`.
 Choose `groupBy` from outcome, category, reason and project; select `sum(quantity)` or `sum(times_seen)`.
-Include `category` in `groupBy` or supply a category filter; category-free reports are rejected before sending.
+Category-free reports are rejected before sending.
+Include `category` in `groupBy` or supply a category filter.
 For example, `{ "groupBy": ["category", "outcome"], "statsPeriod": "7d" }` reads seven days of counts grouped by category and outcome.
 Optional project IDs, category, outcome and reason filter the report.
-Relative `statsPeriod` defaults to 14 days; interval defaults to one hour and also supports one day; weekly intervals are rejected.
+Relative `statsPeriod` defaults to 14 days.
+Interval defaults to one hour and also supports one day.
+Weekly intervals are rejected.
 The [event counts reference](https://docs.sentry.io/api/organizations/retrieve-event-counts-for-an-organization-v2/) explains that attachment quantity represents bytes, while times-seen represents attachment count.
 It also warns that project grouping can omit rows when many projects/intervals exist and does not support interval series for project grouping.
 Filter projects individually when that limit matters; a successful response does not prove complete project-group coverage.
@@ -89,7 +92,8 @@ A configured template establishes transport authority, not live token validity, 
 `test/sentry.test.ts` resolves all five operations through the real registry and validated template using synthetic upstream responses.
 Coverage checks regional wire routes, trailing slashes, safe projections, exact string counts, native interval preservation, repeated filters, explicit empty issue query, opaque Link cursor extraction, untrusted-link rejection, invalid inputs, safe 403/429/malformed failures, no replay and Bearer placement.
 The local API test checks category selection and hourly/daily event-count intervals, including rejection before provider dispatch.
-With the [local test prerequisites](running.md#test), including Postgres and Redis, installed, run:
+The [local test prerequisites](running.md#test), including Postgres and Redis, must be installed.
+Run the following local checks.
 
 ```sh
 npm run build

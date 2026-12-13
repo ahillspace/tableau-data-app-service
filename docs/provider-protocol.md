@@ -76,7 +76,8 @@ Account selectors may fall back from team to enterprise without introducing a ge
 Protocol response bodies are bounded to 1 MiB, and credential exchange remains bounded to 30 seconds.
 The JWT engine emits iat/exp itself and a fresh jti for private_key_jwt, using maintained libraries already present or Node/WebCrypto primitives.
 A credential-sourced key ID is optional unless its selector sets `required: true`.
-Required key IDs are checked when credentials are saved and before JWT signing; an import mapping must include `fields.keyId` for that requirement.
+Required key IDs are checked when credentials are saved and before JWT signing.
+An import mapping must include `fields.keyId` for that requirement.
 Reject algorithm/key mismatch, insecure algorithms, unsupported header fields and excessive TTL.
 Private_key_jwt uses the definition's signingPrivateKey and literal client claims; it cannot reference connection credential fields or a selected native origin.
 JWT bearer uses `grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer` and `assertion`, while private_key_jwt uses `client_assertion_type` and `client_assertion` independently.
@@ -206,8 +207,10 @@ No template stores real account, tenant, deployment, endpoint override, audience
 The Google template selects client_email, private_key and private_key_id from JSON and compares token_uri against its configured token endpoint after strict HTTPS URL normalization.
 Reject missing expected token_uri, mismatch, URL credentials, fragments and unsupported source fields used as destinations.
 An imported URL never becomes an outbound destination.
-When the JWT subject selects `credential.subject`, an import mapping must include `fields.subject`; definition creation and redefinition reject an unsatisfiable mapping before credentials are entered.
-In-place edits retain an existing protocol and do not recheck these mapping consistency rules; credential writes still validate the actual input against that protocol.
+When the JWT subject selects `credential.subject`, an import mapping must include `fields.subject`.
+Definition creation and redefinition reject an unsatisfiable mapping before credentials are entered.
+In-place edits retain an existing protocol and do not recheck these mapping consistency rules.
+Credential writes still validate the actual input against that protocol.
 Slack bot/user templates carry scope parameter differences, nested initial user token mapping, independent refresh mappings, HTTP-200 failure predicates, lookup, revoke and webhook data.
 Static Slack tokens use a static definition with Slack host and webhook defaults, not optional OAuth behavior hidden behind a missing client ID.
 

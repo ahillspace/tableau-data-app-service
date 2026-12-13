@@ -7,7 +7,9 @@ An empty report list is not a zero-crash or zero-sales measurement.
 Use a dedicated team App Store Connect API key and seal its ES256 private key, issuer ID, and key ID using the normal JWT credential fields.
 The preset requires the key ID and rejects an incomplete credential without replacing a working one.
 Catalog templates do not update saved definitions.
-For an existing definition, redefine it with `authentication.jwt.keyId: {"credential":"keyId","required":true}`, then reconnect with the issuer, key ID and private key; redefinition disconnects existing connections.
+Redefinition disconnects existing connections.
+For an existing definition, redefine it with `authentication.jwt.keyId: {"credential":"keyId","required":true}`.
+Then reconnect with the issuer, key ID and private key.
 The preset uses direct signed JWT delivery with audience `appstoreconnect-v1` and a 600-second lifetime, below [Apple's normal 20-minute maximum](https://developer.apple.com/documentation/appstoreconnectapi/generating-tokens-for-api-requests).
 No exchange endpoint, OAuth subscription credential, or developer session cookie is involved.
 Choose the least-privilege API key role compatible with the selected reads; Apple recommends Sales and Reports when sharing an analytics key with a reporting processor in its [analytics report guide](https://developer.apple.com/documentation/appstoreconnectapi/downloading-analytics-reports).

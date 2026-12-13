@@ -101,7 +101,8 @@ The [HTTP API and browser SDK fixtures](../test/slack-service.test.ts) exercise 
 The upload example uses synthetic preparation, transfer and completion responses.
 The public Slack Status current and history endpoints have been checked live without Slack credentials.
 The owner’s live Slack confirmation does not identify individual methods.
-The [reference checks](../test/slack-index.test.ts) validate index metadata and platform-reference links; they do not exercise SCIM, Audit Logs or Legal Holds calls.
+The [reference checks](../test/slack-index.test.ts) validate index metadata and platform-reference links.
+They do not exercise SCIM, Audit Logs or Legal Holds calls.
 Those native examples have no retained call fixtures or method-specific live acceptance.
 
 ## Run the checks

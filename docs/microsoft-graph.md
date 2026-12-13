@@ -142,8 +142,10 @@ The package validates each returned and submitted cursor against the exact `http
 The original projection, expansion and page-size parameters must remain unchanged; only the provider's opaque `$skiptoken` or numeric `$skip` continuation can vary.
 Unknown or duplicate query parameters, fragments, another resource, another origin and beta paths fail explicitly.
 The package validates a returned link before exposing it and never follows any link automatically.
-Empty cursors and immediate repeats of the current paging token fail explicitly instead of restarting or repeating a page.
-Numeric offsets compare by value, so leading zeros cannot disguise a repeated offset; opaque tokens and forwarded URL bytes remain unchanged.
+Empty cursors and immediate repeats of the current paging token fail explicitly.
+These failures prevent restarting or repeating a page.
+Numeric offsets compare by value, so leading zeros cannot disguise a repeated offset.
+Opaque tokens and forwarded URL bytes remain unchanged.
 Its cursor shape is deliberately narrower than arbitrary Graph next links; unsupported paging shapes require an explicitly reviewed native request.
 See [Microsoft Graph paging](https://learn.microsoft.com/en-us/graph/paging).
 

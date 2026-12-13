@@ -44,7 +44,7 @@ Cursors can only point to the exact Graph v1.0 team/channel/thread and original 
 Equivalent percent-encoding of a channel identifier is accepted without changing the bound identity.
 The service does not follow arbitrary URLs or automatically collect every page.
 Channel inventory follows native paging without inventing an unsupported page-size parameter and fails above 1000 records in one response.
-Channel metadata preserves a null `isFavoriteByDefault` as unknown rather than treating it as false.
+Channel metadata preserves a null `isFavoriteByDefault` to represent an unknown setting.
 All JSON is bounded to 8 MiB.
 
 Arrays remain in Graph's native order.

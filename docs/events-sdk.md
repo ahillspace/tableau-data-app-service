@@ -18,7 +18,8 @@ A source that needs one verifies deliveries with the definition's sealed signing
 The ingest route reads the body as raw bytes, because provider signatures cover the exact bytes.
 Signed-form definitions select fields for publication after verification and return their acknowledgment before fan-out.
 JSON and signed-form fields must contain valid UTF-8, including percent-encoded form bytes.
-Malformed text returns `400 event-invalid` before publication rather than replacing characters.
+Malformed text returns `400 event-invalid` before publication.
+The service does not replace malformed characters.
 For Slack commands and Block Kit actions, configure one of the [signed form templates](slack-workflows.md#receive-a-slash-command-or-a-block-kit-action).
 An event carries an ID, its definition ID, an event type, the provider account it concerns, the provider's payload, and a receive time.
 Webhook JSON integers outside JavaScript's safe integer range are preserved as strings containing their original number text before event mapping.
