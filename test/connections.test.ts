@@ -1496,6 +1496,7 @@ describe("connections", () => {
         let time = expiry - 1;
         t.mock.method(h.clock, "now", () => new Date(time));
         const observations = new Operations({
+          signInLimitSeconds: 7 * 86400,
           db,
           clock: h.clock,
           log: new Log(() => {}),

@@ -49,6 +49,7 @@ export async function intakeFixture(
         const instanceId = randomUUID(),
           metrics = new Metrics({ db, instanceId, clock: h.clock, log });
         const operations = new Operations({
+          signInLimitSeconds: 7 * 86400,
           db,
           instanceId,
           role: "api",

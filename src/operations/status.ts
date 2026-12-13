@@ -12,6 +12,7 @@ type Options = {
   instanceId: string;
   role: "api" | "worker";
   startedAt: Date;
+  signInLimitSeconds: number;
   clock?: Clock;
   log: Log;
   metrics?: Metrics;
@@ -168,6 +169,7 @@ export class Operations {
           join trusted_sites t on t.deployment_id = i.deployment_id and t.site_id = i.site_id and t.enabled
           left join apps registry on registry.app_id = a.app_id
           where a.expires_at > ${now} and s.expires_at > ${now}
+            and s.verified_at > ${new Date(now.getTime() - this.#options.signInLimitSeconds * 1000)}
             and a.last_seen_at > ${new Date(now.getTime() - 900_000)}
             and (a.kind = 'app' or exists (select 1 from operators o where o.deployment_id = i.deployment_id
               and o.site_id = i.site_id and o.user_id = i.user_id))`.execute(db);

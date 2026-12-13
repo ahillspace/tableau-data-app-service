@@ -27,6 +27,7 @@ const operations = (
   role: "api" | "worker" = "api",
 ) =>
   new Operations({
+    signInLimitSeconds: 7 * 86400,
     db: pool,
     instanceId,
     role,
@@ -223,6 +224,7 @@ test("heartbeats distinguish process restarts and age each replica independently
 
 test("events unavailable differs from disabled, and observations retain stale prior counts", async () => {
   const a = new Operations({
+    signInLimitSeconds: 7 * 86400,
     db,
     instanceId: randomUUID(),
     role: "api",
@@ -317,6 +319,7 @@ test("cleanup preserves lost worker evidence across historical and oldest retain
   const apiMetrics = metrics(db, apiId);
   await apiMetrics.flush();
   const api = new Operations({
+    signInLimitSeconds: 7 * 86400,
     db,
     instanceId: apiId,
     role: "api",

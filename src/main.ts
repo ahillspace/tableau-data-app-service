@@ -415,6 +415,7 @@ async function startApi(
   }
   const operations = new Operations({
     db,
+    signInLimitSeconds: installation.signInLimitSeconds,
     instanceId,
     role: "api",
     startedAt,
@@ -505,6 +506,7 @@ async function startWorker(loaded: Loaded, resources: Resources): Promise<Runnin
   });
   const operations = new Operations({
     db,
+    signInLimitSeconds: installation.signInLimitSeconds,
     instanceId,
     role: "worker",
     startedAt,
