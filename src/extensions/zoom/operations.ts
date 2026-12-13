@@ -5,7 +5,13 @@ import { API_MAJOR, defineOperation, type ProviderPackage } from "../provider.ts
 
 const identifier = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
 const meetingId = z.string().regex(/^\d{9,11}$/);
-const meetingUuid = z.string().regex(/^[A-Za-z0-9+/=_-]{1,256}$/);
+const meetingUuid = z
+  .string()
+  .regex(/^[A-Za-z0-9+/=_-]{1,256}$/)
+  .refine(
+    (v) => !meetingId.safeParse(v).success,
+    "Use an occurrence UUID from past.instances instead of a reusable meeting number",
+  );
 const paging = {
   page_size: z.number().int().min(1).max(300).default(30),
   next_page_token: z.string().min(1).max(4096).optional(),

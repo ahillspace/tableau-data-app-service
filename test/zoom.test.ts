@@ -90,3 +90,61 @@ test("Zoom rejects malformed, oversized and HTTP failure responses without repla
   const op = zoomProvider.operations[2]!;
   assert.equal(op.input.safeParse({ from: "2026-01-31", to: "2026-02-01" }).success, false);
 });
+
+for (const meetingId of ["123456789", "1234567890", "12345678901"])
+  test(`Zoom attendance rejects reusable meeting number ${meetingId} before dispatch`, async () => {
+    const operation = zoomProvider.operations.find((o) => o.name === "zoom.past.participants")!;
+    let calls = 0;
+    await assert.rejects(
+      async () =>
+        operation.run({
+          input: operation.input.parse({ meetingUuid: meetingId }),
+          options: operation.options.parse({}),
+          signal: AbortSignal.timeout(1000),
+          upstream: {
+            async request() {
+              calls++;
+              return { status: 200, headers: [], body: Readable.from(['{"participants":[]}']) };
+            },
+          },
+        }),
+      { name: "ZodError" },
+    );
+    assert.equal(calls, 0);
+  });
+
+test("Zoom reusable numbers still select instances and returned UUIDs select attendance", async () => {
+  for (const meetingId of ["123456789", "1234567890", "12345678901"]) {
+    const instances = await run(
+      "past.instances",
+      { meetingId },
+      {
+        meetings: [{ uuid: "u/qT+PZWzOeQ==", start_time: "2026-01-01T00:00:00Z" }],
+      },
+    );
+    assert.equal(instances.path, `/past_meetings/${meetingId}/instances`);
+    const selected = (instances.result as { result: { meetings: { uuid: string }[] } }).result
+      .meetings[0]!;
+    const attendance = await run(
+      "past.participants",
+      {
+        meetingUuid: selected.uuid,
+        page_size: 1,
+        next_page_token: "opaque+/=",
+      },
+      { participants: [{ id: "participant", duration: 60 }], next_page_token: "next+/=" },
+    );
+    const url = new URL(attendance.path, "https://api.zoom.us");
+    assert.equal(url.pathname, "/past_meetings/u%252FqT%252BPZWzOeQ%253D%253D/participants");
+    assert.equal(url.searchParams.get("next_page_token"), "opaque+/=");
+    assert.equal(
+      (attendance.result as { result: { next_page_token: string } }).result.next_page_token,
+      "next+/=",
+    );
+  }
+  for (const meetingUuid of ["U", "exampleUUID==", "opaque_UUID-1=="])
+    assert.match(
+      (await run("past.participants", { meetingUuid }, { participants: [] })).path,
+      /\/participants\?/,
+    );
+});

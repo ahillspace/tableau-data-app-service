@@ -22,6 +22,7 @@ Meeting reports cover one month within the past six months and generally require
 The helper restricts both date-based reports to one calendar month and at most 31 inclusive days; provider retention remains enforced upstream.
 
 Supply an unencoded UUID from the instance report, not a reusable numeric meeting ID, when selecting an attendance occurrence.
+The participant input rejects reusable 9-11-digit meeting numbers before sending because Zoom otherwise selects the latest instance.
 The participant endpoint's current reference requires double encoding UUIDs containing any slash; the helper performs that encoding exactly once from raw input.
 Opaque next-page tokens expire after 15 minutes and are returned for explicit subsequent requests, without automatic traversal or retries.
 Page size is locally bounded to 300 and responses exceeding the requested size fail.
