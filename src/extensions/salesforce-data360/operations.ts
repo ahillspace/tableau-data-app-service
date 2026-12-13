@@ -13,7 +13,7 @@ const identifier = z
   .min(1)
   .max(128)
   .regex(/^[A-Za-z_][A-Za-z0-9_]*$/);
-const origin = z.url().refine((value) => {
+const origin = z.url({ abort: true }).refine((value) => {
   const url = new URL(value);
   return (
     url.protocol === "https:" &&

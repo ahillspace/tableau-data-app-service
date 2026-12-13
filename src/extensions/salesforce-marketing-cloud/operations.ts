@@ -10,7 +10,7 @@ import {
 } from "../provider.ts";
 
 const pageRange = z.int().min(1).max(10000);
-const origin = z.url().refine((value) => {
+const origin = z.url({ abort: true }).refine((value) => {
   const url = new URL(value);
   return (
     url.protocol === "https:" &&

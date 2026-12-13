@@ -13,7 +13,7 @@ const namespace = z
   .min(1)
   .max(63)
   .regex(/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/);
-const origin = z.url().refine((value) => {
+const origin = z.url({ abort: true }).refine((value) => {
   const url = new URL(value);
   return url.protocol === "https:" && url.origin === value && !url.username && !url.password;
 }, "Use one exact HTTPS cluster origin without a path");

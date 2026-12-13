@@ -6,7 +6,7 @@ import { defineOperation, type ProviderContext, type ProviderPackage } from "../
 const urn = z.string().min(1).max(4096);
 const options = z
   .strictObject({
-    origin: z.url().refine((v) => {
+    origin: z.url({ abort: true }).refine((v) => {
       const u = new URL(v);
       return u.protocol === "https:" && u.origin === v;
     }),

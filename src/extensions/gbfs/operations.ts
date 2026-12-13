@@ -4,7 +4,7 @@ import { readProviderJson } from "../http-json.ts";
 import { defineOperation, type ProviderPackage } from "../provider.ts";
 
 const options = z.strictObject({
-  feedBase: z.url().refine((v) => {
+  feedBase: z.url({ abort: true }).refine((v) => {
     const u = new URL(v);
     return (
       u.protocol === "https:" &&

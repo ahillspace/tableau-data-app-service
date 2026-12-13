@@ -5,7 +5,7 @@ import { defineOperation, type ProviderPackage } from "../provider.ts";
 
 const name = z.string().regex(/^[A-Za-z_][A-Za-z0-9_.-]{0,127}$/);
 const options = z.strictObject({
-  apiBase: z.url().refine((v) => {
+  apiBase: z.url({ abort: true }).refine((v) => {
     const u = new URL(v);
     return (
       u.protocol === "https:" &&

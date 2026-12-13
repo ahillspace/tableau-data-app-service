@@ -6,7 +6,7 @@ import { defineOperation, type ProviderPackage } from "../provider.ts";
 
 const skipRange = z.int().nonnegative().max(1000000);
 const options = z.strictObject({
-  tenantOrigin: z.url().refine((v) => {
+  tenantOrigin: z.url({ abort: true }).refine((v) => {
     const u = new URL(v);
     return u.protocol === "https:" && u.origin === v;
   }),

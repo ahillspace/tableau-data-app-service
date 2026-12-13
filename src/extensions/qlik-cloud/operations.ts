@@ -9,7 +9,7 @@ const id = z
   .max(128)
   .regex(/^[A-Za-z0-9_-]+$/);
 const options = z.strictObject({
-  tenantOrigin: z.url().refine((value) => {
+  tenantOrigin: z.url({ abort: true }).refine((value) => {
     const url = new URL(value);
     return (
       url.protocol === "https:" &&

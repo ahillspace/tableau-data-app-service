@@ -5,7 +5,7 @@ import { defineOperation, type ProviderPackage } from "../provider.ts";
 
 const field = z.string().regex(/^[a-z][a-z0-9_]{0,99}$/);
 const options = z.strictObject({
-  catalogOrigin: z.url().refine((v) => {
+  catalogOrigin: z.url({ abort: true }).refine((v) => {
     const u = new URL(v);
     return u.protocol === "https:" && u.origin === v;
   }),

@@ -9,7 +9,7 @@ import {
 } from "../provider.ts";
 
 const apiBase = z
-  .url()
+  .url({ abort: true })
   .max(2048)
   .refine((v) => {
     const u = new URL(v);

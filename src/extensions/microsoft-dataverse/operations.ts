@@ -18,7 +18,7 @@ const reportName = name.refine(
   "Bind a publisher-prefixed custom reporting table, not a standard contact/user table",
 );
 const options = z.strictObject({
-  environmentOrigin: z.url().refine((value) => {
+  environmentOrigin: z.url({ abort: true }).refine((value) => {
     const url = new URL(value);
     return (
       url.protocol === "https:" &&

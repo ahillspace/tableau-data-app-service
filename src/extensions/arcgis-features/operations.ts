@@ -5,7 +5,7 @@ import { defineOperation, type ProviderContext, type ProviderPackage } from "../
 
 const field = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,63}$/);
 const options = z.strictObject({
-  layerBase: z.url().refine((v) => {
+  layerBase: z.url({ abort: true }).refine((v) => {
     const u = new URL(v);
     return (
       u.protocol === "https:" &&

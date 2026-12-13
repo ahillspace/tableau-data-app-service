@@ -5,7 +5,7 @@ import { defineOperation, type ProviderContext, type ProviderPackage } from "../
 
 const uuid = z.guid();
 const options = z.strictObject({
-  apiBase: z.url().refine((v) => {
+  apiBase: z.url({ abort: true }).refine((v) => {
     const u = new URL(v);
     return (
       u.protocol === "https:" &&

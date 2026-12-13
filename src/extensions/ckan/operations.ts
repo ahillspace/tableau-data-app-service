@@ -3,7 +3,7 @@ import { ServiceError } from "../../platform/errors.ts";
 import { readProviderJson } from "../http-json.ts";
 import { defineOperation, type ProviderPackage } from "../provider.ts";
 
-const origin = z.url().refine((v) => {
+const origin = z.url({ abort: true }).refine((v) => {
   const u = new URL(v);
   return u.protocol === "https:" && u.origin === v;
 });
