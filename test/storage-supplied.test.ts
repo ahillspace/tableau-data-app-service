@@ -29,7 +29,12 @@ import {
   SERVICE_ORIGIN,
   tableauSignIn,
 } from "./support/identity.ts";
-import { makeCertificates, startPostgres, stopPostgres } from "./support/postgres.ts";
+import {
+  type LocalPostgres,
+  makeCertificates,
+  startPostgres,
+  stopPostgres,
+} from "./support/postgres.ts";
 import { TableauStandIn } from "./support/tableau.ts";
 
 const SUPERUSER_PASSWORD = "synthetic-host-superuser";
@@ -38,29 +43,29 @@ const OWNER_PASSWORD = "synthetic-host-owner";
 test("supplied Storage logins are verified, provisioned and released without CREATEROLE", {
   timeout: 90000,
 }, async (t) => {
+  const resources = new AsyncDisposableStack();
+  t.after(() => resources.disposeAsync());
   const root = await mkdtemp(join(tmpdir(), "tdas-storage-supplied-"));
+  let postgres: LocalPostgres | undefined;
+  resources.defer(async () => {
+    await stopPostgres(postgres);
+    await rm(root, { recursive: true, force: true });
+  });
   makeCertificates(root, "localhost", "DNS:localhost,IP:127.0.0.1");
   const ca = await readFile(join(root, "ca.crt"), "utf8");
   const server = await startPostgres(root, root, SUPERUSER_PASSWORD);
+  postgres = server;
   const core = await freshDatabase();
+  resources.adopt(core, (value) => value.close());
   const tableau = await new TableauStandIn().start();
+  resources.adopt(tableau, (value) => value.close());
   const identity = await identityHarness(core.db, tableau);
-  const pools: pg.Pool[] = [];
-  const runners: Awaited<ReturnType<typeof runApi>>[] = [];
-  t.after(async () => {
-    await Promise.all(runners.map((runner) => runner.stop()));
-    await Promise.all(pools.map((pool) => pool.end()));
-    await identity.close();
-    await tableau.close();
-    await core.close();
-    await stopPostgres(server);
-    await rm(root, { recursive: true, force: true });
-  });
+  resources.adopt(identity, (value) => value.close());
   const url = (user: string, password: string, database: string) =>
     `postgresql://${user}:${encodeURIComponent(password)}@localhost:${server.port}/${database}`;
   const pool = (href: string) => {
     const value = storagePool(href, { ca }, 1);
-    pools.push(value);
+    resources.adopt(value, (value) => value.end());
     return value;
   };
 
@@ -134,7 +139,7 @@ test("supplied Storage logins are verified, provisioned and released without CRE
         new Log((line) => lines.push(line)),
       ),
     );
-    runners.push(runner);
+    resources.adopt(runner, (value) => value.stop());
     return `http://127.0.0.1:${runner.port}`;
   };
   const origin = await start();
