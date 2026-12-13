@@ -284,7 +284,10 @@ eventsToggle.addEventListener("click", () => {
       },
       onEnd: (reason) => {
         if (signal.aborted) return;
-        if (reason === "sign-in-required") showSignedOut();
+        if (reason === "sign-in-required") {
+          showSignedOut();
+          say("Sign in with Tableau to continue.");
+        }
         if (reason === "viewer-changed") viewerChanged();
         note(`The event stream ended (${reason}).`);
         subscription = undefined;

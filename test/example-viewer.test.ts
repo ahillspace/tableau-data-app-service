@@ -370,6 +370,7 @@ test("Slack offers sign-in and clears account controls when Events cannot renew 
   h.expire(true);
   await h.settle();
   assert.equal(h.calls.filter((path) => path.endsWith("/restore")).length, 1);
+  assert.equal(h.node("status").textContent, "Sign in with Tableau to continue.");
   assert.equal(h.node("sign-in").hidden, false);
   assert.doesNotMatch(h.node("identity").textContent, /Viewer A/);
   assert.equal(h.node("definitions").children.length, 0);
@@ -384,6 +385,44 @@ test("Slack offers sign-in and clears account controls when Events cannot renew 
   assert.equal(h.node("send").disabled, false);
 });
 
+for (const action of ["send", "upload"] as const) {
+  test(`Slack replaces pending ${action} progress when Events requires sign-in`, async () => {
+    const h = await mount("slack", "idle");
+    const pending = h.holdNext(
+      action === "send"
+        ? "/v1/native/example/auth.test"
+        : "/v1/native/example/files.getUploadURLExternal",
+    );
+    if (action === "upload") h.node("upload-file").files = [new File(["data"], "report.csv")];
+    h.node(action).click();
+    await pending.started;
+    assert.match(h.node("status").textContent, action === "send" ? /Sending/ : /Uploading/);
+    h.expire(true);
+    await h.settle();
+    assert.equal(h.node("status").textContent, "Sign in with Tableau to continue.");
+    assert.equal(h.node("sign-in").hidden, false);
+    pending.release(
+      Response.json(
+        action === "send"
+          ? { old: "Account A" }
+          : { ok: true, file_id: "F1", upload_url: "https://files.slack.com/upload/v1/ABC" },
+      ),
+    );
+    await h.settle();
+    assert.equal(h.node("status").textContent, "Sign in with Tableau to continue.");
+    assert.equal(h.node("response").textContent, "");
+    assert.equal(h.node("upload-status").textContent, "");
+    for (const control of ["send", "upload", "events"])
+      assert.equal(h.node(control).disabled, true);
+    assert.equal(
+      h.calls.some(
+        (path) => path.includes("/upload/v1/") || path.endsWith("/files.completeUploadExternal"),
+      ),
+      false,
+    );
+  });
+}
+
 test("Slack keeps its signed-in controls when Events is disabled", async () => {
   const h = await mount("slack", "idle");
   const stream = h.holdNext("/v1/events/stream");
@@ -396,6 +435,7 @@ test("Slack keeps its signed-in controls when Events is disabled", async () => {
   assert.equal(h.node("definitions").children.length, 1);
   for (const control of ["send", "upload", "events"]) assert.equal(h.node(control).disabled, false);
   assert.equal(h.node("events").textContent, "Listen for events");
+  assert.equal(h.node("status").textContent, "Ready.");
   assert.match(h.node("event-log").children[0]!.textContent, /not-found/);
 });
 
