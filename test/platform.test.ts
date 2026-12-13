@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -222,6 +222,35 @@ test("retention errors are reported alongside unrelated invalid settings", () =>
     { path: "DATABASE_URL", rule: "postgres-url" },
     { path: "JOB_RECORD_RETENTION", rule: "longer-than-result-retention" },
   ]);
+});
+
+test("V1: certificate diagnostics accompany independent invalid settings", (t) => {
+  const directory = mkdtempSync(join(tmpdir(), "tdas-settings-ca-"));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const missing = join(directory, "missing-private-ca.pem");
+  const invalid = join(directory, "invalid-private-ca.pem");
+  const valid = join(directory, "valid-ca.pem");
+  const pem = "-----BEGIN CERTIFICATE-----\nsynthetic-test-certificate\n-----END CERTIFICATE-----";
+  writeFileSync(invalid, "not-a-certificate");
+  writeFileSync(valid, pem);
+  for (const [value, rule] of [
+    [missing, "readable-file-or-pem"],
+    [invalid, "pem-certificate"],
+  ]) {
+    const error = failure(() => loadSettings({ ...goodEnv, PORT: "bad", DATABASE_CA_CERT: value }));
+    assert.deepEqual(error.fields, [
+      { path: "PORT", rule: "port" },
+      { path: "DATABASE_CA_CERT", rule },
+    ]);
+    assert.ok(!JSON.stringify(error.toBody()).includes(value));
+  }
+  for (const value of [pem, valid]) {
+    assert.equal(loadSettings({ ...goodEnv, DATABASE_CA_CERT: value }).databaseTls.ca, pem);
+    assert.deepEqual(
+      failure(() => loadSettings({ ...goodEnv, DATABASE_CA_CERT: value, PORT: "bad" })).fields,
+      [{ path: "PORT", rule: "port" }],
+    );
+  }
 });
 
 test("DATABASE_TLS_SERVER_NAME names the host the pinned certificate was issued to", () => {

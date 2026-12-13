@@ -191,8 +191,9 @@ export function loadSettings(env: Record<string, string | undefined> = process.e
   )
     fields.push({ path: "JOB_RECORD_RETENTION", rule: "longer-than-result-retention" });
   let ca: string | undefined;
-  if (parsed.success && parsed.data.DATABASE_CA_CERT !== undefined) {
-    const value = parsed.data.DATABASE_CA_CERT;
+  const certificate = schema.shape.DATABASE_CA_CERT.safeParse(input.DATABASE_CA_CERT);
+  if (certificate.success && certificate.data !== undefined) {
+    const value = certificate.data;
     if (value.includes("-----BEGIN CERTIFICATE-----")) ca = value;
     else {
       try {
