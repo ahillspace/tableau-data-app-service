@@ -286,7 +286,11 @@ export const dynamics365BusinessCentralProvider: ProviderPackage = {
             `/companies(${context.options.companyId})?$select=id,name,displayName`,
           ),
         );
-        if (!parsed.success || parsed.data.id !== context.options.companyId) throw invalid();
+        if (
+          !parsed.success ||
+          parsed.data.id.toLowerCase() !== context.options.companyId.toLowerCase()
+        )
+          throw invalid();
         return parsed.data;
       },
     }),

@@ -221,3 +221,42 @@ test("Business Central accepts native GUID company and record identifiers", asyn
     run("items.list", { value: [{ id: "not-a-guid", number: "SKU-1" }] }, nativeBinding),
   );
 });
+
+test("Business Central company identity ignores GUID case without changing returned IDs or paths", async () => {
+  const lower = "824820a2-508c-ed11-aada-000d3a298ab3";
+  for (const upperBinding of [true, false]) {
+    const companyId = upperBinding ? lower.toUpperCase() : lower;
+    const returnedId = upperBinding ? lower : lower.toUpperCase();
+    const options = { ...binding, companyId };
+    const requests: ProviderRequest[] = [];
+    assert.deepEqual(
+      await run("company.get", { id: returnedId, name: "Reporting" }, options, {}, requests),
+      { id: returnedId, name: "Reporting" },
+    );
+    assert.equal(requests[0]?.path, `/companies(${companyId})?$select=id,name,displayName`);
+    assert.equal(requests[0]?.host, base);
+    for (const wrongId of [lower.slice(0, -1) + "4", "not-a-guid", lower.replace("-", "")]) {
+      await assert.rejects(run("company.get", { id: wrongId, name: "Other" }, options), {
+        code: "businesscentral-invalid-response",
+      });
+    }
+    const first: ProviderRequest[] = [];
+    await run("accounts.list", { value: [] }, options, {}, first);
+    const next = base + first[0]!.path + "&$skiptoken=MiXeD%20token%2B";
+    assert.deepEqual(await run("accounts.list", { value: [], "@odata.nextLink": next }, options), {
+      value: [],
+      next,
+    });
+    await assert.rejects(
+      run(
+        "accounts.list",
+        {
+          value: [],
+          "@odata.nextLink": next.replace(`/companies(${companyId})`, `/companies(${returnedId})`),
+        },
+        options,
+      ),
+      { code: "businesscentral-invalid-response" },
+    );
+  }
+});

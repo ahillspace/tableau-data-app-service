@@ -5,6 +5,7 @@ Use the `dynamics365-business-central` catalog preset for a dedicated Entra appl
 Replace the tenant placeholder in both token endpoint and API base, select the exact environment, and seal the client secret through normal connection custody.
 Bind the same tenant UUID and environment in operation options.
 Company inventory supports operator setup; all other operations require one fixed company UUID in operator options, never a viewer-selected company.
+Company detail checks compare GUID identity independent of hexadecimal letter case and preserve the returned identifier spelling.
 
 [Microsoft's service-to-service setup](https://learn.microsoft.com/en-us/dynamics365/business-central/dev-itpro/administration/automation-apis-using-s2s-authentication) uses the client credentials grant and `https://api.businesscentral.dynamics.com/.default`.
 The upstream `API.ReadWrite.All` application permission is broader than this package's reads.
