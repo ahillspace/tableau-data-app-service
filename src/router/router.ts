@@ -318,6 +318,7 @@ export class NativeRouter {
         signal,
         privateHosts: lease.definition.privateHosts,
       });
+      const elapsed = performance.now() - started;
       observe?.finish(true);
       if (response.status === 401 && request.credentials !== "omit" && lease.rejectSession) {
         try {
@@ -330,7 +331,7 @@ export class NativeRouter {
       }
       return {
         host: chosen.url.host,
-        elapsed: performance.now() - started,
+        elapsed,
         response: { ...response, headers: forwardableResponseHeaders(response.headers) },
       };
     } catch (error) {
