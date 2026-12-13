@@ -388,6 +388,55 @@ test("Datadog event pages preserve absent, null and integer monitor IDs", async 
   }
 });
 
+test("Datadog event envelope metadata stays distinct from nested event metadata", async () => {
+  const op = operation("events.search");
+  const outer = { host: "outer-host", service: "outer-service", status: "warn" };
+  const inner = { hostname: "inner-host", service: "inner-service", status: "ok" };
+  const summaries = [
+    { ...outer, attributes: { title: "Envelope only" } },
+    { attributes: { title: "Nested only", ...inner } },
+    { ...outer, attributes: { title: "Both levels", ...inner } },
+    { timestamp: "2026-01-01T00:00:00Z" },
+  ].map((attributes, index) => ({ id: `event-${index}`, type: "event", attributes }));
+  for (const malformed of [undefined, "host", "service", "status"]) {
+    const data = summaries.map((event) => ({
+      ...event,
+      attributes: {
+        ...event.attributes,
+        ...(malformed ? { [malformed]: 7 } : {}),
+        message: "must-not-return",
+        custom: "must-not-return",
+        ...(event.attributes.attributes
+          ? {
+              attributes: {
+                ...event.attributes.attributes,
+                message: "must-not-return",
+                custom: "must-not-return",
+                monitor: { query: "must-not-return" },
+              },
+            }
+          : {}),
+      },
+    }));
+    const result = (await op.run({
+      input: op.input.parse(op.example),
+      options: op.options.parse({}),
+      signal: AbortSignal.timeout(1000),
+      upstream: {
+        async request() {
+          return response({ data, meta: { status: "done", page: { after: "more-events" } } });
+        },
+      },
+    })) as { outcome: string; result?: { data: unknown[] }; meta: { page: { after: string } } };
+    assert.equal(result.outcome, malformed ? "failed" : "success");
+    assert.ok(op.output.safeParse(result).success);
+    assert.equal(result.meta.page.after, "more-events");
+    if (malformed) assert.equal(result.result, undefined);
+    else assert.deepEqual(result.result?.data, summaries);
+    assert.ok(!JSON.stringify(result).includes("must-not-return"));
+  }
+});
+
 test("Datadog HTTP200 query errors cannot become an unqualified success", async () => {
   const op = operation("metrics.query");
   for (const data of [fixtures["metrics.query"]?.body, {}]) {

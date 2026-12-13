@@ -124,6 +124,9 @@ const eventSummary = z.object({
       attributes: z
         .object({
           timestamp: z.string().optional(),
+          host: z.string().optional(),
+          service: z.string().optional(),
+          status: z.string().optional(),
           tags: z.array(z.string()).optional(),
           attributes: z
             .object({

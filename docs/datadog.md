@@ -100,7 +100,8 @@ The package provides no full-monitor or full-dashboard configuration helper.
 
 Log search returns IDs and selected timestamp/host/service/status/tag fields only.
 It omits raw log messages and arbitrary custom attributes.
-Event search similarly projects IDs, timestamps, tags and selected title/service/host/status/source/monitor identity metadata while omitting raw messages, arbitrary attributes and nested monitor configurations.
+Event search returns IDs, timestamps, tags and host/service/status fields from the event envelope.
+It also retains selected nested title/service/hostname/status/source/monitor identity metadata at its native paths, while omitting raw messages, arbitrary attributes and nested monitor configurations.
 Selected metadata and group facet values can still contain user-provided or sensitive information; projection is not a guarantee about the content of those strings.
 Returned links are not followed or exposed as pagination destinations.
 
