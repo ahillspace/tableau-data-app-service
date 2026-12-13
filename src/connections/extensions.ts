@@ -92,6 +92,19 @@ const requirementsSchema = z.strictObject({
 
 const jsonOptions = z.record(z.string(), z.json());
 
+/** Saved options must keep the same meaning after persistence and every later checkout. */
+function parseOptions(operation: ProviderOperation, raw: unknown, path = "") {
+  const parsed = operation.options.safeParse(raw);
+  if (!parsed.success) return { errors: fieldErrors(parsed.error, path) };
+  const json = jsonOptions.safeParse(parsed.data);
+  if (!json.success) return { errors: fieldErrors(json.error, path) };
+  const options = JSON.parse(JSON.stringify(json.data)) as typeof json.data;
+  const reloaded = operation.options.safeParse(options);
+  if (!reloaded.success || !isDeepStrictEqual(options, reloaded.data))
+    return { errors: [{ path, rule: "stable-json-options" }] };
+  return { errors: [], options };
+}
+
 type InstalledOperation = {
   operation: ProviderOperation;
   contract: {
@@ -249,10 +262,10 @@ export class Extensions {
       return { ready: false, reason: "contract-major-mismatch" } as const;
     if (!supportsDefinition(installed.operation, definition))
       return { ready: false, installed, reason: "definition-requirements" } as const;
-    const options = installed.operation.options.safeParse(binding.options);
-    if (!options.success)
+    const options = parseOptions(installed.operation, binding.options);
+    if (!options.options)
       return { ready: false, installed, reason: "operation-options-invalid" } as const;
-    return { ready: true as const, installed, options: options.data };
+    return { ready: true as const, installed, options: options.options };
   }
   packages(): { id: string; version: string }[] {
     return [...this.#packages].map(([id, version]) => ({ id, version }));
@@ -305,14 +318,9 @@ export class Extensions {
       const { operation } = installed;
       if (!supportsDefinition(operation, definition))
         errors.push({ path, rule: "operation-definition-requirements" });
-      const parsed = operation.options.safeParse(binding.options);
-      if (!parsed.success) {
-        errors.push(...fieldErrors(parsed.error, `${path}.options`));
-        continue;
-      }
-      const options = jsonOptions.safeParse(parsed.data);
-      if (!options.success) errors.push(...fieldErrors(options.error, `${path}.options`));
-      else operations[name] = { ...binding, options: options.data };
+      const parsed = parseOptions(operation, binding.options, `${path}.options`);
+      if (!parsed.options) errors.push(...parsed.errors);
+      else operations[name] = { ...binding, options: parsed.options };
     }
     return { errors, operations };
   }
