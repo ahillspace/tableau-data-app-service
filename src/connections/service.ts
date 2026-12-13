@@ -1142,6 +1142,7 @@ export class ConnectionService {
           !live.enabled ||
           live.retired ||
           live.generation !== d.generation ||
+          live.version !== d.version ||
           live.secret_generation !== d.secretGeneration
         )
           return;

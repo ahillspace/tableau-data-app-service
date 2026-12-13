@@ -567,3 +567,104 @@ test("personal credential intake rejects query parameters and seals JSON body cr
   provider.assertComplete();
   await h.assertSafe(["synthetic-query-secret", body.credential.value], [await accepted.text()]);
 });
+
+for (const completion of ["serial", "disabled", "re-enabled"] as const) {
+  test(`account enrichment retains current metadata when earlier lookup finishes ${completion}`, {
+    timeout: 20_000,
+  }, async (t) => {
+    const { provider, h } = await fixture(t);
+    const replica = await h.replica();
+    provider.expect("/account", () => {}, { json: { id: "account", name: "Initial" } });
+    const original = await h.create(
+      h.definition("lookup-version", {
+        authentication: { method: "static" },
+        accountLookup: { ...lookup(provider), name: [["name"]] },
+        credential: { kind: "token", value: "synthetic-stable-lookup-token" },
+      }),
+    );
+    const connection = () =>
+      h.db
+        .selectFrom("connections")
+        .selectAll()
+        .where("definition_id", "=", original.id)
+        .where("status", "=", "connected")
+        .executeTakeFirstOrThrow();
+    const initial = await connection();
+    const initialDefinition = await h.db
+      .selectFrom("definitions")
+      .selectAll()
+      .where("id", "=", original.id)
+      .executeTakeFirstOrThrow();
+    const entered = deferred(),
+      finish = deferred();
+    provider.expect("/account", () => entered.resolve(), {
+      wait: finish.promise,
+      json: { id: "account", name: "Earlier" },
+    });
+    const first = h.request(`/v1/admin/definitions/${original.id}`, {
+      method: "PATCH",
+      json: { expectedVersion: original.version, displayName: "Edited" },
+    });
+    await entered.promise;
+    const edited = await h.view(original.id);
+    assert.equal(edited.version, original.version + 1);
+    let firstFinished = false;
+    async function finishEarlier() {
+      finish.resolve();
+      const response = await first;
+      assert.equal(response.status, 200, await response.clone().text());
+      firstFinished = true;
+    }
+    try {
+      if (completion === "serial") {
+        await finishEarlier();
+        assert.equal((await connection()).account_name, "Earlier");
+      }
+      const disabled = await replica.request(`/v1/admin/definitions/${original.id}`, {
+        method: "PATCH",
+        json: { expectedVersion: edited.version, enabled: false },
+      });
+      assert.equal(disabled.status, 200, await disabled.clone().text());
+      if (completion === "disabled") {
+        await finishEarlier();
+        assert.equal((await connection()).account_name, "Initial");
+      }
+      provider.expect("/account", () => {}, { json: { id: "account", name: "Current" } });
+      const enabled = await replica.request(`/v1/admin/definitions/${original.id}`, {
+        method: "PATCH",
+        json: { expectedVersion: edited.version + 1, enabled: true },
+      });
+      assert.equal(enabled.status, 200, await enabled.clone().text());
+      assert.equal((await connection()).account_name, "Current");
+    } finally {
+      if (!firstFinished) await finishEarlier();
+    }
+    const final = await connection();
+    assert.equal(final.account_name, "Current");
+    assert.equal(final.id, initial.id);
+    assert.equal(final.generation, initial.generation);
+    assert.equal(final.credential_generation, initial.credential_generation);
+    const live = await h.db
+      .selectFrom("definitions")
+      .selectAll()
+      .where("id", "=", original.id)
+      .executeTakeFirstOrThrow();
+    assert.equal(live.secret_generation, initialDefinition.secret_generation);
+    assert.equal(live.version, original.version + 3);
+    for (const api of [h, replica]) {
+      const roster = await api.request(`/v1/admin/connections?definitionId=${original.id}`);
+      assert.equal(roster.status, 200);
+      assert.deepEqual(
+        (await roster.json()).connections.find((c: { id: string }) => c.id === final.id).account,
+        { id: "account", name: "Current" },
+      );
+      const app = await api.request("/v1/definitions", { bearer: h.app.bearer });
+      assert.equal(app.status, 200);
+      assert.deepEqual(
+        (await app.json()).definitions.find((d: { id: string }) => d.id === original.id).account,
+        { id: "account", name: "Current" },
+      );
+    }
+    provider.assertComplete();
+  });
+}
