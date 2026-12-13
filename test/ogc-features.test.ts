@@ -18,12 +18,13 @@ async function call(
   body: unknown,
   input: unknown = provider.operations[n]!.example,
   status = 200,
+  binding: unknown = options,
 ) {
   const op = provider.operations[n]!;
   let request: ProviderRequest | undefined;
   const out = await op.run({
     input: op.input.parse(input),
-    options: op.options.parse(options),
+    options: op.options.parse(binding),
     signal: AbortSignal.timeout(1000),
     upstream: {
       async request(r) {
@@ -110,4 +111,45 @@ test("OGC core filters remain fixed through cursor paging and invalid bbox/schem
     call(2, { ...body, features: [{ type: "Feature", properties: { name: "Lake" } }], links: [] }),
     { code: "provider-invalid-response" },
   );
+});
+
+test("OGC rejects semantically repeated pages without rewriting advancing opaque cursors", async () => {
+  const route = "/collections/lakes/items";
+  const input = { limit: 1, cursor: `${route}?limit=1&offset=9` };
+  for (const href of ["?limit=1&offset=9", "?offset=9&limit=1", "?offset=%39&%6cimit=1"]) {
+    await assert.rejects(call(2, { ...body, links: [{ rel: "next", href }] }, input), {
+      code: "provider-invalid-response",
+    });
+  }
+  for (const href of ["?limit=1&offset=10", "?offset=10&limit=1"]) {
+    const page = await call(2, { ...body, links: [{ rel: "next", href }] }, input);
+    assert.equal(page.output.nextCursor, route + href);
+    assert.equal(page.output.hasMore, true);
+  }
+  const binding = { ...options, cursorParameters: ["cursor"] };
+  const filtered = {
+    limit: 1,
+    bbox: [-10, 20, 10, 40],
+    datetime: "2025-01-01T00:00:00Z",
+    cursor: `${route}?limit=1&bbox=-10%2C20%2C10%2C40&datetime=2025-01-01T00%3A00%3A00Z&cursor=opaque%2B%2F%3D`,
+  };
+  const fixed = "datetime=2025-01-01T00:00:00Z&bbox=-10,20,10,40&limit=1";
+  await assert.rejects(
+    call(
+      2,
+      {
+        ...body,
+        links: [{ rel: "next", href: `?cursor=opaque%2b%2f%3d&${fixed}` }],
+      },
+      filtered,
+      200,
+      binding,
+    ),
+    { code: "provider-invalid-response" },
+  );
+  const href = `?cursor=next%2b%2f%3d&${fixed}`;
+  const page = await call(2, { ...body, links: [{ rel: "next", href }] }, filtered, 200, binding);
+  assert.equal(page.output.nextCursor, route + href);
+  assert.equal(page.output.hasMore, true);
+  assert.equal(page.request?.path, filtered.cursor);
 });

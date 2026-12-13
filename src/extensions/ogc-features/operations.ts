@@ -253,7 +253,15 @@ export const ogcfeaturesProvider: ProviderPackage = {
         if (next.length > 1 || (next.length === 0 && p.links.some((l) => l.rel === "next")))
           invalid();
         const nextCursor = next[0] ? cursor(next[0].href, o, route, q, o.apiBase + path) : null;
-        if (nextCursor === path) invalid();
+        if (nextCursor) {
+          const nextQuery = new URL(o.apiBase + nextCursor).searchParams;
+          const currentQuery = new URL(o.apiBase + path).searchParams;
+          if (
+            nextQuery.size === currentQuery.size &&
+            [...nextQuery].every(([key, value]) => currentQuery.get(key) === value)
+          )
+            invalid();
+        }
         const features = p.features.map((f) => {
           if (o.fields.some((k) => !Object.hasOwn(f.properties, k))) invalid();
           return {
