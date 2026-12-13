@@ -34,6 +34,13 @@ class Element {
   addEventListener(name: string, callback: () => void) {
     this.listeners.set(name, callback);
   }
+  keyDown(key: string, isComposing = false) {
+    const listener = this.listeners.get("keydown");
+    if (listener) Reflect.apply(listener, this, [{ key, isComposing, preventDefault() {} }]);
+  }
+  reportValidity() {
+    return true;
+  }
   focus() {}
   close() {
     this.hidden = true;
@@ -771,3 +778,34 @@ for (const phase of ["prepare", "transfer", "complete"] as const) {
     });
   }
 }
+
+for (const action of ["click", "Enter"] as const) {
+  test(`Slack stores a personal token with ${action} and clears it immediately`, async () => {
+    const h = await mount("slack", "idle");
+    h.node("definitions").children[0]!.children[2]!.children[0]!.click();
+    assert.equal(h.node("token-form").hidden, false);
+    h.node("slack-token").value = "synthetic-token";
+    const request = h.holdNext("/v1/definitions/example/credential");
+    if (action === "click") h.node("token-store").click();
+    else h.node("slack-token").keyDown("Enter");
+    assert.equal(h.node("slack-token").value, "");
+    assert.equal(h.node("token-form").hidden, true);
+    await request.started;
+    request.release(Response.json({ connected: true }));
+    await h.settle();
+    assert.equal(h.node("status").textContent, "Your Slack token is stored.");
+  });
+}
+
+test("Slack path Enter sends once, ignores composition and respects a disabled request", async () => {
+  const h = await mount("slack", "idle");
+  h.node("path").keyDown("Enter", true);
+  assert.equal(h.calls.filter((path) => path.endsWith("/auth.test")).length, 0);
+  h.node("path").keyDown("Enter");
+  await h.settle();
+  assert.equal(h.calls.filter((path) => path.endsWith("/auth.test")).length, 1);
+  h.node("send").disabled = true;
+  h.node("path").keyDown("Enter");
+  await h.settle();
+  assert.equal(h.calls.filter((path) => path.endsWith("/auth.test")).length, 1);
+});

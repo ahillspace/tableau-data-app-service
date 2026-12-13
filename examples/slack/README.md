@@ -90,6 +90,7 @@ To package it as a Data App, bundle `app.ts` with the same configuration and inc
   Opaque frames and unavailable storage need a sign-in click on a fresh page.
   Same-origin code with equivalent storage access can use the browser key.
   See [SDK behavior](../../docs/events-sdk.md#behavior) for expiry, denial and recovery.
+- The page uses buttons and Enter in the token and request path inputs without submitting a form, so these actions work in a Data App sandbox without `allow-forms`.
 - A pasted token is cleared from the page as soon as it is submitted, and the service never returns it.
 - Native errors are Slack's own responses and are shown as they arrived; only the service's own errors are reported as SDK errors.
 - Closing the page leaves connections and Jobs in place.

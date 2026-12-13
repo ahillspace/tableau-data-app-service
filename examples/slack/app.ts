@@ -35,7 +35,7 @@ const status = element<HTMLParagraphElement>("status");
 const output = element<HTMLPreElement>("response");
 const eventsToggle = element<HTMLButtonElement>("events");
 const eventLog = element<HTMLOListElement>("event-log");
-const tokenForm = element<HTMLFormElement>("token-form");
+const tokenForm = element<HTMLDivElement>("token-form");
 const tokenInput = element<HTMLInputElement>("slack-token");
 
 let viewer = new AbortController();
@@ -211,8 +211,9 @@ function closeTokenForm(): void {
   tokenForm.hidden = true;
 }
 
-tokenForm.addEventListener("submit", (event) => {
-  event.preventDefault();
+// The Data App sandbox can block form submission, so use click and Enter handlers.
+function storeToken(): void {
+  if (!tokenInput.reportValidity()) return;
   const definitionId = tokenDefinition;
   const token = tokenInput.value.trim();
   // The token is cleared from the page at once; the service seals it and never returns it.
@@ -224,6 +225,13 @@ tokenForm.addEventListener("submit", (event) => {
     say("Your Slack token is stored.");
     await refresh(signal);
   });
+}
+element<HTMLButtonElement>("token-store").addEventListener("click", storeToken);
+tokenInput.addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && !event.isComposing) {
+    event.preventDefault();
+    storeToken();
+  }
 });
 element<HTMLButtonElement>("token-cancel").addEventListener("click", closeTokenForm);
 
@@ -262,6 +270,13 @@ send.addEventListener("click", () => {
     output.textContent = `${response.status} ${response.statusText}\n${headers}\n\n${text}`;
     say(`Slack answered ${response.status}.`);
   });
+});
+
+path.addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && !event.isComposing) {
+    event.preventDefault();
+    send.click();
+  }
 });
 
 eventsToggle.addEventListener("click", () => {
