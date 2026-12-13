@@ -239,7 +239,10 @@ function operation(
       if (list) base.searchParams.set("pagelen", String(v.pagelen));
       if (v.state) base.searchParams.set("state", String(v.state));
       if (v.status) base.searchParams.set("status", String(v.status));
-      if (v.branch) base.searchParams.set("target.ref_name", String(v.branch));
+      if (v.branch) {
+        base.searchParams.set("target.ref_type", "BRANCH");
+        base.searchParams.set("target.ref_name", String(v.branch));
+      }
       const url = v.nextPage ? continuation(String(v.nextPage), base) : base;
       const response = await upstream.request({
         host: "https://api.bitbucket.org/2.0",

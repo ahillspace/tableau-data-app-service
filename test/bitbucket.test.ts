@@ -38,7 +38,13 @@ const rows: Record<string, unknown> = {
   },
   environments: { uuid, name: "Production", variables: [{ value: "private" }] },
 };
-async function run(name: string, body: unknown, input: unknown = {}, status = 200) {
+async function run(
+  name: string,
+  body: unknown,
+  input: unknown = {},
+  status = 200,
+  captures: string[] = [],
+) {
   const op = bitbucketProvider.operations.find((o) => o.name === `bitbucket.${name}`)!;
   let requestPath = "";
   const result = await op.run({
@@ -50,7 +56,9 @@ async function run(name: string, body: unknown, input: unknown = {}, status = 20
         assert.equal(r.host, "https://api.bitbucket.org/2.0");
         assert.equal(r.method, "GET");
         requestPath = r.path;
-        return { status, headers: [], body: Readable.from([JSON.stringify(body)]) };
+        captures.push(r.path);
+        const response = typeof body === "function" ? body(r.path) : body;
+        return { status, headers: [], body: Readable.from([JSON.stringify(response)]) };
       },
     },
   });
@@ -132,5 +140,62 @@ test("Bitbucket current Basic token and confidential OAuth presets resolve", () 
         "https://bitbucket.org/site/oauth2/access_token",
       );
     } else assert.equal(t.definition.credentialPlacement.kind, "basic");
+  }
+});
+
+test("Bitbucket branch pipeline reports exclude same-named tags and retain continuation filters", async () => {
+  for (const branch of ["v1.0", "feature/a"]) {
+    const branchRun = { uuid, target: { ref_type: "branch", ref_name: branch } };
+    const tagRun = { uuid: "tag-run", target: { ref_type: "tag", ref_name: branch } };
+    const provider = (path: string) => {
+      const query = new URL(`https://api.bitbucket.org/2.0${path}`).searchParams;
+      return {
+        values: [branchRun, tagRun].filter(
+          (row) =>
+            (!query.has("target.ref_name") ||
+              row.target.ref_name === query.get("target.ref_name")) &&
+            (!query.has("target.ref_type") ||
+              row.target.ref_type.toUpperCase() === query.get("target.ref_type")),
+        ),
+      };
+    };
+    const input = { branch, status: "PASSED" };
+    const first = await run("pipelines.list", provider, input);
+    assert.deepEqual(first.result.result.values, [branchRun]);
+    const base = new URL(`https://api.bitbucket.org/2.0${first.requestPath}`);
+    assert.equal(base.searchParams.get("target.ref_type"), "BRANCH");
+    assert.equal(base.searchParams.get("target.ref_name"), branch);
+    assert.equal(base.searchParams.get("status"), "PASSED");
+    base.searchParams.set("page", "2");
+    const nextPage = base.href;
+    assert.equal(
+      (await run("pipelines.list", { values: [branchRun], next: nextPage }, input)).result.nextPage,
+      nextPage,
+    );
+    assert.deepEqual(
+      (await run("pipelines.list", provider, { ...input, nextPage })).result.result.values,
+      [branchRun],
+    );
+    for (const key of ["target.ref_type", "target.ref_name", "status"]) {
+      for (const value of [null, "changed"]) {
+        const changed = new URL(nextPage);
+        if (value === null) changed.searchParams.delete(key);
+        else changed.searchParams.set(key, value);
+        const captures: string[] = [];
+        await assert.rejects(
+          run("pipelines.list", provider, { ...input, nextPage: changed.href }, 200, captures),
+          { code: "bitbucket-invalid-continuation" },
+        );
+        assert.deepEqual(captures, []);
+        await assert.rejects(run("pipelines.list", { values: [], next: changed.href }, input), {
+          code: "bitbucket-invalid-continuation",
+        });
+      }
+    }
+    const unfiltered = await run("pipelines.list", provider);
+    assert.deepEqual(unfiltered.result.result.values, [branchRun, tagRun]);
+    const query = new URL(`https://api.bitbucket.org/2.0${unfiltered.requestPath}`).searchParams;
+    assert.equal(query.has("target.ref_name"), false);
+    assert.equal(query.has("target.ref_type"), false);
   }
 });

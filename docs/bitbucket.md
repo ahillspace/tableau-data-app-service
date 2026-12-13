@@ -24,7 +24,7 @@ Since May 4, 2026, OAuth API calls must go to `api.bitbucket.org` and place the 
 - `bitbucket.repositories.get`: read one bound repository's durable UUID, name, visibility, language, main branch and size/timestamps.
 - `bitbucket.pullrequests.list`: list one repository's pull requests with a single explicit OPEN/MERGED/DECLINED/SUPERSEDED state, default OPEN.
 - `bitbucket.pullrequests.get`: read one numeric pull request ID with status, counts and source/destination branch/commit/repository identities.
-- `bitbucket.pipelines.list`: list run metadata with optional documented status and `target.ref_name` branch filtering.
+- `bitbucket.pipelines.list`: list run metadata with optional documented status and branch filtering through `target.ref_name` with `target.ref_type=BRANCH`.
 - `bitbucket.pipelines.get`: read one pipeline UUID and preserve build number, timestamps, state/result, target and build seconds.
 - `bitbucket.deployments.list`: list deployment UUID/state, environment identity and release/commit metadata.
 - `bitbucket.environments.list`: list deployment environment UUID/name metadata.
