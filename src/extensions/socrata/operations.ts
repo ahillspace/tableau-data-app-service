@@ -14,7 +14,20 @@ const options = z.strictObject({
 const input = z.strictObject({
   fields: z.array(field).min(1).max(30),
   equals: z
-    .record(field, z.union([z.string().max(500), z.number().finite(), z.boolean()]))
+    .record(
+      field,
+      z.union([
+        z.string().max(500),
+        z
+          .number()
+          .finite()
+          .refine(
+            (v) => !Number.isInteger(v) || Number.isSafeInteger(v),
+            "Use a string for integers outside the safe numeric range",
+          ),
+        z.boolean(),
+      ]),
+    )
     .default({}),
   countBy: z.boolean().default(false),
   pageSize: z.int().min(1).max(1000).default(100),

@@ -22,6 +22,8 @@ Metadata omits attachments, download destinations and arbitrary catalog extensio
 Rows retain provider JSON values, including numeric values encoded as strings; the package does not silently coerce financial precision or timestamps.
 Select only the columns needed for the Data App; public datasets can still contain personal information.
 Queries accept identifier-only column names, scalar equality filters and an optional grouped count.
+Numeric equality filters reject integers outside the safe JavaScript integer range before contacting Socrata.
+Exact string filters remain quoted text literals, and ordinary fractional numbers remain numeric.
 The package constructs SoQL and escapes text literals using the [documented doubled-quote rule](https://dev.socrata.com/docs/datatypes/text).
 Arbitrary SoQL, resource joins, writes and executable expressions are not inputs.
 Use native routing for richer documented SoQL, explicitly bounding its result yourself.

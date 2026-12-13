@@ -5,6 +5,8 @@ import test from "node:test";
 import { Extensions } from "../src/connections/extensions.ts";
 import { definitionTemplateSchema } from "../src/connections/validation.ts";
 import { socrataProvider } from "../src/extensions/socrata/operations.ts";
+import type { OutboundRequest } from "../src/platform/outbound.ts";
+import { intakeFixture } from "./support/intake.ts";
 
 const options = { catalogOrigin: "https://soda.demo.socrata.com", datasetId: "4tka-6guv" };
 async function call(index: number, input: unknown, body: unknown, status = 200) {
@@ -88,4 +90,116 @@ test("socrata template validates its exact public origin and credential contract
   assert.ok(definitionTemplateSchema.safeParse(t.definition).success);
   assert.equal(t.definition.apiHosts.length, 1);
   assert.equal(t.definition.authentication.method, "static");
+});
+
+test("Socrata refuses unsafe integer equalities and preserves supported literal and result values", async () => {
+  const operation = socrataProvider.operations[1]!;
+  for (const value of [Number("9007199254740993"), -Number("9007199254740993")])
+    assert.equal(
+      operation.input.safeParse({ fields: ["record_id"], equals: { record_id: value } }).success,
+      false,
+    );
+  for (const countBy of [false, true]) {
+    for (const value of [1.25, Number.MAX_SAFE_INTEGER, "9007199254740993", false]) {
+      const rows = [
+        {
+          record_id: "9007199254740993",
+          amount: "1.25",
+          ...(countBy ? { row_count: "9007199254740993" } : {}),
+        },
+      ];
+      const { request, output } = await call(
+        1,
+        { fields: ["record_id"], equals: { record_id: value }, countBy },
+        rows,
+      );
+      const literal = typeof value === "string" ? `'${value}'` : String(value);
+      assert.equal(
+        JSON.parse(request.body).query,
+        `SELECT record_id${countBy ? ", count(*) AS row_count" : ""} WHERE record_id = ${literal}${countBy ? " GROUP BY record_id" : ""} ORDER BY record_id`,
+      );
+      assert.deepEqual(operation.output.parse(output), {
+        rows,
+        pageNumber: 1,
+        limitReached: false,
+      });
+    }
+  }
+});
+
+test("Socrata HTTP rejects unsafe integer filters for ordinary and grouped rows before sending", {
+  timeout: 25000,
+}, async (t) => {
+  const f = await intakeFixture(false, [socrataProvider]);
+  t.after(() => f.close());
+  const created = await f.call("/v1/admin/definitions", {
+    body: {
+      id: "socrata",
+      displayName: "Socrata fixture",
+      ownership: "shared",
+      authentication: { method: "static" },
+      credentialPlacement: { kind: "header", name: "X-App-Token" },
+      credential: { kind: "token", value: "synthetic-socrata" },
+      apiHosts: [options.catalogOrigin],
+      audience: [f.siteId],
+      scopes: [],
+      enabled: true,
+      operations: { "socrata.rows.query": { enabled: true, contractMajor: 1, options } },
+    },
+  });
+  assert.equal(created.status, 201, await created.clone().text());
+  const sent: { query: string }[] = [];
+  const original = f.h.outbound.request.bind(f.h.outbound);
+  t.mock.method(f.h.outbound, "request", async (url: URL, init: OutboundRequest) => {
+    if (url.hostname !== "soda.demo.socrata.com") return original(url, init);
+    sent.push(JSON.parse(String(init.body)));
+    return {
+      status: 200,
+      headers: [],
+      body: Readable.from([
+        '[{"record_id":"9007199254740993","row_count":"9007199254740993","amount":"1.25"}]',
+      ]),
+    };
+  });
+  for (const countBy of [false, true]) {
+    for (const literal of [
+      "9007199254740993",
+      "-9007199254740993",
+      "9007199254740993.0",
+      "9.007199254740993e15",
+    ]) {
+      const response = await fetch(`${f.origin}/v1/capabilities/socrata/socrata.rows.query`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "Tableau-Service-Authorization": `Bearer ${f.app.bearer}`,
+        },
+        body: `{"input":{"fields":["record_id"],"equals":{"record_id":${literal}},"countBy":${countBy}}}`,
+      });
+      assert.equal(
+        response.status,
+        400,
+        JSON.stringify({ response: await response.clone().text(), query: sent.at(-1)?.query }),
+      );
+      assert.equal((await response.json()).error.code, "invalid-request");
+      assert.equal(sent.length, 0);
+    }
+  }
+  for (const countBy of [false, true]) {
+    for (const value of [1.25, Number.MAX_SAFE_INTEGER, "9007199254740993", false]) {
+      const response = await f.call("/v1/capabilities/socrata/socrata.rows.query", {
+        bearer: f.app.bearer,
+        body: { input: { fields: ["record_id"], equals: { record_id: value }, countBy } },
+      });
+      assert.equal(response.status, 200, await response.clone().text());
+      const literal = typeof value === "string" ? `'${value}'` : String(value);
+      assert.equal(
+        sent.at(-1)!.query,
+        `SELECT record_id${countBy ? ", count(*) AS row_count" : ""} WHERE record_id = ${literal}${countBy ? " GROUP BY record_id" : ""} ORDER BY record_id`,
+      );
+      assert.deepEqual((await response.json()).result.rows, [
+        { record_id: "9007199254740993", row_count: "9007199254740993", amount: "1.25" },
+      ]);
+    }
+  }
 });
