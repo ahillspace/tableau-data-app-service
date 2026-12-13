@@ -241,14 +241,18 @@ export function readTokens(
 ): TokenReading {
   const { status, body } = response;
   const refused = (config.rules.failure ?? []).some((p) => matches(body, p));
-  if (!responseAccepted(status, body, config.rules))
+  const rejectsGrant =
+    status < 500 &&
+    status !== 429 &&
+    (config.rules.rejectedGrant ?? []).some((p) => matches(body, p));
+  if (rejectsGrant || !responseAccepted(status, body, config.rules))
     return {
       kind: "error",
-      definitive: status < 500 && status !== 429 && ((status >= 400 && status < 500) || refused),
-      rejectsGrant:
-        (config.rules.rejectedGrant ?? []).some((p) => matches(body, p)) &&
+      definitive:
         status < 500 &&
-        status !== 429,
+        status !== 429 &&
+        ((status >= 400 && status < 500) || refused || rejectsGrant),
+      rejectsGrant,
     };
   const m = config.mapping,
     accessToken = select(body, m.accessToken);

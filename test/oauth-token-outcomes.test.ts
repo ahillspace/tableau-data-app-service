@@ -218,3 +218,110 @@ for (const method of ["client_credentials", "signed_jwt_exchange"] as const) {
     provider.assertComplete();
   });
 }
+
+for (const operation of ["refresh", "exchange"] as const) {
+  for (const status of [200, 400, 429, 503]) {
+    test(`configured HTTP ${status} rejected grant during ${operation} preserves the correct connection authority`, async (t) => {
+      const { provider, h } = await fixture(t);
+      const response = {
+        ...tokenResponse,
+        rules: {
+          successStatuses: [200],
+          rejectedGrant: [{ path: ["error"], equals: "invalid_grant" }],
+        },
+        mapping: { ...tokenResponse.mapping, refreshToken: ["refresh_token"] },
+      };
+      const auth: Authentication =
+        operation === "refresh"
+          ? { ...authorization(provider), response }
+          : {
+              method: "client_credentials",
+              tokenEndpoint: `${provider.origin}/token`,
+              clientAuthentication: { method: "none" },
+              scopeParameter: { name: "scope", separator: " " },
+              response,
+            };
+      await h.create(h.definition("grant", { authentication: auth }));
+      provider.expect("/token", () => {}, {
+        json: {
+          access_token: "fixture-old-token",
+          refresh_token: "fixture-refresh",
+          expires_in: 120,
+        },
+      });
+      if (operation === "refresh") {
+        const flow = await beginOAuth(h, "grant");
+        assert.equal((await flow.finish()).status, 200);
+      }
+      provider.expect("/native", () => {});
+      assert.equal((await h.native("grant")).status, 200);
+      const before = await h.db
+        .selectFrom("connections")
+        .selectAll()
+        .where("definition_id", "=", "grant")
+        .executeTakeFirstOrThrow();
+      h.identity.clock.offsetMs += 130_000;
+      provider.expect("/token", () => {}, { status, json: { error: "invalid_grant" } });
+      const rejected = await h.native("grant");
+      const definitive = status === 200 || status === 400;
+      assert.equal(rejected.status, definitive ? 403 : 502);
+      assert.equal(
+        (await rejected.json()).error.code,
+        definitive ? "needs-authorization" : `${operation}-uncertain`,
+      );
+      const after = await h.db
+        .selectFrom("connections")
+        .selectAll()
+        .where("id", "=", before.id)
+        .executeTakeFirstOrThrow();
+      assert.equal(after.status, definitive ? "needs-authorization" : "connected");
+      assert.equal(after.disconnect_reason, definitive ? `${operation}-rejected` : null);
+      assert.deepEqual(after.sealed, before.sealed);
+      assert.deepEqual(after.authorized_at, before.authorized_at);
+      assert.equal(after.credential_generation, before.credential_generation);
+      const apps = await h.request("/v1/definitions", { bearer: h.app.bearer });
+      assert.equal(
+        (await apps.json()).definitions.find((row: { id: string }) => row.id === "grant").status,
+        after.status,
+      );
+      if (definitive) {
+        assert.equal((await h.native("grant")).status, 403);
+        assert.equal(provider.count("/token"), 2);
+      } else {
+        provider.expect("/token", () => {}, {
+          json: { access_token: "fixture-recovered-token", expires_in: 3600 },
+        });
+        provider.expect("/native", (request) =>
+          assert.equal(request.headers.authorization, "Bearer fixture-recovered-token"),
+        );
+        assert.equal((await h.native("grant")).status, 200);
+      }
+      provider.assertComplete();
+    });
+  }
+}
+
+test("OAuth callback reports an expressly configured HTTP 200 grant rejection as definitive", async (t) => {
+  const { provider, h } = await fixture(t);
+  const auth = authorization(provider);
+  auth.response = {
+    ...tokenResponse,
+    rules: {
+      successStatuses: [200],
+      rejectedGrant: [{ path: ["error"], equals: "invalid_grant" }],
+    },
+  };
+  await h.create(h.definition("grant", { authentication: auth }));
+  const flow = await beginOAuth(h, "grant");
+  provider.expect("/token", () => {}, { json: { error: "invalid_grant" } });
+  const response = await flow.finish();
+  assert.equal(response.status, 502);
+  assert.match(await response.text(), /"status":"failed","code":"exchange-failed"/);
+  const saved = await h.db
+    .selectFrom("connect_transactions")
+    .select("failure")
+    .where("id", "=", flow.transactionId)
+    .executeTakeFirstOrThrow();
+  assert.equal(saved.failure, "exchange-failed");
+  provider.assertComplete();
+});

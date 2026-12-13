@@ -110,6 +110,8 @@ The console masks both values and labels them with the configured header names.
 Token requests advertise the configured response format in the Accept header.
 A form response uses application/x-www-form-urlencoded and a JSON response uses application/json.
 Authorization-code refresh uses refreshResponse when configured and otherwise inherits response, including its format.
+A matching rejectedGrant rule rejects a token grant even on HTTP 200 without a separate failure rule.
+HTTP 429 and HTTP 5xx responses remain uncertain even when a rejectedGrant rule matches.
 Refresh/exchange uses the existing honest `upstream: not-sent | may-have-been-sent` classification, with `refresh-uncertain` or `exchange-uncertain` after an ambiguous send.
 Do not automatically replay the business request or claim that an uncertain credential exchange was refused.
 
