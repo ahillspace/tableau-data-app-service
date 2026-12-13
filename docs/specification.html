@@ -2258,15 +2258,17 @@ function route(hash, push) {
   let source = null;
   if (view === "documents") {
     source = openDocument(a || currentDocument);
-    canonical = docHref(source.id, b && source.headings.some((h) => h.anchor === b) ? b : "");
+    if (a) canonical = docHref(source.id, b && source.headings.some((h) => h.anchor === b) ? b : "");
   }
   showView(view);
-  if (source) scrollToDocument(source, b);
+  if (source && a) scrollToDocument(source, b);
   if (view === "api" && a) $(`[data-api-row="${selectedRoute}"]`)?.scrollIntoView({ block: "nearest" });
   setHash(canonical, push);
 }
 
 function init() {
+  // The router chooses each landing, including the bare document index on Back.
+  history.scrollRestoration = "manual";
   renderOverview();
   renderSystem();
   $("#flow-select").innerHTML = MODEL.flows.map((f, i) => `<option value="${i}">${esc(f.name)}</option>`).join("");

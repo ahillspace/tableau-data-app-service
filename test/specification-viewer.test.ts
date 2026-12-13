@@ -63,8 +63,9 @@ function viewer(hash = "#overview") {
     },
     setTimeout: () => 0,
   });
+  const initialScrolled = [...scrolled];
   scrolled.length = 0;
-  return { scrolled, location, history, listeners, get };
+  return { scrolled, initialScrolled, location, history, listeners, get };
 }
 
 test("selecting a guide without a section brings its reader into view", () => {
@@ -97,4 +98,28 @@ test("a direct section link still lands on its heading", () => {
   });
   assert.equal(prevented, true);
   assert.equal(page.scrolled.at(-1), "doc-running-install");
+});
+
+test("a bare Documents URL keeps the view landing above the document choices", () => {
+  const page = viewer("#documents");
+  assert.equal(page.initialScrolled.at(-1), "window");
+  assert.equal(page.location.hash, "#documents");
+});
+
+test("returning through the Documents tab keeps choices visible after reading a guide", () => {
+  const page = viewer("#documents/running");
+  for (const hash of ["#overview", "#documents"]) {
+    const link = {
+      classList: { contains: () => false },
+      getAttribute: () => hash,
+    };
+    page.scrolled.length = 0;
+    page.listeners.get("click")!({
+      target: { closest: (selector: string) => (selector === 'a[href^="#"]' ? link : null) },
+      preventDefault() {},
+    });
+    assert.deepEqual(page.scrolled, ["window"]);
+  }
+  assert.equal(page.get("#document-body").dataset.document, "running");
+  assert.equal(page.location.hash, "#documents");
 });
