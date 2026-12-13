@@ -328,6 +328,12 @@ export async function tokenRequest(
     refresh && auth.method === "authorization_code"
       ? (auth.refreshEndpoint ?? auth.tokenEndpoint)
       : auth.tokenEndpoint;
+  const config =
+    refresh && auth.method === "authorization_code"
+      ? (auth.refreshResponse ?? auth.response)
+      : auth.response;
+  const accept =
+    config.format === "form" ? "application/x-www-form-urlencoded" : "application/json";
   if (auth.method === "signed_jwt_exchange") {
     if (!parameters.assertion || refresh)
       throw new ServiceError(
@@ -339,7 +345,7 @@ export async function tokenRequest(
     const response = await outbound.request(new URL(endpoint), {
       method: "POST",
       headers: [
-        ["accept", "application/json"],
+        ["accept", accept],
         ["user-agent", "Tableau-Data-App-Service"],
         ["authorization", "Bearer " + parameters.assertion],
       ],
@@ -348,7 +354,7 @@ export async function tokenRequest(
     });
     return {
       status: response.status,
-      body: await readProtocolBody(response.body, auth.response.format),
+      body: await readProtocolBody(response.body, config.format),
     };
   }
   const body = new URLSearchParams({
@@ -364,7 +370,7 @@ export async function tokenRequest(
       "content-type",
       jsonRequest ? "application/json" : "application/x-www-form-urlencoded;charset=UTF-8",
     ],
-    ["accept", "application/json"],
+    ["accept", accept],
   ];
   const client = auth.clientAuthentication;
   if (client.method === "client_secret_basic" || client.method === "client_secret_post") {
@@ -423,10 +429,6 @@ export async function tokenRequest(
     signal,
     privateHosts: definition.privateHosts,
   });
-  const config =
-    refresh && auth.method === "authorization_code"
-      ? (auth.refreshResponse ?? auth.response)
-      : auth.response;
   const result = await readProtocolBody(response.body, config.format);
   if (sfmc && response.status === 200) {
     const token = marketingCloudToken.safeParse(result);

@@ -6,6 +6,7 @@ import {
   type IntakeHarness,
   IntakeProvider,
   intakeHarness,
+  signingKey,
   tokenResponse,
 } from "./support/intake-providers.ts";
 
@@ -96,6 +97,124 @@ for (const outcome of ["drop", "interrupted", "timeout", "malformed", "refused"]
     assert.equal((await h.connections.listConnections({ definitionId: "oauth" })).length, 0);
     assert.equal((await flow.finish()).status, 400);
     assert.equal(provider.count("/token"), 1);
+    provider.assertComplete();
+  });
+}
+
+for (const [initial, refresh] of [
+  ["form", "json"],
+  ["json", "form"],
+  ["form", undefined],
+] as const) {
+  test(`OAuth negotiates ${initial} initial and ${refresh ?? "inherited form"} refresh responses`, async (t) => {
+    const { provider, h } = await fixture(t);
+    const auth = authorization(provider);
+    auth.response = {
+      ...tokenResponse,
+      format: initial,
+      mapping: {
+        ...tokenResponse.mapping,
+        refreshToken: ["refresh_token"],
+      },
+    };
+    if (refresh) auth.refreshResponse = { ...auth.response, format: refresh };
+    await h.create(h.definition("oauth", { authentication: auth }));
+    const flow = await beginOAuth(h, "oauth");
+    function expectToken(grant: string, accessToken: string, expiresIn: number) {
+      const reply: { json?: unknown; body?: string } = {};
+      provider.expect(
+        "/token",
+        (request) => {
+          assert.equal(request.form.get("grant_type"), grant);
+          const values = {
+            access_token: accessToken,
+            refresh_token: "fixture-refresh",
+            expires_in: String(expiresIn),
+          };
+          if (request.headers.accept === "application/x-www-form-urlencoded")
+            reply.body = new URLSearchParams(values).toString();
+          else reply.json = values;
+        },
+        reply,
+      );
+    }
+    expectToken("authorization_code", "fixture-initial-token", 120);
+    const connected = await flow.finish();
+    assert.equal(connected.status, 200, await connected.clone().text());
+    provider.expect("/native", (request) =>
+      assert.equal(request.headers.authorization, "Bearer fixture-initial-token"),
+    );
+    assert.equal((await h.native("oauth")).status, 200);
+    h.identity.clock.offsetMs += 110_000;
+    expectToken("refresh_token", "fixture-renewed-token", 3600);
+    provider.expect("/native", (request) =>
+      assert.equal(request.headers.authorization, "Bearer fixture-renewed-token"),
+    );
+    assert.equal((await h.native("oauth")).status, 200);
+    assert.deepEqual(
+      provider.requests
+        .filter((request) => request.url.pathname === "/token")
+        .map((request) => request.headers.accept),
+      [initial, refresh ?? initial].map((format) =>
+        format === "form" ? "application/x-www-form-urlencoded" : "application/json",
+      ),
+    );
+    provider.assertComplete();
+  });
+}
+
+for (const method of ["client_credentials", "signed_jwt_exchange"] as const) {
+  test(`${method} negotiates a configured form token response`, async (t) => {
+    const { provider, h } = await fixture(t);
+    const key = signingKey();
+    const response = {
+      ...tokenResponse,
+      format: "form" as const,
+      mapping: { accessToken: ["access_token"], expiresAt: ["expires_at"] },
+    };
+    const authentication: Authentication =
+      method === "client_credentials"
+        ? {
+            method,
+            tokenEndpoint: `${provider.origin}/token`,
+            clientAuthentication: { method: "none" },
+            scopeParameter: { name: "scope", separator: " " },
+            response,
+          }
+        : {
+            method,
+            tokenEndpoint: `${provider.origin}/token`,
+            jwt: { algorithm: "RS256", issuer: { credential: "issuer" }, ttlSeconds: 300 },
+            response,
+          };
+    await h.create(
+      h.definition("generated", {
+        authentication,
+        ...(method === "signed_jwt_exchange"
+          ? { credential: { kind: "jwt", privateKey: key.privateKey, issuer: "fixture-issuer" } }
+          : {}),
+      }),
+    );
+    const reply: { json?: unknown; body?: string } = {};
+    provider.expect(
+      "/token",
+      (request) => {
+        const values = {
+          access_token: "fixture-form-token",
+          expires_at: new Date(h.identity.clock.now().getTime() + 3_600_000).toISOString(),
+        };
+        if (request.headers.accept === "application/x-www-form-urlencoded")
+          reply.body = new URLSearchParams(values).toString();
+        else reply.json = values;
+      },
+      reply,
+    );
+    provider.expect("/native", (request) =>
+      assert.equal(request.headers.authorization, "Bearer fixture-form-token"),
+    );
+    const native = await h.native("generated");
+    assert.equal(native.status, 200, await native.clone().text());
+    assert.equal(provider.requests[0]?.headers.accept, "application/x-www-form-urlencoded");
     provider.assertComplete();
   });
 }

@@ -107,6 +107,9 @@ The router replaces all caller copies of both header names case-insensitively.
 Header names must satisfy the credential-header policy and each credential value must be valid as an HTTP header value.
 Replacing this credential rotates both values together.
 The console masks both values and labels them with the configured header names.
+Token requests advertise the configured response format in the Accept header.
+A form response uses application/x-www-form-urlencoded and a JSON response uses application/json.
+Authorization-code refresh uses refreshResponse when configured and otherwise inherits response, including its format.
 Refresh/exchange uses the existing honest `upstream: not-sent | may-have-been-sent` classification, with `refresh-uncertain` or `exchange-uncertain` after an ambiguous send.
 Do not automatically replay the business request or claim that an uncertain credential exchange was refused.
 
