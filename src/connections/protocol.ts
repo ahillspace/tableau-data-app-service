@@ -119,7 +119,7 @@ function resolveCredentialImport(checks: CredentialChecks | undefined, source: C
     errors.push(invalid([{ path: "credential.kind", rule: "import-not-configured" }]));
     return unresolved();
   }
-  if (!mapping) return unresolved();
+  if (!mapping?.format.success) return unresolved();
   const value =
     source.parsed.success && source.parsed.data.kind === "import"
       ? { success: true as const, data: source.parsed.data.value }
@@ -133,29 +133,30 @@ function resolveCredentialImport(checks: CredentialChecks | undefined, source: C
     return unresolved();
   }
   let complete = checks.credentialImport.success;
-  if (mapping.tokenEndpoint.success && mapping.tokenEndpoint.data) {
+  const configuredEndpoint = checks.authenticationInputs?.importTokenEndpoint;
+  if (mapping.tokenEndpoint.success && mapping.tokenEndpoint.data && configuredEndpoint?.success) {
     const endpoint = select(json, mapping.tokenEndpoint.data);
     let url: URL | undefined;
     try {
       url = new URL(typeof endpoint === "string" ? endpoint : "");
     } catch {}
-    const authentication = checks.authentication.success ? checks.authentication.data : undefined;
     if (!url || url.protocol !== "https:" || url.username || url.password || url.hash)
       errors.push(invalid([{ path: "credential", rule: "configured-token-endpoint" }]));
-    else if (!authentication) complete = false;
-    else if (!("tokenEndpoint" in authentication) || url.href !== authentication.tokenEndpoint)
+    else if (url.href !== configuredEndpoint.data)
       errors.push(invalid([{ path: "credential", rule: "configured-token-endpoint" }]));
   }
+  const selectors = mapping.fields;
+  if (!selectors) return unresolved();
   const selected: Record<string, unknown> = { kind: "jwt" };
-  for (const [field, selector] of Object.entries(mapping.fields)) {
+  for (const [field, selector] of Object.entries(selectors)) {
     if (selector.success && selector.data) selected[field] = select(json, selector.data);
   }
   const mapped = readCredential(selected);
-  mapped.importSelectors = mapping.fields;
+  mapped.importSelectors = selectors;
   if (
     !mapped.parsed.success &&
     mapped.parsed.error.issues.some((issue) => {
-      const selector = mapping.fields[issue.path[0] as keyof typeof mapping.fields];
+      const selector = selectors[issue.path[0] as keyof typeof selectors];
       return selector?.success && selector.data;
     })
   )

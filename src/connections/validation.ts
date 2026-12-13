@@ -678,11 +678,23 @@ export type DefinitionChecks = NonNullable<ReturnType<typeof definitionChecks>>;
 
 type JwtAuthenticationClaims = Extract<Definition["authentication"], { jwt: unknown }>["jwt"];
 
+function usesImportTokenEndpoint(method: Definition["authentication"]["method"]) {
+  return method === "jwt_bearer" || method === "signed_jwt_exchange";
+}
+
 function authenticationRuleInputs(
   rawDefinition: unknown,
   full: Definition["authentication"] | undefined,
 ) {
-  if (full) return { method: full.method, claims: "jwt" in full ? full.jwt : undefined };
+  if (full)
+    return {
+      method: full.method,
+      claims: "jwt" in full ? full.jwt : undefined,
+      importTokenEndpoint:
+        usesImportTokenEndpoint(full.method) && "tokenEndpoint" in full
+          ? { success: true as const, data: full.tokenEndpoint }
+          : undefined,
+    };
   if (!rawDefinition || typeof rawDefinition !== "object" || Array.isArray(rawDefinition))
     return undefined;
   const raw = (rawDefinition as Record<string, unknown>).authentication;
@@ -695,6 +707,10 @@ function authenticationRuleInputs(
     return {
       method: method.data,
       claims: claims?.success ? (claims.data as JwtAuthenticationClaims) : undefined,
+      importTokenEndpoint:
+        usesImportTokenEndpoint(method.data) && "tokenEndpoint" in variant.shape
+          ? variant.shape.tokenEndpoint.safeParse(input.tokenEndpoint)
+          : undefined,
     };
   }
   return undefined;
@@ -707,6 +723,7 @@ function importSelectorChecks(
   if (checked?.success) {
     if (!checked.data) return undefined;
     return {
+      format: { success: true as const, data: checked.data.format },
       fields: {
         privateKey: { success: true as const, data: checked.data.fields.privateKey },
         issuer: { success: true as const, data: checked.data.fields.issuer },
@@ -722,21 +739,24 @@ function importSelectorChecks(
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
   const input = raw as Record<string, unknown>;
   const schema = definitionSchema.shape.credentialImport.unwrap();
-  if (
-    !schema.shape.format.safeParse(input.format).success ||
-    !input.fields ||
-    typeof input.fields !== "object" ||
-    Array.isArray(input.fields)
-  )
-    return undefined;
-  const fields = input.fields as Record<string, unknown>;
+  const format = schema.shape.format.safeParse(input.format);
+  const fields =
+    format.success &&
+    input.fields &&
+    typeof input.fields === "object" &&
+    !Array.isArray(input.fields)
+      ? (input.fields as Record<string, unknown>)
+      : undefined;
   return {
-    fields: {
-      privateKey: schema.shape.fields.shape.privateKey.safeParse(fields.privateKey),
-      issuer: schema.shape.fields.shape.issuer.safeParse(fields.issuer),
-      subject: schema.shape.fields.shape.subject.safeParse(fields.subject),
-      keyId: schema.shape.fields.shape.keyId.safeParse(fields.keyId),
-    },
+    format,
+    fields: fields
+      ? {
+          privateKey: schema.shape.fields.shape.privateKey.safeParse(fields.privateKey),
+          issuer: schema.shape.fields.shape.issuer.safeParse(fields.issuer),
+          subject: schema.shape.fields.shape.subject.safeParse(fields.subject),
+          keyId: schema.shape.fields.shape.keyId.safeParse(fields.keyId),
+        }
+      : undefined,
     tokenEndpoint: schema.shape.tokenEndpoint.safeParse(input.tokenEndpoint),
   };
 }
@@ -981,9 +1001,15 @@ export function validateDefinition(
   if (credentialImport && a) {
     if (!["jwt_bearer", "signed_jwt_exchange", "signed_jwt_direct"].includes(a.method))
       errors.push({ path: "credentialImport", rule: "jwt-method-only" });
-    if (credentialImport.tokenEndpoint && !["jwt_bearer", "signed_jwt_exchange"].includes(a.method))
-      errors.push({ path: "credentialImport.tokenEndpoint", rule: "token-endpoint-required" });
   }
+  const importSelector = checks?.credentialImportInputs?.tokenEndpoint;
+  if (
+    importSelector?.success &&
+    importSelector.data &&
+    ruleInputs &&
+    !ruleInputs.importTokenEndpoint
+  )
+    errors.push({ path: "credentialImport.tokenEndpoint", rule: "token-endpoint-required" });
   const claims = ruleInputs?.claims;
   if (context.protocolWrite !== false && claims) {
     const requiredSubject =
