@@ -95,12 +95,14 @@ Live Cloud and Desktop acceptance of the current flow remains outstanding.
 ## Slack coverage
 
 The [capability index](slack-capabilities.md) can be regenerated from Slack's reference pages and checked against the published XML sitemap.
-The Slack fixtures exercise the seven named operations and their reference links, report argument encoding, rate-limit propagation and error envelopes.
-The HTTP API and browser SDK fixtures exercise an explicitly bound operation and native message posting on the same connection.
+The [Slack operation checks](../test/slack-operations.test.ts) verify the seven named operations and their reference bindings.
+The [report fixtures](../test/slack-reports.test.ts) exercise report argument encoding and error envelopes, and the [analytics fixtures](../test/slack-analytics.test.ts) exercise compressed file decoding.
+The [HTTP API and browser SDK fixtures](../test/slack-service.test.ts) exercise an explicitly bound operation, rate-limit propagation and native message posting on the same connection.
 The upload example uses synthetic preparation, transfer and completion responses.
 The public Slack Status current and history endpoints have been checked live without Slack credentials.
 The owner’s live Slack confirmation does not identify individual methods.
-The automated suites cover workspace, SCIM, audit and legal hold calls with fixtures.
+The [reference checks](../test/slack-index.test.ts) validate index metadata and platform-reference links; they do not exercise SCIM, Audit Logs or Legal Holds calls.
+Those native examples have no retained call fixtures or method-specific live acceptance.
 
 ## Run the checks
 
