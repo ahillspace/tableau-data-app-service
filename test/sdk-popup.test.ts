@@ -279,58 +279,61 @@ for (const stage of ["start", "redeem"] as const) {
 }
 
 for (const restoreStatus of [200, 401]) {
-  test(`closed Connect cannot restore or replay after a late marked 401 with restore ${restoreStatus}`, async () => {
-    const host = popupWindow();
-    const arrived = Promise.withResolvers<void>();
-    const release = Promise.withResolvers<void>();
-    let connects = 0;
-    let restores = 0;
-    const service = createService({
-      origin: "https://service.test",
-      appId: "a",
-      window: host.window,
-      fetch: async (url) => {
-        const path = new URL(String(url)).pathname;
-        if (path === "/v1/app-sign-ins")
-          return Response.json({ transactionId: "tx", url: "https://service.test/sign-in/tx" });
-        if (path.endsWith("/redeem")) return sessionResponse({ restoreToken: "restore" });
-        if (path.endsWith("/restore")) {
-          restores++;
-          return restoreStatus === 200 ? sessionResponse() : new Response(null, { status: 401 });
-        }
-        if (path.endsWith("/connect")) {
-          connects++;
-          if (connects === 1) {
-            arrived.resolve();
-            await release.promise;
-            return Response.json(
-              { error: { code: "sign-in-required" } },
-              {
-                status: 401,
-                headers: { "tableau-service-error": "1" },
-              },
-            );
+  for (const immediate of [false, true]) {
+    test(`closed Connect cannot restore or replay after a late marked 401 with restore ${restoreStatus}, released ${immediate ? "immediately" : "after rejection"}`, async () => {
+      const host = popupWindow();
+      const arrived = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      let connects = 0;
+      let restores = 0;
+      const service = createService({
+        origin: "https://service.test",
+        appId: "a",
+        window: host.window,
+        fetch: async (url) => {
+          const path = new URL(String(url)).pathname;
+          if (path === "/v1/app-sign-ins")
+            return Response.json({ transactionId: "tx", url: "https://service.test/sign-in/tx" });
+          if (path.endsWith("/redeem")) return sessionResponse({ restoreToken: "restore" });
+          if (path.endsWith("/restore")) {
+            restores++;
+            return restoreStatus === 200 ? sessionResponse() : new Response(null, { status: 401 });
           }
-          return Response.json({ transactionId: "tx", url: "https://service.test/connect/tx" });
-        }
-        assert.equal(path, "/v1/definitions");
-        return Response.json({ definitions: [{ id: "personal", status: "connected" }] });
-      },
+          if (path.endsWith("/connect")) {
+            connects++;
+            if (connects === 1) {
+              arrived.resolve();
+              await release.promise;
+              return Response.json(
+                { error: { code: "sign-in-required" } },
+                {
+                  status: 401,
+                  headers: { "tableau-service-error": "1" },
+                },
+              );
+            }
+            return Response.json({ transactionId: "tx", url: "https://service.test/connect/tx" });
+          }
+          assert.equal(path, "/v1/definitions");
+          return Response.json({ definitions: [{ id: "personal", status: "connected" }] });
+        },
+      });
+      await service.signIn();
+      const outcome = service.connect("personal").catch((error: unknown) => error);
+      await arrived.promise;
+      host.popups.at(-1)!.close();
+      if (immediate) release.resolve();
+      assert.equal(((await outcome) as { code: string }).code, "popup-closed");
+      if (!immediate) release.resolve();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      assert.equal(restores, 0, "closed startup cannot change shared authentication state");
+      assert.equal(connects, 1, "closed startup cannot create another transaction");
+      assert.equal(service.signedIn, true);
+      assert.equal((await service.connect("personal")).status, "connected");
+      assert.equal(connects, 2, "a fresh viewer action can retry");
+      assert.equal(host.listeners.size, 0);
     });
-    await service.signIn();
-    const outcome = service.connect("personal").catch((error: unknown) => error);
-    await arrived.promise;
-    host.popups.at(-1)!.close();
-    assert.equal(((await outcome) as { code: string }).code, "popup-closed");
-    release.resolve();
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    assert.equal(restores, 0, "closed startup cannot change shared authentication state");
-    assert.equal(connects, 1, "closed startup cannot create another transaction");
-    assert.equal(service.signedIn, true);
-    assert.equal((await service.connect("personal")).status, "connected");
-    assert.equal(connects, 2, "a fresh viewer action can retry");
-    assert.equal(host.listeners.size, 0);
-  });
+  }
 }
 
 test("malformed Connect ID leaves no blank popup or listener", async () => {
@@ -354,53 +357,56 @@ test("malformed Connect ID leaves no blank popup or listener", async () => {
   assert.equal(requests, 0);
 });
 
-test("closing Connect while restoring preserves a sibling's shared restore and request", async () => {
-  const host = popupWindow();
-  const arrived = Promise.withResolvers<void>();
-  const release = Promise.withResolvers<Response>();
-  let restores = 0;
-  let connects = 0;
-  let definitions = 0;
-  const service = createService({
-    origin: "https://service.test",
-    appId: "a",
-    window: host.window,
-    fetch: async (url) => {
-      const path = new URL(String(url)).pathname;
-      if (path === "/v1/app-sign-ins")
-        return Response.json({ transactionId: "tx", url: "https://service.test/sign-in/tx" });
-      if (path.endsWith("/redeem")) return sessionResponse({ restoreToken: "restore" });
-      if (path.endsWith("/restore")) {
-        restores++;
-        arrived.resolve();
-        return release.promise;
-      }
-      if (path.endsWith("/connect")) {
-        connects++;
-        return Response.json({ transactionId: "tx", url: "https://service.test/connect/tx" });
-      }
-      assert.equal(path, "/v1/definitions");
-      definitions++;
-      return Response.json({ definitions: [{ id: "personal", status: "connected" }] });
-    },
+for (const immediate of [false, true]) {
+  test(`closing Connect while restoring preserves a sibling's shared restore and request, released ${immediate ? "immediately" : "after rejection"}`, async () => {
+    const host = popupWindow();
+    const arrived = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<Response>();
+    let restores = 0;
+    let connects = 0;
+    let definitions = 0;
+    const service = createService({
+      origin: "https://service.test",
+      appId: "a",
+      window: host.window,
+      fetch: async (url) => {
+        const path = new URL(String(url)).pathname;
+        if (path === "/v1/app-sign-ins")
+          return Response.json({ transactionId: "tx", url: "https://service.test/sign-in/tx" });
+        if (path.endsWith("/redeem")) return sessionResponse({ restoreToken: "restore" });
+        if (path.endsWith("/restore")) {
+          restores++;
+          arrived.resolve();
+          return release.promise;
+        }
+        if (path.endsWith("/connect")) {
+          connects++;
+          return Response.json({ transactionId: "tx", url: "https://service.test/connect/tx" });
+        }
+        assert.equal(path, "/v1/definitions");
+        definitions++;
+        return Response.json({ definitions: [{ id: "personal", status: "connected" }] });
+      },
+    });
+    await service.signIn();
+    service.signOut();
+    const outcome = service.connect("personal").catch((error: unknown) => error);
+    await arrived.promise;
+    const sibling = service.definitions();
+    host.popups.at(-1)!.close();
+    if (immediate) release.resolve(sessionResponse());
+    assert.equal(((await outcome) as { code: string }).code, "popup-closed");
+    if (!immediate) release.resolve(sessionResponse());
+    assert.equal((await sibling)[0]?.status, "connected");
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(restores, 1);
+    assert.equal(definitions, 1);
+    assert.equal(connects, 0, "closed Connect cannot send when the sibling's restore finishes");
+    assert.equal(service.signedIn, true);
+    assert.equal((await service.connect("personal")).status, "connected");
+    assert.equal(connects, 1);
   });
-  await service.signIn();
-  service.signOut();
-  const outcome = service.connect("personal").catch((error: unknown) => error);
-  await arrived.promise;
-  const sibling = service.definitions();
-  host.popups.at(-1)!.close();
-  assert.equal(((await outcome) as { code: string }).code, "popup-closed");
-  release.resolve(sessionResponse());
-  assert.equal((await sibling)[0]?.status, "connected");
-  await new Promise<void>((resolve) => setImmediate(resolve));
-  assert.equal(restores, 1);
-  assert.equal(definitions, 1);
-  assert.equal(connects, 0, "closed Connect cannot send when the sibling's restore finishes");
-  assert.equal(service.signedIn, true);
-  assert.equal((await service.connect("personal")).status, "connected");
-  assert.equal(connects, 1);
-});
+}
 
 for (const stage of ["request", "session-body", "error-body"] as const) {
   for (const recovery of [false, true]) {

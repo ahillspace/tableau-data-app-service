@@ -530,7 +530,10 @@ export class Service {
   #awaitPopup(
     popup: Window,
     type: string,
-    start: (signal: AbortSignal) => Promise<{ transactionId: string; url: string }>,
+    start: (
+      signal: AbortSignal,
+      check: () => unknown,
+    ) => Promise<{ transactionId: string; url: string }>,
     signal?: AbortSignal,
   ): Promise<{ transactionId: string; code?: unknown }> {
     const w = this.#window as Window;
@@ -582,7 +585,7 @@ export class Service {
       signal?.addEventListener("abort", aborted);
       if (signal?.aborted) aborted();
       void (async () => {
-        const started = await start(startup.signal);
+        const started = await start(startup.signal, closed);
         if (!active || closed()) return;
         transactionId = started.transactionId;
         popup.location.href = started.url;
@@ -602,10 +605,19 @@ export class Service {
    * Restore rejections propagate without replay, including outages and invalid session responses.
    * Any other 401, including a provider's, is never resent.
    */
-  async request(
+  request(
     path: string,
     init: RequestInit = {},
     options: { native?: boolean } = {},
+  ): Promise<Response> {
+    return this.#request(path, init, options);
+  }
+
+  async #request(
+    path: string,
+    init: RequestInit,
+    options: { native?: boolean },
+    check?: () => unknown,
   ): Promise<Response> {
     const url = new URL(path, this.origin);
     if (!path.startsWith("/") || path.startsWith("//") || url.origin !== this.origin)
@@ -621,12 +633,14 @@ export class Service {
     };
     const signOutRevision = this.#signOutRevision;
     const requireCurrentRequest = () => {
+      check?.();
       init.signal?.throwIfAborted();
       if (signOutRevision !== this.#signOutRevision) throw this.#signInRequired();
     };
     if (!this.#bearer) {
+      requireCurrentRequest();
       const restored = await this.#restoreForRequest(init.signal);
-      init.signal?.throwIfAborted();
+      requireCurrentRequest();
       if (!restored) throw this.#signInRequired();
     }
     const identity = this.#session?.identity;
@@ -800,13 +814,15 @@ export class Service {
       await this.#awaitPopup(
         popup,
         "connect",
-        (signal) =>
-          this.call<{ transactionId: string; url: string }>(
-            "POST",
-            `${definitionPath(definitionId)}/connect`,
-            undefined,
-            { signal },
-          ),
+        async (signal, check) =>
+          (
+            await this.#request(
+              `${definitionPath(definitionId)}/connect`,
+              { method: "POST", signal },
+              {},
+              check,
+            )
+          ).json(),
         background,
       );
       background.throwIfAborted();
