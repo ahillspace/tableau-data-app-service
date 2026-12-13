@@ -512,6 +512,64 @@ describe("events", () => {
     assert.equal(ids[0], "Ev10");
   });
 
+  test("a transient first subscription failure recovers on the same ready connections", async (t) => {
+    const { RedisClient } = await import("redis");
+    const connect = RedisClient.prototype.connect;
+    const clients: InstanceType<typeof RedisClient>[] = [];
+    let attempts = 0;
+    let rejectNext = true;
+    // Reject one command without interrupting either real local Redis connection.
+    t.mock.method(
+      RedisClient.prototype,
+      "connect",
+      function (this: InstanceType<typeof RedisClient>) {
+        clients.push(this);
+        const subscribe = this.subscribe.bind(this);
+        this.subscribe = async (...args) => {
+          attempts++;
+          if (rejectNext) {
+            rejectNext = false;
+            throw new Error("temporary subscription failure");
+          }
+          await subscribe(...args);
+        };
+        return connect.call(this);
+      },
+    );
+    const r = await replica();
+    await until(() => r.lines.some((line) => line.includes("redis subscribe failed")), "rejection");
+    assert.equal(r.service.ready, false);
+    assert.equal(clients.length, 2);
+    assert.ok(clients.every((client) => client.isReady));
+    const health = Fastify();
+    t.after(() => health.close());
+    healthRoutes(health, { db, events: r.service });
+    assert.equal((await health.inject("/health/ready")).statusCode, 503);
+    const sink = new Sink();
+    await r.service.open(a, ["slack-bot"], sink);
+
+    await until(() => r.service.ready, "subscription retry");
+    assert.equal((await health.inject("/health/ready")).statusCode, 200);
+    assert.equal(clients.length, 2);
+    assert.equal(attempts, 2);
+    assert.ok(sink.frames().some((frame) => frame.data.reason === "fan-out-reconnected"));
+    await (await r.service.ingest("slack-bot", signedDelivery(message("Ev-retried")))).publish();
+    await until(() => sink.frames().some((frame) => frame.data.id === "Ev-retried"), "delivery");
+    assert.equal(sink.frames().filter((frame) => frame.data.id === "Ev-retried").length, 1);
+
+    rejectNext = true;
+    const stopping = await replica();
+    await until(
+      () => stopping.lines.some((line) => line.includes("redis subscribe failed")),
+      "rejection before shutdown",
+    );
+    await stopping.service.close();
+    const attemptsAtClose = attempts;
+    await new Promise((resolve) => setTimeout(resolve, 1_100));
+    assert.equal(attempts, attemptsAtClose);
+    assert.equal(stopping.service.ready, false);
+  });
+
   test("V24 with Redis down only events stop, streams report loss, and fan-out resumes", async (t) => {
     const port = await freePort();
     let server: ChildProcess | undefined;
@@ -571,6 +629,15 @@ describe("events", () => {
       const unavailable = () =>
         sink.frames().filter((f) => f.data.reason === "fan-out-unavailable").length;
       await until(() => unavailable() === 2, "down loss");
+      await startRedis();
+      await until(() => r.service.ready, "established subscription reconnect", 10_000);
+      await readiness(200);
+      await until(
+        () => sink.frames().filter((f) => f.data.reason === "fan-out-reconnected").length === 2,
+        "second reconnect loss",
+      );
+      await (await r.service.ingest("slack-bot", signedDelivery(message("Ev-again")))).publish();
+      await until(() => sink.frames().some((f) => f.data.id === "Ev-again"), "second recovery");
     } finally {
       server?.kill("SIGKILL");
     }

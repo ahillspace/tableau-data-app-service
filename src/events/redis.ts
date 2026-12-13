@@ -8,6 +8,7 @@ export function eventChannel(publicOrigin: string): string {
   return `tableau-data-app-service:events:v1:${createHash("sha256").update(installation).digest("hex")}`;
 }
 const COMMAND_TIMEOUT_MS = 5_000;
+const SUBSCRIBE_RETRY_MS = 1_000;
 
 /**
  * Redis publish and subscribe fan-out. The `redis` module is imported only when this bus starts,
@@ -21,6 +22,7 @@ export class RedisEventBus implements EventBus {
   #subscriber: RedisClientType | undefined;
   #subscribed = false;
   #subscribing: Promise<void> | undefined;
+  #subscribeRetry: NodeJS.Timeout | undefined;
   #wasReady = false;
   #handlers: { onEvent(event: ServiceEvent): void; onLoss(reason: LossReason): void } | undefined;
 
@@ -61,9 +63,8 @@ export class RedisEventBus implements EventBus {
       client.on("end", () => this.#changed());
       client.on("ready", () => {
         // node-redis resubscribes after a reconnect; this covers a subscribe that never succeeded.
-        void this.#subscribe()
-          .catch((error: unknown) => this.#log.warn("redis subscribe failed", { error }))
-          .finally(() => this.#changed());
+        void this.#subscribe();
+        this.#changed();
       });
     }
     // connect() keeps retrying while Redis is unreachable, so startup does not wait for it: the
@@ -72,12 +73,26 @@ export class RedisEventBus implements EventBus {
       client.connect().catch((error: unknown) => this.#log.warn("redis connect failed", { error }));
   }
 
-  /** Single-flight: the ready handler and start may both ask, and a second listener would duplicate events. */
+  /** Single-flight: both clients report ready, and a second listener would duplicate events. */
   async #subscribe(): Promise<void> {
-    if (this.#subscribed || !this.#subscriber?.isReady) return;
-    this.#subscribing ??= this.#listen().finally(() => {
-      this.#subscribing = undefined;
-    });
+    if (!this.#handlers || this.#subscribed || !this.#subscriber?.isReady) return;
+    clearTimeout(this.#subscribeRetry);
+    this.#subscribeRetry = undefined;
+    this.#subscribing ??= this.#listen()
+      .catch((error: unknown) => {
+        this.#log.warn("redis subscribe failed", { error });
+        if (!this.#handlers) return;
+        // A rejected command need not disconnect Redis, so no new ready event may arrive.
+        this.#subscribeRetry = setTimeout(() => {
+          this.#subscribeRetry = undefined;
+          void this.#subscribe();
+        }, SUBSCRIBE_RETRY_MS);
+        this.#subscribeRetry.unref();
+      })
+      .finally(() => {
+        this.#subscribing = undefined;
+        this.#changed();
+      });
     await this.#subscribing;
   }
 
@@ -94,7 +109,7 @@ export class RedisEventBus implements EventBus {
       }
       this.#handlers?.onEvent(event);
     });
-    this.#subscribed = true;
+    if (this.#handlers && this.#subscriber === subscriber) this.#subscribed = true;
   }
 
   /** Reports loss on every transition: down means fan-out stopped, up means events may have been missed. */
@@ -113,6 +128,8 @@ export class RedisEventBus implements EventBus {
 
   async close(): Promise<void> {
     this.#handlers = undefined;
+    clearTimeout(this.#subscribeRetry);
+    this.#subscribeRetry = undefined;
     // A client still trying to reach Redis has nothing to flush, so it is destroyed instead.
     await Promise.allSettled(
       [this.#publisher, this.#subscriber].map(async (client) => {
