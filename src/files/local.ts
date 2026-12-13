@@ -439,9 +439,7 @@ export class LocalStore implements FilesBackend {
       try {
         return { ref: found, handle: await open(join(dir, found.payload), "r") };
       } catch (error) {
-        if (isCode(error, "ENOENT"))
-          throw new ServiceError(404, "files-not-found", "Object not found");
-        throw error;
+        throw backendError(error, "download");
       }
     });
     let body: Readable;
