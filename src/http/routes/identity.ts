@@ -89,7 +89,7 @@ function operatorSignInError(reply: FastifyReply, error: unknown): FastifyReply 
     status: 403,
     title: "Operator access required",
     body: '<h1>Operator access required</h1><p>Tableau sign-in succeeded, but this identity is not an operator of this service. An existing operator can grant access.</p><p class="code">operator-required</p>',
-    script: `if (window.opener) window.opener.postMessage(${scriptJson({ type: "tableau-service:error", code: "operator-required" })}, "*");`,
+    script: `if (window.opener) window.opener.postMessage(${scriptJson({ type: "tableau-service:error", code: "operator-required", httpStatus: 403 })}, "*");`,
   });
 }
 

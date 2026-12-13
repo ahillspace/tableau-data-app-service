@@ -272,7 +272,7 @@ describe("http", () => {
    * A browser window for the SDK: popups load in `browser`, and the opener message their final page
    * posts is delivered back as a message from the service origin.
    */
-  function sdkWindow(browser: Browser, href: string) {
+  function sdkWindow(browser: Browser, href: string, popupPage?: string) {
     const listeners = new Set<
       (event: { origin: string; source: unknown; data: unknown }) => void
     >();
@@ -304,7 +304,9 @@ describe("http", () => {
               void (async () => {
                 const path = new URL(url).pathname;
                 let page: Response;
-                if (path.startsWith("/connect/")) {
+                if (popupPage !== undefined) {
+                  page = new Response(popupPage);
+                } else if (path.startsWith("/connect/")) {
                   const toProvider = await browser.visit(path);
                   const authorize = new URL(toProvider.headers.get("location") as string);
                   page = await browser.request(
@@ -506,9 +508,13 @@ describe("http", () => {
         assert.ok(page.includes(`<p class="code">${code}</p>`));
         assert.ok(
           page.includes(
-            `window.opener.postMessage({"type":"tableau-service:error","code":"${code}"}, "*")`,
+            `window.opener.postMessage({"type":"tableau-service:error","code":"${code}","httpStatus":${response.status}}, "*")`,
           ),
         );
+        const host = sdkWindow(browser, "https://app.example/", page);
+        const service = createService({ origin, appId: "callback-status", window: host.win });
+        await assert.rejects(service.signIn(), { code, status: response.status });
+        assert.equal(service.signedIn, false);
         assert.equal(tableau.tokenCalls, tokenCalls);
         assert.deepEqual(await db.selectFrom("sign_in_sessions").select("id").execute(), sessions);
         assert.equal(browser.jar.has("__Host-tdas-sign-in"), false);
@@ -555,9 +561,22 @@ describe("http", () => {
           assert.match(page, /Close this window and try again/);
           assert.ok(
             page.includes(
-              'window.opener.postMessage({"type":"tableau-service:error","code":"internal-error"}, "*")',
+              'window.opener.postMessage({"type":"tableau-service:error","code":"internal-error","httpStatus":500}, "*")',
             ),
           );
+          const host = sdkWindow(browser, "https://app.example/", page);
+          const service = createService({
+            origin,
+            appId: "popup-status",
+            window: host.win,
+            fetch: async () =>
+              Response.json({
+                transactionId,
+                url: `${origin}/sign-in/${transactionId}`,
+              }),
+          });
+          await assert.rejects(service.signIn(), { code: "internal-error", status: 500 });
+          assert.equal(service.signedIn, false);
           assert.equal(page.includes("unavailable_transactions"), false);
         } finally {
           await sql`alter table unavailable_transactions rename to ${sql.id(failure.table)}`.execute(

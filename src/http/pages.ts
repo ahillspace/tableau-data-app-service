@@ -11,9 +11,10 @@ export type OpenerMessage =
       definitionId?: string;
       status: "connected" | "failed";
       code?: string;
+      httpStatus?: number;
     }
   | { type: "tableau-service:operator-sign-in"; code: string; state: string | null }
-  | { type: "tableau-service:error"; code: string };
+  | { type: "tableau-service:error"; code: string; httpStatus: number };
 
 const ESCAPES: Record<string, string> = {
   "&": "&amp;",
@@ -94,7 +95,7 @@ export function sendErrorPage(
   const status = known?.status ?? 500;
   const code = known?.code ?? "internal-error";
   const message = known?.message ?? "Something went wrong. Close this window and try again.";
-  const notify = opener ?? { type: "tableau-service:error", code };
+  const notify = { ...(opener ?? { type: "tableau-service:error", code }), httpStatus: status };
   return sendPage(reply, {
     status,
     title: "Tableau Data App Service",

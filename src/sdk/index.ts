@@ -570,6 +570,7 @@ export class Service {
             new ServiceError(
               String(data.code ?? "failed"),
               "The service window reported a failure",
+              data.httpStatus as number | undefined,
             ),
           );
         else resolve({ ...data, transactionId });

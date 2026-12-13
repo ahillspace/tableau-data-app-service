@@ -243,7 +243,8 @@ requestButton.addEventListener("click", async () => {
   A provider's own 401 is returned to the app and never resent.
 - `restore` and `signIn` read the page's attribution (site content URL, workbook and view) from the page URL and referrer, and send it with the app ID.
 - A service popup failure rejects the pending `signIn()` or `connect()` with the reported stable code, including `internal-error` for an unexpected failure.
-  Popup messages carry no HTTP status, and the SDK closes the failed popup.
+  The error preserves the popup page's HTTP status, and the SDK closes the failed popup.
+  SDK-local errors and messages from older service versions without an HTTP status retain status 0.
   The app can offer another attempt from a viewer click.
 - SDK errors include `popup-blocked`, `popup-closed`, `sign-in-cancelled`, `session-response-invalid`, `connect-incomplete`, `invalid-path` and `invalid-options`.
   A malformed session envelope is rejected before the SDK adopts its credentials.

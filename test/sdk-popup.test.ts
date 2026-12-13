@@ -7,7 +7,7 @@ import { restorableService, sessionResponse } from "./support/sdk.ts";
 const sdkModule = "../dist/sdk/index.js";
 const { createService } = (await import(sdkModule)) as typeof import("../src/sdk/index.ts");
 
-function popupWindow() {
+function popupWindow(message?: Record<string, unknown>) {
   const listeners = new Set<(event: MessageEvent) => void>();
   const popups: { closed: boolean; navigations: string[]; close(): void }[] = [];
   const window = {
@@ -29,7 +29,7 @@ function popupWindow() {
                 listener({
                   origin: "https://service.test",
                   source: popup,
-                  data: {
+                  data: message ?? {
                     type: url.includes("/connect/")
                       ? "tableau-service:connect"
                       : "tableau-service:sign-in",
@@ -50,6 +50,47 @@ function popupWindow() {
       listeners.delete(listener),
   } as unknown as Window;
   return { window, popups, listeners };
+}
+
+for (const operation of ["sign-in", "connect"] as const) {
+  for (const httpStatus of [503, 401, undefined]) {
+    test(`installed SDK ${operation} preserves popup HTTP status ${httpStatus ?? "absent"}`, async () => {
+      const host = popupWindow({
+        type: operation === "connect" ? "tableau-service:connect" : "tableau-service:error",
+        transactionId: "tx",
+        ...(operation === "connect" ? { status: "failed" } : {}),
+        code: "tableau-unavailable",
+        ...(httpStatus === undefined ? {} : { httpStatus }),
+      });
+      const options = {
+        origin: "https://service.test",
+        appId: "a",
+        window: host.window,
+        fetch: async (url: RequestInfo | URL) =>
+          String(url).endsWith("/restore")
+            ? sessionResponse()
+            : Response.json({
+                transactionId: "tx",
+                url: `https://service.test/${operation}/tx`,
+              }),
+      };
+      const service =
+        operation === "connect"
+          ? await restorableService(options, undefined, createService)
+          : createService(options);
+      if (operation === "connect") await service.restore();
+      await assert.rejects(
+        operation === "connect" ? service.connect("personal") : service.signIn(),
+        {
+          code: "tableau-unavailable",
+          status: httpStatus ?? 0,
+        },
+      );
+      assert.equal(host.listeners.size, 0);
+      assert.equal(host.popups[0]?.closed, true);
+      assert.equal(service.signedIn, operation === "connect");
+    });
+  }
 }
 
 for (const operation of ["sign-in", "connect"] as const) {
@@ -119,6 +160,7 @@ for (const operation of ["sign-in", "connect"] as const) {
           assert.equal(waitingListeners, 0, "closure releases its message listener");
         }
         assert.equal((error as { code: string }).code, "popup-closed");
+        assert.equal((error as { status: number }).status, 0);
         assert.deepEqual(popup.navigations, [], "late startup cannot navigate the closed popup");
         assert.equal(redemptions, operation === "connect" ? 1 : 0);
         assert.equal(definitionReads, 0);
