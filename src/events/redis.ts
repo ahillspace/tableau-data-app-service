@@ -64,6 +64,10 @@ export class RedisEventBus implements EventBus {
     this.#publisher = make();
     this.#subscriber = make();
     for (const client of [this.#publisher, this.#subscriber]) {
+      client.on("connect", () => {
+        // A TCP attempt can finish after close(), before destroy() could reach its socket.
+        if (!this.#handlers) client.destroy();
+      });
       client.on("error", (error: unknown) => {
         this.#log.warn("redis error", { error });
         this.#changed();

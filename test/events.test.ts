@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { connect, createServer, type Socket } from "node:net";
+import net, { connect, createServer, type NetConnectOpts, type Socket } from "node:net";
 import { after, before, beforeEach, describe, test } from "node:test";
 import Fastify from "fastify";
 import { templates } from "../src/catalog/index.ts";
@@ -121,6 +121,8 @@ async function redisReplyGate() {
     withhold: false,
     dropped: 0,
     accepted: 0,
+    requests: 0,
+    withholdNewReplies: false,
     get connections() {
       return sockets.size;
     },
@@ -151,11 +153,12 @@ async function redisReplyGate() {
     // Only the connection sending the first request after arming loses replies.
     // Replacement connections and the subscriber keep receiving Redis responses.
     socket.on("data", () => {
+      gate.requests++;
       if (gate.withhold && !blocked) blocked = socket;
     });
     socket.pipe(upstream);
     upstream.on("data", (chunk: Buffer) => {
-      if (gate.withhold && socket === blocked) {
+      if ((gate.withhold && socket === blocked) || gate.withholdNewReplies) {
         gate.dropped++;
         held.push({ socket, chunk });
       } else socket.write(chunk);
@@ -483,6 +486,63 @@ describe("events", () => {
     await new Promise((resolve) => setTimeout(resolve, 1_100));
     assert.equal(gate.connections, 0);
     assert.equal(gate.accepted, accepted);
+  });
+
+  test("shutdown disposes a replacement publisher whose TCP connection completes after close", async (t) => {
+    const gate = await redisReplyGate();
+    const port = Number(new URL(gate.url).port);
+    const createConnection = net.createConnection;
+    let attempts = 0;
+    let releaseConnect: (() => void) | undefined;
+    t.mock.method(net, "createConnection", (options: NetConnectOpts) => {
+      if (!("port" in options) || Number(options.port) !== port) return createConnection(options);
+      attempts++;
+      return createConnection({
+        ...options,
+        host: "delayed-redis.test",
+        lookup: (_hostname, lookupOptions, callback) => {
+          const release = () => {
+            if (lookupOptions.all) callback(null, [{ address: "127.0.0.1", family: 4 }]);
+            else callback(null, "127.0.0.1", 4);
+          };
+          if (attempts <= 2) release();
+          else releaseConnect = release;
+        },
+      });
+    });
+    const r = await replica(gate.url);
+    t.after(async () => {
+      releaseConnect?.();
+      gate.release();
+      await r.service.close();
+      await gate.close();
+    });
+    await until(() => r.service.ready, "redis");
+    const sink = new Sink();
+    await r.service.open(a, ["slack-bot"], sink);
+    gate.withhold = true;
+    const delivery = await r.service.ingest("slack-bot", signedDelivery(message("late-connect")));
+    await delivery.publish();
+    await until(() => releaseConnect !== undefined, "replacement TCP lookup");
+    assert.equal(attempts, 3);
+    assert.equal(gate.accepted, 2);
+    assert.ok(r.lines.some((line) => line.includes("redis publication timed out")));
+    await r.service.close();
+    assert.equal(sink.ended, true);
+    assert.equal(r.service.ready, false);
+    await until(() => gate.connections === 0, "original clients closed");
+    const requests = gate.requests;
+    // A ready-event guard alone would leak this socket because its handshake cannot finish.
+    gate.withholdNewReplies = true;
+    releaseConnect?.();
+    releaseConnect = undefined;
+    await until(() => gate.accepted === 3, "late TCP connection");
+    await until(() => gate.connections === 0, "late Redis socket disposal", 1_000);
+    assert.equal(gate.requests, requests);
+    await new Promise((resolve) => setTimeout(resolve, 1_100));
+    assert.equal(gate.connections, 0);
+    assert.equal(attempts, 3);
+    assert.equal(r.service.ready, false);
   });
 
   test("a rejected publication signals affected local streams while ready connections keep delivering", async (t) => {
