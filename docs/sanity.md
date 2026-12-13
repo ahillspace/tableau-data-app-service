@@ -17,6 +17,7 @@ Only simple property paths up to five components are accepted; no joins, array e
 The default type list is empty and denies content queries until configured.
 Review fields for sensitivity even when the source document is published.
 The selected output fields support strings up to 32,768 characters, numbers, booleans, null and arrays of at most 100 scalars.
+Returned field integers outside the safe JavaScript integer range retain their original JSON number text as strings, including within scalar arrays.
 Object values, Portable Text, arbitrary JSON and dereferenced assets are intentionally excluded; choose scalar source paths for analytics instead.
 
 All three operations generate fixed GROQ from those operator bindings and named values.
@@ -28,6 +29,8 @@ See [Query API parameter rules](https://www.sanity.io/docs/http-reference/query)
 
 List/count input accepts a type and up to ten equality filters on configured field aliases.
 Values are encoded as GROQ params rather than interpolated into query text, including strings containing quotes or syntax characters.
+Numeric filters reject integers outside the safe JavaScript integer range before contacting Sanity.
+Exact string filters remain strings, and ordinary fractional numbers remain numeric.
 Get accepts the bound type and a published document ID.
 Missing content is an empty documents array, and count returns the provider's nonnegative integer count rather than inventing a 404.
 Sanity's query endpoint evaluates a GROQ expression even when no document matches.

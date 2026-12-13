@@ -6,7 +6,9 @@ import { Extensions } from "../src/connections/extensions.ts";
 import type { ConnectionDefinition } from "../src/connections/types.ts";
 import { validateDefinition } from "../src/connections/validation.ts";
 import { sanityProvider } from "../src/extensions/sanity/operations.ts";
+import type { OutboundRequest } from "../src/platform/outbound.ts";
 import { destination } from "../src/router/router.ts";
+import { intakeFixture } from "./support/intake.ts";
 
 const template = JSON.parse(
   readFileSync(
@@ -43,7 +45,7 @@ const doc = {
 const response = (body: unknown, status = 200) => ({
   status,
   headers: [] as [string, string][],
-  body: Readable.from([JSON.stringify(body)]),
+  body: Readable.from([typeof body === "string" ? body : JSON.stringify(body)]),
 });
 for (const descriptor of sanityProvider.operations)
   test(`${descriptor.name} registered published-only wire`, async () => {
@@ -130,4 +132,119 @@ test("drafts, wrong types, raw GROQ, rich objects and failed HTTP never pass", a
     op.options.safeParse({ ...options, projectId: "other.api.sanity.io" }).success,
     false,
   );
+});
+
+test("Sanity preserves 64-bit scalar and array content and rejects unsafe numeric filter values", async () => {
+  const raw =
+    '{"result":[{"_id":"article123","_type":"article","fields":{"title":9007199254740993,"slug":[-9007199254740993,1.25,"9007199254740993",9007199254740991]}}]}';
+  for (const index of [0, 1]) {
+    const descriptor = sanityProvider.operations[index]!;
+    const value = await descriptor.run({
+      input: descriptor.input.parse(
+        index === 0 ? { type: "article" } : { type: "article", id: "article123" },
+      ),
+      options: descriptor.options.parse(options),
+      signal: AbortSignal.timeout(1000),
+      upstream: {
+        async request() {
+          return response(raw);
+        },
+      },
+    });
+    const parsed = descriptor.output.parse(value) as { documents: { fields: unknown }[] };
+    assert.deepEqual(parsed.documents[0]!.fields, {
+      title: "9007199254740993",
+      slug: ["-9007199254740993", 1.25, "9007199254740993", Number.MAX_SAFE_INTEGER],
+    });
+  }
+  for (const index of [0, 2]) {
+    assert.equal(
+      sanityProvider.operations[index]!.input.safeParse({
+        type: "article",
+        filters: [{ field: "title", value: Number("9007199254740993") }],
+      }).success,
+      false,
+    );
+  }
+});
+
+test("Sanity HTTP refuses unsafe list/count filters and preserves parameter and result types", {
+  timeout: 25000,
+}, async (t) => {
+  const f = await intakeFixture(false, [sanityProvider]);
+  t.after(() => f.close());
+  const names = sanityProvider.operations.map((o) => o.name);
+  const created = await f.call("/v1/admin/definitions", {
+    body: {
+      id: "sanity",
+      displayName: "Sanity fixture",
+      ownership: "shared",
+      authentication: { method: "static" },
+      credentialPlacement: { kind: "bearer" },
+      credential: { kind: "token", value: "synthetic-sanity" },
+      apiHosts: definition.apiHosts,
+      audience: [f.siteId],
+      scopes: [],
+      enabled: true,
+      operations: Object.fromEntries(
+        names.map((name) => [name, { enabled: true, contractMajor: 1, options }]),
+      ),
+    },
+  });
+  assert.equal(created.status, 201, await created.clone().text());
+  const sent: { query: string; params: Record<string, unknown> }[] = [];
+  const original = f.h.outbound.request.bind(f.h.outbound);
+  t.mock.method(f.h.outbound, "request", async (url: URL, init: OutboundRequest) => {
+    if (url.hostname !== "project123.api.sanity.io") return original(url, init);
+    const request = JSON.parse(String(init.body));
+    sent.push(request);
+    return response(
+      request.query.startsWith("count(")
+        ? { result: 1, ms: 1.25 }
+        : '{"result":[{"_id":"article123","_type":"article","fields":{"title":9007199254740993,"slug":[-9007199254740993,1.25,"9007199254740993"]}}],"ms":1.25}',
+    );
+  });
+  for (const kind of ["list", "count"]) {
+    for (const literal of [
+      "9007199254740993",
+      "-9007199254740993",
+      "9007199254740993.0",
+      "9.007199254740993e15",
+    ]) {
+      const response = await fetch(`${f.origin}/v1/capabilities/sanity/sanity.documents.${kind}`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "Tableau-Service-Authorization": `Bearer ${f.app.bearer}`,
+        },
+        body: `{"input":{"type":"article","filters":[{"field":"title","value":${literal}}]}}`,
+      });
+      assert.equal(response.status, 400, await response.clone().text());
+      assert.equal((await response.json()).error.code, "invalid-request");
+      assert.equal(sent.length, 0);
+    }
+  }
+  for (const kind of ["list", "get", "count"]) {
+    for (const value of [1.25, Number.MAX_SAFE_INTEGER, "9007199254740993"]) {
+      const response = await f.call(`/v1/capabilities/sanity/sanity.documents.${kind}`, {
+        bearer: f.app.bearer,
+        body: {
+          input: {
+            type: "article",
+            ...(kind === "get" ? { id: "article123" } : { filters: [{ field: "title", value }] }),
+          },
+        },
+      });
+      assert.equal(response.status, 200, await response.clone().text());
+      if (kind !== "get") assert.equal(sent.at(-1)!.params.filter0, value);
+      const result = (await response.json()).result;
+      assert.equal(result.ms, 1.25);
+      if (kind === "count") assert.equal(result.count, 1);
+      else
+        assert.deepEqual(result.documents[0].fields, {
+          title: "9007199254740993",
+          slug: ["-9007199254740993", 1.25, "9007199254740993"],
+        });
+    }
+  }
 });
