@@ -32,6 +32,7 @@ There is no auto-pagination, restart, watch or list aggregation.
 
 Outputs preserve name, UID, opaque resource version, generation, lifecycle timestamps and owner references.
 Pods expose phase, condition type/status/reason, restart/readiness state and projected container requests/limits.
+Terminated ordinary and init containers retain native null start/finish timestamps when Kubernetes has no recorded time; omitted timestamps remain absent.
 Deployments and ReplicaSets expose desired and observed replica availability, observed generation, conditions and projected container resource templates.
 Compare generation with observedGeneration before interpreting rollout availability; missing counts are not normalized to zero.
 The projections exclude annotations, labels, environment values, commands/arguments, images, mounted volumes, addresses, secret references, raw termination/condition messages and managed fields.

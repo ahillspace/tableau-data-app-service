@@ -290,3 +290,79 @@ test("Pod detail and list retain an unset native condition probe time", async ()
     { code: "kubernetes-invalid-response" },
   );
 });
+
+test("Pod detail and inventory retain null terminated-container times for ordinary and init containers", async () => {
+  for (const collection of ["containerStatuses", "initContainerStatuses"]) {
+    for (const start of [{ startedAt: null }, {}, { startedAt: "2026-11-24T00:00:00Z" }]) {
+      for (const finish of [{ finishedAt: null }, {}, { finishedAt: "2026-11-24T00:01:00Z" }]) {
+        const terminated = { exitCode: 137, reason: "ContainerStatusUnknown", ...start, ...finish };
+        const status = {
+          name: "report",
+          ready: false,
+          restartCount: 2,
+          state: { terminated: { ...terminated, message: "secret", containerID: "secret" } },
+        };
+        const body = { ...pod, status: { ...pod.status, [collection]: [status] } };
+        const expected = { ...status, state: { terminated } };
+        const detail = (await run("pods.get", { name: "reporting" }, body)) as {
+          status: Record<string, unknown[]>;
+        };
+        assert.deepEqual(detail.status[collection], [expected]);
+        const list = (await run(
+          "pods.list",
+          {},
+          {
+            apiVersion: "v1",
+            kind: "PodList",
+            metadata: { resourceVersion: "1", continue: "next" },
+            items: [body, pod],
+          },
+        )) as { metadata: { continue: string }; items: { status: Record<string, unknown[]> }[] };
+        assert.equal(list.items.length, 2);
+        assert.equal(list.metadata.continue, "next");
+        assert.deepEqual(list.items[0]?.status[collection], [expected]);
+        assert.deepEqual(list.items[1]?.status.containerStatuses, [
+          {
+            name: "report",
+            ready: true,
+            restartCount: 2,
+            state: pod.status.containerStatuses[0]!.state,
+          },
+        ]);
+        assert.ok(!JSON.stringify({ detail, list }).includes("secret"));
+      }
+    }
+    for (const invalid of [{ startedAt: 123 }, { finishedAt: 123 }]) {
+      const body = {
+        ...pod,
+        status: {
+          ...pod.status,
+          [collection]: [
+            {
+              name: "report",
+              ready: false,
+              restartCount: 2,
+              state: { terminated: { exitCode: 137, ...invalid } },
+            },
+          ],
+        },
+      };
+      await assert.rejects(run("pods.get", { name: "reporting" }, body), {
+        code: "kubernetes-invalid-response",
+      });
+      await assert.rejects(
+        run(
+          "pods.list",
+          {},
+          {
+            apiVersion: "v1",
+            kind: "PodList",
+            metadata: { resourceVersion: "1" },
+            items: [body, pod],
+          },
+        ),
+        { code: "kubernetes-invalid-response" },
+      );
+    }
+  }
+});

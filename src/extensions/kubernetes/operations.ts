@@ -71,8 +71,8 @@ const statusContainer = z.object({
           exitCode: z.number().int(),
           signal: z.number().int().optional(),
           reason: z.string().optional(),
-          startedAt: timestamp,
-          finishedAt: timestamp,
+          startedAt: timestamp.nullable(),
+          finishedAt: timestamp.nullable(),
         })
         .optional(),
     })
