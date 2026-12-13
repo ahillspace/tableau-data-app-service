@@ -244,6 +244,7 @@ export class NativeRouter {
           "exchange-failed",
           "exchange-uncertain",
           "credential-incomplete",
+          "credential-unavailable",
         ].includes(error.code)
       )
         admitted = true;
