@@ -426,7 +426,10 @@ export class LocalStore implements FilesBackend {
     }
   }
 
-  async getObject(key: string): Promise<{
+  async getObject(
+    key: string,
+    signal?: AbortSignal,
+  ): Promise<{
     body: Readable;
     size?: number;
     contentType?: string;
@@ -446,7 +449,7 @@ export class LocalStore implements FilesBackend {
     let body: Readable;
     try {
       body = handle.createReadStream();
-      await prepareDownload(body);
+      await prepareDownload(body, signal);
     } catch (error) {
       await handle.close().catch(() => {});
       throw backendError(error, "download");

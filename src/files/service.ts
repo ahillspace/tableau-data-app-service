@@ -210,6 +210,19 @@ export class Files {
     return w;
   }
 
+  /** Fastify owns stream cancellation after send; the store needs it while opening bytes. */
+  async #getObject(key: string, reply: FastifyReply) {
+    const controller = new AbortController();
+    const cancel = () => controller.abort();
+    reply.raw.once("close", cancel);
+    try {
+      if (reply.raw.destroyed) cancel();
+      return await this.#store.getObject(key, controller.signal);
+    } finally {
+      reply.raw.off("close", cancel);
+    }
+  }
+
   routes(app: FastifyInstance, guards: ServiceGuards) {
     const caller = (run: Parameters<typeof handle>[1]) => handle(guards.requireCaller, run);
     const byWorkspace = `${FILES}/:id/files`;
@@ -270,7 +283,7 @@ export class Files {
             `${downloadPath(recordId, query.token)}&download=1`,
           );
         }
-        const object = await this.#store.getObject(key);
+        const object = await this.#getObject(key, reply);
         reply.header("content-type", "application/octet-stream");
         if (object.size !== undefined) reply.header("content-length", object.size);
         reply.header("content-disposition", attachmentDisposition(key));
@@ -373,7 +386,7 @@ export class Files {
         const path = parse(objectPath, (request.query as { path?: string }).path);
         const w = await this.#bucket(principal, params.id, bucket, false);
         const key = bucketObjectKey(w.id, bucket, path);
-        const object = await this.#store.getObject(key);
+        const object = await this.#getObject(key, reply);
         reply.header("content-type", object.contentType ?? "application/octet-stream");
         if (object.size !== undefined) reply.header("content-length", object.size);
         // TDAS downloads stay no-store; object cacheControl is kept on the stored object.

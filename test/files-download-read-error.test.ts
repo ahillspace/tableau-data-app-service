@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import fs from "node:fs/promises";
-import { createServer } from "node:http";
+import { createServer, get, type ServerResponse } from "node:http";
 import { syncBuiltinESMExports } from "node:module";
 import { test } from "node:test";
 import { S3Store } from "../src/files/s3.ts";
@@ -96,3 +97,77 @@ test("remote download failures before body bytes retain the backend error", asyn
     code: "files-backend-error",
   });
 });
+
+for (const route of ["workspace", "signed", "browser transfer"] as const) {
+  test(`disconnecting a ${route} download before its first bytes closes the remote body`, async (t) => {
+    const started = Promise.withResolvers<ServerResponse>();
+    let mode: "held" | "empty" | "chunks" = "held";
+    const server = createServer((request, response) => {
+      if (request.method === "HEAD") {
+        response.writeHead(200, { "content-length": "0" });
+        response.end();
+        return;
+      }
+      if (mode === "empty") {
+        response.writeHead(200, { "content-length": "0" });
+        response.end();
+      } else if (mode === "chunks") {
+        response.writeHead(200, { "content-length": "9" });
+        response.write("pre");
+        setImmediate(() => response.end("served"));
+      } else {
+        response.writeHead(200, { "content-length": "9" });
+        response.flushHeaders();
+        started.resolve(response);
+      }
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    assert.ok(address && typeof address !== "string");
+    const store = new S3Store({
+      backend: "s3",
+      endpoint: `http://127.0.0.1:${address.port}`,
+      region: "us-east-1",
+      bucket: "synthetic",
+      accessKeyId: "synthetic",
+      secretAccessKey: "synthetic",
+      forcePathStyle: true,
+    });
+    t.after(async () => {
+      await store.close();
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    });
+    const { app, bucket } = await filesHttp(t, store);
+    const origin = await app.listen({ host: "127.0.0.1", port: 0 });
+    const signed = await app.inject({
+      method: "POST",
+      url: `${bucket}/sign`,
+      payload: { path: "file", expiresIn: 60 },
+    });
+    assert.equal(signed.statusCode, 200, signed.body);
+    const link = new URL(signed.json().data.signedUrl);
+    const path =
+      route === "workspace"
+        ? `${bucket}/objects?path=file`
+        : `${link.pathname}${link.search}&download=1`;
+    const client = get(`${origin}${path}`, {
+      headers: route === "browser transfer" ? { "sec-fetch-dest": "document" } : {},
+    });
+    client.on("error", () => {});
+    t.after(() => client.destroy());
+    const upstream = await started.promise;
+    const closed = once(upstream, "close", { signal: AbortSignal.timeout(1000) });
+    client.destroy();
+    await closed;
+    assert.equal(upstream.destroyed, true);
+    for (const normal of ["empty", "chunks"] as const) {
+      mode = normal;
+      const response = await fetch(`${origin}${path}`, {
+        headers: route === "browser transfer" ? { "sec-fetch-dest": "document" } : {},
+      });
+      assert.equal(response.status, 200);
+      assert.equal(await response.text(), normal === "empty" ? "" : "preserved");
+    }
+  });
+}

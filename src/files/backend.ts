@@ -24,7 +24,10 @@ export interface FilesBackend {
     cacheControl?: string | undefined;
     ifNoneMatch?: boolean;
   }): Promise<{ etag?: string | undefined }>;
-  getObject(key: string): Promise<{
+  getObject(
+    key: string,
+    signal?: AbortSignal,
+  ): Promise<{
     body: Readable;
     size?: number;
     contentType?: string;
@@ -39,7 +42,11 @@ export interface FilesBackend {
 }
 
 /** Read the first bytes before callers commit successful download headers. */
-export async function prepareDownload(body: Readable): Promise<void> {
+export async function prepareDownload(body: Readable, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) {
+    body.destroy();
+    signal.throwIfAborted();
+  }
   if (body.errored) throw body.errored;
   if (body.readableLength || body.readableEnded) return;
   await new Promise<void>((resolve, reject) => {
@@ -48,6 +55,7 @@ export async function prepareDownload(body: Readable): Promise<void> {
       body.off("end", ready);
       body.off("error", failed);
       body.off("close", closed);
+      signal?.removeEventListener("abort", aborted);
     };
     const ready = () => {
       cleanup();
@@ -63,11 +71,17 @@ export async function prepareDownload(body: Readable): Promise<void> {
           code: "ERR_STREAM_PREMATURE_CLOSE",
         }),
       );
+    const aborted = () => {
+      body.destroy();
+      failed(signal?.reason);
+    };
     body.once("readable", ready);
     body.once("end", ready);
     body.once("error", failed);
     body.once("close", closed);
-    if (body.destroyed) closed();
+    signal?.addEventListener("abort", aborted, { once: true });
+    if (signal?.aborted) aborted();
+    else if (body.destroyed) closed();
     else {
       try {
         body.read(0);

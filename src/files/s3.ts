@@ -215,7 +215,10 @@ export class S3Store implements FilesBackend {
     }
   }
 
-  async getObject(key: string): Promise<{
+  async getObject(
+    key: string,
+    signal?: AbortSignal,
+  ): Promise<{
     body: Readable;
     size?: number;
     contentType?: string;
@@ -225,12 +228,13 @@ export class S3Store implements FilesBackend {
     try {
       const response = await this.#streams.send(
         new GetObjectCommand({ Bucket: this.#bucket, Key: key }),
+        signal ? { abortSignal: signal } : {},
       );
       const body = response.Body;
       if (!body) throw new ServiceError(404, "files-not-found", "Object not found");
       const stream =
         body instanceof Readable ? body : Readable.fromWeb(body.transformToWebStream() as any);
-      await prepareDownload(stream);
+      await prepareDownload(stream, signal);
       return {
         body: stream,
         ...(response.ContentLength !== undefined ? { size: response.ContentLength } : {}),
