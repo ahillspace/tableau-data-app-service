@@ -257,14 +257,14 @@ signIn.addEventListener("click", () => {
 
 send.addEventListener("click", () => {
   const init: RequestInit = { method: method.value };
-  if (method.value === "POST") {
+  if (init.method === "POST") {
     init.body = body.value;
     init.headers = { "content-type": "application/json; charset=utf-8" };
   }
   void attempt(async (signal) => {
     say("Sending…");
     const response = await service.fetch(definitionSelect.value, path.value, { ...init, signal });
-    const text = method.value === "HEAD" ? "" : await response.text();
+    const text = init.method === "HEAD" ? "" : await response.text();
     signal.throwIfAborted();
     const headers = [...response.headers].map(([name, value]) => `${name}: ${value}`).join("\n");
     output.textContent = `${response.status} ${response.statusText}\n${headers}\n\n${text}`;

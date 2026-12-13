@@ -809,3 +809,22 @@ test("Slack path Enter sends once, ignores composition and respects a disabled r
   await h.settle();
   assert.equal(h.calls.filter((path) => path.endsWith("/auth.test")).length, 1);
 });
+
+for (const result of [
+  { ok: false, error: "missing_scope" },
+  { ok: true, channel: "C1", ts: "synthetic" },
+]) {
+  test(`Slack displays a submitted POST ${result.ok ? "success" : "error"} after the method selection changes to HEAD`, async () => {
+    const h = await mount("slack", "idle");
+    h.node("method").value = "POST";
+    h.node("body").value = "{}";
+    const request = h.holdNext("/v1/native/example/auth.test");
+    h.node("send").click();
+    await request.started;
+    h.node("method").value = "HEAD";
+    request.release(Response.json(result));
+    await h.settle();
+    assert.match(h.node("status").textContent, /Slack answered 200/);
+    assert.ok(h.node("response").textContent.includes(JSON.stringify(result)));
+  });
+}
