@@ -168,3 +168,69 @@ test("developer bearer template is independently valid", () => {
   assert.deepEqual(t.definition.credentialPlacement, { kind: "bearer" });
   assert.deepEqual(t.definition.apiHosts, ["https://developer-api.amplitude.com/v1"]);
 });
+
+for (const descriptor of amplitudeProvider.operations) {
+  test(`${descriptor.name} requires the selected regional project host at binding and discovery`, async () => {
+    const developerTemplate = JSON.parse(
+      readFileSync(
+        new URL("../src/catalog/templates/amplitude-developer-token.json", import.meta.url),
+        "utf8",
+      ),
+    );
+    const developer = {
+      ...developerTemplate.definition,
+      id: "developer-fixture",
+      version: 1,
+      generation: 1,
+    } as ConnectionDefinition;
+    const eu = { ...definition, apiHosts: ["https://analytics.eu.amplitude.com/api"] };
+    for (const [target, options, ready] of [
+      [definition, {}, true],
+      [definition, { region: "us" }, true],
+      [eu, { region: "eu" }, true],
+      [eu, {}, false],
+      [definition, { region: "eu" }, false],
+      [developer, {}, false],
+      [developer, { region: "eu" }, false],
+    ] as const) {
+      const binding = { contractMajor: 1, enabled: true, options };
+      const bound = { ...target, operations: { [descriptor.name]: binding } };
+      const validated = registry.validateBindings(bound);
+      assert.equal(validated.errors.length === 0, ready);
+      const resolved = registry.resolve(descriptor.name, binding, bound);
+      assert.equal(resolved.ready, ready);
+      if (!resolved.ready) {
+        assert.equal(resolved.reason, "definition-requirements");
+        assert.deepEqual(registry.validateBindings(bound, bound.operations).errors, []);
+        assert.deepEqual(
+          registry.validateBindings({ ...bound, operations: {} }, bound.operations).errors,
+          [],
+        );
+        continue;
+      }
+      let calls = 0;
+      await resolved.installed.operation.run({
+        input: descriptor.input.parse(descriptor.example),
+        options: resolved.options,
+        signal: AbortSignal.timeout(1000),
+        upstream: {
+          async request(request) {
+            calls++;
+            const selected = destination(target, request.path, request.host);
+            assert.equal(selected.url.origin + "/api", target.apiHosts[0]);
+            return {
+              status: 200,
+              headers: [],
+              body: Readable.from([JSON.stringify(fixtures[descriptor.name.slice(10)])]),
+            };
+          },
+        },
+      });
+      assert.equal(calls, 1);
+    }
+    assert.equal(
+      destination(developer, "/context", undefined).url.href,
+      "https://developer-api.amplitude.com/v1/context",
+    );
+  });
+}

@@ -10,6 +10,8 @@ Enter a static Basic credential with the project's API key as `username` and sec
 The shipped US base is `https://amplitude.com/api`.
 For an EU project, explicitly save `https://analytics.eu.amplitude.com/api` as the only API base and set operation options to `{ "region": "eu" }`.
 The default options are `{ "region": "us" }`.
+Bindings require the Dashboard API base for the selected region.
+An incompatible binding is unavailable until its definition or region is corrected.
 Changing the operation's region cannot expand the saved connection's destinations.
 These are project credentials, not the ingestion API key alone, a browser session, or a Developer API PAT.
 The authenticated project determines the data boundary; named requests do not accept a project ID override.

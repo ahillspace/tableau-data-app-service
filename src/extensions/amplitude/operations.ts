@@ -125,6 +125,7 @@ function operation<I extends z.ZodType, O extends z.ZodType>(
     description,
     requirements: { authentication: ["static"], connection: true },
     options,
+    requiredApiHosts: ({ region }) => [amplitudeRegions[region]],
     input,
     output: z.object({ httpStatus: z.number().int(), region: z.enum(["us", "eu"]), result }),
     example,
