@@ -169,6 +169,7 @@ TDAS=./node_modules/.bin/tdas
 Before sending the first create request the CLI saves the service origin, a fingerprint of the creator's Tableau identity, the label and a random creation key in `tdas-storage.json`.
 Keep this file in the project directory and use the same identity and input on every retry.
 The CLI refuses to reuse the file with a different service, creator or label.
+If `--service` or `TDAS_SERVICE` conflicts with the project service, the command reports the project selection before requesting credentials.
 
 - In `create` mode, TDAS provisions the workspace in the request.
 - If you see `awaiting-logins`, follow the [manual handoff](#logins-supplied-by-the-database-host), then repeat create.

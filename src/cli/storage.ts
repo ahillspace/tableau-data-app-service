@@ -17,7 +17,15 @@ import { isDeepStrictEqual } from "node:util";
 import { inexactJsonIntegers } from "../platform/json-integers.ts";
 import { hashToken, randomToken } from "../platform/secrets.ts";
 import { canonicalOrigin } from "../platform/settings.ts";
-import { ApiError, type CliDeps, type Client, type Options, signedIn, UsageError } from "./auth.ts";
+import {
+  ApiError,
+  type CliDeps,
+  type Client,
+  type Options,
+  serviceOrigin,
+  signedIn,
+  UsageError,
+} from "./auth.ts";
 import { readSecret } from "./secret-input.ts";
 
 export const storageUsage = `Storage authoring (tdas login --viewer):
@@ -608,9 +616,10 @@ export async function storageCommand(
     : action === "create"
       ? await projectCreationConfig(file)
       : await readConfig(file, !options.has("config"));
-  const client = await signedIn(deps, options, "viewer", config?.service);
-  if (config && config.service !== client.origin)
+  const origin = await serviceOrigin(deps, options, "viewer", config?.service);
+  if (config && config.service !== origin)
     throw new UsageError(`${file} selects the service ${config.service}`);
+  const client = await signedIn(deps, options, "viewer", origin);
   if (action === "create")
     return print(
       await createWorkspace(

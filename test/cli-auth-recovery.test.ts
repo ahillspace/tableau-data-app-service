@@ -126,3 +126,73 @@ test("CLI sign-in recovery keeps the selected installation and credential mode",
           });
       }
 });
+
+test("Storage validates the project service before requesting credentials", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "tdas-cli-project-service-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const config = join(root, "tdas-storage.json");
+  const workspace = "c5d73e3d-d0a6-48a9-926f-6718cf16d947";
+  await writeFile(config, JSON.stringify({ service: projectService, workspaceId: workspace }));
+  const metadata = JSON.parse(await readFile("dist/release/cli.json", "utf8"));
+  execFileSync("tar", ["-xzf", join("dist/release", metadata.filename), "-C", root]);
+  const packaged: { tdas: typeof tdas } = await import(
+    pathToFileURL(join(root, "package/tdas.js")).href
+  );
+  for (const [entry, run] of [
+    ["source", tdas],
+    ["package", packaged.tdas],
+  ] as const)
+    for (const selection of ["flag", "environment"] as const)
+      for (const credential of [false, true])
+        await t.test(`${entry}: ${selection}, other credential ${credential}`, async () => {
+          const errors: string[] = [];
+          const reads: string[] = [];
+          const calls: string[] = [];
+          const deps: CliDeps = {
+            env: selection === "environment" ? { TDAS_SERVICE: other } : {},
+            store: {
+              get: async (account) => {
+                reads.push(account);
+                if (account === `viewer:${projectService}`) return "project-bearer";
+                if (credential && account === `viewer:${other}`) return "other-bearer";
+                return undefined;
+              },
+              set: async () => assert.fail("unexpected credential write"),
+              delete: async () => assert.fail("unexpected credential deletion"),
+            },
+            open: async () => assert.fail("unexpected sign-in"),
+            out: () => {},
+            err: (text) => errors.push(text),
+            fetch: async (request) => {
+              calls.push(String(request));
+              return Response.json({});
+            },
+          };
+          const args = [
+            "storage",
+            "show",
+            "--config",
+            config,
+            ...(selection === "flag" ? ["--service", other] : []),
+          ];
+          assert.equal(await run(args, deps), 2);
+          assert.equal(
+            errors[0]!.split("\n")[0],
+            `${config} selects the service ${projectService}`,
+          );
+          assert.deepEqual(reads, []);
+          assert.deepEqual(calls, []);
+          errors.length = 0;
+          assert.equal(await run([...args, "--service", `${projectService}/`], deps), 0);
+          assert.deepEqual(calls, [`${projectService}/v1/storage/workspaces/${workspace}`]);
+          calls.length = 0;
+          errors.length = 0;
+          const result = await run(
+            ["storage", "show", "--workspace", workspace, "--service", other],
+            deps,
+          );
+          assert.equal(result, credential ? 0 : 2);
+          if (credential) assert.deepEqual(calls, [`${other}/v1/storage/workspaces/${workspace}`]);
+          else assert.match(errors[0]!, /tdas login --viewer --service https:\/\/other.example/);
+        });
+});
