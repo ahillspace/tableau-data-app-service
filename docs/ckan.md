@@ -41,8 +41,10 @@ Unsafe integer numbers fail input validation before any provider request.
 DataStore record numbers that decode as integers outside JavaScript's safe integer range are returned as their original JSON numeric text, including inside structured values.
 Safe integers and ordinary fractional numbers remain numbers.
 Choose field API names from the catalog data dictionary or a native `datastore_search` schema request with `limit=0` before selecting the needed data fields.
-Advance offset by the returned row count, stopping on a short/empty page or a confirmed exact total.
-`total_was_estimated` is retained when supplied; an estimated total is not a completeness guarantee.
+The catalog may cap the requested limit; its effective `limit` is retained when supplied.
+Advance offset by the returned row count and stop on an empty page, or when `total_was_estimated` is explicitly false and the next offset reaches `total`.
+A short page alone does not prove completion, and an estimated total is not a completeness guarantee.
+If continuing would require an offset above 100,000, report the scan as incomplete rather than requesting beyond the bound or claiming completion.
 These are mutable offset scans, not snapshot cursors; concurrent catalog changes may move rows.
 No page is automatically fetched and no request is retried.
 Named JSON decoding is bounded at 8 MiB, including responses that exceed the row contract.

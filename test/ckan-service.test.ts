@@ -145,3 +145,73 @@ test("CKAN DataStore preserves numeric metadata types for validation", {
   });
   assert.equal(calls, 6);
 });
+
+test("CKAN HTTP walks capped DataStore pages without trusting short pages or estimates", {
+  timeout: 25000,
+}, async (t) => {
+  const f = await fixture(t);
+  const offsets: number[] = [];
+  const original = f.h.outbound.request.bind(f.h.outbound);
+  let exact = false;
+  t.mock.method(f.h.outbound, "request", async (url: URL, init: OutboundRequest) => {
+    if (url.hostname !== "ckan.invalid") return original(url, init);
+    const offset = Number(url.searchParams.get("offset"));
+    offsets.push(offset);
+    assert.equal(url.searchParams.get("limit"), "1000");
+    assert.equal(url.searchParams.get("sort"), "_id asc");
+    const records = Array.from({ length: Math.max(0, Math.min(100, 250 - offset)) }, (_, n) => ({
+      _id: offset + n + 1,
+    }));
+    return {
+      status: 200,
+      headers: [],
+      body: Readable.from([
+        JSON.stringify({
+          success: true,
+          result: {
+            resource_id: "r",
+            fields: [],
+            records,
+            limit: 100,
+            total: exact ? 250 : 200,
+            total_was_estimated: !exact,
+          },
+        }),
+      ]),
+    };
+  });
+  const read = (offset: number) =>
+    f.call("/v1/capabilities/catalog/ckan.datastore.search", {
+      bearer: f.app.bearer,
+      body: { input: { resourceId: "r", fields: ["_id"], limit: 1000, offset } },
+    });
+  for (exact of [false, true]) {
+    offsets.length = 0;
+    let offset = 0;
+    const ids: number[] = [];
+    while (true) {
+      const response = await read(offset);
+      assert.equal(response.status, 200, await response.clone().text());
+      const page = (await response.json()).result;
+      assert.equal(page.limit, 100);
+      ids.push(...page.records.map((record: { _id: number }) => record._id));
+      offset += page.records.length;
+      if (page.records.length === 0 || (page.total_was_estimated === false && offset >= page.total))
+        break;
+      assert.ok(offset <= 100000, "DataStore scan exceeded its supported offset");
+    }
+    assert.deepEqual(offsets, exact ? [0, 100, 200] : [0, 100, 200, 250]);
+    assert.deepEqual(
+      ids,
+      Array.from({ length: 250 }, (_, n) => n + 1),
+    );
+  }
+  const boundary = await read(100000);
+  assert.equal(boundary.status, 200, await boundary.clone().text());
+  assert.deepEqual((await boundary.json()).result.records, []);
+  const calls = offsets.length;
+  const beyond = await read(100001);
+  assert.equal(beyond.status, 400, await beyond.clone().text());
+  assert.equal((await beyond.json()).error.code, "invalid-request");
+  assert.equal(offsets.length, calls);
+});

@@ -140,6 +140,7 @@ export const ckanProvider: ProviderPackage = {
         resource_id: z.string(),
         fields: z.array(z.object({ id: z.string(), type: z.string() })),
         records: z.array(z.record(z.string(), z.unknown())).max(1000),
+        limit: z.int().nonnegative().optional(),
         total: z.int().nonnegative().optional(),
         total_was_estimated: z.boolean().optional(),
       }),
