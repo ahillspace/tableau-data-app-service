@@ -211,12 +211,15 @@ export class DefinitionStore {
       write,
       change.kind === "redefine" ? change.current : undefined,
     );
+    const otherErrors = errors.length;
     errors.push(...prepared.errors);
-    if (errors.length || !definition || !prepared.write)
+    if (errors.length || !definition || !prepared.write) {
+      if (!otherErrors && prepared.error) throw prepared.error;
       throw invalid(
         errors,
         parsed.errors.length ? "The definition is invalid" : "The request is invalid",
       );
+    }
     return { definition, write: prepared.write };
   }
   async #lock(tx: Tx, id: string, version: number): Promise<ConnectionDefinition> {
@@ -390,7 +393,7 @@ export class DefinitionStore {
     checks: DefinitionChecks | undefined,
     write: ReturnType<typeof splitWrite>,
     existing?: ConnectionDefinition,
-  ): Promise<{ errors: FieldError[]; write?: PreparedWrite }> {
+  ): Promise<{ errors: FieldError[]; write?: PreparedWrite; error?: ServiceError }> {
     const errors: FieldError[] = [];
     const rawSecrets = write.secrets === undefined ? {} : write.secrets;
     const secrets = secretWritesSchema.safeParse(rawSecrets, fieldErrorOptions);
@@ -399,39 +402,8 @@ export class DefinitionStore {
     const placement = checks?.credentialPlacement.success
       ? checks.credentialPlacement.data
       : undefined;
-    const ineligible =
-      write.credential !== undefined &&
-      ((checks?.ownership.success && checks.ownership.data === "personal") ||
-        authentication?.method === "none");
-    if (ineligible) errors.push({ path: "credential", rule: "shared-credential-only" });
-    let credential: PreparedWrite["credential"];
-    let credentialValid = true;
-    if (write.credential === undefined || write.credential === null) credential = write.credential;
-    else {
-      const imported =
-        !!write.credential &&
-        typeof write.credential === "object" &&
-        (write.credential as Record<string, unknown>).kind === "import";
-      const context =
-        authentication &&
-        authentication.method !== "none" &&
-        (!imported || checks?.credentialImport.success) &&
-        (authentication.method !== "static" ||
-          (placement && (placement.kind !== "webhook-url" || checks?.apiHosts.success)))
-          ? {
-              authentication,
-              ...(placement ? { credentialPlacement: placement } : {}),
-              ...(checks?.apiHosts.success ? { apiHosts: checks.apiHosts.data } : {}),
-              ...(checks?.credentialImport.success
-                ? { credentialImport: checks.credentialImport.data }
-                : {}),
-            }
-          : undefined;
-      const validated = validateCredential(context, write.credential, this.#clock.now());
-      errors.push(...validated.errors);
-      credential = validated.credential;
-      credentialValid = validated.credential !== undefined;
-    }
+    const validated = validateCredential(checks, write.credential, this.#clock.now());
+    if (validated.error?.fields) errors.push(...validated.error.fields);
     if (checks && rawSecrets && typeof rawSecrets === "object" && !Array.isArray(rawSecrets)) {
       for (const field of SECRET_FIELDS) {
         const supplied = secrets.success
@@ -481,8 +453,14 @@ export class DefinitionStore {
           errors.push({ path: `secrets.${field}`, rule: "webhook-not-configured" });
       }
     }
-    if (!checks || !secrets.success || !credentialValid || errors.length) return { errors };
-    return { errors, write: { secrets: secrets.data, credential } };
+    if (!checks || !secrets.success || !validated.valid || errors.length) {
+      const error =
+        validated.error && errors.length === validated.error.fields?.length
+          ? validated.error
+          : undefined;
+      return { errors, ...(error ? { error } : {}) };
+    }
+    return { errors, write: { secrets: secrets.data, credential: validated.credential } };
   }
   async #writeSecrets(
     tx: Tx,

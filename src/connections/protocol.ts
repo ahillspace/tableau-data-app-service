@@ -26,12 +26,21 @@ import type {
   Definition,
   ExchangeJwtClaims,
   JwtClaims,
+  Placement,
   ProtocolRequest,
   ResponseRules,
   StoredCredential,
   TokenResponseConfig,
 } from "./types.ts";
-import { credentialSchema } from "./validation.ts";
+import {
+  awsCredentialSchema,
+  basicCredentialSchema,
+  credentialSchema,
+  type DefinitionChecks,
+  importCredentialSchema,
+  jwtCredentialSchema,
+  tokenCredentialSchema,
+} from "./validation.ts";
 
 export function signingKey(pem: string, algorithm?: JwtClaims["algorithm"]): KeyObject {
   try {
@@ -52,131 +61,308 @@ export function signingKey(pem: string, algorithm?: JwtClaims["algorithm"]): Key
   }
 }
 
-export function normalizeCredential(
-  definition: Pick<Definition, "authentication" | "credentialImport"> &
-    Partial<Pick<Definition, "credentialPlacement" | "apiHosts">>,
-  raw: unknown,
-  now = new Date(),
-): Exclude<CredentialInput, { kind: "import" }> {
-  const parsed = credentialSchema.safeParse(raw, fieldErrorOptions);
-  if (!parsed.success) throw invalid(fieldErrors(parsed.error, "credential"));
-  let input = parsed.data;
-  if (input.kind === "import") {
-    const mapping = definition.credentialImport;
-    if (!mapping) throw invalid([{ path: "credential.kind", rule: "import-not-configured" }]);
-    let json: unknown;
-    try {
-      json = JSON.parse(input.value);
-    } catch {
-      throw invalid([{ path: "credential", rule: "json" }]);
+type CredentialChecks = Pick<
+  DefinitionChecks,
+  "authentication" | "credentialPlacement" | "apiHosts" | "credentialImport" | "ownership"
+>;
+type NormalizedCredential = Exclude<CredentialInput, { kind: "import" }>;
+type CredentialValidation = {
+  valid: boolean;
+  credential: NormalizedCredential | null | undefined;
+  error?: ServiceError;
+};
+
+function credentialRecord(raw: unknown): Record<string, unknown> | undefined {
+  return raw && typeof raw === "object" && !Array.isArray(raw)
+    ? (raw as Record<string, unknown>)
+    : undefined;
+}
+function credentialKind(raw: unknown, parsed: ReturnType<typeof credentialSchema.safeParse>) {
+  if (parsed.success) return parsed.data.kind;
+  const record = credentialRecord(raw);
+  if (record)
+    for (const variant of credentialSchema.options) {
+      const kind = variant.shape.kind.safeParse(record.kind);
+      if (kind.success) return kind.data;
     }
-    if (mapping.tokenEndpoint) {
-      const endpoint = select(json, mapping.tokenEndpoint);
-      let url: URL;
-      try {
-        url = new URL(typeof endpoint === "string" ? endpoint : "");
-      } catch {
-        throw invalid([{ path: "credential", rule: "configured-token-endpoint" }]);
-      }
-      if (
-        url.protocol !== "https:" ||
-        url.username ||
-        url.password ||
-        url.hash ||
-        !("tokenEndpoint" in definition.authentication) ||
-        url.href !== definition.authentication.tokenEndpoint
-      )
-        throw invalid([{ path: "credential", rule: "configured-token-endpoint" }]);
-    }
-    const fields = Object.fromEntries(
-      Object.entries(mapping.fields).map(([key, path]) => [key, select(json, path)]),
-    );
-    const imported = credentialSchema.safeParse({ kind: "jwt", ...fields });
-    if (!imported.success || imported.data.kind !== "jwt")
-      throw invalid([{ path: "credential", rule: "import-fields" }]);
-    input = imported.data;
-  }
-  const method = definition.authentication.method;
-  if (method === "tableau_pat") {
-    if (input.kind !== "tableau-pat")
-      throw invalid([{ path: "credential.kind", rule: "tableau-pat" }]);
-  } else if (method === "static") {
-    const placement = definition.credentialPlacement;
-    if (!placement) throw new TypeError("Static credential placement must be validated");
-    if (input.kind === "aws" && input.expiresAt && Date.parse(input.expiresAt) <= now.getTime())
-      throw invalid([{ path: "credential.expiresAt", rule: "future-aws-expiry" }]);
-    const basic = requiresCredentialPair(placement);
-    const kind = usesAwsCredentials(placement) ? "aws" : basic ? "basic" : "token";
-    if (input.kind !== kind) throw invalid([{ path: "credential.kind", rule: kind }]);
-    if (
-      input.kind === "token" &&
-      placement.kind === "plaid-item" &&
-      !/^[\x21-\x7e]{1,4096}$/.test(input.value)
-    )
-      throw invalid([{ path: "credential.value", rule: "plaid-item-access-token" }]);
-    if (
-      placement.kind === "basic-api-key" &&
-      input.kind === "token" &&
-      /[:\x00-\x1f\x7f]/u.test(input.value)
-    )
-      throw invalid([{ path: "credential.value", rule: "valid-basic-api-key" }]);
-    if (placement.kind === "webhook-url" && input.kind === "token") {
-      const base = definition.apiHosts?.[0];
-      if (!base) throw new TypeError("Webhook credential API hosts must be validated");
-      webhookPath(base, input.value);
-    }
-    if (placement.kind === "header-pair" && input.kind === "basic") {
-      for (const key of ["username", "password"] as const) {
-        try {
-          validateHeaderValue(key, input[key]);
-        } catch {
-          throw invalid([{ path: `credential.${key}`, rule: "header-safe" }]);
-        }
-      }
-    }
-    if (input.kind === "token" && placement.kind !== "query" && /[\r\n\0]/.test(input.value))
-      throw invalid([{ path: "credential.value", rule: "header-safe" }]);
-  } else if (
-    method === "jwt_bearer" ||
-    method === "signed_jwt_exchange" ||
-    method === "signed_jwt_direct"
-  ) {
-    if (input.kind !== "jwt") throw invalid([{ path: "credential.kind", rule: "jwt" }]);
-    const errors: FieldError[] = [];
-    try {
-      signingKey(input.privateKey, definition.authentication.jwt.algorithm);
-    } catch (error) {
-      if (!(error instanceof ServiceError) || error.code !== "invalid-request" || !error.fields)
-        throw error;
-      errors.push(...error.fields);
-    }
-    if (requiresCredentialKeyId(definition.authentication.jwt) && !input.keyId)
-      errors.push({ path: "credential.keyId", rule: "required" });
-    const subject = definition.authentication.jwt.subject;
-    if (typeof subject === "object" && subject.credential === "subject" && !input.subject)
-      errors.push({ path: "credential.subject", rule: "required" });
-    if (errors.length) throw invalid(errors);
-  } else throw invalid([{ path: "credential", rule: "method-has-no-input-credential" }]);
-  return input as Exclude<CredentialInput, { kind: "import" }>;
+  return undefined;
 }
 
-/** Uses the personal-intake owner; absent prerequisites permit shape diagnostics only. */
-export function validateCredential(
-  definition: Parameters<typeof normalizeCredential>[0] | undefined,
-  raw: unknown,
-  now = new Date(),
-): { credential?: ReturnType<typeof normalizeCredential>; errors: FieldError[] } {
-  if (!definition) {
-    const parsed = credentialSchema.safeParse(raw, fieldErrorOptions);
-    return { errors: parsed.success ? [] : fieldErrors(parsed.error, "credential") };
-  }
+type CredentialSource = {
+  raw: unknown;
+  parsed: ReturnType<typeof credentialSchema.safeParse>;
+  kind: CredentialInput["kind"] | undefined;
+};
+function readCredential(raw: unknown): CredentialSource {
+  const parsed = credentialSchema.safeParse(raw, fieldErrorOptions);
+  return { raw, parsed, kind: credentialKind(raw, parsed) };
+}
+function normalizedInput(source: CredentialSource) {
+  return source.parsed.success && source.parsed.data.kind !== "import"
+    ? source.parsed.data
+    : undefined;
+}
+function captureCredentialFailure(errors: ServiceError[], run: () => unknown) {
   try {
-    return { credential: normalizeCredential(definition, raw, now), errors: [] };
+    run();
   } catch (error) {
     if (!(error instanceof ServiceError) || error.code !== "invalid-request" || !error.fields)
       throw error;
-    return { errors: error.fields };
+    errors.push(error);
   }
+}
+
+function resolveCredentialImport(checks: CredentialChecks | undefined, source: CredentialSource) {
+  const errors: ServiceError[] = [];
+  const unresolved = () => ({ source, errors, complete: false });
+  if (!checks?.credentialImport.success) return unresolved();
+  const mapping = checks.credentialImport.data;
+  if (!mapping) {
+    errors.push(invalid([{ path: "credential.kind", rule: "import-not-configured" }]));
+    return unresolved();
+  }
+  const value =
+    source.parsed.success && source.parsed.data.kind === "import"
+      ? { success: true as const, data: source.parsed.data.value }
+      : importCredentialSchema.shape.value.safeParse(credentialRecord(source.raw)?.value);
+  if (!value.success) return unresolved();
+  let json: unknown;
+  try {
+    json = JSON.parse(value.data);
+  } catch {
+    errors.push(invalid([{ path: "credential", rule: "json" }]));
+    return unresolved();
+  }
+  let complete = true;
+  if (mapping.tokenEndpoint) {
+    const endpoint = select(json, mapping.tokenEndpoint);
+    let url: URL | undefined;
+    try {
+      url = new URL(typeof endpoint === "string" ? endpoint : "");
+    } catch {}
+    const authentication = checks.authentication.success ? checks.authentication.data : undefined;
+    if (!url || url.protocol !== "https:" || url.username || url.password || url.hash)
+      errors.push(invalid([{ path: "credential", rule: "configured-token-endpoint" }]));
+    else if (!authentication) complete = false;
+    else if (!("tokenEndpoint" in authentication) || url.href !== authentication.tokenEndpoint)
+      errors.push(invalid([{ path: "credential", rule: "configured-token-endpoint" }]));
+  }
+  const mapped = readCredential({
+    kind: "jwt",
+    ...Object.fromEntries(
+      Object.entries(mapping.fields).map(([key, path]) => [key, select(json, path)]),
+    ),
+  });
+  if (!mapped.parsed.success) errors.push(invalid([{ path: "credential", rule: "import-fields" }]));
+  return { source: mapped, errors, complete: complete && mapped.parsed.success };
+}
+
+function jwtCredentialErrors(claims: JwtClaims | ExchangeJwtClaims, source: CredentialSource) {
+  const errors: ServiceError[] = [];
+  const input = normalizedInput(source);
+  const record = credentialRecord(source.raw);
+  const key =
+    input?.kind === "jwt"
+      ? { success: true as const, data: input.privateKey }
+      : jwtCredentialSchema.shape.privateKey.safeParse(record?.privateKey);
+  if (key.success) captureCredentialFailure(errors, () => signingKey(key.data, claims.algorithm));
+  const keyId =
+    input?.kind === "jwt"
+      ? { success: true as const, data: input.keyId }
+      : jwtCredentialSchema.shape.keyId.safeParse(record?.keyId);
+  if (keyId.success && requiresCredentialKeyId(claims) && !keyId.data)
+    errors.push(invalid([{ path: "credential.keyId", rule: "required" }]));
+  const subject =
+    input?.kind === "jwt"
+      ? { success: true as const, data: input.subject }
+      : jwtCredentialSchema.shape.subject.safeParse(record?.subject);
+  if (
+    subject.success &&
+    typeof claims.subject === "object" &&
+    claims.subject.credential === "subject" &&
+    !subject.data
+  )
+    errors.push(invalid([{ path: "credential.subject", rule: "required" }]));
+  return errors;
+}
+
+function headerPairCredentialErrors(source: CredentialSource) {
+  const errors: ServiceError[] = [];
+  const input = normalizedInput(source);
+  const record = credentialRecord(source.raw);
+  for (const key of ["username", "password"] as const) {
+    const value =
+      input?.kind === "basic"
+        ? { success: true as const, data: input[key] }
+        : basicCredentialSchema.shape[key].safeParse(record?.[key]);
+    if (!value.success) continue;
+    try {
+      validateHeaderValue(key, value.data);
+    } catch {
+      errors.push(invalid([{ path: `credential.${key}`, rule: "header-safe" }]));
+    }
+  }
+  return errors;
+}
+
+function tokenCredentialErrors(
+  placement: Placement,
+  source: CredentialSource,
+  hosts: string[] | undefined,
+) {
+  const errors: ServiceError[] = [];
+  const input = normalizedInput(source);
+  const value =
+    input?.kind === "token"
+      ? { success: true as const, data: input.value }
+      : tokenCredentialSchema.shape.value.safeParse(credentialRecord(source.raw)?.value);
+  if (!value.success) return { errors, complete: false };
+  if (placement.kind === "plaid-item" && !/^[\x21-\x7e]{1,4096}$/.test(value.data))
+    errors.push(invalid([{ path: "credential.value", rule: "plaid-item-access-token" }]));
+  else if (placement.kind === "basic-api-key" && /[:\x00-\x1f\x7f]/u.test(value.data))
+    errors.push(invalid([{ path: "credential.value", rule: "valid-basic-api-key" }]));
+  else if (placement.kind === "webhook-url") {
+    if (!hosts) return { errors, complete: false };
+    captureCredentialFailure(errors, () => webhookPath(hosts[0], value.data));
+  } else if (placement.kind !== "query" && /[\r\n\0]/.test(value.data))
+    errors.push(invalid([{ path: "credential.value", rule: "header-safe" }]));
+  return { errors, complete: true };
+}
+
+function awsCredentialErrors(source: CredentialSource, now: Date) {
+  const input = normalizedInput(source);
+  const expiry =
+    input?.kind === "aws"
+      ? { success: true as const, data: input.expiresAt }
+      : awsCredentialSchema.shape.expiresAt.safeParse(credentialRecord(source.raw)?.expiresAt);
+  return expiry.success && expiry.data && Date.parse(expiry.data) <= now.getTime()
+    ? [invalid([{ path: "credential.expiresAt", rule: "future-aws-expiry" }])]
+    : [];
+}
+
+function staticCredentialErrors(checks: CredentialChecks, source: CredentialSource, now: Date) {
+  const errors: ServiceError[] = [];
+  if (!checks.credentialPlacement.success) return { errors, complete: false };
+  const placement = checks.credentialPlacement.data;
+  const expected = usesAwsCredentials(placement)
+    ? "aws"
+    : requiresCredentialPair(placement)
+      ? "basic"
+      : "token";
+  if (source.kind !== expected) errors.push(invalid([{ path: "credential.kind", rule: expected }]));
+  if (source.kind === "aws") errors.push(...awsCredentialErrors(source, now));
+  if (source.kind === "basic" && placement.kind === "header-pair")
+    errors.push(...headerPairCredentialErrors(source));
+  if (source.kind === "token" && expected === "token") {
+    const checked = tokenCredentialErrors(
+      placement,
+      source,
+      checks.apiHosts.success ? checks.apiHosts.data : undefined,
+    );
+    return { errors: [...errors, ...checked.errors], complete: checked.complete };
+  }
+  return { errors, complete: true };
+}
+
+function checkCredential(
+  checks: CredentialChecks | undefined,
+  raw: unknown,
+  now: Date,
+  operatorWrite: boolean,
+): CredentialValidation {
+  const failures: ServiceError[] = [];
+  // A recovered field may add a diagnostic, but only complete parsed input can be returned.
+  const finish = (
+    credential: NormalizedCredential | null | undefined,
+    complete: boolean,
+  ): CredentialValidation => {
+    const error =
+      failures.length === 1
+        ? failures[0]
+        : failures.length
+          ? invalid(failures.flatMap((failure) => failure.fields ?? []))
+          : undefined;
+    return {
+      valid: complete && !error,
+      credential: complete && !error ? credential : undefined,
+      ...(error ? { error } : {}),
+    };
+  };
+  const authentication = checks?.authentication.success ? checks.authentication.data : undefined;
+  const ownership = checks?.ownership.success ? checks.ownership.data : undefined;
+  if (operatorWrite && raw === undefined) return finish(undefined, true);
+  if (operatorWrite && raw === null) {
+    if (ownership === "personal" || authentication?.method === "none")
+      failures.push(invalid([{ path: "credential", rule: "shared-credential-only" }]));
+    return finish(
+      null,
+      ownership === "shared" && !!authentication && authentication.method !== "none",
+    );
+  }
+  let source = readCredential(raw);
+  let complete = source.parsed.success;
+  if (!source.parsed.success)
+    failures.push(invalid(fieldErrors(source.parsed.error, "credential")));
+  if (operatorWrite && ownership === "personal" && authentication?.method !== "none")
+    failures.push(invalid([{ path: "credential", rule: "shared-credential-only" }]));
+  if (source.kind === "import") {
+    const imported = resolveCredentialImport(checks, source);
+    source = imported.source;
+    failures.push(...imported.errors);
+    complete = complete && imported.complete;
+  }
+  if (!authentication || !checks) complete = false;
+  else if (source.kind && source.kind !== "import") {
+    if (authentication.method === "tableau_pat") {
+      if (source.kind !== "tableau-pat")
+        failures.push(invalid([{ path: "credential.kind", rule: "tableau-pat" }]));
+    } else if (authentication.method === "static") {
+      const checked = staticCredentialErrors(checks, source, now);
+      failures.push(...checked.errors);
+      complete = complete && checked.complete;
+    } else if (
+      authentication.method === "jwt_bearer" ||
+      authentication.method === "signed_jwt_exchange" ||
+      authentication.method === "signed_jwt_direct"
+    ) {
+      if (source.kind !== "jwt") failures.push(invalid([{ path: "credential.kind", rule: "jwt" }]));
+      else failures.push(...jwtCredentialErrors(authentication.jwt, source));
+    } else failures.push(invalid([{ path: "credential", rule: "method-has-no-input-credential" }]));
+  }
+  const input = normalizedInput(source);
+  return finish(input as NormalizedCredential | undefined, complete && !!input);
+}
+
+export function normalizeCredential(
+  definition: Definition,
+  raw: unknown,
+  now = new Date(),
+): NormalizedCredential {
+  const result = checkCredential(
+    {
+      authentication: { success: true, data: definition.authentication },
+      credentialPlacement: { success: true, data: definition.credentialPlacement },
+      apiHosts: { success: true, data: definition.apiHosts },
+      credentialImport: { success: true, data: definition.credentialImport },
+      ownership: { success: true, data: definition.ownership },
+    },
+    raw,
+    now,
+    false,
+  );
+  if (result.error) throw result.error;
+  if (!result.valid || !result.credential)
+    throw new TypeError("Credential validation requires a complete definition");
+  return result.credential;
+}
+
+/** Operator writes use the same field and protocol owner as personal intake. */
+export function validateCredential(
+  checks: CredentialChecks | undefined,
+  raw: unknown,
+  now = new Date(),
+): CredentialValidation {
+  return checkCredential(checks, raw, now, true);
 }
 
 export function createJwt(

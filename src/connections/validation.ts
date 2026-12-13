@@ -477,43 +477,48 @@ const placement = z.discriminatedUnion("kind", [
     prefix: headerValue.optional(),
   }),
 ]);
+export const tokenCredentialSchema = z.strictObject({ kind: z.literal("token"), value: secret });
+export const basicCredentialSchema = z.strictObject({
+  kind: z.literal("basic"),
+  username: secret.refine((s) => !/[:\r\n]/.test(s), "basic-username"),
+  password: secret.refine((s) => !/[\r\n]/.test(s), "basic-password"),
+});
+export const jwtCredentialSchema = z.strictObject({
+  kind: z.literal("jwt"),
+  privateKey: secret,
+  issuer: text,
+  subject: text.optional(),
+  keyId: text.optional(),
+});
+export const importCredentialSchema = z.strictObject({ kind: z.literal("import"), value: secret });
+export const awsCredentialSchema = z
+  .strictObject({
+    kind: z.literal("aws"),
+    accessKeyId: z.string().regex(/^[A-Z0-9]{16,128}$/),
+    secretAccessKey: z
+      .string()
+      .min(16)
+      .max(256)
+      .regex(/^[A-Za-z0-9/+=]+$/),
+    sessionToken: z
+      .string()
+      .min(1)
+      .max(16384)
+      .regex(/^[A-Za-z0-9/+=_-]+$/)
+      .optional(),
+    expiresAt: z.iso.datetime({ offset: true }).optional(),
+  })
+  .refine(
+    (v) => Boolean(v.sessionToken) === Boolean(v.expiresAt),
+    "Temporary AWS credentials require a session token and expiry",
+  );
 export const credentialSchema = z.discriminatedUnion("kind", [
-  z
-    .strictObject({
-      kind: z.literal("aws"),
-      accessKeyId: z.string().regex(/^[A-Z0-9]{16,128}$/),
-      secretAccessKey: z
-        .string()
-        .min(16)
-        .max(256)
-        .regex(/^[A-Za-z0-9/+=]+$/),
-      sessionToken: z
-        .string()
-        .min(1)
-        .max(16384)
-        .regex(/^[A-Za-z0-9/+=_-]+$/)
-        .optional(),
-      expiresAt: z.iso.datetime({ offset: true }).optional(),
-    })
-    .refine(
-      (v) => Boolean(v.sessionToken) === Boolean(v.expiresAt),
-      "Temporary AWS credentials require a session token and expiry",
-    ),
+  awsCredentialSchema,
   z.strictObject({ kind: z.literal("tableau-pat"), name: text, secret }),
-  z.strictObject({ kind: z.literal("token"), value: secret }),
-  z.strictObject({
-    kind: z.literal("basic"),
-    username: secret.refine((s) => !/[:\r\n]/.test(s), "basic-username"),
-    password: secret.refine((s) => !/[\r\n]/.test(s), "basic-password"),
-  }),
-  z.strictObject({
-    kind: z.literal("jwt"),
-    privateKey: secret,
-    issuer: text,
-    subject: text.optional(),
-    keyId: text.optional(),
-  }),
-  z.strictObject({ kind: z.literal("import"), value: secret }),
+  tokenCredentialSchema,
+  basicCredentialSchema,
+  jwtCredentialSchema,
+  importCredentialSchema,
 ]);
 export const secretWritesSchema = z.strictObject({
   clientSecret: secret.nullable().optional(),
