@@ -48,7 +48,7 @@ test("Apple ES256 short team JWT and four discoverable existing-resource reads",
     algorithm: "ES256",
     issuer: { credential: "issuer" },
     audience: "appstoreconnect-v1",
-    keyId: { credential: "keyId" },
+    keyId: { credential: "keyId", required: true },
     ttlSeconds: 600,
   });
   assert.equal(op("reports.list").input.safeParse({ requestId: "other" }).success, false);

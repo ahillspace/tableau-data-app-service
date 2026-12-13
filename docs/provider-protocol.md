@@ -30,7 +30,7 @@ type JwtClaims = {
   subject?: string | { credential: "subject" | "issuer" };
   audience: string | { source: "selectedOrigin" };
   scope?: { source: "scopes"; separator: " " | "," };
-  keyId?: string | { credential: "keyId" };
+  keyId?: string | { credential: "keyId"; required?: boolean };
   ttlSeconds: number; // 1..3600
 };
 type ClientAuthentication = { method: "none"; clientId?: string }
@@ -75,6 +75,8 @@ Expiry is positive seconds from response receipt and is checked for finite safe 
 Account selectors may fall back from team to enterprise without introducing a general coalesce expression.
 Protocol response bodies are bounded to 1 MiB, and credential exchange remains bounded to 30 seconds.
 The JWT engine emits iat/exp itself and a fresh jti for private_key_jwt, using maintained libraries already present or Node/WebCrypto primitives.
+A credential-sourced key ID is optional unless its selector sets `required: true`.
+Required key IDs are checked when credentials are saved and before JWT signing; an import mapping must include `fields.keyId` for that requirement.
 Reject algorithm/key mismatch, insecure algorithms, unsupported header fields and excessive TTL.
 Private_key_jwt uses the definition's signingPrivateKey and literal client claims; it cannot reference connection credential fields or a selected native origin.
 JWT bearer uses `grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer` and `assertion`, while private_key_jwt uses `client_assertion_type` and `client_assertion` independently.

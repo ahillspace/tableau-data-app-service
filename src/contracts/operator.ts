@@ -69,9 +69,12 @@ export type JwtClaims = {
   subject?: string | { credential: "subject" | "issuer" };
   audience: string | { source: "selectedOrigin" };
   scope?: { source: "scopes"; separator: " " | "," };
-  keyId?: string | { credential: "keyId" };
+  keyId?: string | { credential: "keyId"; required?: boolean | undefined } | undefined;
   ttlSeconds: number;
 };
+export function requiresCredentialKeyId(jwt: Pick<JwtClaims, "keyId">): boolean {
+  return typeof jwt.keyId === "object" && jwt.keyId.required === true;
+}
 /** A machine assertion sent as the bearer of a token exchange. The destination may omit aud. */
 export type ExchangeJwtClaims = Omit<JwtClaims, "audience"> & {
   audience?: string;

@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { bedrockModelId, bedrockRegion } from "../contracts/bedrock.ts";
 import { marketoInstanceOrigin } from "../contracts/marketo.ts";
-import { AWS_JSON_SERVICES } from "../contracts/operator.ts";
+import { AWS_JSON_SERVICES, requiresCredentialKeyId } from "../contracts/operator.ts";
 import { s3Bucket, s3Region } from "../contracts/s3.ts";
 import { blockKitResponsesSchema } from "../events/block-kit.ts";
 import { operationName } from "../extensions/provider.ts";
@@ -93,7 +93,12 @@ const jwt = z.strictObject({
     .optional(),
   audience: z.union([text, z.strictObject({ source: z.literal("selectedOrigin") })]),
   scope: z.strictObject({ source: z.literal("scopes"), separator: z.enum([" ", ","]) }).optional(),
-  keyId: z.union([text, z.strictObject({ credential: z.literal("keyId") })]).optional(),
+  keyId: z
+    .union([
+      text,
+      z.strictObject({ credential: z.literal("keyId"), required: z.boolean().optional() }),
+    ])
+    .optional(),
   ttlSeconds: z.number().int().min(1).max(3600),
 });
 const clientAuthentication = z.discriminatedUnion("method", [
@@ -814,6 +819,13 @@ export function validateDefinition(
       !["jwt_bearer", "signed_jwt_exchange", "signed_jwt_direct"].includes(d.authentication.method)
     )
       errors.push({ path: "credentialImport", rule: "jwt-method-only" });
+    if (
+      d.credentialImport &&
+      "jwt" in d.authentication &&
+      requiresCredentialKeyId(d.authentication.jwt) &&
+      !d.credentialImport.fields.keyId
+    )
+      errors.push({ path: "credentialImport.fields.keyId", rule: "required" });
     if (
       d.credentialImport?.tokenEndpoint &&
       !["jwt_bearer", "signed_jwt_exchange"].includes(d.authentication.method)

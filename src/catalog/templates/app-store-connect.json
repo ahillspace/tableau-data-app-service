@@ -15,7 +15,8 @@
         },
         "audience": "appstoreconnect-v1",
         "keyId": {
-          "credential": "keyId"
+          "credential": "keyId",
+          "required": true
         },
         "ttlSeconds": 600
       }

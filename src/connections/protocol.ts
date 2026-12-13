@@ -2,7 +2,11 @@ import { createPrivateKey, type KeyObject, randomUUID, sign } from "node:crypto"
 import { validateHeaderValue } from "node:http";
 import type { Readable } from "node:stream";
 import { z } from "zod";
-import { requiresCredentialPair, usesAwsCredentials } from "../contracts/operator.ts";
+import {
+  requiresCredentialKeyId,
+  requiresCredentialPair,
+  usesAwsCredentials,
+} from "../contracts/operator.ts";
 import { invalid, ServiceError } from "../platform/errors.ts";
 import type { Outbound } from "../platform/outbound.ts";
 import { fieldErrorOptions, fieldErrors } from "../platform/validation.ts";
@@ -141,6 +145,8 @@ export function normalizeCredential(
   ) {
     if (input.kind !== "jwt") throw invalid([{ path: "credential.kind", rule: "jwt" }]);
     signingKey(input.privateKey, definition.authentication.jwt.algorithm);
+    if (requiresCredentialKeyId(definition.authentication.jwt) && !input.keyId)
+      throw invalid([{ path: "credential.keyId", rule: "required" }]);
     const subject = definition.authentication.jwt.subject;
     if (typeof subject === "object" && subject.credential === "subject" && !input.subject)
       throw invalid([{ path: "credential.subject", rule: "required" }]);
@@ -168,7 +174,8 @@ export function createJwt(
   if (
     !issuer ||
     (config.audience !== undefined && !audience) ||
-    (config.subject !== undefined && !subject)
+    (config.subject !== undefined && !subject) ||
+    (requiresCredentialKeyId(config) && !keyId)
   )
     throw new ServiceError(409, "credential-incomplete", "JWT claims need credential metadata", {
       upstream: "not-sent",
