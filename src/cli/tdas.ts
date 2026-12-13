@@ -3,6 +3,7 @@
  * The TDAS command-line tool for operators and Storage authors. Sign-in uses a loopback redirect
  * and PKCE, with separate system credential store entries for operator and viewer sessions.
  */
+import { isUtf8 } from "node:buffer";
 import { spawn } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { isDeepStrictEqual } from "node:util";
@@ -192,18 +193,19 @@ function parse(argv: string[]): { positional: string[]; options: Options } {
 
 async function readJson(path: string | undefined): Promise<unknown> {
   if (!path) throw new UsageError("A JSON file is required");
-  const text = path === "-" ? await readStdin() : await readFile(path, "utf8");
+  const bytes = path === "-" ? await readStdin() : await readFile(path);
+  if (!isUtf8(bytes)) throw new UsageError(`${path} must be valid UTF-8`);
   try {
-    return JSON.parse(text);
+    return JSON.parse(bytes.toString("utf8"));
   } catch {
     throw new UsageError(`${path} is not valid JSON`);
   }
 }
 
-async function readStdin(): Promise<string> {
+async function readStdin(): Promise<Buffer> {
   const chunks: Buffer[] = [];
   for await (const chunk of process.stdin) chunks.push(chunk as Buffer);
-  return Buffer.concat(chunks).toString("utf8");
+  return Buffer.concat(chunks);
 }
 
 type Site = { id: string; deploymentId: string; contentUrl: string };
