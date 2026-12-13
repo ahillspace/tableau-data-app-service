@@ -103,7 +103,8 @@ The result never uses a returned `statementStatusUrl` or HTTP redirect as a cred
 
 Snowflake can return pending work even when `async` is false, so every caller must handle the pending path.
 A status response may also use HTTP 429 while execution remains in progress.
-The helper preserves a valid numeric `Retry-After` hint without sleeping, polling or replaying.
+The helper preserves a valid `Retry-After` hint as seconds, including zero, without sleeping, polling or replaying.
+It accepts a delay in seconds or an HTTP date and omits invalid or absent hints.
 Statement failures retain safe provider `code` and `sqlState` values and the known handle; free-form provider messages are replaced by generic messages because they can include SQL text or values.
 See [response handling](https://docs.snowflake.com/en/developer-guide/sql-api/handling-responses) and [SQL API errors](https://docs.snowflake.com/en/developer-guide/sql-api/handling-errors).
 
@@ -142,7 +143,7 @@ A returned URL or discovered account name does not widen this connection's saved
 
 ## Verification
 
-`node --test test/snowflake.test.ts` passes 17 synthetic tests through registered operations and validated templates.
+`node --test test/snowflake.test.ts` passes 18 synthetic tests through registered operations and validated templates.
 Coverage includes all four routes, exact saved-account destination checks, PAT/OAuth options, native Bearer placement, required headers, request UUID/retry encoding, one-statement submission, binding preservation, 202/408/422/429 outcomes, partition precision/nulls, gzip decoding and decoded-size bounds, cancellation codes and confirmed identity retention after uncertainty or malformed bodies.
 Typecheck and targeted Biome checks passed for the addition.
 Official Snowflake documentation establishes the external contract; no live account, token, warehouse query, paid operation, cancellation or mutation was used.

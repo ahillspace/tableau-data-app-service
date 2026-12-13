@@ -180,11 +180,57 @@ for (const [status, wire, expected] of [
     assert.equal(actual.httpStatus, status);
     assert.equal(actual.requestId, requestId);
     if ("statementHandle" in wire) assert.equal(actual.statementHandle, handle);
-    if (status === 429) assert.equal(actual.retryAfterSeconds, 13);
+    if (status === 202 || status === 429) assert.equal(actual.retryAfterSeconds, 13);
     assert.ok(!JSON.stringify(actual).includes("sensitive"));
     assert.equal(calls, 1);
   });
 }
+
+test("Snowflake pending submit and status preserve valid retry delays without polling", async (t) => {
+  const now = Date.parse("2026-12-13T12:00:00Z");
+  t.mock.method(Date, "now", () => now);
+  for (const name of ["submit", "status"]) {
+    const op = operation(name);
+    for (const [hint, seconds] of [
+      ["13", 13],
+      ["0", 0],
+      [" 5 ", 5],
+      ["Sun, 13 Dec 2026 12:01:00 GMT", 60],
+      [undefined, undefined],
+      ["not a delay", undefined],
+      ["-1", undefined],
+      ["1.5", undefined],
+      ["9007199254740992", undefined],
+    ] as const) {
+      let calls = 0;
+      const actual = (await op.run({
+        input: op.input.parse(
+          name === "submit"
+            ? { requestId, statement: "select 1" }
+            : { requestId, statementHandle: handle },
+        ),
+        options,
+        signal: AbortSignal.timeout(1000),
+        upstream: {
+          async request() {
+            calls++;
+            return {
+              ...response(name === "submit" ? { statementHandle: handle } : {}, 202),
+              headers: hint === undefined ? [] : [["rEtRy-AfTeR", hint] as [string, string]],
+            };
+          },
+        },
+      })) as Record<string, unknown>;
+      assert.equal(actual.outcome, "pending");
+      assert.equal(actual.httpStatus, 202);
+      assert.equal(actual.statementHandle, handle);
+      assert.equal(actual.requestId, requestId);
+      assert.equal(actual.retryAfterSeconds, seconds);
+      assert.equal("retryAfterSeconds" in actual, seconds !== undefined);
+      assert.equal(calls, 1);
+    }
+  }
+});
 
 test("Snowflake uncertain submission preserves caller requestId without replay", async () => {
   const op = operation("submit");

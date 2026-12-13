@@ -2,7 +2,7 @@ import { pipeline } from "node:stream/promises";
 import { createGunzip } from "node:zlib";
 import { z } from "zod";
 import { ServiceError } from "../../platform/errors.ts";
-import { readProviderJsonBody } from "../http-json.ts";
+import { readProviderJsonBody, retryAfterSeconds } from "../http-json.ts";
 import {
   API_MAJOR,
   defineOperation,
@@ -92,9 +92,8 @@ async function execute(
     });
     httpStatus = response.status;
     const retry = response.headers.find(([name]) => name.toLowerCase() === "retry-after")?.[1];
-    const seconds = retry && /^\d+$/.test(retry) ? Number(retry) : undefined;
-    const retryHint =
-      seconds !== undefined && Number.isSafeInteger(seconds) ? { retryAfterSeconds: seconds } : {};
+    const seconds = retryAfterSeconds(retry);
+    const retryHint = seconds === undefined ? {} : { retryAfterSeconds: seconds };
     let body: unknown;
     try {
       const encoding = response.headers
@@ -175,6 +174,7 @@ async function execute(
     if (httpStatus === 202 && identity.statementHandle)
       return {
         ...identity,
+        ...retryHint,
         httpStatus,
         outcome: "pending",
         message: "Statement execution is pending",
