@@ -39,7 +39,7 @@ Pass nextCursor back with exactly the same query/author/funder/dates/rows; it is
 Stop when nextCursor is null, which the package derives from a short page even if the provider still returns a cursor value.
 A full final page may require one further empty page to prove completion.
 The package sorts by indexed descending because the live API rejects published/issued sorting with cursor queries.
-Publication date filters still restrict the requested reporting interval, capped at 366 days; the sort is indexing order, not publication order.
+Publication date filters include both endpoints and restrict the requested reporting interval to at most 366 dates; the sort is indexing order, not publication order.
 Each page is capped at 100 works and decoded JSON at 8 MiB.
 Do not automatically restart a failed scan as if it were the same snapshot; record completed DOI identities and reconcile changes deliberately.
 One invocation sends one GET, and no request or page is retried automatically.

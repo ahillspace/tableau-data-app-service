@@ -56,7 +56,7 @@ const input = z
   })
   .refine((i) => {
     const d = Date.parse(i.untilDate) - Date.parse(i.fromDate);
-    return d >= 0 && d <= 366 * 86400000;
+    return d >= 0 && d < 366 * 86400000;
   });
 function invalid() {
   return new ServiceError(
