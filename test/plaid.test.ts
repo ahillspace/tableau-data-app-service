@@ -178,7 +178,7 @@ test("Plaid holdings only existing investment accounts, dated positions and refe
   const response = {
     accounts: [investment],
     item,
-    holdings: [holding],
+    holdings: [holding, { ...holding, quantity: null }],
     securities: [
       {
         security_id: "security_fixture",
@@ -199,6 +199,19 @@ test("Plaid holdings only existing investment accounts, dated positions and refe
   assert.equal((p.output.securities as unknown[]).length, 1);
   assert.ok(!JSON.stringify(p.output).includes("omit-this"));
   assert.equal((p.output.holdings as (typeof holding)[])[0]!.cost_basis, null);
+  assert.deepEqual(
+    (p.output.holdings as { quantity: number | null }[]).map((h) => h.quantity),
+    [2, null],
+  );
+  for (const quantity of [undefined, "2"]) {
+    await assert.rejects(
+      call(2, [
+        { ...accounts, accounts: [investment] },
+        { ...response, holdings: [holding, { ...holding, quantity }] },
+      ]),
+      { code: "plaid-invalid-response" },
+    );
+  }
 });
 test("Plaid scope/product/pagination/malformed/auth/throttle failures do not initialize products or retry", async () => {
   await assert.rejects(call(0, [{ ...accounts, item: { ...item, item_id: "other" } }]), {

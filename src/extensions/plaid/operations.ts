@@ -61,7 +61,7 @@ const holding = z.object({
   institution_price_datetime: z.string().nullable().optional(),
   institution_value: z.number().nullable(),
   cost_basis: z.number().nullable(),
-  quantity: z.number(),
+  quantity: z.number().nullable(),
   ...currency,
 });
 const security = z.object({
