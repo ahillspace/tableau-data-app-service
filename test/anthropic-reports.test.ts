@@ -160,3 +160,30 @@ test("Claude report throttling never retries or returns a provider's raw refusal
   );
   assert.equal(calls, 1);
 });
+
+test("Claude report operations require an approved model list even when text generation is unrestricted", async () => {
+  for (const name of ["analyze-report", "count-report-tokens"]) {
+    const operation = op(name);
+    for (const options of [{}, { allowedModels: ["other-model"] }]) {
+      let calls = 0;
+      await assert.rejects(
+        operation.run({
+          input: operation.input.parse(input),
+          options: operation.options.parse(options),
+          signal: AbortSignal.timeout(1000),
+          upstream: {
+            async request() {
+              calls++;
+              assert.fail("unapproved report model reached provider");
+            },
+          },
+        }),
+        (error: unknown) =>
+          error instanceof ServiceError &&
+          error.code === "anthropic-model-not-allowed" &&
+          error.upstream === "not-sent",
+      );
+      assert.equal(calls, 0);
+    }
+  }
+});

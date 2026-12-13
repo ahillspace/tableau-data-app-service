@@ -3,12 +3,19 @@ import { ServiceError } from "../../platform/errors.ts";
 import { readProviderJson, readProviderJsonLines } from "../http-json.ts";
 import { defineOperation, type ProviderContext, type ProviderPackage } from "../provider.ts";
 
-import { approveReportModel, reportBounds, reportExample, reportMessages } from "./reports.ts";
+import { reportBounds, reportExample, reportMessages } from "./reports.ts";
 
 const host = "https://api.anthropic.com";
 export const anthropicVersion = "2026-10-21";
 const options = z.strictObject({
-  allowedModels: z.array(z.string().min(1).max(256)).min(1).max(50).optional(),
+  allowedModels: z
+    .array(z.string().min(1).max(256))
+    .min(1)
+    .max(50)
+    .optional()
+    .describe(
+      "Allowed model IDs for text generation, text token counting and every submitted batch row when configured; required for report operations.",
+    ),
   workspaceId: z
     .string()
     .regex(/^wrkspc_[A-Za-z0-9]{1,128}$/)
@@ -86,6 +93,16 @@ const errors = [
   "provider-invalid-response",
   "provider-response-too-large",
 ];
+
+function approveModel(model: string, allowed?: string[]) {
+  if (!allowed?.includes(model))
+    throw new ServiceError(
+      403,
+      "anthropic-model-not-allowed",
+      "The operator has not approved this model for this operation",
+      { upstream: "not-sent" },
+    );
+}
 
 async function request(
   context: ProviderContext,
@@ -174,7 +191,7 @@ export const anthropicProvider: ProviderPackage = {
       output: message,
       example: reportExample,
       run(context, input, workspaceId, allowedModels) {
-        approveReportModel(input.model, allowedModels);
+        approveModel(input.model, allowedModels);
         return request(context, workspaceId, "/v1/messages", { ...input, stream: false });
       },
     }),
@@ -188,7 +205,7 @@ export const anthropicProvider: ProviderPackage = {
       output: z.object({ input_tokens: z.int().nonnegative() }).catchall(z.json()),
       example: reportExample,
       run(context, input, workspaceId, allowedModels) {
-        approveReportModel(input.model, allowedModels);
+        approveModel(input.model, allowedModels);
         return request(context, workspaceId, "/v1/messages/count_tokens", input);
       },
     }),
@@ -231,8 +248,10 @@ export const anthropicProvider: ProviderPackage = {
         max_tokens: 256,
         messages: [{ role: "user", content: "Summarize this report." }],
       },
-      run: (context, input, workspaceId) =>
-        request(context, workspaceId, "/v1/messages", { ...input, stream: false }),
+      run(context, input, workspaceId, allowedModels) {
+        if (allowedModels) approveModel(input.model, allowedModels);
+        return request(context, workspaceId, "/v1/messages", { ...input, stream: false });
+      },
     }),
     operation({
       name: "anthropic.batches.create",
@@ -261,7 +280,11 @@ export const anthropicProvider: ProviderPackage = {
           },
         ],
       },
-      run: (c, input, w) => request(c, w, batchPath, input),
+      run(c, input, w, allowedModels) {
+        if (allowedModels)
+          for (const row of input.requests) approveModel(row.params.model, allowedModels);
+        return request(c, w, batchPath, input);
+      },
     }),
     operation({
       name: "anthropic.batches.get",
@@ -354,8 +377,10 @@ export const anthropicProvider: ProviderPackage = {
         model: "CHOOSE_A_MODEL_ID_FROM_DISCOVERY",
         messages: [{ role: "user", content: "Summarize this report." }],
       },
-      run: (context, input, workspaceId) =>
-        request(context, workspaceId, "/v1/messages/count_tokens", input),
+      run(context, input, workspaceId, allowedModels) {
+        if (allowedModels) approveModel(input.model, allowedModels);
+        return request(context, workspaceId, "/v1/messages/count_tokens", input);
+      },
     }),
   ],
 };

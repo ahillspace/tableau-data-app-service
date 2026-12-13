@@ -344,3 +344,98 @@ test("Claude JSON Lines batch results retain mixed outcomes by custom ID and rej
   });
   await assert.rejects(run("private diagnostic", 429), { code: "provider-rate-limited" });
 });
+
+test("Claude generation bindings enforce configured model lists before dispatching any request", async () => {
+  const registry = new Extensions({ providerPackages: [anthropicProvider] });
+  const definition = { ...template.definition, id: "claude" } as Definition;
+  const batch = {
+    id: "msgbatch_fixture",
+    type: "message_batch",
+    processing_status: "in_progress",
+    created_at: "2026-01-01T00:00:00Z",
+    expires_at: "2026-01-02T00:00:00Z",
+    ended_at: null,
+    cancel_initiated_at: null,
+    request_counts: { processing: 2, succeeded: 0, errored: 0, canceled: 0, expired: 0 },
+  };
+  for (const name of [
+    "anthropic.messages.create",
+    "anthropic.batches.create",
+    "anthropic.messages.count-tokens",
+  ]) {
+    assert.match(
+      JSON.stringify(registry.operationContract("anthropic", name)?.options),
+      /"allowedModels"/,
+    );
+    for (const allowedModels of [undefined, [prompt.model]]) {
+      const binding = {
+        contractMajor: 1,
+        enabled: true,
+        options: allowedModels ? { allowedModels } : {},
+      };
+      assert.deepEqual(
+        registry.validateBindings({ ...definition, operations: { [name]: binding } }).errors,
+        [],
+      );
+      const resolved = registry.resolve(name, binding, definition);
+      assert.ok(resolved.ready);
+      const op = resolved.installed.operation;
+      for (const rejected of [false, true]) {
+        const disallowed = { ...prompt, model: "other-model" };
+        const { max_tokens: _tokens, ...count } = rejected ? disallowed : prompt;
+        const input =
+          name === "anthropic.batches.create"
+            ? {
+                requests: [
+                  { custom_id: "first", params: prompt },
+                  { custom_id: "second", params: rejected ? disallowed : prompt },
+                ],
+              }
+            : name === "anthropic.messages.count-tokens"
+              ? count
+              : rejected
+                ? disallowed
+                : prompt;
+        let calls = 0;
+        const run = () =>
+          op.run({
+            input: op.input.parse(input),
+            options: resolved.options,
+            signal: AbortSignal.timeout(1000),
+            upstream: {
+              async request(request) {
+                calls++;
+                assert.equal(String(request.body).includes("allowedModels"), false);
+                return {
+                  status: 200,
+                  headers: [],
+                  body: Readable.from([
+                    JSON.stringify(
+                      name === "anthropic.batches.create"
+                        ? batch
+                        : name === "anthropic.messages.count-tokens"
+                          ? { input_tokens: 12 }
+                          : generated(),
+                    ),
+                  ]),
+                };
+              },
+            },
+          });
+        if (allowedModels && rejected) {
+          await assert.rejects(
+            run,
+            (error: unknown) =>
+              error instanceof ServiceError &&
+              error.code === "anthropic-model-not-allowed" &&
+              error.upstream === "not-sent",
+          );
+          assert.equal(calls, 0);
+        } else {
+          await run();
+          assert.equal(calls, 1);
+        }
+      }
+    }
+  }
+});

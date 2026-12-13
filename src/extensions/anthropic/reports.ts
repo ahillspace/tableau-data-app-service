@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { ServiceError } from "../../platform/errors.ts";
 
 const maxFile = 2 * 1024 * 1024;
 const data = z
@@ -92,15 +91,6 @@ export function reportBounds(
       code: "custom",
       message: "Claude document citations cannot be combined with structured outputs",
     });
-}
-export function approveReportModel(model: string, allowed?: string[]) {
-  if (!allowed?.includes(model))
-    throw new ServiceError(
-      403,
-      "anthropic-model-not-allowed",
-      "The operator has not approved this model for report analysis",
-      { upstream: "not-sent" },
-    );
 }
 export const reportExample = {
   model: "CHOOSE_AN_APPROVED_VISION_MODEL",

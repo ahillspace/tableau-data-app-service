@@ -39,6 +39,12 @@ Obtain the `wrkspc_` ID from the Claude Console's Workspaces page.
 The header selects an authorized workspace; it does not grant access or convert a workspace key into an organization key.
 The named binding option does not constrain the native request surface or replace the definition's audience and key permissions.
 
+For text generation, text token counting and batch submission, an optional `options.allowedModels` list restricts the model IDs accepted by that binding.
+A disallowed model fails with `anthropic-model-not-allowed` before any provider request; every row must pass before a batch is submitted.
+Omit the list to allow the caller's explicit model choice on these operations.
+Report operations require the list, as described below.
+These binding options do not restrict independent native requests or filter model discovery and previously submitted batch results.
+
 ## Bind the operations
 
 Save an operation map such as the following and apply it with `tdas definitions update claude-api operations.json`.
