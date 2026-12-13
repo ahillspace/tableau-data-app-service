@@ -213,17 +213,25 @@ Only rejected grants require a new authorization; uncertain outcomes never becom
 
 ```ts
 type JobHandlerDefinition = {
-  name: string;                                        // unique across the installation
-  retrySafe: boolean;                                  // an uncertain attempt may be replayed
-  retries?: { attempts: number; backoffSeconds: number };
-  limits?: { inputBytes?: number; resultBytes?: number; runtimeSeconds?: number };
+  readonly name: string;                               // unique across the installation
+  readonly retrySafe: boolean;                         // an uncertain attempt may be replayed
+  appliesTo(definition: Definition): boolean;           // required for every handler
+  readonly retries?: { attempts: number; backoffSeconds: number };
+  readonly limits?: { inputBytes?: number; resultBytes?: number; runtimeSeconds?: number };
   validateInput?(input: unknown): FieldError[];
   run(context: JobRunContext): Promise<JobStepResult>;
-  cancel?(context: { externalTaskId: string; checkout(): Promise<CredentialLease>;
-    fetch: typeof fetch; signal: AbortSignal }): Promise<void>;
+  cancel?(context: JobCancelContext): Promise<void | { kind: "requested" | "confirmed-stopped" }>;
+};
+
+type JobCancelContext = {
+  externalTaskId: string;
+  checkout(): Promise<CredentialLease>;
+  fetch: typeof fetch;
+  signal: AbortSignal;
 };
 
 type JobRunContext = {
+  externalTaskId: string | undefined;  // the durable task ID from an earlier wait, including polls
   input: unknown;
   resume: unknown;                 // the callback body when an external task resumed the Job
   attempt: number;
