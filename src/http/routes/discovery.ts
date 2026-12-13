@@ -300,11 +300,11 @@ export async function discoveryRoutes(app: FastifyInstance, services: Services):
               ? "connected"
               : definition.ownership === "personal"
                 ? "per-viewer"
-                : definition.setup.missing.length === 0
-                  ? "connected"
-                  : definition.credential.set
+                : definition.credential.set
+                  ? definition.connectionCounts.needsAuthorization > 0
                     ? "needs-authorization"
-                    : "not-connected";
+                    : "connected"
+                  : "not-connected";
           return {
             ...definition,
             connection: { status },
