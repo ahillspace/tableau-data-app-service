@@ -203,3 +203,70 @@ test("Socrata HTTP rejects unsafe integer filters for ordinary and grouped rows 
     }
   }
 });
+
+test("Socrata HTTP reserves row_count only for grouped output fields", {
+  timeout: 25000,
+}, async (t) => {
+  const f = await intakeFixture(false, [socrataProvider]);
+  t.after(() => f.close());
+  const created = await f.call("/v1/admin/definitions", {
+    body: {
+      id: "socrata",
+      displayName: "Socrata fixture",
+      ownership: "shared",
+      authentication: { method: "static" },
+      credentialPlacement: { kind: "header", name: "X-App-Token" },
+      credential: { kind: "token", value: "synthetic-socrata" },
+      apiHosts: [options.catalogOrigin],
+      audience: [f.siteId],
+      scopes: [],
+      enabled: true,
+      operations: { "socrata.rows.query": { enabled: true, contractMajor: 1, options } },
+    },
+  });
+  assert.equal(created.status, 201, await created.clone().text());
+  const sent: { query: string }[] = [];
+  let rows: unknown[] = [{ row_count: "5" }];
+  const original = f.h.outbound.request.bind(f.h.outbound);
+  t.mock.method(f.h.outbound, "request", async (url: URL, init: OutboundRequest) => {
+    if (url.hostname !== "soda.demo.socrata.com") return original(url, init);
+    sent.push(JSON.parse(String(init.body)));
+    return { status: 200, headers: [], body: Readable.from([JSON.stringify(rows)]) };
+  });
+  const query = (input: unknown) =>
+    f.call("/v1/capabilities/socrata/socrata.rows.query", {
+      bearer: f.app.bearer,
+      body: { input },
+    });
+  for (const fields of [["row_count"], ["region", "row_count"], ["row_count", "region"]]) {
+    const response = await query({ fields, countBy: true });
+    assert.equal(response.status, 400, await response.clone().text());
+    assert.equal((await response.json()).error.code, "invalid-request");
+    assert.equal(sent.length, 0);
+  }
+  for (const control of [
+    {
+      input: { fields: ["row_count"] },
+      rows: [{ row_count: "5" }],
+      query: "SELECT row_count ORDER BY row_count",
+    },
+    {
+      input: { fields: ["region"], countBy: true, equals: { row_count: 5 } },
+      rows: [{ region: "West", row_count: "2" }],
+      query:
+        "SELECT region, count(*) AS row_count WHERE row_count = 5 GROUP BY region ORDER BY region",
+    },
+    {
+      input: { fields: ["region"], countBy: true },
+      rows: [{ region: "West", row_count: "2" }],
+      query: "SELECT region, count(*) AS row_count GROUP BY region ORDER BY region",
+    },
+  ]) {
+    rows = control.rows;
+    const response = await query(control.input);
+    assert.equal(response.status, 200, await response.clone().text());
+    assert.deepEqual((await response.json()).result, { rows, pageNumber: 1, limitReached: false });
+    assert.equal(sent.at(-1)!.query, control.query);
+  }
+  assert.equal(sent.length, 3);
+});

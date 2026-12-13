@@ -40,6 +40,8 @@ render(metadata, page.rows);
 ```
 
 The generated query selects the named fields and, with countBy, adds `count(*) AS row_count` and groups by those fields.
+With countBy enabled, fields cannot include `row_count` because that output name belongs to the aggregate.
+Ungrouped selection and equality filters may still use a source column named `row_count`.
 It orders by selected fields; the [SODA3 page contract](https://dev.socrata.com/docs/queries/page) also imposes a total ordering for paged results.
 Page numbers start at one and page sizes are capped at 1,000; the package caps page number at 1,000 to discourage unbounded scans.
 Advance pageNumber while preserving fields, equality filters, grouping and pageSize.

@@ -11,28 +11,33 @@ const options = z.strictObject({
   }),
   datasetId: z.string().regex(/^[a-z0-9]{4}-[a-z0-9]{4}$/),
 });
-const input = z.strictObject({
-  fields: z.array(field).min(1).max(30),
-  equals: z
-    .record(
-      field,
-      z.union([
-        z.string().max(500),
-        z
-          .number()
-          .finite()
-          .refine(
-            (v) => !Number.isInteger(v) || Number.isSafeInteger(v),
-            "Use a string for integers outside the safe numeric range",
-          ),
-        z.boolean(),
-      ]),
-    )
-    .default({}),
-  countBy: z.boolean().default(false),
-  pageSize: z.int().min(1).max(1000).default(100),
-  pageNumber: z.int().min(1).max(1000).default(1),
-});
+const input = z
+  .strictObject({
+    fields: z.array(field).min(1).max(30),
+    equals: z
+      .record(
+        field,
+        z.union([
+          z.string().max(500),
+          z
+            .number()
+            .finite()
+            .refine(
+              (v) => !Number.isInteger(v) || Number.isSafeInteger(v),
+              "Use a string for integers outside the safe numeric range",
+            ),
+          z.boolean(),
+        ]),
+      )
+      .default({}),
+    countBy: z.boolean().default(false),
+    pageSize: z.int().min(1).max(1000).default(100),
+    pageNumber: z.int().min(1).max(1000).default(1),
+  })
+  .refine((i) => !i.countBy || !i.fields.includes("row_count"), {
+    message: "Grouped fields cannot include the row_count aggregate alias",
+    path: ["fields"],
+  });
 function quote(v: string | number | boolean) {
   return typeof v === "string" ? `'${v.replaceAll("'", "''")}'` : String(v);
 }
