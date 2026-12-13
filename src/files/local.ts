@@ -455,6 +455,10 @@ export class LocalStore implements FilesBackend {
     });
     let body: Readable;
     try {
+      if ((await handle.stat()).size !== ref.size)
+        throw Object.assign(new Error("Files payload size differs from its reference"), {
+          code: "EIO",
+        });
       body = handle.createReadStream();
       await prepareDownload(body, signal);
     } catch (error) {

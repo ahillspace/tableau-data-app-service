@@ -76,7 +76,8 @@ If that snapshot names a reference that cannot be read, cleanup preserves the pa
 Listings verify the observed root identity, only read references and do not require permission to reclaim empty directories.
 Already empty legacy object directories can remain until a write or delete touches their key.
 The on-disk layout is private to the implementation and has no archive format or user-serviceable files.
-Workspace and signed downloads return `502 files-backend-error` when a committed local reference exists but its payload cannot be opened.
+Workspace and signed downloads return `502 files-backend-error` when a committed local reference exists but its payload cannot be opened or its opened file size differs from the reference.
+The size check detects existing truncation before download headers are sent; it does not make external changes to the open file atomic with streaming.
 An object with no committed reference on the available original volume returns `404 files-not-found`.
 Restore the volume or recover missing payloads from a consistent backup before retrying the download.
 
