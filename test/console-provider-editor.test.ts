@@ -682,3 +682,69 @@ test("provider edits preserve header prefixes and explain genuine redefinitions"
     }
   }
 });
+
+test("redefinition notices explain conditional shared machine setup for the draft method", async () => {
+  for (const complete of [true, false]) {
+    const h = editorHarness();
+    try {
+      h.definition = {
+        ...h.definition,
+        generation: 3,
+        authentication: {
+          method: "client_credentials",
+          tokenEndpoint: "https://provider.test/token",
+          clientAuthentication: { method: "client_secret_basic", clientId: "client" },
+          scopeParameter: { name: "scope", separator: " " },
+          response: {
+            format: "json",
+            mapping: { accessToken: ["access_token"] },
+            rules: { successStatuses: [200] },
+          },
+        },
+        secrets: { ...h.definition.secrets, clientSecret: { set: complete, setAt: null } },
+        setup: complete
+          ? { state: "ready", missing: [], actions: ["connect"] }
+          : {
+              state: "needs-setup",
+              missing: ["secrets.clientSecret"],
+              actions: ["set-secrets", "connect"],
+            },
+      };
+      await h.begin();
+      h.editAdvanced(
+        JSON.stringify({
+          authentication: h.definition.authentication,
+          credentialPlacement: h.definition.credentialPlacement,
+        }),
+      );
+      h.editField("apiHosts", "https://replacement.test");
+      const notice = h.node("generationNotice").textContent;
+      assert.match(notice, /generation 4 and disconnects 1 active connection/);
+      assert.match(notice, /shared machine connection.*authorized automatically/i);
+      assert.match(notice, /required application material is complete/);
+      assert.match(notice, /Otherwise, complete setup and connect/);
+      assert.match(notice, /Token exchange waits until use/);
+      assert.doesNotMatch(notice, /Accounts must reconnect/);
+      assert.match(notice, /Enabled operations will be disabled/);
+
+      h.editAdvanced(
+        JSON.stringify({
+          authentication: { method: "static" },
+          credentialPlacement: { kind: "bearer" },
+        }),
+      );
+      assert.match(h.node("generationNotice").textContent, /Accounts must reconnect/);
+      assert.doesNotMatch(h.node("generationNotice").textContent, /authorized automatically/);
+
+      h.editAdvanced(
+        JSON.stringify({
+          authentication: h.definition.authentication,
+          credentialPlacement: h.definition.credentialPlacement,
+        }),
+      );
+      assert.match(h.node("generationNotice").textContent, /shared machine connection/);
+    } finally {
+      h.restore();
+    }
+  }
+});

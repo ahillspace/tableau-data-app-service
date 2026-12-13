@@ -510,10 +510,14 @@ export class Providers {
         const current = read();
         const changed =
           original && definitionChanges(editableDefinition(original), current).redefine;
+        const setup =
+          current.ownership === "shared" && current.authentication.method === "client_credentials"
+            ? "A shared machine connection is authorized automatically when its required application material is complete. Otherwise, complete setup and connect. Token exchange waits until use."
+            : "Accounts must reconnect.";
         element("generationNotice").textContent = !original
           ? "Create the definition, then complete the setup actions shown in its properties."
           : changed
-            ? `This starts generation ${original.generation + 1} and disconnects ${liveConnections(original)} active connection(s). Accounts must reconnect. Enabled operations will be disabled. Review and re-enable them in Manage operations.`
+            ? `This starts generation ${original.generation + 1} and disconnects ${liveConnections(original)} active connection(s). ${setup} Enabled operations will be disabled. Review and re-enable them in Manage operations.`
             : `This keeps generation ${original.generation}. Existing connections remain.`;
         element("generationConfirm").hidden = !changed;
       } catch {
