@@ -150,7 +150,6 @@ export class Providers {
     } catch (error) {
       if (epoch !== this.#epoch) return;
       this.#definitions = [];
-      this.#changed([]);
       element("providerContent").innerHTML =
         `${stateBox("Providers could not be loaded", errorText(error))}<button data-retry>Retry</button>`;
     }
