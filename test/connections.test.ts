@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { Readable } from "node:stream";
 import { after, before, beforeEach, describe, type TestContext, test } from "node:test";
 import { type KyselyPlugin, sql } from "kysely";
+import pg from "pg";
 import type { CredentialLease, OutgoingRequest } from "../src/connections/types.ts";
 import {
   addOperator,
@@ -1277,6 +1278,7 @@ describe("connections", () => {
     await sql`insert into connections (definition_id, generation, status, sealed, authorized_at, disconnected_at, updated_at)
       select id, 1, 'disconnected', null, ${now}, ${now}, ${now}
       from definitions cross join generate_series(1, 200)`.execute(db);
+    await c.definitions.retire("test", "report-24", { expectedVersion: 1 });
     let reads = 0;
     let returnedRows = 0;
     const observer: KyselyPlugin = {
@@ -1297,22 +1299,35 @@ describe("connections", () => {
     t.mock.method(observed.sealer, "open", () =>
       assert.fail("safe views must not open credentials"),
     );
+    const driverParameters: unknown[] = [];
+    const query = pg.Client.prototype.query;
+    const trace = t.mock.method(
+      pg.Client.prototype,
+      "query",
+      function (this: pg.Client, ...args: unknown[]) {
+        if (typeof args[0] === "string" && args[0].startsWith("select") && Array.isArray(args[1]))
+          driverParameters.push(...args[1]);
+        return Reflect.apply(query, this, args);
+      },
+    );
     const started = performance.now();
     const listed = await observed.definitions.listForOperators();
+    trace.mock.restore();
     t.diagnostic(
       JSON.stringify({
         definitions: listed.length,
         historyRows: 5001,
         reads,
         returnedRows,
+        parameters: driverParameters.length,
         elapsedMs: performance.now() - started,
       }),
     );
     assert.equal(listed.length, 25);
     for (const view of listed) {
       assert.deepEqual(view, await c.definitions.viewForOperators(view.id));
-      assert.equal(view.secrets.clientSecret.set, true);
-      assert.equal(view.secrets.clientSecret.setAt, now.toISOString());
+      assert.equal(view.secrets.clientSecret.set, !view.retired);
+      assert.equal(view.secrets.clientSecret.setAt, view.retired ? null : now.toISOString());
       assert.deepEqual(
         view.connectionCounts,
         view.id === "report-00"
@@ -1335,6 +1350,11 @@ describe("connections", () => {
       displayName: "Updated",
     });
     assert.deepEqual(patched.connectionCounts, listed[1]?.connectionCounts);
+    assert.equal(listed.at(-1)?.retired, true);
+    assert.ok(
+      driverParameters.length <= 4,
+      `expected bounded parameters for 25 definitions, got ${driverParameters.length}`,
+    );
     assert.ok(reads <= 4, `expected bounded reads for 25 definitions, got ${reads}`);
     assert.ok(
       returnedRows <= 80,

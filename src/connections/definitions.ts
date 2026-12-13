@@ -191,7 +191,7 @@ export class DefinitionStore {
           .where("id", "=", id)
           .executeTakeFirst();
         if (!row) throw notFound("definition-not-found", "No such definition");
-        return (await this.#views(tx, [definitionFromRow(row)]))[0]!;
+        return (await this.#views(tx, [definitionFromRow(row)], id))[0]!;
       });
   }
   async #viewById(tx: Queryable, id: string): Promise<DefinitionView> {
@@ -200,21 +200,27 @@ export class DefinitionStore {
       .selectAll()
       .where("id", "=", id)
       .executeTakeFirstOrThrow();
-    return (await this.#views(tx, [definitionFromRow(row)]))[0]!;
+    return (await this.#views(tx, [definitionFromRow(row)], id))[0]!;
   }
-  async #views(tx: Queryable, definitions: ConnectionDefinition[]): Promise<DefinitionView[]> {
+  async #views(
+    tx: Queryable,
+    definitions: ConnectionDefinition[],
+    definitionId?: string,
+  ): Promise<DefinitionView[]> {
     if (!definitions.length) return [];
-    const ids = definitions.map((d) => d.id);
     const metadata = new Map<string, ViewMetadata>(
-      ids.map((id) => [id, { secrets: [], connections: [], disconnected: 0 }]),
+      definitions.map(({ id }) => [id, { secrets: [], connections: [], disconnected: 0 }]),
     );
-    const secrets = await tx
+    // Full lists cover every definition in this snapshot; individual views stay scoped.
+    const secretsQuery = tx
       .selectFrom("definition_secrets")
-      .select(["definition_id", "field", "set_at"])
-      .where("definition_id", "in", ids)
-      .execute();
+      .select(["definition_id", "field", "set_at"]);
+    const secrets = await (definitionId === undefined
+      ? secretsQuery
+      : secretsQuery.where("definition_id", "=", definitionId)
+    ).execute();
     for (const secret of secrets) metadata.get(secret.definition_id)!.secrets.push(secret);
-    const connections = await tx
+    const connectionsQuery = tx
       .selectFrom("connections")
       .select([
         "definition_id",
@@ -226,19 +232,23 @@ export class DefinitionStore {
         "authorized_at",
         "generation",
       ])
-      .where("definition_id", "in", ids)
-      .where("status", "<>", "disconnected")
-      .execute();
+      .where("status", "<>", "disconnected");
+    const connections = await (definitionId === undefined
+      ? connectionsQuery
+      : connectionsQuery.where("definition_id", "=", definitionId)
+    ).execute();
     for (const connection of connections)
       metadata.get(connection.definition_id)!.connections.push(connection);
     // Preserve history counts without transferring every ended connection to the process.
-    const history = await tx
+    const historyQuery = tx
       .selectFrom("connections")
       .select((eb) => ["definition_id", eb.fn.countAll<string>().as("count")])
-      .where("definition_id", "in", ids)
       .where("status", "=", "disconnected")
-      .groupBy("definition_id")
-      .execute();
+      .groupBy("definition_id");
+    const history = await (definitionId === undefined
+      ? historyQuery
+      : historyQuery.where("definition_id", "=", definitionId)
+    ).execute();
     for (const row of history) metadata.get(row.definition_id)!.disconnected = Number(row.count);
     const now = this.#clock.now();
     return definitions.map((d) => this.#view(d, metadata.get(d.id)!, now));
