@@ -265,6 +265,8 @@ mutation AddProduct($input: ProductInput!) {
 ```
 
 GraphQL uses `--variables` with a JSON object and accepts `--operation-name` to select an operation.
+The CLI rejects non-finite numbers anywhere in `--variables` before submission.
+Use quoted decimal strings for larger values.
 SQL exploration uses `--values` with a JSON array.
 Each command rejects unsupported options before submitting the request, including options from the other command.
 

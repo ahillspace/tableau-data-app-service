@@ -678,6 +678,10 @@ export async function storageCommand(
       const variables = input === undefined ? undefined : json(input, "--variables");
       if (variables !== undefined && !object(variables))
         throw new UsageError("--variables requires a JSON object");
+      if (!finiteJsonNumbers(variables))
+        throw new UsageError(
+          "--variables numbers must be finite. Use a quoted decimal string for larger values.",
+        );
       const result = await client.call<{ errors?: unknown[] }>("POST", `${path}/graphql`, {
         query,
         variables,

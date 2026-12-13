@@ -226,3 +226,49 @@ test("Storage query rejects overflowing numbers before serialization and preserv
       ]);
     });
 });
+
+test("Storage GraphQL rejects overflowing variables before serialization and preserves null", async (t) => {
+  const { root, entries } = await commands(t);
+  const file = join(root, "update.graphql");
+  const query =
+    "mutation Update($input: ProductInput!) { updateProduct(input: $input) { product { price } } }";
+  await writeFile(file, query);
+  for (const entry of entries)
+    await t.test(entry.name, async () => {
+      const { deps, sent, errors } = dependencies();
+      const run = (variables: string) =>
+        entry.run(
+          [
+            "storage",
+            "graphql",
+            "--workspace",
+            workspace,
+            "--file",
+            file,
+            "--variables",
+            variables,
+          ],
+          deps,
+        );
+      for (const input of [
+        '{"price":1e309}',
+        '{"price":-1e309}',
+        '{"input":{"price":1e309}}',
+        '{"input":{"prices":[null,-1e309]}}',
+      ]) {
+        errors.length = 0;
+        assert.equal(await run(input), 2, `${input}: ${errors.join("\n")}`);
+        assert.match(errors.join("\n"), /--variables.*finite.*decimal string/i);
+        assert.deepEqual(sent, []);
+      }
+      const input =
+        '{"input":{"price":null,"prices":[1.25,1e30,1e308,1.7976931348623157e308,"1e309","-1e309",true]}}';
+      assert.equal(await run(input), 0, errors.join("\n"));
+      assert.deepEqual(sent, [
+        {
+          pathname: `/v1/storage/workspaces/${workspace}/graphql`,
+          payload: { query, variables: JSON.parse(input) },
+        },
+      ]);
+    });
+});
