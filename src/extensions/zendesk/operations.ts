@@ -42,7 +42,17 @@ const organization = z.object({
   domain_names: z.array(z.string()).optional(),
   organization_fields: z.record(z.string(), z.json()).optional(),
 });
-const comment = z.strictObject({ body: z.string().min(1).max(65536), public: z.boolean() });
+const comment = z.strictObject({
+  body: z
+    .string()
+    .min(1)
+    .max(64000)
+    .refine(
+      (v) => Buffer.byteLength(v, "utf8") <= 64000,
+      "Comment body cannot exceed 64000 UTF-8 bytes",
+    ),
+  public: z.boolean(),
+});
 const updates = z
   .strictObject({
     subject: z.string().min(1).max(1024).optional(),

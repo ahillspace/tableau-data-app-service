@@ -167,6 +167,9 @@ See [incremental export workflow](https://developer.zendesk.com/documentation/ap
 Ticket creation/update can execute triggers and send notifications; `public: false` is an internal note, not a promise that no account automation runs.
 The named comment input requires an explicit `public` boolean rather than inheriting Zendesk's remembered visibility default.
 Creating comments uses the Tickets API's `comment` field, not a fictitious comment-create endpoint.
+Named create/update comments accept at most 64,000 UTF-8 bytes, including for multilingual text and emoji.
+This conservative byte bound stays within Zendesk's [documented 64 kB body limit](https://developer.zendesk.com/api-reference/ticketing/tickets/ticket_comments/#body-size-limits), above which Zendesk silently truncates comments without an error.
+Oversized bodies fail before sending, and TDAS sends accepted comment text unchanged.
 Use a requester ID deliberately when creating a ticket for a specific customer.
 
 Read the current ticket first, retain its `updated_at` and use that exact value as `updated_stamp`:

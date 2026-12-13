@@ -9,7 +9,8 @@ import type { ConnectionDefinition } from "../src/connections/types.ts";
 import { definitionTemplateSchema } from "../src/connections/validation.ts";
 import type { ProviderRequest } from "../src/extensions/provider.ts";
 import { zendeskProvider } from "../src/extensions/zendesk/operations.ts";
-import type { Outbound } from "../src/platform/outbound.ts";
+import type { Outbound, OutboundRequest } from "../src/platform/outbound.ts";
+import { intakeFixture } from "./support/intake.ts";
 
 const template = (name: string) =>
   JSON.parse(
@@ -458,4 +459,103 @@ test("Zendesk search retrieves boundary rows using native requests wholly within
     op("zendesk.search").input.safeParse({ query: "x", page: 12, per_page: 99 }).success,
     false,
   );
+});
+
+test("Zendesk HTTP comment writes enforce UTF-8 byte bounds without changing accepted text", {
+  timeout: 25000,
+}, async (t) => {
+  const f = await intakeFixture(false, [zendeskProvider]);
+  t.after(() => f.close());
+  const created = await f.call("/v1/admin/definitions", {
+    body: {
+      id: "zendesk-comments",
+      displayName: "Zendesk comments",
+      ownership: "shared",
+      authentication: { method: "static" },
+      credentialPlacement: { kind: "bearer" },
+      credential: { kind: "token", value: "synthetic-zendesk" },
+      apiHosts: [options.tenantOrigin],
+      audience: [f.siteId],
+      scopes: [],
+      enabled: true,
+      operations: Object.fromEntries(
+        ["create", "update"].map((kind) => [
+          `zendesk.tickets.${kind}`,
+          { enabled: true, contractMajor: 1, options },
+        ]),
+      ),
+    },
+  });
+  assert.equal(created.status, 201, await created.clone().text());
+  const sent: {
+    method: string;
+    ticket: {
+      comment: { body: string; public: boolean };
+      updated_stamp?: string;
+      safe_update?: boolean;
+    };
+  }[] = [];
+  const original = f.h.outbound.request.bind(f.h.outbound);
+  t.mock.method(f.h.outbound, "request", async (url: URL, init: OutboundRequest) => {
+    if (url.hostname !== "fixture.zendesk.com") return original(url, init);
+    sent.push({ method: init.method, ticket: JSON.parse(String(init.body)).ticket });
+    return response(
+      { ticket, audit: { id: 456, ticket_id: 123 } },
+      init.method === "POST" ? 201 : 200,
+    );
+  });
+  const call = (kind: string, body: string, visibility: boolean) =>
+    f.call(`/v1/capabilities/zendesk-comments/zendesk.tickets.${kind}`, {
+      bearer: f.app.bearer,
+      body: {
+        input: {
+          ...(kind === "update" ? { ticketId: ticket.id, updated_stamp: ticket.updated_at } : {}),
+          ticket: {
+            ...(kind === "create" ? { subject: "Report" } : {}),
+            comment: { body, public: visibility },
+          },
+        },
+      },
+    });
+  for (const kind of ["create", "update"]) {
+    await t.test(`${kind} refuses oversized comments before dispatch`, async () => {
+      for (const body of [
+        "文".repeat(24000),
+        "😀".repeat(18000),
+        "a".repeat(64001),
+        "文".repeat(21333) + "ab",
+        "😀".repeat(16001),
+      ]) {
+        const before = sent.length;
+        const rejected = await call(kind, body, false);
+        assert.equal(rejected.status, 400, await rejected.clone().text());
+        assert.equal((await rejected.json()).error.code, "invalid-request");
+        assert.equal(sent.length, before);
+      }
+    });
+    await t.test(`${kind} preserves in-bound comments and write semantics`, async () => {
+      for (const [i, body] of [
+        "a".repeat(64000),
+        "文".repeat(21333) + "a",
+        "😀".repeat(16000),
+        "a".repeat(63000),
+        "文".repeat(21000),
+      ].entries()) {
+        const visibility = i % 2 === 0;
+        const before = sent.length;
+        const accepted = await call(kind, body, visibility);
+        assert.equal(accepted.status, 200, await accepted.clone().text());
+        assert.equal(sent.length, before + 1);
+        assert.deepEqual(sent.at(-1)!.ticket.comment, { body, public: visibility });
+        assert.equal(sent.at(-1)!.method, kind === "create" ? "POST" : "PUT");
+        if (kind === "update") {
+          assert.equal(sent.at(-1)!.ticket.updated_stamp, ticket.updated_at);
+          assert.equal(sent.at(-1)!.ticket.safe_update, true);
+        }
+        const result = (await accepted.json()).result;
+        assert.equal(result.ticket.id, ticket.id);
+        assert.equal(result.audit.id, 456);
+      }
+    });
+  }
 });
