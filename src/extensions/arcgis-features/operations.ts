@@ -22,8 +22,15 @@ const options = z.strictObject({
     .max(30)
     .refine((v) => new Set(v).size === v.length),
 });
+const number = z
+  .number()
+  .finite()
+  .refine(
+    (v) => !Number.isInteger(v) || Number.isSafeInteger(v),
+    "Use a string for integers outside the safe numeric range",
+  );
 const equals = z
-  .record(field, z.union([z.string().max(500), z.number().finite(), z.null()]))
+  .record(field, z.union([z.string().max(500), number, z.null()]))
   .refine((v) => Object.keys(v).length <= 10);
 const metadata = z.object({
   id: z.int(),
@@ -175,6 +182,8 @@ export const arcgisfeaturesProvider: ProviderPackage = {
           }),
           await readProviderJson(
             await c.upstream.request({ host: o.layerBase, path: `/query?${q}`, method: "GET" }),
+            "Provider",
+            { preserveUnsafeIntegers: ["features"] },
           ),
         );
         const rows = p.features.map((f) => {
@@ -217,7 +226,7 @@ export const arcgisfeaturesProvider: ProviderPackage = {
         field,
         statistic: z.enum(["count", "sum", "min", "max", "avg"]),
       }),
-      output: z.object({ field, statistic: z.string(), value: z.number().nullable() }),
+      output: z.object({ field, statistic: z.string(), value: number.nullable() }),
       example: { equals: {}, field: "magnitude", statistic: "avg" },
       errors,
       async run(c) {
@@ -257,12 +266,14 @@ export const arcgisfeaturesProvider: ProviderPackage = {
         const p = parse(
           z.object({
             features: z
-              .array(z.object({ attributes: z.object({ tdas_value: z.number().nullable() }) }))
+              .array(z.object({ attributes: z.object({ tdas_value: number.nullable() }) }))
               .length(1),
             exceededTransferLimit: z.boolean().optional(),
           }),
           await readProviderJson(
             await c.upstream.request({ host: o.layerBase, path: `/query?${q}`, method: "GET" }),
+            "Provider",
+            { preserveUnsafeIntegers: ["features"] },
           ),
         );
         if (p.exceededTransferLimit) invalid();

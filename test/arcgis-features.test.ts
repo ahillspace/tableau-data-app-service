@@ -6,6 +6,8 @@ import { Extensions } from "../src/connections/extensions.ts";
 import { definitionTemplateSchema } from "../src/connections/validation.ts";
 import { arcgisfeaturesProvider as provider } from "../src/extensions/arcgis-features/operations.ts";
 import type { ProviderRequest } from "../src/extensions/provider.ts";
+import type { OutboundRequest } from "../src/platform/outbound.ts";
+import { intakeFixture } from "./support/intake.ts";
 
 const options = {
   layerBase: "https://geo.example.invalid/arcgis/rest/services/Test/FeatureServer/0",
@@ -44,7 +46,11 @@ async function call(
         return {
           status,
           headers: [],
-          body: Readable.from([JSON.stringify(bodies[requests.length - 1])]),
+          body: Readable.from([
+            typeof bodies[requests.length - 1] === "string"
+              ? (bodies[requests.length - 1] as string)
+              : JSON.stringify(bodies[requests.length - 1]),
+          ]),
         };
       },
     },
@@ -128,4 +134,136 @@ test("ArcGIS scalar statistics preflight and wire contract reject unsupported fi
   await assert.rejects(call(1, [], { equals: { notAllowed: 1 } }), {
     code: "arcgis-query-unsupported",
   });
+});
+
+test("ArcGIS retains exact 64-bit attributes and refuses lossy numeric filters/statistics", async () => {
+  const layer = {
+    ...metadata,
+    fields: metadata.fields.map((f) =>
+      f.name === "magnitude" ? { ...f, type: "esriFieldTypeBigInteger" } : f,
+    ),
+  };
+  const p = await call(1, [
+    layer,
+    '{"features":[{"attributes":{"objectid":1,"magnitude":9007199254740993,"name":"9007199254740993"}}],"exceededTransferLimit":false}',
+  ]);
+  assert.deepEqual(p.output.rows, [
+    { objectid: 1, magnitude: "9007199254740993", name: "9007199254740993" },
+  ]);
+  for (const n of [1, 2]) {
+    assert.equal(
+      provider.operations[n]!.input.safeParse({
+        equals: { magnitude: Number("9007199254740993") },
+        ...(n === 2 ? { field: "magnitude", statistic: "max" } : {}),
+      }).success,
+      false,
+    );
+  }
+  await assert.rejects(
+    call(2, [layer, '{"features":[{"attributes":{"tdas_value":9007199254740993}}]}'], {
+      field: "magnitude",
+      statistic: "max",
+    }),
+    { code: "provider-invalid-response" },
+  );
+  for (const value of [1.25, Number.MAX_SAFE_INTEGER, "9007199254740993"]) {
+    const result = await call(2, [layer, { features: [{ attributes: { tdas_value: 1.25 } }] }], {
+      equals: { magnitude: value },
+      field: "magnitude",
+      statistic: "max",
+    });
+    const query = new URL(result.requests[1]!.path, options.layerBase).searchParams;
+    assert.equal(
+      query.get("where"),
+      `magnitude = ${typeof value === "string" ? `'${value}'` : value}`,
+    );
+    assert.equal(result.output.value, 1.25);
+  }
+});
+
+test("ArcGIS HTTP rejects unsafe numeric equalities before metadata and preserves supported values", {
+  timeout: 25000,
+}, async (t) => {
+  const f = await intakeFixture(false, [provider]);
+  t.after(() => f.close());
+  const names = ["arcgis-features.rows.query", "arcgis-features.statistics.query"];
+  const created = await f.call("/v1/admin/definitions", {
+    body: {
+      id: "arcgis",
+      displayName: "ArcGIS fixture",
+      ownership: "shared",
+      authentication: { method: "none" },
+      credentialPlacement: { kind: "bearer" },
+      apiHosts: [options.layerBase],
+      audience: [f.siteId],
+      scopes: [],
+      enabled: true,
+      operations: Object.fromEntries(
+        names.map((name) => [name, { enabled: true, contractMajor: 1, options }]),
+      ),
+    },
+  });
+  assert.equal(created.status, 201, await created.clone().text());
+  const sent: URL[] = [];
+  const original = f.h.outbound.request.bind(f.h.outbound);
+  t.mock.method(f.h.outbound, "request", async (url: URL, init: OutboundRequest) => {
+    if (url.hostname !== "geo.example.invalid") return original(url, init);
+    sent.push(url);
+    return {
+      status: 200,
+      headers: [],
+      body: Readable.from([
+        url.pathname.endsWith("/query")
+          ? url.searchParams.has("outStatistics")
+            ? '{"features":[{"attributes":{"tdas_value":1.25}}]}'
+            : '{"features":[{"attributes":{"objectid":1,"magnitude":9007199254740993,"name":"9007199254740993"}}],"exceededTransferLimit":false}'
+          : JSON.stringify(metadata),
+      ]),
+    };
+  });
+  for (const name of names) {
+    const extra = name.endsWith("statistics.query") ? ',"field":"magnitude","statistic":"max"' : "";
+    for (const literal of [
+      "9007199254740993",
+      "-9007199254740993",
+      "9007199254740993.0",
+      "9.007199254740993e15",
+    ]) {
+      const response = await fetch(`${f.origin}/v1/capabilities/arcgis/${name}`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "Tableau-Service-Authorization": `Bearer ${f.app.bearer}`,
+        },
+        body: `{"input":{"equals":{"magnitude":${literal}}${extra}}}`,
+      });
+      assert.equal(response.status, 400, await response.clone().text());
+      assert.equal((await response.json()).error.code, "invalid-request");
+      assert.equal(sent.length, 0);
+    }
+  }
+  for (const name of names) {
+    for (const value of [1.25, Number.MAX_SAFE_INTEGER, "9007199254740993"]) {
+      const response = await f.call(`/v1/capabilities/arcgis/${name}`, {
+        bearer: f.app.bearer,
+        body: {
+          input: {
+            equals: { magnitude: value },
+            ...(name.endsWith("statistics.query") ? { field: "magnitude", statistic: "max" } : {}),
+          },
+        },
+      });
+      assert.equal(response.status, 200, await response.clone().text());
+      assert.equal(
+        sent.at(-1)!.searchParams.get("where"),
+        `magnitude = ${typeof value === "string" ? `'${value}'` : value}`,
+      );
+      const result = (await response.json()).result;
+      if (name.endsWith("statistics.query")) assert.equal(result.value, 1.25);
+      else
+        assert.deepEqual(result.rows, [
+          { objectid: 1, magnitude: "9007199254740993", name: "9007199254740993" },
+        ]);
+    }
+  }
 });

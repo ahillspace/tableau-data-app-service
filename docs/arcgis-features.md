@@ -35,6 +35,9 @@ The query sends explicit ascending object-ID ordering and `returnGeometry=false`
 Duplicate/unsafe numeric object IDs and missing selected attributes fail explicitly.
 All equalities must use configured identifier-shaped fields, with at most ten comparisons.
 String literals are SQL-escaped, numbers remain numeric, and null emits IS NULL.
+Numeric equality filters reject integers outside the safe JavaScript integer range before contacting ArcGIS.
+Use an exact string value when a field supports a string comparison.
+Returned attribute integers outside that range retain their original JSON number text as strings.
 Arbitrary SQL, date expressions, spatial joins, geometry, grouped aggregation, token pagination and object-ID bulk fan-out are outside this package.
 Date attributes retain the ArcGIS response representation, often epoch milliseconds; inspect field types before interpreting values.
 
@@ -50,7 +53,8 @@ If metadata or transfer behavior cannot support reliable offset extraction, use 
 Statistics preflight the advertised support and numeric field type, then request one `tdas_value` scalar without groupBy.
 Count follows the provider's count-of-field semantics, including its treatment of nulls; do not relabel it as a count of every row without checking the selected field.
 Statistics preserve null/no-observation outcomes and reject transfer-limited aggregate output.
-Values remain JSON numbers and are not arbitrary-precision decimal measurements or currency conversions.
+Statistic values remain JSON numbers and are not arbitrary-precision decimal measurements or currency conversions.
+Integer statistics outside the safe JavaScript integer range fail with `provider-invalid-response`.
 Every response has an 8 MiB decoded JSON bound; HTTP/rate/error envelopes and malformed responses fail explicitly.
 Native `service.fetch("arcgis-features", "/query?f=json&where=1%3D1&outFields=objectid%2Cmagnitude&returnGeometry=false&resultRecordCount=25&resultOffset=0")` remains available under the saved layer base, with independent field/capability/paging responsibility.
 Named field constraints do not restrict every native request allowed by the public definition.
