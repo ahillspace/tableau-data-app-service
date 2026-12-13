@@ -1642,6 +1642,36 @@ describe("connections", () => {
     assert.ok((row.credential_expires_at as Date).getTime() > Date.now() + 3000_000);
   });
 
+  test("a database disconnect during refresh rejects checkout without losing unrelated work", async () => {
+    const op = await person(operatorUser, true);
+    const viewer = await person(alice);
+    await c.definitions.create("test", oauthDefinition());
+    await setClientSecret(op, "crm");
+    provider.expiresIn = 30;
+    await connect(viewer, "crm");
+    const before = await db
+      .selectFrom("connections")
+      .select(["sealed", "status"])
+      .executeTakeFirstOrThrow();
+    h.clock.offsetMs += 28_000;
+    provider.tokenRequests = [];
+    provider.faults = { delayMs: 500 };
+    const checkout = assert.rejects(c.connections.checkout(viewer.principal, "crm"));
+    await until(() => provider.tokenRequests.length === 1, "refresh request");
+    const waiting = await sql<{ pid: number }>`select pid from pg_stat_activity
+      where datname = current_database() and state = 'idle in transaction'`.execute(db);
+    assert.equal(waiting.rows.length, 1);
+    await sql`select pg_terminate_backend(${waiting.rows[0]?.pid})`.execute(db);
+    // Other requests can still use the database while the refresh is waiting on its provider.
+    assert.equal((await sql<{ ok: number }>`select 1 as ok`.execute(db)).rows[0]?.ok, 1);
+    await checkout;
+    assert.deepEqual(
+      await db.selectFrom("connections").select(["sealed", "status"]).executeTakeFirstOrThrow(),
+      before,
+    );
+    assert.equal(provider.tokenRequests.length, 1);
+  });
+
   test("V14 a rejected refresh needs authorization; an unknown outcome keeps the credential", async () => {
     const op = await person(operatorUser, true);
     const a = await person(alice);

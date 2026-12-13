@@ -86,8 +86,15 @@ export function openDatabase(options: DatabaseOptions): { db: Db; pool: pg.Pool 
     lock_timeout: LOCK_TIMEOUT_MS,
     idle_in_transaction_session_timeout: 60_000,
   });
+  pool.on("connect", (client) => {
+    client.on("error", () => {
+      // Checked-out clients can fail between queries, including during provider requests.
+      // pg rejects their queries and discards them on release; retain an error listener
+      // while the pool's idle-client listener is detached so the process can keep serving.
+    });
+  });
   pool.on("error", () => {
-    // An idle client failing is reported on its next use; nothing to do here.
+    // pg has already removed the failed idle client from the pool.
   });
   return { db: new Kysely<Database>({ dialect: new PostgresDialect({ pool }) }), pool };
 }
