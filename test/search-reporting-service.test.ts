@@ -73,7 +73,7 @@ async function fixture(
           "fixture.echo": { enabled: true, contractMajor: 1, options: {} },
           "fixture.scalar": { enabled: true, contractMajor: 1, options: {} },
           ...Object.fromEntries(
-            ["search", "aggregations.query"].map((name) => [
+            ["search", "aggregations.query", "fields.capabilities"].map((name) => [
               `${namespace}.${name}`,
               {
                 enabled: true,
@@ -495,4 +495,43 @@ test("OpenSearch HTTP preserves partial shard coverage through the output contra
     }
   }
   assert.equal(f.sent.length, 6);
+});
+
+test("Elasticsearch field capabilities HTTP preserves index failures in the public result", {
+  timeout: 25000,
+}, async (t) => {
+  const response = {
+    indices: ["sales-available"],
+    fields: { amount: { double: { type: "double", searchable: true, aggregatable: true } } },
+    failed_indices: 1,
+    failures: [
+      {
+        indices: ["sales-unavailable"],
+        failure: {
+          error: { type: "no_shard_available_action_exception", reason: "private diagnostic" },
+        },
+      },
+    ],
+  };
+  const f = await fixture(t, undefined, response);
+  const result = await f.callBody(
+    "elasticsearch",
+    "elasticsearch.fields.capabilities",
+    JSON.stringify({ input: { fields: ["amount"] } }),
+  );
+  assert.equal(result.status, 200, await result.clone().text());
+  const body = (await result.json()).result;
+  assert.equal(body.outcome, "partial");
+  assert.equal(body.httpStatus, 200);
+  assert.equal(body.result.failed_indices, 1);
+  assert.deepEqual(body.result.fields, response.fields);
+  assert.deepEqual(body.result.indices, response.indices);
+  assert.deepEqual(body.result.failures, [
+    {
+      indices: ["sales-unavailable"],
+      failure: { error: { type: "no_shard_available_action_exception" } },
+    },
+  ]);
+  assert.equal(JSON.stringify(body).includes("private"), false);
+  assert.equal(f.sent.length, 1);
 });

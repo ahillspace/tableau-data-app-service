@@ -81,6 +81,11 @@ Failure summaries retain safe type/index/shard metadata and omit raw reason text
 Setting allow-partial false requests provider failure instead of partial shard results; it does not authorize an automatic retry.
 Success describes the returned request outcome, not full dataset coverage or exact aggregation accuracy.
 
+Field capabilities return partial when an index failure count, index failure summary or failed shard indicates incomplete mappings.
+The result preserves `failed_indices` and safe failure summaries containing index names and failure types alongside confirmed field metadata.
+Free-form failure reasons, nested causes and stack traces are omitted.
+Responses without failure metadata remain supported.
+
 ## Errors, native access and evidence
 
 HTTP errors remain explicit and preserve upstream status metadata; 429 uses `elasticsearch-rate-limited` with a valid Retry-After hint.

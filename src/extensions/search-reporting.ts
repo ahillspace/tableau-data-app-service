@@ -209,6 +209,24 @@ const capabilities = z.object({
   ),
   _shards: shards.optional(),
 });
+const elasticsearchCapabilities = capabilities.extend({
+  failed_indices: z.number().int().nonnegative().optional(),
+  failures: z
+    .array(
+      z.object({
+        indices: z.array(z.string()),
+        failure: z.object({
+          error: z.object({
+            type: z
+              .string()
+              .regex(/^[A-Za-z0-9_]{1,128}$/)
+              .optional(),
+          }),
+        }),
+      }),
+    )
+    .optional(),
+});
 function query(input: z.output<typeof filters>) {
   return input.length === 0
     ? { match_all: {} }
@@ -238,6 +256,8 @@ export function createIndexReportingProvider(
   product: "Elasticsearch" | "OpenSearch",
 ): ProviderPackage {
   const namespace = product.toLowerCase();
+  const fieldCapabilities: z.ZodType<z.output<typeof elasticsearchCapabilities>> =
+    product === "Elasticsearch" ? elasticsearchCapabilities : capabilities;
   const options = z.strictObject({ clusterOrigin: origin, index });
   const failure = (message: string) =>
     new ServiceError(502, `${namespace}-invalid-response`, message, {
@@ -381,7 +401,7 @@ export function createIndexReportingProvider(
         output: z.object({
           httpStatus: z.number().int(),
           outcome: z.enum(["success", "partial"]),
-          result: capabilities,
+          result: fieldCapabilities,
         }),
         example: { fields: ["amount", "category.keyword"] },
         errors,
@@ -397,12 +417,16 @@ export function createIndexReportingProvider(
             headers: [["accept", "application/json"]],
           });
           const raw = await readProviderJson(response, product);
-          const parsed = capabilities.safeParse(raw);
+          const parsed = fieldCapabilities.safeParse(raw);
           if (!parsed.success) throw failure(`${product} returned unexpected field capabilities`);
           return {
             httpStatus: response.status,
             outcome:
-              (parsed.data._shards?.failed ?? 0) > 0 ? ("partial" as const) : ("success" as const),
+              (parsed.data._shards?.failed ?? 0) > 0 ||
+              (parsed.data.failed_indices ?? 0) > 0 ||
+              (parsed.data.failures?.length ?? 0) > 0
+                ? ("partial" as const)
+                : ("success" as const),
             result: parsed.data,
           };
         },

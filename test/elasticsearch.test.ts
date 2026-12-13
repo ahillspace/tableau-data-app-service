@@ -200,6 +200,112 @@ test(`${namespace} fieldcaps retain per-index type conflicts`, async () => {
   });
   assert.deepEqual((result as { result: unknown }).result, caps);
 });
+test(`${namespace} fieldcaps retain partial index evidence and confirmed mappings`, async () => {
+  const operation = op("fields.capabilities");
+  const safeFailure = {
+    indices: ["sales-unavailable"],
+    failure: { error: { type: "no_shard_available_action_exception" } },
+  };
+  const cases = [
+    { metadata: { failed_indices: 1, failures: [safeFailure] }, outcome: "partial" },
+    { metadata: { failed_indices: 1 }, outcome: "partial" },
+    { metadata: { failures: [safeFailure] }, outcome: "partial" },
+    { metadata: { _shards: { total: 2, successful: 1, failed: 1 } }, outcome: "partial" },
+    { metadata: { failed_indices: 0, failures: [] }, outcome: "success" },
+    { metadata: {}, outcome: "success" },
+  ];
+  for (const { metadata, outcome } of cases) {
+    let calls = 0;
+    const result = await operation.run({
+      input: operation.input.parse(operation.example),
+      options: operation.options.parse({ ...config, index: "sales-alias" }),
+      signal: AbortSignal.timeout(1000),
+      upstream: {
+        async request(req) {
+          calls++;
+          assert.equal(req.path.startsWith("/sales-alias/_field_caps?"), true);
+          return reply({ ...caps, ...metadata });
+        },
+      },
+    });
+    const parsed = operation.output.parse(result) as { outcome: string; result: unknown };
+    assert.equal(parsed.outcome, outcome, JSON.stringify(metadata));
+    assert.deepEqual(parsed.result, { ...caps, ...metadata });
+    assert.equal(calls, 1);
+  }
+});
+
+test(`${namespace} fieldcaps expose safe index failure summaries without diagnostics`, async () => {
+  const operation = op("fields.capabilities");
+  const result = await operation.run({
+    input: operation.input.parse(operation.example),
+    options: operation.options.parse(config),
+    signal: AbortSignal.timeout(1000),
+    upstream: {
+      async request() {
+        return reply({
+          ...caps,
+          failed_indices: 1,
+          failures: [
+            {
+              indices: ["sales-unavailable"],
+              failure: {
+                error: {
+                  type: "no_shard_available_action_exception",
+                  reason: "private provider diagnostic",
+                  stack_trace: "private provider trace",
+                  caused_by: { type: "exception", reason: "private nested reason" },
+                  root_cause: [{ type: "exception", reason: "private root reason" }],
+                },
+              },
+            },
+          ],
+        });
+      },
+    },
+  });
+  const parsed = operation.output.parse(result) as { outcome: string; result: unknown };
+  assert.equal(parsed.outcome, "partial");
+  assert.deepEqual(parsed.result, {
+    ...caps,
+    failed_indices: 1,
+    failures: [
+      {
+        indices: ["sales-unavailable"],
+        failure: { error: { type: "no_shard_available_action_exception" } },
+      },
+    ],
+  });
+  assert.equal(JSON.stringify(parsed).includes("private"), false);
+});
+
+test(`${namespace} fieldcaps reject malformed index failure evidence without replay`, async () => {
+  const operation = op("fields.capabilities");
+  for (const metadata of [
+    { failed_indices: -1 },
+    { failed_indices: 1.5 },
+    { failed_indices: "1" },
+    { failures: {} },
+    { failures: [{ indices: "sales-unavailable", failure: { error: { type: "exception" } } }] },
+  ]) {
+    let calls = 0;
+    await assert.rejects(
+      operation.run({
+        input: operation.input.parse(operation.example),
+        options: operation.options.parse(config),
+        signal: AbortSignal.timeout(1000),
+        upstream: {
+          async request() {
+            calls++;
+            return reply({ ...caps, ...metadata });
+          },
+        },
+      }),
+      { code: "elasticsearch-invalid-response", upstream: "may-have-been-sent" },
+    );
+    assert.equal(calls, 1);
+  }
+});
 test(`${namespace} strict input rejects scripts, index expansion and unsafe continuation`, () => {
   const o = op("search");
   for (const value of [
