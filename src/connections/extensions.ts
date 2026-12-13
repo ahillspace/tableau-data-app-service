@@ -92,11 +92,9 @@ const requirementsSchema = z.strictObject({
 
 const jsonOptions = z.record(z.string(), z.json());
 
-/** Normalize changed options and verify that persistence will retain their meaning. */
-function normalizeOptions(operation: ProviderOperation, raw: unknown, path = "") {
-  const parsed = operation.options.safeParse(raw, fieldErrorOptions);
-  if (!parsed.success) return { errors: fieldErrors(parsed.error, path) };
-  const json = jsonOptions.safeParse(parsed.data, fieldErrorOptions);
+/** Verify that parsed options remain valid and unchanged after persistence. */
+function durableOptions(operation: ProviderOperation, parsed: unknown, path: string) {
+  const json = jsonOptions.safeParse(parsed, fieldErrorOptions);
   if (!json.success) return { errors: fieldErrors(json.error, path) };
   const options = JSON.parse(JSON.stringify(json.data)) as typeof json.data;
   const reloaded = operation.options.safeParse(options);
@@ -339,11 +337,13 @@ export class Extensions {
     const errors: FieldError[] = [];
     for (const [name, binding] of Object.entries(operations)) {
       const before = previous[name];
+      const retainedOptions =
+        before !== undefined && isDeepStrictEqual(before.options, binding.options);
       // Removals or redeployments must not invalidate unrelated edits or a straight detachment.
       if (
         before &&
         before.contractMajor === binding.contractMajor &&
-        isDeepStrictEqual(before.options, binding.options) &&
+        retainedOptions &&
         (before.enabled === binding.enabled || !binding.enabled)
       )
         continue;
@@ -354,7 +354,13 @@ export class Extensions {
         continue;
       }
       const { operation } = installed;
-      const parsed = normalizeOptions(operation, binding.options, `${path}.options`);
+      const optionPath = `${path}.options`;
+      const input = operation.options.safeParse(binding.options, fieldErrorOptions);
+      const parsed = !input.success
+        ? { errors: fieldErrors(input.error, optionPath) }
+        : retainedOptions && !preservesSavedOptions(binding.options, input.data)
+          ? { errors: [{ path: optionPath, rule: "stable-json-options" }] }
+          : durableOptions(operation, input.data, optionPath);
       if (
         !supportsDefinition(operation, definition) ||
         (parsed.options && !supportsOptionHosts(operation, parsed.options, definition))

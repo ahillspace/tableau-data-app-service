@@ -210,7 +210,60 @@ test("bindings reject options that cannot be parsed again without changing their
       },
     });
     assert.equal(detached.status, 200, await detached.clone().text());
-    assert.deepEqual((await detached.json()).definition.operations[name].options, legacy.options);
+    const detachedView = (await detached.json()).definition;
+    assert.deepEqual(detachedView.operations[name].options, legacy.options);
+    if (suffix === "capped-seconds") {
+      const out: string[] = [],
+        err: string[] = [];
+      const deps: CliDeps = {
+        fetch,
+        store: {
+          get: async (key) =>
+            key === "current-service" ? f.origin : key === f.origin ? f.grant.bearer : undefined,
+          set: async () => {},
+          delete: async () => {},
+        },
+        env: {},
+        open: async () => assert.fail("bind must not open a browser"),
+        out: (value) => out.push(value),
+        err: (value) => err.push(value),
+      };
+      const revision = await currentRevision(f.db);
+      assert.equal(await tdas(["definitions", "bind", suffix, name], deps), 1);
+      assert.match(err.join("\n"), /stable-json-options/);
+      const retained = (await (await f.call(`/v1/admin/definitions/${suffix}`)).json()).definition;
+      assert.equal(retained.version, detachedView.version);
+      assert.deepEqual(retained.operations, detachedView.operations);
+      assert.equal(await currentRevision(f.db), revision);
+      assert.equal(selectedOptions.length, selectedBefore);
+      assert.equal(dispatchedOptions.length, dispatchedBefore);
+
+      // An actual replacement is fresh input, so it may normalize to a corrected stable value.
+      const dir = await mkdtemp(join(tmpdir(), "tdas-binding-correction-"));
+      t.after(() => rm(dir, { recursive: true, force: true }));
+      const file = join(dir, "options.json");
+      await writeFile(file, JSON.stringify({ value: 24 }));
+      out.length = 0;
+      err.length = 0;
+      assert.equal(
+        await tdas(["definitions", "bind", suffix, name, file], deps),
+        0,
+        err.join("\n"),
+      );
+      const corrected = JSON.parse(out.join("\n")).definition;
+      assert.equal(corrected.version, detachedView.version + 1);
+      assert.deepEqual(corrected.operations[name], {
+        contractMajor: 1,
+        enabled: true,
+        options: { value: 86400 },
+      });
+      const invoked = await f.call(`/v1/capabilities/${suffix}/${name}`, {
+        bearer: f.app.bearer,
+        body: { input: {} },
+      });
+      assert.equal(invoked.status, 200);
+      assert.deepEqual(await invoked.json(), { result: { value: 86400 } });
+    }
   }
 });
 
@@ -404,6 +457,48 @@ test("resolution preserves saved values with one parse while filling nested defa
     assert.equal(invalid.ready, false);
   }
   assert.equal(seen.length, 1);
+  const reattached = extensions.validateBindings(
+    {
+      ...validated.definition,
+      operations: { [name]: binding },
+    },
+    { [name]: { ...binding, enabled: false } },
+  );
+  assert.deepEqual(reattached.errors, []);
+  assert.deepEqual(reattached.operations[name]?.options, resolved.options);
+});
+
+test("unchanged options retain saved meaning when the contract major changes", () => {
+  const name = "fixture.capped-seconds";
+  const operation = packageFixture.operations.find((operation) => operation.name === name);
+  assert.ok(operation);
+  const extensions = new Extensions({
+    providerPackages: [
+      {
+        ...packageFixture,
+        operations: [{ ...operation, contractMajor: 2 }],
+      },
+    ],
+  });
+  const binding = { contractMajor: 1, enabled: false, options: { value: 43200 } };
+  const validated = validateDefinition(
+    definition("site-a", "major-change", name, binding.options),
+    {
+      siteIds: new Set(["site-a"]),
+    },
+  );
+  const selectedBefore = selectedOptions.length;
+  const changed = extensions.validateBindings(
+    {
+      ...validated.definition,
+      operations: { [name]: { ...binding, enabled: true, contractMajor: 2 } },
+    },
+    { [name]: binding },
+  );
+  assert.deepEqual(changed.errors, [
+    { path: `operations.${name}.options`, rule: "stable-json-options" },
+  ]);
+  assert.equal(selectedOptions.length, selectedBefore);
 });
 
 test("raw and helper-built selectors reject invalid descriptors at installation", () => {
