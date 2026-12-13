@@ -94,7 +94,7 @@ export const driveOperations = [
   googleOperation(
     host,
     "drive.drives.list",
-    "List the connected user's available shared drives.",
+    "List the connected user's available shared drives; requires drive.readonly (or drive), beyond the metadata-only template. Add the scope and reconnect for renewed consent.",
     z.strictObject({ ...list, q: z.string().min(1).max(4096).optional() }),
     z.object({ drives: z.array(drive).optional(), nextPageToken: z.string().optional() }),
     {},

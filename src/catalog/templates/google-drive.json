@@ -1,7 +1,7 @@
 {
   "id": "google-drive",
   "name": "Google Drive",
-  "description": "Browse Drive file metadata, shared drives and change feeds with delegated access.",
+  "description": "Browse file metadata and change feeds with drive.metadata.readonly; shared-drive discovery additionally needs drive.readonly and renewed viewer consent.",
   "definition": {
     "displayName": "Google Drive",
     "ownership": "personal",

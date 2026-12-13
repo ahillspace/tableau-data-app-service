@@ -118,7 +118,12 @@ The service does not automatically poll, replay SQL or consume every page. [Read
 The Drive template requests `drive.metadata.readonly`.
 Use `google.drive.files.list` with Google's `q` syntax to select files by parent, media type, modification time or trash state.
 Pass `driveId` to query one shared drive, and retain `incompleteSearch` and `nextPageToken` when presenting a page.
-Use `google.drive.files.get` for the selected file and `google.drive.drives.list` to enumerate available shared drives.
+Use `google.drive.files.get` for the selected file.
+The metadata-only default supports file inventory and change tracking for a known shared-drive ID, but cannot enumerate shared drives.
+To enumerate them with `google.drive.drives.list`, add `https://www.googleapis.com/auth/drive.readonly` to the definition's scopes and have existing viewers reconnect and grant renewed consent.
+Changing the saved scopes alone does not expand an existing provider grant.
+The broader `drive` scope also permits enumeration when already granted, but is not needed for this read-only workflow.
+Google documents the separate authorization requirement for [listing shared drives](https://developers.google.com/workspace/drive/api/reference/rest/v3/drives/list#authorization-scopes) and accepts `drive.metadata.readonly` for [change tracking](https://developers.google.com/workspace/drive/api/reference/rest/v3/changes/list#authorization-scopes).
 The named operations select metadata including parents, MIME type, timestamps, size and version.
 Size and version remain decimal strings.
 Files can have limited metadata depending on permissions and file type. [File search](https://developers.google.com/workspace/drive/api/guides/search-files)

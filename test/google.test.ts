@@ -3,6 +3,7 @@ import { Readable } from "node:stream";
 import test from "node:test";
 import { loadCatalog } from "../src/catalog/index.ts";
 import bqTemplate from "../src/catalog/templates/google-bigquery.json" with { type: "json" };
+import driveTemplate from "../src/catalog/templates/google-drive.json" with { type: "json" };
 import sheetsTemplate from "../src/catalog/templates/google-sheets.json" with { type: "json" };
 import { Extensions } from "../src/connections/extensions.ts";
 import { googleProvider } from "../src/extensions/google/operations.ts";
@@ -436,4 +437,42 @@ test("Calendar sync preserves deletions and checkpoints, surfaces expired tokens
     calendarExpansionMax: 50,
     items: [{ id: "primary" }, { id: "other" }],
   });
+});
+
+test("Drive discovery explains the additional shared-drive grant while metadata remains the default", async () => {
+  const [drive] = loadCatalog([driveTemplate]);
+  assert.deepEqual(drive?.definition.scopes, [
+    "https://www.googleapis.com/auth/drive.metadata.readonly",
+  ]);
+  assert.match(drive!.description, /drive\.readonly/);
+  assert.match(drive!.description, /consent/i);
+  const contract = installed.operationContract("google", "google.drive.drives.list");
+  assert.match(contract!.description, /drive\.readonly/);
+  assert.match(contract!.description, /consent/i);
+  const before = requests.length;
+  await assert.rejects(
+    call(
+      "drive.drives.list",
+      {},
+      {
+        error: {
+          code: 403,
+          message: "private diagnostic",
+          errors: [{ reason: "insufficientPermissions" }],
+        },
+      },
+      403,
+    ),
+    (error: unknown) =>
+      error instanceof ServiceError &&
+      error.code === "provider-http-error" &&
+      error.upstream === "may-have-been-sent" &&
+      !error.message.includes("private diagnostic"),
+  );
+  assert.equal(requests.length, before + 1);
+  assert.equal(last().method, "GET");
+  assert.equal(last().host, "https://www.googleapis.com/drive/v3");
+  assert.equal(new URL(last().path, last().host).pathname, "/drives");
+  const page = { drives: [{ id: "team_drive", name: "Reports" }], nextPageToken: "next" };
+  assert.deepEqual(await call("drive.drives.list", {}, page), page);
 });
