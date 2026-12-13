@@ -425,6 +425,20 @@ ${migrationSql(one.roles.editor, one.roles.reader)}
     assert.equal(response.status, 400);
     assert.equal((await response.json()).error.code, "invalid-request");
   }
+  const malformedUtf8 = await fetch(`${first}${w}/query`, {
+    method: "POST",
+    headers: {
+      "tableau-service-authorization": `Bearer ${author.bearer}`,
+      "content-type": "application/json",
+    },
+    body: Buffer.concat([
+      Buffer.from('{"sql":"select $1::text as label","values":["'),
+      Buffer.from([0xff]),
+      Buffer.from('"]}'),
+    ]),
+  });
+  assert.equal(malformedUtf8.status, 400);
+  assert.equal((await malformedUtf8.json()).error.code, "invalid-request");
   const malformedQuery = await rawQuery("[}");
   assert.equal(malformedQuery.status, 400);
   assert.equal((await malformedQuery.json()).error.code, "invalid-request");
