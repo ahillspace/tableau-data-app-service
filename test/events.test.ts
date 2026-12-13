@@ -123,6 +123,7 @@ async function redisReplyGate() {
     accepted: 0,
     requests: 0,
     withholdNewReplies: false,
+    withholdFirstSubscription: false,
     withholdConnections: new Set<number>(),
     get connections() {
       return sockets.size;
@@ -152,9 +153,17 @@ async function redisReplyGate() {
       });
     }
     // Only the connection sending the first request after arming loses replies.
-    // Replacement connections and the subscriber keep receiving Redis responses.
-    socket.on("data", () => {
+    // Replacement connections keep receiving Redis responses.
+    const subscriptionCommand = "\r\nsubscribe\r\n";
+    let commandTail = "";
+    socket.on("data", (chunk: Buffer) => {
       gate.requests++;
+      const commands = commandTail + chunk.toString();
+      commandTail = commands.slice(1 - subscriptionCommand.length);
+      if (gate.withholdFirstSubscription && commands.includes(subscriptionCommand)) {
+        gate.withholdFirstSubscription = false;
+        gate.withhold = true;
+      }
       if (gate.withhold && !blocked) blocked = socket;
     });
     socket.pipe(upstream);
@@ -493,6 +502,85 @@ describe("events", () => {
         await until(() => gate.connections === 0, "startup clients closed");
       }),
     );
+  });
+
+  test("an unanswered first subscription recovers without duplicate delivery or idle reconnects", async (t) => {
+    const gate = await redisReplyGate();
+    gate.withholdFirstSubscription = true;
+    const r = await replica(gate.url);
+    const other = await replica();
+    t.after(async () => {
+      gate.release();
+      await r.service.close();
+      await gate.close();
+    });
+    await until(() => gate.dropped > 0 && other.service.ready, "unanswered subscription");
+    assert.equal(r.service.ready, false);
+    const health = Fastify();
+    t.after(() => health.close());
+    healthRoutes(health, { db, events: r.service });
+    assert.equal((await health.inject("/health/ready")).statusCode, 503);
+    assert.equal((await health.inject("/health/live")).statusCode, 200);
+    const sink = new Sink();
+    const healthySink = new Sink();
+    await r.service.open(a, ["slack-bot"], sink);
+    await other.service.open(a, ["slack-bot"], healthySink);
+    await (
+      await other.service.ingest("slack-bot", signedDelivery(message("during-stall")))
+    ).publish();
+    await until(
+      () => healthySink.frames().some((f) => f.data.id === "during-stall"),
+      "healthy delivery",
+    );
+    assert.ok(!sink.frames().some((f) => f.data.id === "during-stall"));
+
+    await until(() => r.service.ready, "first subscription recovery", 8_000);
+    assert.equal((await health.inject("/health/ready")).statusCode, 200);
+    assert.equal(gate.accepted, 3);
+    await until(() => gate.connections === 4, "two healthy clients after subscription recovery");
+    assert.ok(sink.frames().some((f) => f.data.reason === "fan-out-reconnected"));
+    gate.release();
+    await (
+      await other.service.ingest("slack-bot", signedDelivery(message("after-subscription")))
+    ).publish();
+    await until(
+      () => sink.frames().some((f) => f.data.id === "after-subscription"),
+      "recovered delivery",
+    );
+    assert.equal(sink.frames().filter((f) => f.data.id === "after-subscription").length, 1);
+    assert.ok(!sink.frames().some((f) => f.data.id === "during-stall"));
+    await new Promise((resolve) => setTimeout(resolve, 5_500));
+    assert.equal(r.service.ready, true);
+    assert.equal(gate.accepted, 3);
+    assert.equal(gate.connections, 4);
+    await (
+      await other.service.ingest("slack-bot", signedDelivery(message("after-subscription-idle")))
+    ).publish();
+    await until(
+      () => sink.frames().some((f) => f.data.id === "after-subscription-idle"),
+      "idle delivery",
+    );
+    assert.equal(sink.frames().filter((f) => f.data.id === "after-subscription-idle").length, 1);
+  });
+
+  test("shutdown discards an unanswered first subscription without reconnecting", async (t) => {
+    const gate = await redisReplyGate();
+    gate.withholdFirstSubscription = true;
+    const r = await replica(gate.url);
+    t.after(async () => {
+      gate.release();
+      await r.service.close();
+      await gate.close();
+    });
+    await until(() => gate.dropped > 0, "unanswered subscription before shutdown");
+    await r.service.close();
+    await until(() => gate.connections === 0, "closed subscription clients");
+    const accepted = gate.accepted;
+    await new Promise((resolve) => setTimeout(resolve, 6_500));
+    assert.equal(r.service.ready, false);
+    assert.equal(gate.connections, 0);
+    assert.equal(gate.accepted, accepted);
+    assert.ok(!r.lines.some((line) => line.includes("redis subscription timed out")));
   });
 
   test("shutdown discards an unanswered Redis publication and finishes closing streams", async (t) => {

@@ -149,20 +149,30 @@ export class RedisEventBus implements EventBus {
   async #listen(): Promise<void> {
     const subscriber = this.#subscriber;
     if (!subscriber) return;
-    await subscriber.subscribe(this.#channel, (message) => {
-      let event: ServiceEvent | LossNotice;
-      try {
-        event = JSON.parse(message) as ServiceEvent | LossNotice;
-      } catch {
-        this.#log.warn("redis event unreadable");
-        return;
-      }
-      if ("control" in event && event.control === "publication-loss") {
-        if (event.source !== this.#source) this.#handlers?.onLoss("fan-out-unavailable");
-        return;
-      }
-      this.#handlers?.onEvent(event as ServiceEvent);
-    });
+    const timeout = setTimeout(() => {
+      this.#log.warn("redis subscription timed out");
+      // Discard the unanswered command and its late reply before trying the subscription again.
+      this.#reset(subscriber);
+    }, COMMAND_TIMEOUT_MS);
+    timeout.unref();
+    try {
+      await subscriber.subscribe(this.#channel, (message) => {
+        let event: ServiceEvent | LossNotice;
+        try {
+          event = JSON.parse(message) as ServiceEvent | LossNotice;
+        } catch {
+          this.#log.warn("redis event unreadable");
+          return;
+        }
+        if ("control" in event && event.control === "publication-loss") {
+          if (event.source !== this.#source) this.#handlers?.onLoss("fan-out-unavailable");
+          return;
+        }
+        this.#handlers?.onEvent(event as ServiceEvent);
+      });
+    } finally {
+      clearTimeout(timeout);
+    }
     if (this.#handlers && this.#subscriber === subscriber) this.#subscribed = true;
   }
 
