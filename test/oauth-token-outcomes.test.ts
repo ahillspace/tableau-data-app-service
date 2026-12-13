@@ -689,7 +689,6 @@ for (const variant of [
       access_token: "fixture-core-token",
       token_type: "Bearer",
       instance_url: core,
-      decision: "accepted",
     };
     const token = {
       access_token: "fixture-provider-token",
@@ -713,7 +712,7 @@ for (const variant of [
       const replies =
         variant === "data360-final"
           ? [coreToken, reply]
-          : variant === "data360-core" && outcome === "accepted"
+          : variant === "data360-core" && (outcome === "accepted" || outcome === "unmatched")
             ? [reply, token]
             : [reply];
       let calls = 0;
@@ -733,7 +732,7 @@ for (const variant of [
         AbortSignal.timeout(1000),
       );
       const reading = readTokens(auth.response, response, now);
-      if (outcome === "accepted") {
+      if (outcome === "accepted" || (variant === "data360-core" && outcome === "unmatched")) {
         assert.equal(reading.kind, "ok");
         assert.equal(calls, core ? 2 : 1);
       } else {

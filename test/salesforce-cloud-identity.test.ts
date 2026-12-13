@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ConnectionService } from "../src/connections/service.ts";
-import type { Authentication } from "../src/contracts/operator.ts";
+import { openCredential } from "../src/connections/store.ts";
+import type { Authentication, ResponseRules } from "../src/contracts/operator.ts";
 import { Log } from "../src/platform/log.ts";
 import type { OutboundRequest } from "../src/platform/outbound.ts";
 import { groupAdmission } from "./support/connections.ts";
@@ -329,3 +330,127 @@ test("Data 360 exchanges a verified Salesforce JWT on the saved core org, checks
     p.assertComplete();
   }
 });
+
+const finalTokenRules: Record<string, ResponseRules> = {
+  "success-expiry": { successStatuses: [200], success: [{ path: ["expires_in"], exists: true }] },
+  "failure-expiry": { successStatuses: [200], failure: [{ path: ["expires_in"], exists: false }] },
+  "success-tenant": {
+    successStatuses: [200],
+    success: [{ path: ["instance_url"], equals: cloud }],
+  },
+};
+for (const [id, rules] of Object.entries(finalTokenRules)) {
+  test(`Data 360 ${id} rules apply to the final credential with distinct core and final replies`, async (t) => {
+    const p = await new Salesforce().start();
+    t.after(() => p.close());
+    const h = await intakeHarness(p);
+    t.after(() => h.close());
+    const key = signingKey();
+    const authentication: Authentication = {
+      method: "jwt_bearer",
+      dataCloudExchange: { salesforceOrigin: core },
+      tokenEndpoint: core + "/services/oauth2/token",
+      clientAuthentication: { method: "none" },
+      jwt: {
+        algorithm: "RS256",
+        issuer: { credential: "issuer" },
+        subject: { credential: "subject" },
+        audience: core,
+        ttlSeconds: 120,
+      },
+      response: {
+        ...response,
+        rules: {
+          ...rules,
+          failure: [...(rules.failure ?? []), { path: ["error"], equals: "provider_denied" }],
+        },
+      },
+    };
+    await h.create(
+      h.definition(id, {
+        authentication,
+        privateHosts: false,
+        apiHosts: [cloud + "/api/v1"],
+        credential: {
+          kind: "jwt",
+          issuer: "fixture-issuer",
+          subject: "fixture-subject",
+          privateKey: key.privateKey,
+        },
+      }),
+    );
+    const coreToken = {
+      access_token: "fixture-core-token",
+      token_type: "Bearer",
+      instance_url: core,
+    };
+    const finalToken = {
+      access_token: "fixture-final-token",
+      token_type: "Bearer",
+      instance_url: cloud,
+      expires_in: 120,
+    };
+    const coreReply = (json: unknown) => p.expect("/services/oauth2/token", () => {}, { json });
+    const finalReply = (json: unknown) =>
+      p.expect(
+        "/services/a360/token",
+        (r) => assert.equal(r.form.get("subject_token"), coreToken.access_token),
+        { json },
+      );
+    coreReply(coreToken);
+    finalReply(finalToken);
+    p.expect("/api/v1/metadata", (r) =>
+      assert.equal(r.headers.authorization, "Bearer " + finalToken.access_token),
+    );
+    const earliestExpiry = h.identity.clock.now().getTime() + 120_000;
+    const result = await h.native(id, "/metadata");
+    const latestExpiry = h.identity.clock.now().getTime() + 120_000;
+    assert.equal(result.status, 200, await result.clone().text());
+    assert.equal(p.count("/services/oauth2/token"), 1);
+    assert.equal(p.count("/services/a360/token"), 1);
+    const before = await h.db
+      .selectFrom("connections")
+      .selectAll()
+      .where("definition_id", "=", id)
+      .executeTakeFirstOrThrow();
+    const stored = openCredential(h.sealer, before.id, before.sealed!);
+    assert.equal(stored.accessToken, finalToken.access_token);
+    assert.ok(stored.expiresAt);
+    assert.ok(Date.parse(stored.expiresAt) >= earliestExpiry);
+    assert.ok(Date.parse(stored.expiresAt) <= latestExpiry);
+    h.identity.clock.offsetMs += 121_000;
+    for (const stage of ["core", "final"] as const) {
+      for (const fault of ["refused", "invalid-type", "wrong-tenant"] as const) {
+        const valid = stage === "core" ? coreToken : finalToken;
+        const body =
+          fault === "refused"
+            ? { error: "provider_denied" }
+            : fault === "invalid-type"
+              ? { ...valid, token_type: "invalid" }
+              : { ...valid, instance_url: "https://other.invalid" };
+        const finalCalls = p.count("/services/a360/token");
+        coreReply(stage === "core" ? body : coreToken);
+        if (stage === "final") finalReply(body);
+        const failed = await h.native(id, "/metadata");
+        assert.equal(failed.status, 502);
+        assert.equal(
+          (await failed.json()).error.code,
+          fault === "refused" ? "exchange-failed" : "exchange-uncertain",
+        );
+        assert.equal(p.count("/services/a360/token"), finalCalls + (stage === "final" ? 1 : 0));
+        assert.equal(p.count("/api/v1/metadata"), 1);
+        const after = await h.db
+          .selectFrom("connections")
+          .selectAll()
+          .where("id", "=", before.id)
+          .executeTakeFirstOrThrow();
+        assert.deepEqual(
+          after,
+          before,
+          "failed exchanges preserve the final credential and authority",
+        );
+      }
+    }
+    p.assertComplete();
+  });
+}

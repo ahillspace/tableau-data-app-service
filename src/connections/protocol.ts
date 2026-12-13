@@ -257,6 +257,7 @@ export function readTokens(
   now: Date,
 ): TokenReading {
   const { status, body } = response;
+  if (response.invalidToken) return { kind: "error", definitive: false, rejectsGrant: false };
   const refused =
     body !== null &&
     body !== undefined &&
@@ -271,7 +272,6 @@ export function readTokens(
         ((status >= 400 && status < 500) || refused || rejectsGrant),
       rejectsGrant,
     };
-  if (response.invalidToken) return { kind: "error", definitive: false, rejectsGrant: false };
   const m = config.mapping,
     accessToken = select(body, m.accessToken);
   if (
@@ -451,9 +451,19 @@ export async function tokenRequest(
   });
   const result = await readProtocolBody(response.body, config.format);
   const tokenResponse: TokenResponse = { status: response.status, body: result };
+  const coreExchange = auth.method === "jwt_bearer" && auth.dataCloudExchange;
+  // Success and missing-field failure predicates describe the final mapped token, not the
+  // intermediate core grant. Only a matching field actually returned by core proves refusal.
+  const coreRefused =
+    coreExchange &&
+    (config.rules.failure ?? []).some(
+      (predicate) => select(result, predicate.path) !== undefined && matches(result, predicate),
+    );
   if (
     grantRejected(response.status, result, config.rules) ||
-    !responseAccepted(response.status, result, config.rules)
+    (coreExchange
+      ? response.status !== 200 || coreRefused
+      : !responseAccepted(response.status, result, config.rules))
   )
     return tokenResponse;
   if (sfmc && response.status === 200) {
