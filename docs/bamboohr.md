@@ -17,6 +17,7 @@ Never put the key in operation options or a Data App.
 
 Directory defaults select only `id`, `jobTitle`, `department`, `division` and `location`.
 Names and supervisor require explicit operator selection, while email addresses, phone numbers, gender, photos, social links and arbitrary personnel fields cannot be selected by these directory operations.
+Each configured directory field must be unique.
 The directory fieldset is authoritative: unavailable configured fields are reported in `unavailableFields`.
 Directory summaries group only the selected department/division/location/job-title fields and return no employee rows or identities.
 Groups with absent or null values use null, not a fabricated department label.

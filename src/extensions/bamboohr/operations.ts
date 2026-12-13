@@ -42,6 +42,7 @@ const directoryOptions = baseOptions.extend({
     .array(directoryField)
     .min(1)
     .max(9)
+    .refine((values) => new Set(values).size === values.length, "Directory fields must be unique")
     .default(["id", "jobTitle", "department", "division", "location"]),
   maxRows: z.int().min(1).max(10000).default(1000),
 });

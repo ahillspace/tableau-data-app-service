@@ -4,6 +4,7 @@ import test from "node:test";
 import { loadCatalog } from "../src/catalog/index.ts";
 import template from "../src/catalog/templates/bamboohr.json" with { type: "json" };
 import { Extensions } from "../src/connections/extensions.ts";
+import { validateDefinition } from "../src/connections/validation.ts";
 import { bamboohrProvider } from "../src/extensions/bamboohr/operations.ts";
 import type { ProviderRequest } from "../src/extensions/provider.ts";
 import { ServiceError } from "../src/platform/errors.ts";
@@ -181,4 +182,68 @@ test("permission and throttling errors expose no personnel diagnostic or automat
         !error.message.includes("private") &&
         (status !== 429 || error.retryAfterSeconds === 8),
     );
+});
+
+test("directory bindings reject repeated fields before reports can duplicate counts or unavailable markers", () => {
+  const registry = new Extensions({ providerPackages: [bamboohrProvider] });
+  const definition = validateDefinition(
+    { ...template.definition, id: "directory" },
+    { siteIds: new Set() },
+  );
+  assert.deepEqual(definition.errors, []);
+  assert.ok(definition.definition);
+  for (const name of ["directory.get", "directory.summary"]) {
+    for (const fields of [
+      ["department", "department"],
+      ["division", "division"],
+      ["department", "location", "department"],
+    ]) {
+      const parsed = op(name).options.safeParse({ companyDomain: "example", fields });
+      assert.equal(parsed.success, false, `${name}: ${fields.join(",")}`);
+      const binding = {
+        contractMajor: 1,
+        enabled: true,
+        options: { companyDomain: "example", fields },
+      };
+      const resolved = registry.resolve(`bamboohr.${name}`, binding, definition.definition);
+      assert.equal(resolved.ready, false);
+      if (!resolved.ready) assert.equal(resolved.reason, "operation-options-invalid");
+      assert.ok(
+        registry.validateBindings({
+          ...definition.definition,
+          operations: { [`bamboohr.${name}`]: binding },
+        }).errors.length > 0,
+      );
+    }
+  }
+});
+
+test("directory summaries count each distinct selected group including nulls and preserve defaults", async () => {
+  const body = {
+    fields: [{ id: "department" }, { id: "location" }],
+    employees: [
+      { id: "1", department: "Sales", location: "West" },
+      { id: "2", department: "Sales", location: null },
+      { id: "3", department: null },
+    ],
+  };
+  const result = await run("directory.summary", body, {
+    companyDomain: "example",
+    fields: ["department", "location", "division"],
+  });
+  assert.deepEqual(result, {
+    publishedCount: 3,
+    coverage: "published-directory",
+    groups: [
+      { field: "department", value: "Sales", count: 2 },
+      { field: "department", value: null, count: 1 },
+      { field: "location", value: "West", count: 1 },
+      { field: "location", value: null, count: 2 },
+    ],
+    unavailableFields: ["division"],
+  });
+  assert.deepEqual(await run("directory.summary", body), {
+    ...result,
+    unavailableFields: ["jobTitle", "division"],
+  });
 });
