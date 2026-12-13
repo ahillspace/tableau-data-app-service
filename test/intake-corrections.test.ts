@@ -668,3 +668,95 @@ for (const completion of ["serial", "disabled", "re-enabled"] as const) {
     provider.assertComplete();
   });
 }
+
+test("OAuth account lookup keeps its exact committed connection across ordinary renames", {
+  timeout: 20_000,
+}, async (t) => {
+  const { provider, h } = await fixture(t);
+  const original = await h.create(
+    h.definition("oauth-lookup-renames", {
+      authentication: authorization(provider),
+      accountLookup: { ...lookup(provider), name: [["name"]] },
+    }),
+  );
+  const start = await h.request(`/v1/admin/definitions/${original.id}/connect`, {
+    method: "POST",
+    json: {},
+  });
+  assert.equal(start.status, 201);
+  const redirect = await h.request(new URL((await start.json()).url).pathname, {
+    headers: { cookie: h.cookie },
+  });
+  assert.equal(redirect.status, 302);
+  const url = new URL(redirect.headers.get("location")!);
+  const tokenEntered = deferred(),
+    tokenRelease = deferred();
+  const lookupEntered = deferred(),
+    lookupRelease = deferred();
+  provider.expect("/token", () => tokenEntered.resolve(), {
+    wait: tokenRelease.promise,
+    json: { access_token: "synthetic-oauth-lookup-token", expires_in: 3600 },
+  });
+  provider.expect(
+    "/account",
+    (request) => {
+      assert.equal(request.headers.authorization, "Bearer synthetic-oauth-lookup-token");
+      lookupEntered.resolve();
+    },
+    { wait: lookupRelease.promise, json: { id: "oauth-account", name: "OAuth account" } },
+  );
+  const callback = h.request(
+    `/v1/oauth/callback?${new URLSearchParams({
+      state: url.searchParams.get("state")!,
+      code: "synthetic-lookup-code",
+    })}`,
+    { headers: { cookie: h.cookie } },
+  );
+  const rename = async (expectedVersion: number, displayName: string) => {
+    const response = await h.request(`/v1/admin/definitions/${original.id}`, {
+      method: "PATCH",
+      json: { expectedVersion, displayName },
+    });
+    assert.equal(response.status, 200, await response.clone().text());
+    return (await response.json()).definition;
+  };
+  let committedId: string | undefined;
+  try {
+    await tokenEntered.promise;
+    const beforeLookup = await rename(original.version, "Renamed before lookup");
+    tokenRelease.resolve();
+    assert.equal(
+      await Promise.race([lookupEntered.promise.then(() => true), callback.then(() => false)]),
+      true,
+      "ordinary edits do not prevent lookup of the exact OAuth connection",
+    );
+    committedId = (
+      await h.db
+        .selectFrom("connections")
+        .select("id")
+        .where("definition_id", "=", original.id)
+        .where("status", "=", "connected")
+        .executeTakeFirstOrThrow()
+    ).id;
+    await rename(beforeLookup.version, "Renamed during lookup");
+  } finally {
+    tokenRelease.resolve();
+    lookupRelease.resolve();
+    const response = await callback;
+    assert.equal(response.status, 200, await response.clone().text());
+  }
+  const roster = await h.request(`/v1/admin/connections?definitionId=${original.id}`);
+  assert.equal(roster.status, 200);
+  assert.deepEqual(
+    (await roster.json()).connections.find((row: { id: string }) => row.id === committedId).account,
+    { id: "oauth-account", name: "OAuth account" },
+  );
+  const app = await h.request("/v1/definitions", { bearer: h.app.bearer });
+  assert.equal(app.status, 200);
+  const current = (await app.json()).definitions.find(
+    (row: { id: string }) => row.id === original.id,
+  );
+  assert.equal(current.displayName, "Renamed during lookup");
+  assert.deepEqual(current.account, { id: "oauth-account", name: "OAuth account" });
+  provider.assertComplete();
+});

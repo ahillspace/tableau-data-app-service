@@ -1075,6 +1075,7 @@ export class ConnectionService {
     await this.#lookup(principal, view);
     return view;
   }
+  // Setup follows its exact connection; definition mutations remain bound to their view version.
   async #lookup(
     owner: CheckoutCaller,
     expected: {
@@ -1100,7 +1101,7 @@ export class ConnectionService {
           stored.generation !== expected.generation ||
           (expected.secretGeneration !== undefined &&
             stored.secret_generation !== expected.secretGeneration) ||
-          stored.version !== expected.version
+          (!connectionId && stored.version !== expected.version)
         )
           return undefined;
         const definition = definitionFromRow(stored);
@@ -1149,7 +1150,7 @@ export class ConnectionService {
           !live.enabled ||
           live.retired ||
           live.generation !== d.generation ||
-          live.version !== d.version ||
+          (!connectionId && live.version !== d.version) ||
           live.secret_generation !== d.secretGeneration
         )
           return;
