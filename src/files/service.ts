@@ -465,7 +465,7 @@ export function filesDeployment(
   return {
     id: "files",
     contractHref: CONTRACT,
-    publicHref: FILES,
+    ...("reason" in config || "unavailable" in authority ? {} : { publicHref: FILES }),
     async open(guards) {
       const unavailable = (reason: string) => ({
         routes(app: FastifyInstance) {

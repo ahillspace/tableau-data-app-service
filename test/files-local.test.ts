@@ -291,6 +291,25 @@ test("Files local service supports the full HTTP and SDK flow against isolated P
   });
   const op = await operatorSignIn(identity, ownerSignIn.cookie);
   const author = await appSignIn(identity, ownerSignIn.cookie, "files-local-app");
+  for (const bearer of [op.bearer, author.bearer]) {
+    const discovery = await (
+      await fetch(`${origin}/v1/discovery`, {
+        headers: { "tableau-service-authorization": `Bearer ${bearer}` },
+      })
+    ).json();
+    assert.equal(
+      discovery.services.find((service: { id: string }) => service.id === "files").state,
+      "available",
+    );
+    const entry = discovery.publicServices.find(
+      (service: { id: string }) => service.id === "files",
+    );
+    assert.equal(entry.href, "/v1/storage/workspaces");
+    const response = await fetch(`${origin}${entry.href}`, {
+      headers: { "tableau-service-authorization": `Bearer ${bearer}` },
+    });
+    assert.equal(response.status, 200, await response.text());
+  }
   const editorSignIn = await tableauSignIn(identity, tableau, {
     userName: "editor@example.com",
     userId: "editor@example.com",
