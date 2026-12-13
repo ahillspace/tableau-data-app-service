@@ -34,6 +34,7 @@ export class ReloadProof {
     let transaction: IDBTransaction | undefined;
     let timer: ReturnType<typeof setTimeout> | number | undefined;
     const valid = () => active && current();
+    if (token) this.#record = undefined;
     try {
       const storage = this.#storage();
       if (!storage) return;

@@ -367,6 +367,43 @@ test("failed replacement removes the earlier accessible selection while retainin
   assert.equal(await client(host).service.restore(), false);
 });
 
+test("an inaccessible replacement save forgets the earlier saved selection on the same Service", async () => {
+  const host = browser();
+  let denied = false;
+  const options = {
+    token: "viewer-a",
+    reply: () => (denied ? new Response(null, { status: 401 }) : sessionResponse()),
+  };
+  const selected = client(host, options);
+  await selected.service.signIn();
+  const saved = record(host);
+  options.token = "viewer-b";
+  host.failure = "storage";
+  await selected.service.signIn();
+  assert.equal(selected.service.signedIn, true);
+  host.failure = "";
+  assert.deepEqual(record(host), saved, "inaccessible storage retains the earlier saved proof");
+  selected.service.signOut();
+  assert.equal(await selected.service.restore(), true);
+  assert.deepEqual(
+    selected.tokens,
+    ["viewer-b"],
+    "the accepted token still supports local renewal",
+  );
+  denied = true;
+  assert.equal(await selected.service.restore(), false);
+  assert.deepEqual(
+    record(host),
+    saved,
+    "rejection of the new token must not remove the earlier proof",
+  );
+  assert.equal(await selected.service.restore(), false);
+  assert.deepEqual(selected.tokens, ["viewer-b", "viewer-b"]);
+  const fresh = client(host);
+  assert.equal(await fresh.service.restore(), true);
+  assert.deepEqual(fresh.tokens, ["viewer-a"]);
+});
+
 test("concurrent first saves use one committed key without invalidating either page-session record", async () => {
   const host = browser();
   const page = browser();
