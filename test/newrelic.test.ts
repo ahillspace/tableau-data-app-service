@@ -169,3 +169,38 @@ test("allowlists and bounded generated aggregate prevent raw query injection", a
   );
   assert.equal(calls, 0);
 });
+
+test("a failed NRQL field retains confirmed account data as partial", async () => {
+  const result = op.output.parse(
+    await run({
+      data: { actor: { account: { id: 123, name: "Reporting", nrql: null } } },
+      errors: [{ message: "sensitive query", path: ["actor", "account", "nrql"] }],
+    }),
+  );
+  assert.deepEqual(result, {
+    httpStatus: 200,
+    outcome: "partial",
+    account: { id: 123, name: "Reporting" },
+    results: [],
+    errors: [{ message: "New Relic GraphQL request failed" }],
+    limitReached: false,
+  });
+  const absent = op.output.parse(
+    await run({
+      data: { actor: { account: null } },
+      errors: [{ message: "sensitive query" }],
+    }),
+  );
+  assert.partialDeepStrictEqual(absent, { outcome: "error", account: null });
+  await assert.rejects(() => run({ data: { actor: { account: { id: 123, nrql: null } } } }), {
+    code: "newrelic-missing-data",
+  });
+  await assert.rejects(
+    () =>
+      run({
+        data: { actor: { account: { id: 999, nrql: null } } },
+        errors: [{ message: "sensitive query" }],
+      }),
+    { code: "newrelic-account-mismatch" },
+  );
+});

@@ -163,7 +163,7 @@ function operation(report: boolean) {
       return {
         httpStatus: response.status,
         outcome: errors.length
-          ? complete
+          ? account
             ? ("partial" as const)
             : ("error" as const)
           : ("success" as const),
