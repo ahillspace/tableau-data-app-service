@@ -213,8 +213,14 @@ export async function readProtocolBody(body: Readable, format: "json" | "form"):
     );
   }
   try {
-    const text = Buffer.concat(chunks).toString("utf8");
+    const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
+      Buffer.concat(chunks),
+    );
     if (format === "json") return JSON.parse(text);
+    // URLSearchParams replaces malformed percent-encoded UTF-8. Validate it before
+    // mapping provider fields, while preserving literal percent signs and form syntax.
+    for (const component of text.split(/[&=]/))
+      decodeURIComponent(component.replace(/\+/g, " ").replace(/%(?![0-9a-f]{2})/gi, "%25"));
     const form = new URLSearchParams(text);
     return form.size ? Object.fromEntries(form) : null;
   } catch {

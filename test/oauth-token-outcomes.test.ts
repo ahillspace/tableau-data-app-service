@@ -155,6 +155,103 @@ for (const [initial, refresh] of [
   });
 }
 
+for (const encoding of ["json", "form-raw", "form-percent"] as const) {
+  for (const corrupted of ["refresh_token", "accepted"] as const) {
+    test(`unreadable UTF-8 in ${encoding} ${corrupted} preserves the OAuth grant`, async (t) => {
+      const { provider, h } = await fixture(t);
+      const format = encoding === "json" ? "json" : "form";
+      const auth = authorization(provider);
+      auth.response = {
+        format,
+        rules: {
+          successStatuses: [200],
+          rejectedGrant: [{ path: ["accepted"], exists: false }],
+        },
+        mapping: {
+          ...tokenResponse.mapping,
+          refreshToken: ["refresh_token"],
+          accountId: [["account"]],
+          accountName: [["name"]],
+        },
+      };
+      await h.create(h.definition("utf8", { authentication: auth }));
+      const flow = await beginOAuth(h, "utf8");
+      const refreshToken = "fixture-更新+%zz%";
+      const values = {
+        accepted: "true",
+        access_token: "fixture-initial-token",
+        refresh_token: refreshToken,
+        expires_in: "120",
+        account: "利用者",
+        name: "更新 + 50% = �",
+      };
+      const encode = (body: Record<string, string>) =>
+        format === "json"
+          ? JSON.stringify(body)
+          : new URLSearchParams(body).toString() + "&note=%zz&literal=%";
+      provider.expect("/token", () => {}, { body: encode(values) });
+      assert.equal((await flow.finish()).status, 200);
+      const before = await h.db
+        .selectFrom("connections")
+        .selectAll()
+        .where("definition_id", "=", "utf8")
+        .executeTakeFirstOrThrow();
+      assert.equal(before.account, values.account);
+      assert.equal(before.account_name, values.name);
+      h.identity.clock.offsetMs += 110_000;
+      const damaged = encode({
+        ...values,
+        access_token: "fixture-renewed-token",
+        refresh_token: corrupted === "refresh_token" ? "bad-BYTE-token" : refreshToken,
+      }).replace(corrupted === "accepted" ? "accepted" : "BYTE", "INVALID");
+      const body =
+        encoding === "form-percent"
+          ? damaged.replace("INVALID", "%FF")
+          : Buffer.concat(
+              damaged
+                .split("INVALID")
+                .map((part, index) =>
+                  index === 0
+                    ? Buffer.from(part)
+                    : Buffer.concat([Buffer.from([0xff]), Buffer.from(part)]),
+                ),
+            );
+      provider.expect(
+        "/token",
+        (request) => {
+          assert.equal(request.form.get("refresh_token"), refreshToken);
+        },
+        { body },
+      );
+      const response = await h.native("utf8");
+      assert.equal(response.status, 502, await response.clone().text());
+      assert.equal((await response.json()).error.code, "refresh-uncertain");
+      const after = await h.db
+        .selectFrom("connections")
+        .selectAll()
+        .where("id", "=", before.id)
+        .executeTakeFirstOrThrow();
+      assert.deepEqual(after, before, "unreadable reply cannot change the saved connection");
+      assert.equal(provider.count("/native"), 0);
+      assert.equal(provider.count("/token"), 2, "the refresh is not replayed automatically");
+      provider.expect(
+        "/token",
+        (request) => {
+          assert.equal(request.form.get("refresh_token"), refreshToken);
+        },
+        {
+          body: encode({ ...values, access_token: "fixture-recovered-token", expires_in: "3600" }),
+        },
+      );
+      provider.expect("/native", (request) => {
+        assert.equal(request.headers.authorization, "Bearer fixture-recovered-token");
+      });
+      assert.equal((await h.native("utf8")).status, 200);
+      provider.assertComplete();
+    });
+  }
+}
+
 for (const method of ["client_credentials", "signed_jwt_exchange"] as const) {
   test(`${method} negotiates a configured form token response`, async (t) => {
     const { provider, h } = await fixture(t);

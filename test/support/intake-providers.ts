@@ -41,7 +41,7 @@ export type ProviderRequest = {
 type Reply = {
   status?: number;
   json?: unknown;
-  body?: string;
+  body?: string | Buffer;
   headers?: Record<string, string>;
   wait?: Promise<void>;
   drop?: boolean;
