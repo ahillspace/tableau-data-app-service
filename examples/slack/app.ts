@@ -69,7 +69,7 @@ async function attempt(action: (signal: AbortSignal) => Promise<void>): Promise<
   }
 }
 
-function viewerChanged(): void {
+function showSignedOut(): void {
   const previous = viewer;
   viewer = new AbortController();
   previous.abort();
@@ -82,21 +82,22 @@ function viewerChanged(): void {
   closeTokenForm();
   output.textContent = "";
   element("upload-status").textContent = "";
-  say("The signed-in viewer changed. Reload the account before starting another action.");
-  showSignedOut();
-  signIn.hidden = true;
-  identity.textContent = `Signed in as ${service.session?.userName ?? "viewer"} on ${service.session?.siteContentUrl ?? "your site"}. Reload the account before starting another action.`;
-  retrySession.textContent = "Reload account";
-  retrySession.hidden = false;
-}
 
-function showSignedOut(): void {
   identity.textContent = "Sign in with Tableau to use Slack from this view.";
   signIn.hidden = false;
   send.disabled = true;
   element<HTMLButtonElement>("upload").disabled = true;
   eventsToggle.disabled = true;
   list.replaceChildren();
+}
+
+function viewerChanged(): void {
+  showSignedOut();
+  say("The signed-in viewer changed. Reload the account before starting another action.");
+  signIn.hidden = true;
+  identity.textContent = `Signed in as ${service.session?.userName ?? "viewer"} on ${service.session?.siteContentUrl ?? "your site"}. Reload the account before starting another action.`;
+  retrySession.textContent = "Reload account";
+  retrySession.hidden = false;
 }
 
 async function showSignedIn(signal: AbortSignal): Promise<void> {
@@ -223,6 +224,7 @@ function disconnect(definitionId: string): void {
 }
 
 signIn.addEventListener("click", () => {
+  showSignedOut();
   void attempt(async (signal) => {
     const signingIn = service.signIn();
     say("Sign in with Tableau in the window that opened.");

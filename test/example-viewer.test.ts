@@ -64,6 +64,8 @@ async function mount(app: "github" | "slack", entry: "request" | "pager" | "even
   };
   let expired = false;
   let restores = 0;
+  let signIns = 0;
+  let restoreDenied = false;
   let proofHash: string | undefined;
   const calls: string[] = [];
   let held:
@@ -109,16 +111,18 @@ async function mount(app: "github" | "slack", entry: "request" | "pager" | "even
       const body = JSON.parse(String(init?.body));
       assert.equal(body.code, "completion");
       assert.equal(createHash("sha256").update(body.proof).digest("base64url"), proofHash);
+      const user = ++signIns === 1 ? "a" : "b";
       return sessionResponse({
         restoreToken: "fixture-restore-token",
         session: {
-          userName: "Viewer A",
-          identity: { deploymentId: "cloud", siteId: "site", userId: "a" },
+          userName: user === "a" ? "Viewer A" : "Viewer B",
+          identity: { deploymentId: "cloud", siteId: "site", userId: user },
         },
       });
     }
     if (path.endsWith("/restore")) {
       restores++;
+      if (restoreDenied) return new Response(null, { status: 401 });
       assert.equal(JSON.parse(String(init?.body)).restoreToken, "fixture-restore-token");
       return sessionResponse({
         bearer: "b",
@@ -129,7 +133,13 @@ async function mount(app: "github" | "slack", entry: "request" | "pager" | "even
         },
       });
     }
-    if (expired && (entry === "request" || path.includes("/branches") || path.includes("/events/")))
+    if (
+      expired &&
+      (entry === "request" ||
+        path.endsWith("/auth.test") ||
+        path.includes("/branches") ||
+        path.includes("/events/"))
+    )
       return Response.json(
         { error: { code: "sign-in-required" } },
         { status: 401, headers: { "tableau-service-error": "1" } },
@@ -172,7 +182,10 @@ async function mount(app: "github" | "slack", entry: "request" | "pager" | "even
     window: {
       location: { href: "https://app.test" },
       document: { referrer: "" },
-      open: () => popup,
+      open: () => {
+        popup.closed = false;
+        return popup;
+      },
       addEventListener: (_name: string, listener: (event: MessageEvent) => void) =>
         messages.add(listener),
       removeEventListener: (_name: string, listener: (event: MessageEvent) => void) =>
@@ -226,6 +239,11 @@ async function mount(app: "github" | "slack", entry: "request" | "pager" | "even
     calls,
     settle,
     definitions,
+    requireSignIn: () => {
+      expired = true;
+      restoreDenied = true;
+      node("send").click();
+    },
     expire: () => {
       expired = true;
       node("events").click();
@@ -325,5 +343,58 @@ for (const action of ["disconnect", "refresh", "send", "upload"] as const) {
     assert.equal(h.node("upload").disabled, false);
     assert.equal(h.node("events").disabled, false);
     assert.match(h.node("definitions").children[0]!.children[1]!.textContent, /Account B/);
+  });
+}
+
+for (const phase of ["prepare", "transfer"] as const) {
+  test(`Slack cancels a pending upload ${phase} after expiry and a new interactive sign-in`, async () => {
+    const h = await mount("slack", "idle");
+    let pending = h.holdNext("/v1/native/example/files.getUploadURLExternal");
+    h.node("upload-file").files = [new File(["data"], "report.csv")];
+    h.node("upload").click();
+    await pending.started;
+    if (phase === "transfer") {
+      const preparation = pending;
+      pending = h.holdNext("/v1/native/example/upload/v1/ABC");
+      preparation.release(
+        Response.json({
+          ok: true,
+          file_id: "F1",
+          upload_url: "https://files.slack.com/upload/v1/ABC",
+        }),
+      );
+      await pending.started;
+    }
+    h.requireSignIn();
+    await h.settle();
+    assert.equal(h.node("sign-in").hidden, false);
+    h.node("sign-in").click();
+    await h.settle();
+    assert.match(h.node("identity").textContent, /Viewer B/);
+    const response = h.node("response").textContent;
+    const status = h.node("status").textContent;
+    pending.release(
+      phase === "prepare"
+        ? Response.json({
+            ok: true,
+            file_id: "F1",
+            upload_url: "https://files.slack.com/upload/v1/ABC",
+          })
+        : new Response("OK"),
+    );
+    await h.settle();
+    assert.equal(
+      h.calls.some((call) => call.endsWith("/files.completeUploadExternal")),
+      false,
+    );
+    if (phase === "prepare")
+      assert.equal(
+        h.calls.some((call) => call.includes("/upload/v1/")),
+        false,
+      );
+    assert.equal(h.node("response").textContent, response);
+    assert.equal(h.node("status").textContent, status);
+    assert.doesNotMatch(h.node("upload-status").textContent, /Uploading|Uploaded/);
+    assert.equal(h.node("upload").disabled, false);
   });
 }
