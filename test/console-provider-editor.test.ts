@@ -438,43 +438,48 @@ test("dismissed provider creates identify the submitted provider after later dia
 });
 
 test("conflict recovery distinguishes reordered audience options from edited membership", async () => {
-  for (const changed of [false, true]) {
-    const h = editorHarness();
-    try {
-      h.definition = { ...h.definition, audience: ["site-b", "site-a"] };
-      await h.begin();
-      assert.deepEqual(h.control("audience").selectedOptions, [
-        { value: "site-a" },
-        { value: "site-b" },
-      ]);
-      h.control("displayName").value = "Renamed";
-      if (changed) h.control("audience").selectedOptions = [{ value: "site-c" }];
-      await h.submit();
-      if (changed) assert.deepEqual(h.writes[0]!.body.audience, ["site-c"]);
-      else
-        assert.equal(
-          Object.hasOwn(h.writes[0]!.body, "audience"),
-          false,
-          "option order is not a membership edit",
-        );
-      h.definition = { ...h.definition, audience: ["site-a"], version: 2 };
-      await h.node("error").children.at(-1)!.onclick!();
-      await settle();
-      assert.deepEqual(h.control("audience").selectedOptions, [
-        { value: changed ? "site-c" : "site-a" },
-      ]);
-      h.write = async () => Response.json({ definition: h.definition });
-      await h.submit();
-      if (changed) assert.deepEqual(h.writes[1]!.body.audience, ["site-c"]);
-      else
-        assert.equal(
-          Object.hasOwn(h.writes[1]!.body, "audience"),
-          false,
-          "concurrent membership stays current",
-        );
-      assert.equal(h.writes[1]!.body.expectedVersion, 2);
-    } finally {
-      h.restore();
+  for (const audience of [
+    ["site-b", "site-a"],
+    ["site-b", "site-a", "site-a"],
+  ]) {
+    for (const changed of [false, true]) {
+      const h = editorHarness();
+      try {
+        h.definition = { ...h.definition, audience };
+        await h.begin();
+        assert.deepEqual(h.control("audience").selectedOptions, [
+          { value: "site-a" },
+          { value: "site-b" },
+        ]);
+        h.control("displayName").value = "Renamed";
+        if (changed) h.control("audience").selectedOptions = [{ value: "site-c" }];
+        await h.submit();
+        if (changed) assert.deepEqual(h.writes[0]!.body.audience, ["site-c"]);
+        else
+          assert.equal(
+            Object.hasOwn(h.writes[0]!.body, "audience"),
+            false,
+            "option order is not a membership edit",
+          );
+        h.definition = { ...h.definition, audience: ["site-a"], version: 2 };
+        await h.node("error").children.at(-1)!.onclick!();
+        await settle();
+        assert.deepEqual(h.control("audience").selectedOptions, [
+          { value: changed ? "site-c" : "site-a" },
+        ]);
+        h.write = async () => Response.json({ definition: h.definition });
+        await h.submit();
+        if (changed) assert.deepEqual(h.writes[1]!.body.audience, ["site-c"]);
+        else
+          assert.equal(
+            Object.hasOwn(h.writes[1]!.body, "audience"),
+            false,
+            "concurrent membership stays current",
+          );
+        assert.equal(h.writes[1]!.body.expectedVersion, 2);
+      } finally {
+        h.restore();
+      }
     }
   }
 });
