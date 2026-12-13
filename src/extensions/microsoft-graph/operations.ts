@@ -12,7 +12,7 @@ const id = z
   .min(1)
   .max(1024)
   .refine((value) => value !== "." && value !== ".." && !/[\r\n\0/\\?#%]/.test(value));
-const cursor = z.string().max(16384).optional();
+const cursor = z.string().min(1).max(16384).optional();
 const encode = (value: string) => encodeURIComponent(value);
 const file = z.object({
   id: z.string(),
@@ -128,7 +128,7 @@ function collection<I extends z.ZodType, O extends z.ZodType>(config: {
 }) {
   const output = z.strictObject({
     value: z.array(config.item),
-    cursor: z.string().max(16384).nullable(),
+    cursor: z.string().min(1).max(16384).nullable(),
   });
   return defineOperation({
     name: config.name,
@@ -150,7 +150,7 @@ function collection<I extends z.ZodType, O extends z.ZodType>(config: {
       const result = z
         .object({
           value: z.array(config.item),
-          "@odata.nextLink": z.string().max(16384).optional(),
+          "@odata.nextLink": z.string().min(1).max(16384).optional(),
         })
         .safeParse(await read(context, target));
       if (!result.success) throw invalid();
@@ -158,6 +158,12 @@ function collection<I extends z.ZodType, O extends z.ZodType>(config: {
       if (link) {
         try {
           continuation(link, path, parameters);
+          if (next) {
+            const current = new URL(link).searchParams,
+              previous = new URL(next).searchParams;
+            if (["$skiptoken", "$skip"].every((key) => current.get(key) === previous.get(key)))
+              throw invalid();
+          }
         } catch {
           throw invalid();
         }

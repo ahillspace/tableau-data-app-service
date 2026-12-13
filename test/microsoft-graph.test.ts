@@ -226,6 +226,38 @@ test("Graph cursors preserve opaque tokens only for the same original projection
   );
 });
 
+test("Graph collection pages reject blank or stalled continuations without dropping empty advancing pages", async () => {
+  const name = "microsoft-graph.excel.rows.list";
+  const input = { driveId: "drive", itemId: "file", tableId: "table", top: 2 };
+  const base =
+    "https://graph.microsoft.com/v1.0/drives/drive/items/file/workbook/tables/table/rows";
+  let calls = 0;
+  await assert.rejects(invoke(name, { ...input, cursor: "" }, { value: [] }, () => calls++));
+  assert.equal(calls, 0);
+  await assert.rejects(invoke(name, input, { value: [], "@odata.nextLink": "" }), {
+    code: "provider-invalid-response",
+  });
+  for (const token of ["$skip=1", "$skiptoken=opaque%2B%2F%3D"]) {
+    const cursor = `${base}?$top=2&${token}`;
+    const equivalent = new URL(cursor);
+    equivalent.searchParams.sort();
+    for (const next of [cursor, equivalent.href])
+      await assert.rejects(
+        invoke(name, { ...input, cursor }, { value: [], "@odata.nextLink": next }),
+        { code: "provider-invalid-response" },
+      );
+    const next = `${base}?$top=2&$skiptoken=different%2B%2F%3D`;
+    assert.deepEqual(
+      await invoke(name, { ...input, cursor }, { value: [], "@odata.nextLink": next }),
+      { value: [], cursor: next },
+    );
+    assert.deepEqual(await invoke(name, { ...input, cursor }, { value: [] }), {
+      value: [],
+      cursor: null,
+    });
+  }
+});
+
 test("Graph invalid successes and HTTP/429 failures make one request with no retry", async () => {
   for (const [status, value, code] of [
     [200, { value: "wrong" }, "provider-invalid-response"],
