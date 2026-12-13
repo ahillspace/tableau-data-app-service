@@ -365,6 +365,121 @@ for (const [app, entry] of [
   });
 }
 
+for (const recovered of [false, true]) {
+  for (const branchesFail of [false, true]) {
+    test(`GitHub clears old commits while selecting a repository ${recovered ? "after viewer recovery" : "normally"}, including ${branchesFail ? "failed" : "successful"} branch loading`, {
+      timeout: 10_000,
+    }, async (t) => {
+      const h = await mount("github", "idle");
+      const repos = h.holdNext("/v1/native/example/user/repos");
+      h.node("reload").click();
+      await repos.started;
+      repos.release(
+        Response.json(
+          ["a/repo", "b/repo"].map((full_name) => ({
+            full_name,
+            default_branch: "main",
+            private: true,
+          })),
+        ),
+      );
+      await t.waitFor(() => assert.equal(h.node("reload").disabled, false), { timeout: 2_000 });
+      const oldBranches = h.holdNext("/v1/native/example/repos/a/repo/branches");
+      h.node("repository").value = "a/repo";
+      h.node("repository").onchange!();
+      await oldBranches.started;
+      const oldCommits = h.holdNext("/v1/native/example/repos/a/repo/commits");
+      oldBranches.release(Response.json([{ name: "main" }]));
+      await oldCommits.started;
+      oldCommits.release(
+        Response.json([{ sha: "old-sha", commit: { message: "Account A commit", author: null } }], {
+          headers: {
+            Link: '<https://api.github.com/repos/a/repo/commits?page=2>; rel="next"',
+          },
+        }),
+      );
+      await t.waitFor(
+        () => {
+          assert.equal(h.node("reload").disabled, false);
+          assert.equal(h.node("commits").children[0]?.textContent, "Account A commit");
+          assert.equal(h.node("more-commits").hidden, false);
+        },
+        { timeout: 2_000 },
+      );
+
+      if (recovered) {
+        const definitions = h.holdNext("/v1/definitions");
+        h.node("reload").click();
+        await definitions.started;
+        definitions.release(
+          Response.json(
+            { error: { code: "sign-in-required" } },
+            { status: 401, headers: { "tableau-service-error": "1" } },
+          ),
+        );
+        await t.waitFor(
+          () => {
+            assert.equal(h.node("reload").disabled, false);
+            assert.match(h.node("identity").textContent, /Viewer B.*Reload the account/);
+          },
+          { timeout: 2_000 },
+        );
+        assert.equal(h.node("workspace").hidden, true);
+        assert.equal(h.node("repository").children.length, 0);
+        const callsBeforeReload = h.calls.length;
+        const newRepos = h.holdNext("/v1/native/example/user/repos");
+        h.node("reload").click();
+        await newRepos.started;
+        newRepos.release(
+          Response.json([{ full_name: "b/repo", default_branch: "main", private: true }]),
+        );
+        await t.waitFor(() => assert.equal(h.node("reload").disabled, false), { timeout: 2_000 });
+        assert.ok(h.calls.length > callsBeforeReload);
+        assert.equal(h.node("workspace").hidden, false);
+      }
+
+      const branches = h.holdNext("/v1/native/example/repos/b/repo/branches");
+      h.node("repository").value = "b/repo";
+      h.node("repository").onchange!();
+      await branches.started;
+      assert.equal(h.node("repo-content").hidden, false);
+      assert.equal(h.node("commits").children.length, 0);
+      assert.equal(h.node("more-commits").hidden, true);
+      if (branchesFail) {
+        branches.release(Response.json({ message: "Branches unavailable" }, { status: 503 }));
+        await t.waitFor(() => assert.equal(h.node("reload").disabled, false), { timeout: 2_000 });
+        assert.match(h.node("branch").children[0]!.textContent, /Branches unavailable/);
+        assert.equal(
+          h.node("commits").children.some((row) => row.textContent === "Account A commit"),
+          false,
+        );
+        assert.equal(h.node("more-commits").hidden, true);
+      } else {
+        const commits = h.holdNext("/v1/native/example/repos/b/repo/commits");
+        branches.release(Response.json([{ name: "main" }]));
+        await commits.started;
+        assert.equal(h.node("commits").children.length, 0);
+        assert.equal(h.node("more-commits").hidden, true);
+        commits.release(
+          Response.json([
+            { sha: "new-sha", commit: { message: "Repository B commit", author: null } },
+          ]),
+        );
+        await t.waitFor(
+          () => {
+            assert.equal(h.node("reload").disabled, false);
+            assert.equal(h.node("commits").children[0]?.textContent, "Repository B commit");
+          },
+          { timeout: 2_000 },
+        );
+        assert.equal(h.node("more-commits").hidden, true);
+      }
+      assert.equal(h.calls.filter((path) => path.endsWith("/redeem")).length, 1);
+      assert.equal(h.calls.filter((path) => path.endsWith("/restore")).length, Number(recovered));
+    });
+  }
+}
+
 test("Slack offers sign-in and clears account controls when Events cannot renew the session", async () => {
   const h = await mount("slack", "idle");
   h.expire(true);

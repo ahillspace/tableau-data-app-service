@@ -262,6 +262,8 @@ async function showCommits() {
 repoSelect.onchange = () =>
   void run(async () => {
     repository = repositories.get(repoSelect.value);
+    element("commits").replaceChildren();
+    element("more-commits").hidden = true;
     repoContent.hidden = !repository;
     resetPull();
     if (!repository) return;
