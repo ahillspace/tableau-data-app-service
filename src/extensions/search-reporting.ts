@@ -350,7 +350,10 @@ export function createIndexReportingProvider(
         return {
           httpStatus: response.status,
           outcome:
-            result.timed_out || result._shards.failed > 0 || result.terminated_early === true
+            result.timed_out ||
+            result._shards.failed > 0 ||
+            (product === "OpenSearch" && result._shards.successful < result._shards.total) ||
+            result.terminated_early === true
               ? ("partial" as const)
               : ("success" as const),
           result,

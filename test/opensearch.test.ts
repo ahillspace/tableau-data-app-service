@@ -147,6 +147,59 @@ test(`${namespace} timeout/shard failures preserve partial rows and safe failure
   assert.equal(JSON.stringify(result).includes("private"), false);
   assert.equal((result as { result: typeof envelope }).result.hits.hits.length, 1);
 });
+test(`${namespace} search and aggregation distinguish unavailable shards from intentional skips`, async () => {
+  const cases = [
+    { shards: { total: 2, successful: 1, skipped: 0, failed: 0 }, outcome: "partial" },
+    { shards: { total: 3, successful: 2, skipped: 1, failed: 0 }, outcome: "partial" },
+    { shards: { total: 2, successful: 2, skipped: 1, failed: 0 }, outcome: "success" },
+    { shards: { total: 2, successful: 2, skipped: 2, failed: 0 }, outcome: "success" },
+    { shards: { total: 2, successful: 2, failed: 0 }, outcome: "success" },
+    { shards: { total: 0, successful: 0, skipped: 0, failed: 0 }, outcome: "success" },
+    { shards: { total: 2, successful: 1, skipped: 0, failed: 1 }, outcome: "partial" },
+    {
+      shards: { total: 2, successful: 2, skipped: 0, failed: 0 },
+      timed_out: true,
+      outcome: "partial",
+    },
+    {
+      shards: { total: 2, successful: 2, skipped: 0, failed: 0 },
+      terminated_early: true,
+      outcome: "partial",
+    },
+  ];
+  for (const name of ["search", "aggregations.query"]) {
+    const operation = op(name);
+    for (const { shards, outcome, ...flags } of cases) {
+      let calls = 0;
+      const result = await operation.run({
+        input: operation.input.parse(operation.example),
+        options: operation.options.parse(config),
+        signal: AbortSignal.timeout(1000),
+        upstream: {
+          async request() {
+            calls++;
+            return reply({
+              ...envelope,
+              ...flags,
+              _shards: shards,
+              aggregations: { amount_total: { value: 42 } },
+            });
+          },
+        },
+      });
+      const parsed = operation.output.parse(result) as {
+        outcome: string;
+        result: typeof envelope & { aggregations?: unknown };
+      };
+      assert.equal(parsed.outcome, outcome, `${name} ${JSON.stringify({ shards, ...flags })}`);
+      assert.deepEqual(parsed.result._shards, shards);
+      assert.equal(parsed.result.hits.hits.length, 1);
+      assert.deepEqual(parsed.result.hits.total, envelope.hits.total);
+      assert.deepEqual(parsed.result.aggregations, { amount_total: { value: 42 } });
+      assert.equal(calls, 1);
+    }
+  }
+});
 test(`${namespace} aggregation emits fixed DSL and preserves approximation information`, async () => {
   const o = op("aggregations.query");
   const aggregations = {

@@ -84,7 +84,9 @@ The response preserves native aggregation objects, null metrics, omitted-bucket 
 No exactness claim is inferred from an HTTP success, and no composite cursor or scripted metric is supplied.
 
 Output contains `httpStatus`, `outcome`, native/projected `result` and nullable `nextSearchAfter` for searches.
-A timeout, failed shard or early termination sets `outcome` to partial while preserving confirmed rows and aggregations.
+A timeout, failed shard, unavailable shard or early termination sets `outcome` to partial while preserving confirmed rows and aggregations.
+A successful shard count below the total indicates incomplete coverage even when the failed count is zero.
+Intentionally skipped shards are already included in the successful count and do not make a report partial.
 Safe shard failure type/index/shard metadata remains, while free-form failure reasons and stack traces are omitted.
 `allowPartialResults` defaults true; false requests provider failure instead of partial shard results.
 `timeoutMs` defaults 10,000 and is bounded 100-30,000 ms; this provider search timeout is not an overall request deadline.

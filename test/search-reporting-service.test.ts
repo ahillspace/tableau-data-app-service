@@ -11,6 +11,7 @@ import { intakeFixture } from "./support/intake.ts";
 async function fixture(
   t: TestContext,
   aggregations: Record<string, unknown> = { total: { value: 0 } },
+  response?: Record<string, unknown>,
 ) {
   const f = await intakeFixture(false, [
     elasticsearchProvider,
@@ -95,13 +96,15 @@ async function fixture(
       status: 200,
       headers: [],
       body: Readable.from([
-        JSON.stringify({
-          took: 1,
-          timed_out: false,
-          _shards: { total: 1, successful: 1, failed: 0 },
-          hits: { hits: [] },
-          aggregations,
-        }),
+        JSON.stringify(
+          response ?? {
+            took: 1,
+            timed_out: false,
+            _shards: { total: 1, successful: 1, failed: 0 },
+            hits: { hits: [] },
+            aggregations,
+          },
+        ),
       ]),
     };
   });
@@ -461,4 +464,35 @@ test("grouped report HTTP preserves distinct metrics and native bucket metadata"
       assert.equal(f.sent.length, 2);
     });
   }
+});
+
+test("OpenSearch HTTP preserves partial shard coverage through the output contract", {
+  timeout: 25000,
+}, async (t) => {
+  const response = {
+    took: 1,
+    timed_out: false,
+    _shards: { total: 2, successful: 1, skipped: 0, failed: 0 },
+    hits: { total: { value: 4, relation: "eq" }, hits: [] },
+    aggregations: { total: { value: 42 } },
+  };
+  const f = await fixture(t, undefined, response);
+  for (const name of ["search", "aggregations.query"]) {
+    for (const [successful, skipped, outcome] of [
+      [1, 0, "partial"],
+      [2, 1, "success"],
+      [2, 2, "success"],
+    ] as const) {
+      response._shards.successful = successful;
+      response._shards.skipped = skipped;
+      const result = await f.callRaw("opensearch", name, "[]");
+      assert.equal(result.status, 200, await result.clone().text());
+      const body = (await result.json()).result;
+      assert.equal(body.outcome, outcome);
+      assert.deepEqual(body.result._shards, response._shards);
+      assert.deepEqual(body.result.hits.total, response.hits.total);
+      assert.deepEqual(body.result.aggregations, response.aggregations);
+    }
+  }
+  assert.equal(f.sent.length, 6);
 });
