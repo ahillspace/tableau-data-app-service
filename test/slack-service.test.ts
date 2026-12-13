@@ -215,7 +215,7 @@ test("List status failures preserve the known export through HTTP and SDK withou
     },
   });
   assert.equal(create.status, 201, await create.clone().text());
-  let mode: "interrupted" | "malformed" | "rate-limit" = "interrupted";
+  let mode: "interrupted" | "timeout" | "malformed" | "rate-limit" = "interrupted";
   let calls = 0;
   const original = f.h.outbound.request.bind(f.h.outbound);
   t.mock.method(f.h.outbound, "request", async (url: URL, init: OutboundRequest) => {
@@ -226,11 +226,13 @@ test("List status failures preserve the known export through HTTP and SDK withou
       status: mode === "rate-limit" ? 429 : 200,
       headers: mode === "rate-limit" ? ([["Retry-After", "17"]] as [string, string][]) : [],
       body:
-        mode === "interrupted"
+        mode === "interrupted" || mode === "timeout"
           ? Readable.from(
               (async function* () {
                 yield '{"ok":true,';
-                throw new Error("synthetic private stream details");
+                const failure = new Error("synthetic private stream details");
+                if (mode === "timeout") Object.assign(failure, { code: "UND_ERR_BODY_TIMEOUT" });
+                throw failure;
               })(),
             )
           : Readable.from(['{"ok":']),
@@ -239,9 +241,11 @@ test("List status failures preserve the known export through HTTP and SDK withou
   const path = `/v1/capabilities/slack/${get}`;
   const interrupted = await f.call(path, { bearer: f.app.bearer, body: { input: { handle } } });
   assert.equal(interrupted.status, 502);
-  assert.deepEqual((await interrupted.json()).error.confirmedResource, {
-    kind: "slack-list-export",
-    id: handle.job_id,
+  assert.deepEqual((await interrupted.json()).error, {
+    code: "upstream-interrupted",
+    message: "The connection to Slack failed",
+    upstream: "may-have-been-sent",
+    confirmedResource: { kind: "slack-list-export", id: handle.job_id },
   });
   assert.equal(calls, 1);
   const service = await restorableService(
@@ -250,7 +254,8 @@ test("List status failures preserve the known export through HTTP and SDK withou
   );
   assert.equal(await service.restore(), true);
   for (const [failure, code, status] of [
-    ["interrupted", "slack-report-unconfirmed", 502],
+    ["interrupted", "upstream-interrupted", 502],
+    ["timeout", "upstream-timeout", 504],
     ["malformed", "slack-invalid-response", 502],
     ["rate-limit", "slack-rate-limited", 429],
   ] as const) {
@@ -278,7 +283,7 @@ test("List status failures preserve the known export through HTTP and SDK withou
   const before = calls;
   await assert.rejects(service.capability("slack", start, { list_id: handle.list_id }), (error) => {
     assert.ok(error instanceof SdkServiceError);
-    assert.equal(error.code, "capability-failed");
+    assert.equal(error.code, "upstream-interrupted");
     assert.equal(error.confirmedResource, undefined);
     assert.equal(String(error).includes("private stream details"), false);
     return true;

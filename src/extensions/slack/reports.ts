@@ -132,7 +132,6 @@ async function call(
     }
     return value;
   } catch (error) {
-    if (confirmedResource && !(error instanceof ServiceError)) throw invalid(confirmedResource);
     if (confirmedResource && error instanceof ServiceError && !error.confirmedResource)
       throw new ServiceError(error.status, error.code, error.message, {
         upstream: error.upstream ?? "may-have-been-sent",
