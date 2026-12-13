@@ -88,6 +88,9 @@ test("an operator can inspect templates, installed packages and a single Slack c
     pack.operations.find((item: { name: string }) => item.name === name),
   );
   assert.equal(await tdas(["packages", "operation", "slack.unavailable"], deps), 1);
+  for (const suffix of ["", "/operations", "/operations/" + name])
+    assert.equal((await f.call("/v1/admin/packages/slack.admin" + suffix)).status, 404);
+  assert.equal((await f.call("/v1/admin/packages/github/operations/" + name)).status, 404);
   assert.equal((await f.call("/v1/admin/packages/slack/operations/github.issues.get")).status, 404);
   assert.equal((await f.call("/v1/admin/catalog/missing")).status, 404);
   const created = await f.call("/v1/admin/definitions", {

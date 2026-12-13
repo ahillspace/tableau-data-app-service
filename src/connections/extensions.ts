@@ -292,7 +292,7 @@ export class Extensions {
     return { id, version, operations };
   }
   operationContract(packageId: string, name: string) {
-    if (!name.startsWith(`${packageId}.`)) return undefined;
+    if (!this.#packages.has(packageId) || !name.startsWith(`${packageId}.`)) return undefined;
     const installed = this.#operations.get(name);
     return installed && operationContract(installed);
   }
