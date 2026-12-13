@@ -91,7 +91,8 @@ No named trigger is installed, so viewing a queue cannot enqueue a build or cons
 
 ## Artifact and manifest limits
 
-`dbt-cloud.manifest.nodes` accepts `runId`, optional numeric `step`, and a local `limit`/`offset`.
+`dbt-cloud.manifest.nodes` accepts `runId`, optional integer `step` starting at one, and a local `limit`/`offset`.
+Omitting `step` selects the last run step; the local page `offset` still starts at zero.
 It downloads only the fixed `manifest.json` artifact through the authenticated Administrative route.
 It sorts manifest `nodes` keys and returns a page containing `uniqueId`, name, resource type, optional description and direct dependency IDs.
 It returns selected manifest version/timestamp metadata, `totalNodes` and `nextOffset` or null.
@@ -144,7 +145,7 @@ A partial outcome requires application handling; it must not be silently used as
 
 ## Verification
 
-Five synthetic tests capture all eight operation requests, v2/v3 routes, sealed token placement and pagination inputs.
+Six synthetic tests capture all eight operation requests, v2/v3 routes, sealed token placement and pagination inputs.
 They cover metadata projection, manifest sorting/dependencies, GraphQL partial/error/null outcomes, unsafe origins, malformed envelopes and single-call 429 behavior.
 No private dbt account, token, artifact or job was accessed and no build was triggered.
 These tests establish request and response contracts, not deployment plan eligibility, live permission grants, metadata freshness or a successful private GraphQL execution.

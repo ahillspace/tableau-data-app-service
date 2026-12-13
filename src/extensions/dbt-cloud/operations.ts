@@ -250,7 +250,7 @@ export const dbtcloudProvider: ProviderPackage = {
       description:
         "Download a bounded manifest and project one deterministic local node page without executable SQL.",
       options,
-      input: z.strictObject({ runId: id, step: z.int().nonnegative().optional(), ...page }),
+      input: z.strictObject({ runId: id, step: z.int().min(1).optional(), ...page }),
       output: z.strictObject({
         metadata: z.object({
           dbt_schema_version: z.string().optional(),

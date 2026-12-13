@@ -175,6 +175,38 @@ test("dbt manifest projection pages stable IDs without executable code or genera
   assert.equal((last as { nextOffset: number | null }).nextOffset, null);
   assert.ok(!JSON.stringify(last).includes("private SQL"));
 });
+test("dbt manifest step discovery and validation use one-based steps with zero-based local offsets", async () => {
+  const registry = new Extensions({ providerPackages: [dbtcloudProvider] });
+  const contract = registry.operationContract("dbt-cloud", "dbt-cloud.manifest.nodes");
+  const properties = contract?.input.properties as Record<
+    string,
+    { minimum?: number; default?: number }
+  >;
+  assert.equal(properties.step?.minimum, 1);
+  assert.equal(properties.offset?.minimum, 0);
+  assert.equal(properties.offset?.default, 0);
+  const requests: ProviderRequest[] = [];
+  const capture = (request: ProviderRequest) => requests.push(request);
+  const manifest = { metadata: {}, nodes: {} };
+  for (const step of [0, -1]) {
+    await assert.rejects(invoke("dbt-cloud.manifest.nodes", { runId: 2, step }, manifest, capture));
+    assert.equal(requests.length, 0);
+  }
+  for (const input of [
+    { runId: 2, step: 1, offset: 0 },
+    { runId: 2, offset: 0 },
+  ]) {
+    const result = await invoke("dbt-cloud.manifest.nodes", input, manifest, capture);
+    assert.equal((result as { offset: number }).offset, 0);
+  }
+  assert.deepEqual(
+    requests.map((request) => request.path),
+    [
+      "/api/v2/accounts/123/runs/2/artifacts/manifest.json?step=1",
+      "/api/v2/accounts/123/runs/2/artifacts/manifest.json",
+    ],
+  );
+});
 const models = {
   edges: [
     {
