@@ -7,7 +7,14 @@ import type { DefinitionView } from "../src/contracts/operator.ts";
 
 const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
 
-function editorHarness() {
+function editorHarness(
+  sites = ["site-a", "site-b", "site-c"].map((id) => ({
+    id,
+    deploymentId: "synthetic",
+    contentUrl: id,
+    enabled: true,
+  })),
+) {
   const savedDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
   const savedFetch = globalThis.fetch;
   class Node {
@@ -161,15 +168,7 @@ function editorHarness() {
         { status: 503 },
       );
     }
-    if (path.endsWith("/sites"))
-      return Response.json({
-        sites: ["site-a", "site-b", "site-c"].map((id) => ({
-          id,
-          deploymentId: "synthetic",
-          contentUrl: id,
-          enabled: true,
-        })),
-      });
+    if (path.endsWith("/sites")) return Response.json({ sites });
     if (path.endsWith("/catalog")) return Response.json({ templates: [] });
     if (path.endsWith("/definitions")) {
       listReads++;
@@ -553,6 +552,56 @@ test("conflict recovery retains incomplete advanced protocol JSON without render
       assert.equal(h.writes[1]!.body.expectedVersion, 2);
       assert.deepEqual(h.writes[1]!.body.authentication, { method: "static" });
       assert.equal(h.writes[1]!.body.displayName, "My advanced draft");
+    } finally {
+      h.restore();
+    }
+  }
+});
+
+test("provider create and edit distinguish audience sites across deployments and submit site IDs", async () => {
+  const sites = [
+    { id: "west-default", deploymentId: "west", contentUrl: "", enabled: true },
+    { id: "east-default", deploymentId: "east", contentUrl: "", enabled: true },
+    { id: "west-team", deploymentId: "west", contentUrl: "team", enabled: true },
+    { id: "east-team", deploymentId: "east", contentUrl: "team", enabled: false },
+  ];
+  for (const editing of [false, true]) {
+    const h = editorHarness(sites);
+    try {
+      h.definition = {
+        ...h.definition,
+        id: "audience-provider",
+        displayName: "Audience provider",
+        audience: ["west-default", "east-team"],
+        version: 3,
+      };
+      await h.begin(!editing);
+      if (!editing) {
+        h.control("id").value = h.definition.id;
+        h.control("displayName").value = h.definition.displayName;
+      }
+      const audience = h.body.match(/<select name="audience"[^>]*>(.*?)<\/select>/)![1]!;
+      const options = [...audience.matchAll(/<option value="([^"]+)" ([^>]*)>(.*?)<\/option>/g)];
+      assert.deepEqual(
+        options.map((o) => [o[1], o[3]]),
+        [
+          ["west-default", "west - Default site"],
+          ["east-default", "east - Default site"],
+          ["west-team", "west - team"],
+          ["east-team", "east - team (disabled)"],
+        ],
+      );
+      assert.deepEqual(
+        h.control("audience").selectedOptions,
+        (editing ? h.definition.audience : []).map((value) => ({ value })),
+      );
+      h.control("audience").selectedOptions = [{ value: "east-default" }, { value: "west-team" }];
+      h.write = async () => Response.json({ definition: h.definition });
+      await h.submit();
+      assert.equal(h.writes.length, 1);
+      assert.equal(h.writes[0]!.method, editing ? "PATCH" : "POST");
+      assert.deepEqual(h.writes[0]!.body.audience, ["east-default", "west-team"]);
+      if (editing) assert.equal(h.writes[0]!.body.expectedVersion, 3);
     } finally {
       h.restore();
     }
