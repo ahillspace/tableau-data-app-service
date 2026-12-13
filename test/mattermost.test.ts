@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { Readable } from "node:stream";
 import { test } from "node:test";
+import { ZodError } from "zod";
 import { validateDefinition } from "../src/connections/validation.ts";
 import { mattermostProvider } from "../src/extensions/mattermost/operations.ts";
+import type { ProviderRequest } from "../src/extensions/provider.ts";
 
 const teamId = "t".repeat(26),
   channelId = "c".repeat(26),
@@ -40,12 +42,12 @@ async function run(
   body: unknown = { order: [postId], posts: { [postId]: post } },
   c: unknown = channel,
   status = 200,
+  requests: ProviderRequest[] = [],
 ) {
   const op = mattermostProvider.operations.find((x) => x.name === `mattermost.${kind}`)!;
-  const requests: any[] = [];
   const result = await op.run({
-    input,
-    options: { server: "https://tenant.invalid", teamId, channelId, ...opts },
+    input: op.input.parse(input),
+    options: op.options.parse({ server: "https://tenant.invalid", teamId, channelId, ...opts }),
     signal: AbortSignal.timeout(1000),
     upstream: {
       async request(r) {
@@ -62,8 +64,8 @@ async function run(
 }
 test("Mattermost binds channel/team before metadata paging and projects private fields", async () => {
   const r = await run("posts.list", { page: 2, per_page: 1 });
-  assert.equal(r.requests[1].host, "https://tenant.invalid/api/v4");
-  assert.equal(r.requests[1].path, `/channels/${channelId}/posts?page=2&per_page=1`);
+  assert.equal(r.requests[1]!.host, "https://tenant.invalid/api/v4");
+  assert.equal(r.requests[1]!.path, `/channels/${channelId}/posts?page=2&per_page=1`);
   assert.equal(r.result.nextPage, 3);
   assert.doesNotMatch(JSON.stringify(r.result), /private|message|user_id|props/);
   await assert.rejects(
@@ -88,8 +90,8 @@ test("Mattermost report delivery rejects mentions and requires opt-in; no rich f
     channel,
     201,
   );
-  assert.equal(r.requests[1].path, "/posts?silent=true&set_online=false");
-  assert.deepEqual(JSON.parse(r.requests[1].body), {
+  assert.equal(r.requests[1]!.path, "/posts?silent=true&set_online=false");
+  assert.deepEqual(JSON.parse(String(r.requests[1]!.body)), {
     channel_id: channelId,
     message: "Report ready.",
   });
@@ -168,4 +170,36 @@ test("Mattermost ordered replies retain paging when the map includes older threa
       { ...body, posts: { [postId]: reply, [rootId]: { ...root, channel_id: teamId } } },
     ),
   );
+});
+
+test("Mattermost mention text fails input validation before any request with delivery enabled", async () => {
+  for (const text of ["@all report", "Report for @person", "@channel report"]) {
+    const requests: ProviderRequest[] = [];
+    await assert.rejects(
+      run("report.send", { text }, { allowDelivery: true }, post, channel, 201, requests),
+      (error) =>
+        error instanceof ZodError && error.issues.some((issue) => issue.path.join(".") === "text"),
+    );
+    assert.deepEqual(requests, []);
+  }
+  const requests: ProviderRequest[] = [];
+  await assert.rejects(
+    run("report.send", { text: "Report ready." }, {}, post, channel, 201, requests),
+    { code: "mattermost-delivery-disabled" },
+  );
+  assert.deepEqual(requests, []);
+  const delivered = await run(
+    "report.send",
+    { text: "Report ready." },
+    { allowDelivery: true },
+    post,
+    channel,
+    201,
+  );
+  assert.equal(delivered.result.httpStatus, 201);
+  assert.deepEqual(
+    delivered.requests.map((request) => request.method),
+    ["GET", "POST"],
+  );
+  assert.equal(JSON.parse(String(delivered.requests[1]!.body)).message, "Report ready.");
 });
