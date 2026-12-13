@@ -99,11 +99,10 @@ export const groqProvider: ProviderPackage = {
   operations: [
     defineOperation({
       name: "groq.chat.complete",
-      requiredApiHosts: () => [hosts.chat],
       contractMajor: 1,
       description:
         "Generate bounded text/code or operator-defined strict JSON with an approved Groq model; retain finish reasons and usage without tools or fallback.",
-      requirements,
+      requirements: { ...requirements, apiHosts: [hosts.chat] },
       options,
       input,
       output: result.extend({ complete: z.boolean() }),
@@ -160,11 +159,10 @@ export const groqProvider: ProviderPackage = {
     }),
     defineOperation({
       name: "groq.models.list",
-      requiredApiHosts: () => [hosts.models],
       contractMajor: 1,
       description:
         "Return only operator-approved Groq model metadata from one bounded catalog response.",
-      requirements,
+      requirements: { ...requirements, apiHosts: [hosts.models] },
       options,
       input: z.strictObject({}),
       output: z.object({ data: z.array(metadata).max(4) }),

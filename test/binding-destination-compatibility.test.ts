@@ -16,6 +16,7 @@ const families = [
   "groq",
   "brevo",
 ];
+const fixedFamilies = new Set(["brevo", "google-merchant", "google-play-reporting", "groq"]);
 const providers = builtInProviders.filter((provider) => families.includes(provider.id));
 function configuration(family: string, name: string) {
   const templateIds: Record<string, string> = {
@@ -88,6 +89,12 @@ for (const provider of providers)
     const extensions = new Extensions({ providerPackages: [provider] });
     for (const operation of provider.operations) {
       const { template, selected, excluded, options } = configuration(provider.id, operation.name);
+      if (fixedFamilies.has(provider.id))
+        assert.deepEqual(
+          extensions.operationContract(provider.id, operation.name)?.requirements?.apiHosts,
+          [selected],
+          operation.name,
+        );
       const binding: OperationBinding = { contractMajor: 1, enabled: true, options };
       const incompatible = definition({
         ...template.definition,
@@ -168,6 +175,26 @@ for (const provider of providers)
 test("operator binding writes and discovery agree about excluded destinations across provider packages", async (t) => {
   const f = await intakeFixture(false, providers);
   t.after(() => f.close());
+  const operatorDiscovery = await f.call("/v1/discovery");
+  assert.equal(operatorDiscovery.status, 200);
+  const installed = (await operatorDiscovery.json()).operator.packages;
+  for (const provider of providers.filter((provider) => fixedFamilies.has(provider.id))) {
+    const link = installed.find((entry: { id: string }) => entry.id === provider.id).href;
+    const response = await f.call(link);
+    assert.equal(response.status, 200);
+    const pack = await response.json();
+    for (const operation of provider.operations) {
+      const { selected } = configuration(provider.id, operation.name);
+      assert.deepEqual(
+        pack.operations.find((entry: { name: string }) => entry.name === operation.name)
+          .requirements.apiHosts,
+        [selected],
+      );
+      const detail = await f.call(`${link}/operations/${operation.name}`);
+      assert.equal(detail.status, 200);
+      assert.deepEqual((await detail.json()).requirements.apiHosts, [selected]);
+    }
+  }
   const expected: { id: string; name: string }[] = [];
   for (const provider of providers)
     for (const [index, operation] of provider.operations.entries()) {

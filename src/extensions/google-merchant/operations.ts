@@ -120,9 +120,8 @@ function operation(kind: "products.list" | "products.get" | "performance.daily")
     contractMajor: 1,
     description:
       "Read stable Merchant API v1 processed product diagnostics or fixed daily performance for one approved merchant account.",
-    requirements,
+    requirements: { ...requirements, apiHosts: [host] },
     options,
-    requiredApiHosts: () => [host],
     input,
     output: z.object({
       httpStatus: z.number().int(),

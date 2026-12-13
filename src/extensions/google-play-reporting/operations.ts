@@ -73,9 +73,9 @@ const common = {
     authentication: ["jwt_bearer", "authorization_code"],
     credentialPlacements: ["bearer"],
     connection: true,
+    apiHosts: [host],
   },
   options,
-  requiredApiHosts: () => [host],
   errors: [
     "playreporting-http-error",
     "playreporting-rate-limited",

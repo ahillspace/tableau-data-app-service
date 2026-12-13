@@ -48,9 +48,8 @@ function operation<I extends z.ZodType, O extends z.ZodType>(
     name: `brevo.${name}`,
     contractMajor: 1,
     description,
-    requirements: { authentication: ["static"], connection: true },
+    requirements: { authentication: ["static"], connection: true, apiHosts: [host] },
     options,
-    requiredApiHosts: () => [host],
     input,
     output: z.object({
       httpStatus: z.number().int(),
