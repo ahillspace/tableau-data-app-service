@@ -37,16 +37,18 @@ const upstream = z.object({
     }),
   }),
 });
+const period = z.string().regex(/^\d{4}(?:-(?:0[1-9]|1[0-2]|Q[1-4]))?$/);
 const input = z
   .strictObject({
     dimensions: z.array(z.array(id).min(1).max(10)).min(1).max(20),
-    startPeriod: z.string().regex(/^\d{4}(?:-(?:\d{2}|Q[1-4]))?$/),
-    endPeriod: z.string().regex(/^\d{4}(?:-(?:\d{2}|Q[1-4]))?$/),
+    startPeriod: period,
+    endPeriod: period,
   })
   .refine(
     (i) =>
       i.dimensions.reduce((a, d) => a * d.length, 1) <= 100 &&
       i.startPeriod.length === i.endPeriod.length &&
+      i.startPeriod.includes("Q") === i.endPeriod.includes("Q") &&
       i.startPeriod <= i.endPeriod &&
       Number(i.endPeriod.slice(0, 4)) - Number(i.startPeriod.slice(0, 4)) < 5,
   );

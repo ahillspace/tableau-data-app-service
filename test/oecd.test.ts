@@ -6,6 +6,8 @@ import { Extensions } from "../src/connections/extensions.ts";
 import { definitionTemplateSchema } from "../src/connections/validation.ts";
 import { oecdProvider } from "../src/extensions/oecd/operations.ts";
 import type { ProviderRequest } from "../src/extensions/provider.ts";
+import type { OutboundRequest } from "../src/platform/outbound.ts";
+import { intakeFixture } from "./support/intake.ts";
 
 const options = { agency: "OECD.SDD.NAD", dataflow: "DSD_NAAG@DF_NAAG_I" };
 const dictionary = (id: string, ids: string[]) => ({
@@ -113,4 +115,100 @@ test("OECD refuses invalid dictionary references, unbounded keys/time, unsupport
   );
   await assert.rejects(call(1, {}, 429), { code: "provider-rate-limited" });
   await assert.rejects(call(1, {}), { code: "provider-invalid-response" });
+});
+
+test("OECD HTTP accepts real matching calendar periods and rejects invalid windows before dispatch", {
+  timeout: 25000,
+}, async (t) => {
+  const f = await intakeFixture(false, [oecdProvider]);
+  t.after(() => f.close());
+  const created = await f.call("/v1/admin/definitions", {
+    body: {
+      id: "oecd",
+      displayName: "OECD",
+      ownership: "shared",
+      authentication: { method: "none" },
+      credentialPlacement: { kind: "bearer" },
+      apiHosts: ["https://sdmx.oecd.org/public/rest"],
+      audience: [f.siteId],
+      scopes: [],
+      enabled: true,
+      operations: { "oecd.data.query": { enabled: true, contractMajor: 1, options } },
+    },
+  });
+  assert.equal(created.status, 201, await created.clone().text());
+  const sent: URL[] = [];
+  let observationPeriod = "2025-01";
+  const original = f.h.outbound.request.bind(f.h.outbound);
+  t.mock.method(f.h.outbound, "request", async (url: URL, init: OutboundRequest) => {
+    if (url.hostname !== "sdmx.oecd.org") return original(url, init);
+    sent.push(url);
+    return {
+      status: 200,
+      headers: [],
+      body: Readable.from([
+        JSON.stringify({
+          data: {
+            dataSets: [{ observations: { "0:0": [12.5] } }],
+            structure: {
+              dimensions: {
+                observation: [
+                  dictionary("FREQ", ["M"]),
+                  dictionary("TIME_PERIOD", [observationPeriod]),
+                ],
+              },
+              attributes: { observation: [] },
+            },
+          },
+        }),
+      ]),
+    };
+  });
+  const query = (startPeriod: string, endPeriod: string) =>
+    f.call("/v1/capabilities/oecd/oecd.data.query", {
+      bearer: f.app.bearer,
+      body: { input: { dimensions: [["M"]], startPeriod, endPeriod } },
+    });
+  for (const [start, end] of [
+    ["2025-00", "2025-01"],
+    ["2025-12", "2025-13"],
+    ["2025-01", "2025-Q1"],
+    ["2024-Q1", "2025-01"],
+    ["2025", "2025-01"],
+    ["2024-01", "2025"],
+    ["2025", "2025-Q1"],
+    ["2024-Q1", "2025"],
+    ["2025-Q5", "2025-Q5"],
+    ["2025", "2024"],
+    ["2025-02", "2025-01"],
+    ["2025-Q2", "2025-Q1"],
+    ["2020", "2025"],
+    ["2020-01", "2025-01"],
+    ["2020-Q1", "2025-Q1"],
+  ] as const) {
+    const response = await query(start, end);
+    assert.equal(response.status, 400, await response.clone().text());
+    assert.equal((await response.json()).error.code, "invalid-request");
+    assert.equal(sent.length, 0);
+  }
+  const periods = [
+    ...Array.from({ length: 12 }, (_, n) => `2025-${String(n + 1).padStart(2, "0")}`),
+    ...Array.from({ length: 4 }, (_, n) => `2025-Q${n + 1}`),
+    "2025",
+  ];
+  const valid = periods.map((period) => [period, period]);
+  valid.push(["2021", "2025"], ["2021-01", "2025-12"], ["2021-Q1", "2025-Q4"]);
+  for (const [start, end] of valid) {
+    observationPeriod = start!;
+    const response = await query(start!, end!);
+    assert.equal(response.status, 200, await response.clone().text());
+    assert.equal((await response.json()).result.observations[0].dimensions.TIME_PERIOD, start);
+    assert.equal(sent.at(-1)!.searchParams.get("startPeriod"), start);
+    assert.equal(sent.at(-1)!.searchParams.get("endPeriod"), end);
+  }
+  assert.equal(sent.length, valid.length);
+  observationPeriod = "2025-12";
+  const outside = await query("2025-01", "2025-03");
+  assert.equal(outside.status, 502, await outside.clone().text());
+  assert.equal((await outside.json()).error.code, "provider-invalid-response");
 });
