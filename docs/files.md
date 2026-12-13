@@ -166,7 +166,8 @@ Supported upload options are `upsert`, `contentType`, and `cacheControl`.
 Default upload rejects an existing object; `upsert: true` replaces it.
 The S3 path sends `If-None-Match: *` and the GCS path sends `x-goog-if-generation-match: 0` on a natively signed request for no-upsert uploads and bucket creation.
 S3 and GCS map the provider conflict to TDAS `400 files-already-exists`.
-Local publishes a fully streamed file and its small reference with an atomic link for create-only uploads and an atomic rename for replacements.
+Local publishes a fully streamed file and its small reference with an atomic link when no previous reference was observed and an atomic rename for replacements.
+If an upsert observes no previous reference but one reappears before publication, the upload returns a backend error and preserves that reference so the caller can retry.
 A local upload that fails before publication leaves the old object intact.
 A filesystem error during local publication can return `502 files-backend-error` after the new object has committed.
 A create-only publication can also return `400 files-already-exists` after the new object has committed.

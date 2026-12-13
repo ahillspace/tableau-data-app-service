@@ -391,7 +391,7 @@ export class LocalStore implements FilesBackend {
     const tempRef = join(staged.dir, `.${randomUUID()}.ref`);
     let publicationAttempted = false;
     try {
-      const committed = await this.#withKey(input.key, async () => {
+      const replacedPayload = await this.#withKey(input.key, async () => {
         if (input.ifNoneMatch) {
           const exists = await access(refPath).then(
             () => true,
@@ -407,22 +407,23 @@ export class LocalStore implements FilesBackend {
         if (previous) staged.ref.createdAt = previous.createdAt;
         await writeFile(tempRef, JSON.stringify(staged.ref), { flag: "wx", mode: 0o600 });
         publicationAttempted = true;
-        if (input.ifNoneMatch) {
+        // A missing read must not let an upsert overwrite a reference that reappears.
+        if (input.ifNoneMatch || !previous) {
           try {
             await link(tempRef, refPath);
           } catch (error) {
-            if (isCode(error, "EEXIST"))
+            if (input.ifNoneMatch && isCode(error, "EEXIST"))
               throw new ServiceError(400, "files-already-exists", "The resource already exists");
             throw error;
           }
           return undefined;
         }
         await rename(tempRef, refPath);
-        return previous?.payload;
+        return previous.payload;
       });
-      if (input.ifNoneMatch) await unlink(tempRef).catch(() => {});
-      else if (committed && committed !== staged.ref.payload)
-        await unlink(join(staged.dir, committed)).catch(() => {});
+      if (replacedPayload === undefined) await unlink(tempRef).catch(() => {});
+      else if (replacedPayload !== staged.ref.payload)
+        await unlink(join(staged.dir, replacedPayload)).catch(() => {});
       return { etag: staged.ref.etag };
     } catch (error) {
       await unlink(tempRef).catch(() => {});

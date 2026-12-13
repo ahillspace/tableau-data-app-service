@@ -9,7 +9,9 @@ import { filesHttp } from "./support/files-http.ts";
 
 const { link, readFile, rename } = fs;
 
-for (const upsert of [false, true]) {
+for (const mode of ["create-only upload", "replacement", "new-key upsert"] as const) {
+  const upsert = mode !== "create-only upload";
+  const existing = mode === "replacement";
   for (const fault of [
     "before publication",
     "after publication",
@@ -17,8 +19,8 @@ for (const upsert of [false, true]) {
     "ENOENT",
     "EEXIST",
   ] as const) {
-    if (upsert && fault === "EEXIST") continue;
-    test(`local ${upsert ? "replacement" : "create-only upload"} preserves bytes across a ${fault} failure`, async (t) => {
+    if (existing && fault === "EEXIST") continue;
+    test(`local ${mode} preserves bytes across a ${fault} failure`, async (t) => {
       const { app, store, root, id, bucket } = await filesHttp(t);
       const key = `${id}/files/buckets/assets/file`;
       const reference = join(
@@ -26,7 +28,7 @@ for (const upsert of [false, true]) {
         `e.${createHash("sha256").update(key).digest("hex")}`,
         "_object.json",
       );
-      if (upsert) await store.putObject({ key, body: Buffer.from("previous") });
+      if (existing) await store.putObject({ key, body: Buffer.from("previous") });
       let attempted = false;
       let readInterrupted = false;
       const publish =
@@ -58,17 +60,18 @@ for (const upsert of [false, true]) {
         });
         assert.equal(attempted, true);
         assert.equal(readInterrupted, fault === "EIO" || fault === "ENOENT");
-        assert.equal(result.statusCode, fault === "EEXIST" ? 400 : 502, result.body);
+        const conflict = !upsert && fault === "EEXIST";
+        assert.equal(result.statusCode, conflict ? 400 : 502, result.body);
         assert.equal(
           result.json().error.code,
-          fault === "EEXIST" ? "files-already-exists" : "files-backend-error",
+          conflict ? "files-already-exists" : "files-backend-error",
         );
       } finally {
         Object.assign(fs, { link, readFile, rename });
         syncBuiltinESMExports();
       }
       const expected =
-        fault === "before publication" ? (upsert ? "previous" : undefined) : "latest";
+        fault === "before publication" ? (existing ? "previous" : undefined) : "latest";
       const verify = async () => {
         const result = await app.inject(`${bucket}/objects?path=file`);
         assert.equal(result.statusCode, expected === undefined ? 404 : 200, result.body);
