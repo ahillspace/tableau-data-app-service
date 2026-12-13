@@ -248,8 +248,12 @@ test("opt-in relational Storage serves two Tableau identities and workspace role
     await app(WORKSPACES, second.bearer, "POST", { label: "Inventory", creationKey: "inventory" })
   ).workspace;
   const peerHref = `${WORKSPACES}/${two.id}`;
-  for (const source of ["!select 1", "select 'Café東京😀'; select from from;"]) {
-    const position = source.startsWith("!") ? 1 : 31;
+  for (const [source, position] of [
+    ["!select 1", 1],
+    ["select 'Café東京😀'; select from from;", 31],
+    ["\ufeff!select 1", 2],
+    ["\ufeffselect 'Café東京😀'; select from from;", 32],
+  ] as const) {
     for (const action of ["query", "migrations"]) {
       const result = await app(
         `${w}/${action}`,
@@ -269,8 +273,10 @@ test("opt-in relational Storage serves two Tableau identities and workspace role
   const sql = {
     id: "001",
     predecessor: 0,
-    sql: `-- MARKER ${"migration comment ".repeat(8192)}
+    sql: `\ufeff-- MARKER ${"migration comment ".repeat(8192)}
 ${migrationSql(one.roles.editor, one.roles.reader)}
+    create table unicode_sample (value text);
+    insert into unicode_sample values ('Café 東京 � 😀 \ufeff');
     create function peer_probe() returns int language plpgsql stable as $$begin
       return (select count(*)::int from ${identifier(two.namespace)}.product); end$$;
     grant execute on function peer_probe() to ${one.roles.editor};`,
@@ -302,6 +308,23 @@ ${migrationSql(one.roles.editor, one.roles.reader)}
     [1, 1],
   );
   assert.equal(migrated.filter((result) => result.replayed).length, 1);
+  await app(`${w}/migrations`, author.bearer, "POST", { ...sql, sql: sql.sql.slice(1) }, 409);
+  assert.deepEqual(
+    (
+      await app(`${w}/query`, author.bearer, "POST", {
+        sql: "\ufeffselect value from unicode_sample;",
+      })
+    ).rows,
+    [{ value: "Café 東京 � 😀 \ufeff" }],
+  );
+  assert.deepEqual(
+    (
+      await app(`${w}/query`, author.bearer, "POST", {
+        sql: "\ufeffselect 'Café' as c, '東京' as d, '�😀' as e;",
+      })
+    ).rows,
+    [{ c: "Café", d: "東京", e: "�😀" }],
+  );
   await app(`${w}/migrations`, author.bearer, "POST", { ...sql, sql: `${sql.sql}\n-- other` }, 409);
   await app(
     `${w}/migrations`,

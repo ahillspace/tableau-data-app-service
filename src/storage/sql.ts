@@ -25,9 +25,12 @@ const runnerStatements = new Set([
   "AlterSystemStmt",
 ]);
 
-async function statements(sql: string) {
+async function statements(source: string) {
+  // A UTF-8 signature is file metadata. Keep its character position as whitespace so
+  // parser diagnostics still refer to the submitted source; retain interior marks.
+  const sql = source.startsWith("\ufeff") ? ` ${source.slice(1)}` : source;
   try {
-    return (await parse(sql)).stmts ?? [];
+    return { sql, parsed: (await parse(sql)).stmts ?? [] };
   } catch (error) {
     const position = hasSqlDetails(error) ? error.sqlDetails?.cursorPosition : undefined;
     throw new ServiceError(
@@ -44,8 +47,8 @@ async function statements(sql: string) {
 }
 
 export async function migrationStatements(source: string): Promise<string[]> {
-  const sql = Buffer.from(source);
-  const parsed = await statements(source);
+  const { sql, parsed } = await statements(source);
+  const bytes = Buffer.from(sql);
   if (!parsed.length)
     throw new ServiceError(
       422,
@@ -62,18 +65,19 @@ export async function migrationStatements(source: string): Promise<string[]> {
       );
     const start = entry.stmt_location ?? 0;
     const end = entry.stmt_len ? start + entry.stmt_len : undefined;
-    return sql.subarray(start, end).toString("utf8");
+    return bytes.subarray(start, end).toString("utf8");
   });
 }
 
-export async function explorationStatement(source: string): Promise<void> {
-  const parsed = await statements(source);
+export async function explorationStatement(source: string): Promise<string> {
+  const { sql, parsed } = await statements(source);
   if (parsed.length !== 1 || !parsed[0]?.stmt || !("SelectStmt" in parsed[0].stmt))
     throw new ServiceError(
       422,
       "storage-query-select-required",
       "Workspace exploration accepts one read-only SELECT",
     );
+  return sql;
 }
 
 export type DatabaseDiagnostic = {

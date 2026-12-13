@@ -408,10 +408,10 @@ class Storage {
                 "A query integer changed during JSON parsing. Use a quoted decimal string.",
               );
           }
-          await explorationStatement(input.sql);
+          const sql = await explorationStatement(input.sql);
           return this.#model(w, true, principal.identityId, async (client) => {
             try {
-              const result = await exploreStatement(client, input.sql, input.values);
+              const result = await exploreStatement(client, sql, input.values);
               if (new Set(result.fields.map((field) => field.name)).size !== result.fields.length)
                 throw new ServiceError(
                   422,
