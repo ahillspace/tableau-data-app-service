@@ -47,7 +47,7 @@ function metadata<I extends z.ZodType, O extends z.ZodType>(
     input,
     output,
     example: sample,
-    requirements: { apiHosts: [host], authentication: ["none", "static"] },
+    requirements: { apiHosts: [host], authentication: ["none", "static"], connection: true },
     async run({ input, upstream }) {
       return parse(
         output,
