@@ -822,6 +822,14 @@ export function validateDefinition(
     if (
       d.credentialImport &&
       "jwt" in d.authentication &&
+      typeof d.authentication.jwt.subject === "object" &&
+      d.authentication.jwt.subject.credential === "subject" &&
+      !d.credentialImport.fields.subject
+    )
+      errors.push({ path: "credentialImport.fields.subject", rule: "required" });
+    if (
+      d.credentialImport &&
+      "jwt" in d.authentication &&
       requiresCredentialKeyId(d.authentication.jwt) &&
       !d.credentialImport.fields.keyId
     )
