@@ -584,3 +584,72 @@ test("raw and helper-built selectors retain their descriptor receiver and parsed
     assert.equal(registry.resolve(operation.name, binding, otherHost).ready, false);
   }
 });
+
+test("raw and helper-built class operations preserve prototype selectors and their receiver", async () => {
+  class InstanceOperation {
+    #path = "/reports";
+    name = "instance.read";
+    contractMajor = 1;
+    description = "Select a destination with instance state.";
+    options = z.strictObject({ site: z.url().default("https://new.example.test") });
+    input = z.strictObject({});
+    output = z.strictObject({ path: z.string() });
+    example = {};
+    requiredApiHosts(options: { site: string }) {
+      return [new URL(this.#path, options.site).href];
+    }
+    async run() {
+      return { path: this.#path };
+    }
+  }
+  const descriptor = new InstanceOperation();
+  for (const operation of [descriptor, defineOperation(descriptor)]) {
+    const registry = new Extensions({
+      providerPackages: [
+        {
+          id: "instance",
+          version: "1.0.0",
+          apiMajor: 1,
+          operations: [operation],
+        },
+      ],
+    });
+    for (const [host, ready] of [
+      ["https://old.example.test", false],
+      ["https://new.example.test", true],
+    ] as const) {
+      const validated = validateDefinition(
+        { ...definition("site-a", "instance", operation.name, {}), apiHosts: [host] },
+        { siteIds: new Set(["site-a"]) },
+      );
+      assert.deepEqual(validated.errors, []);
+      const binding = { contractMajor: 1, enabled: true, options: {} };
+      assert.deepEqual(
+        registry.validateBindings(validated.definition).errors,
+        ready
+          ? []
+          : [{ path: `operations.${operation.name}`, rule: "operation-definition-requirements" }],
+      );
+      const resolved = registry.resolve(operation.name, binding, validated.definition);
+      assert.equal(resolved.ready, ready);
+      if (!resolved.ready) {
+        assert.equal(resolved.reason, "definition-requirements");
+        continue;
+      }
+      assert.deepEqual(resolved.options, { site: "https://new.example.test" });
+      assert.deepEqual(
+        await resolved.installed.operation.run({
+          input: {},
+          options: resolved.options,
+          signal: AbortSignal.timeout(1000),
+          upstream: {
+            async request() {
+              assert.fail("fixture operation does not send");
+            },
+          },
+        }),
+        { path: "/reports" },
+      );
+    }
+  }
+});

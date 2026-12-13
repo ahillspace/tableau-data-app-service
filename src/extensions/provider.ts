@@ -84,7 +84,7 @@ export type ProviderOperation = OperationContract & {
   output: z.ZodType;
   /** Concrete API bases selected from parsed options and required by every invocation. */
   requiredApiHosts?(options: unknown): readonly string[];
-  /** Created by defineOperation, which supplies the parsed input and options. */
+  /** Receives input and options parsed by the operation schemas. */
   run(context: ProviderContext & { input: unknown; options: unknown }): Promise<unknown>;
 };
 
@@ -104,15 +104,7 @@ export function defineOperation<
     ): Promise<z.input<Output>>;
   },
 ): ProviderOperation {
-  return {
-    ...descriptor,
-    run: ({ input, options, ...context }) =>
-      descriptor.run({
-        ...context,
-        input: input as z.output<Input>,
-        options: options as z.output<Options>,
-      }),
-  };
+  return descriptor;
 }
 
 export type ProviderPackage = {
