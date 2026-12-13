@@ -31,10 +31,15 @@ const options = z
     "Types and projected field names must be unique",
   );
 const scalar = z.union([z.string().max(32768), z.number().finite(), z.boolean(), z.null()]);
-const filterScalar = scalar.refine(
-  (v) => typeof v !== "number" || !Number.isInteger(v) || Number.isSafeInteger(v),
-  "Use a string for integers outside the safe numeric range",
-);
+const filterScalar = scalar
+  .refine(
+    (v) => typeof v !== "string" || Array.from(v).length <= 1024,
+    "Equality filters cannot exceed 1024 Unicode characters",
+  )
+  .refine(
+    (v) => typeof v !== "number" || !Number.isInteger(v) || Number.isSafeInteger(v),
+    "Use a string for integers outside the safe numeric range",
+  );
 const filters = z
   .array(z.strictObject({ field: name, value: filterScalar }))
   .max(10)

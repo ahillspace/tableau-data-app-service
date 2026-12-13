@@ -238,6 +238,39 @@ test("Sanity HTTP refuses unsafe list/count filters and preserves parameter and 
       assert.equal(sent.length, 0);
     }
   }
+  for (const kind of ["list", "count"]) {
+    for (const value of [
+      "a".repeat(1025),
+      "文".repeat(1025),
+      "😀".repeat(1025),
+      "a".repeat(16384),
+    ]) {
+      const before = sent.length;
+      const rejected = await f.call(`/v1/capabilities/sanity/sanity.documents.${kind}`, {
+        bearer: f.app.bearer,
+        body: { input: { type: "article", filters: [{ field: "title", value }] } },
+      });
+      assert.equal(rejected.status, 400, await rejected.clone().text());
+      assert.equal((await rejected.json()).error.code, "invalid-request");
+      assert.equal(sent.length, before);
+    }
+    for (const value of [
+      "",
+      "a".repeat(1024),
+      "文".repeat(1024),
+      "😀".repeat(1024),
+      "e\u0301".repeat(512),
+    ]) {
+      const before = sent.length;
+      const accepted = await f.call(`/v1/capabilities/sanity/sanity.documents.${kind}`, {
+        bearer: f.app.bearer,
+        body: { input: { type: "article", filters: [{ field: "title", value }] } },
+      });
+      assert.equal(accepted.status, 200, await accepted.clone().text());
+      assert.equal(sent.length, before + 1);
+      assert.equal(sent.at(-1)!.params.filter0, value);
+    }
+  }
   for (const kind of ["list", "get", "count"]) {
     for (const value of [1.25, Number.MAX_SAFE_INTEGER, "9007199254740993"]) {
       const response = await f.call(`/v1/capabilities/sanity/sanity.documents.${kind}`, {
@@ -334,5 +367,28 @@ test("Sanity rejects numeric document metadata while preserving quoted IDs and f
       title: "9007199254740993",
       slug: ["-9007199254740993", "9.007199254740993e15", 1.25, "9007199254740993"],
     });
+  }
+});
+
+test("Sanity projections retain the separate 32768-character string bound", async () => {
+  const value = "文".repeat(32768);
+  for (const kind of ["list", "get"]) {
+    const operation = sanityProvider.operations.find((o) => o.name === `sanity.documents.${kind}`)!;
+    const result = operation.output.parse(
+      await operation.run({
+        input: operation.input.parse({
+          type: "article",
+          ...(kind === "get" ? { id: doc._id } : {}),
+        }),
+        options: operation.options.parse(options),
+        signal: AbortSignal.timeout(1000),
+        upstream: {
+          async request() {
+            return response({ result: [{ ...doc, fields: { title: value } }] });
+          },
+        },
+      }),
+    ) as { documents: { fields: { title: string } }[] };
+    assert.equal(result.documents[0]!.fields.title, value);
   }
 });

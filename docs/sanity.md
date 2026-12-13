@@ -31,6 +31,9 @@ List/count input accepts a type and up to ten equality filters on configured fie
 Values are encoded as GROQ params rather than interpolated into query text, including strings containing quotes or syntax characters.
 Numeric filters reject integers outside the safe JavaScript integer range before contacting Sanity.
 Exact string filters remain strings, and ordinary fractional numbers remain numeric.
+String equality filters are limited to 1,024 Unicode code points, independently from the larger output-string bound.
+Longer values fail before contacting Sanity because [GROQ equality search](https://www.sanity.io/docs/specifications/groq-operators) does not support strings longer than 1,024 characters.
+The [Content Lake limits](https://www.sanity.io/docs/content-lake/technical-limits) explain that longer searchable terms are omitted from the index without an error.
 Get accepts the bound type and a published document ID.
 Missing content is an empty documents array, and count returns the provider's nonnegative integer count rather than inventing a 404.
 Sanity's query endpoint evaluates a GROQ expression even when no document matches.
