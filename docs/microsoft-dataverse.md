@@ -34,9 +34,10 @@ Keep the same binding/page size while continuing; changed host/table/query and r
 No automatic traversal or cross-page snapshot guarantee is supplied.
 
 Decimal and integer fields are returned as exact strings.
-The bounded JSON decoder uses the runtime's original numeric token source before converting values, retaining values such as `1234567890123456789.1234500` and Int64 values outside JavaScript's safe integer range.
+The bounded JSON decoder retains the runtime's original numeric token source until the declared column type is validated, preserving values such as `1234567890123456789.1234500` and Int64 values outside JavaScript's safe integer range.
 It does not stringify an already-rounded JavaScript Number or claim that unsupported IEEE754 negotiation fixes the wire.
 String, boolean and null values keep their native types; a missing field or incompatible declared type fails explicitly.
+An unquoted numeric token cannot satisfy a string column, while numeric-looking quoted text remains a string.
 Unknown/unselected fields and formatted annotations are omitted.
 No currency/unit conversion is implied by an exact numeric string.
 

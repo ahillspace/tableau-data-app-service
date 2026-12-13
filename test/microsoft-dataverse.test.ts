@@ -145,6 +145,50 @@ test("Dataverse numeric source lexemes retain exact decimals/Int64 and project o
   );
   assert.ok(!captures[0]?.path.includes("$skip="));
 });
+test("Dataverse string columns reject numeric tokens while preserving native scalars and numeric precision", async () => {
+  const options = {
+    ...rowOptions,
+    columns: [...rowOptions.columns, { name: "new_label", kind: "string" }],
+  };
+  const raw = (label: string, active = "true") =>
+    `{"value":[{"new_reportfactid":"${id}","new_revenue":1.2500,"new_count":9007199254740993,"new_active":${active},"new_label":${label},"unselected":42}]}`;
+  for (const label of ["42", "true", "{}", "[]"])
+    await assert.rejects(run("rows.list", raw(label), options), {
+      code: "dataverse-invalid-response",
+    });
+  for (const label of ["42", "1.2500", null]) {
+    const result = await run("rows.list", raw(JSON.stringify(label)), options);
+    assert.deepEqual(result, {
+      value: [
+        {
+          new_reportfactid: id,
+          new_revenue: "1.2500",
+          new_count: "9007199254740993",
+          new_active: true,
+          new_label: label,
+        },
+      ],
+      next: null,
+    });
+  }
+  for (const active of [false, null])
+    assert.deepEqual(await run("rows.list", raw('"42"', JSON.stringify(active)), options), {
+      value: [
+        {
+          new_reportfactid: id,
+          new_revenue: "1.2500",
+          new_count: "9007199254740993",
+          new_active: active,
+          new_label: "42",
+        },
+      ],
+      next: null,
+    });
+  for (const active of ['"true"', "1", "0"])
+    await assert.rejects(run("rows.list", raw('"42"', active), options), {
+      code: "dataverse-invalid-response",
+    });
+});
 test("Dataverse fixed aggregate preserves decimal precision and rejects unsupported caller apply", async () => {
   const captures: ProviderRequest[] = [];
   assert.deepEqual(

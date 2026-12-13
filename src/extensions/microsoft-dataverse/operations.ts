@@ -48,9 +48,21 @@ const decimal = z
   .string()
   .max(128)
   .regex(/^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/);
+// Preserve the JSON type until the declared numeric column accepts its exact source text.
+class NumericToken {
+  readonly source: string;
+  constructor(source: string) {
+    this.source = source;
+  }
+}
+const numericText = z.union([
+  z.string(),
+  z.instanceof(NumericToken).transform((value) => value.source),
+]);
+const wireDecimal = numericText.pipe(decimal);
 const columnSchemas = {
-  decimal,
-  integer: z.string().regex(/^-?\d+$/),
+  decimal: wireDecimal,
+  integer: numericText.pipe(z.string().regex(/^-?\d+$/)),
   boolean: z.boolean(),
   string: z.string(),
 };
@@ -112,7 +124,7 @@ async function exact(
       (_key: string, value: unknown, source?: { source?: string }) => {
         if (typeof value !== "number") return value;
         if (typeof source?.source !== "string") throw Error();
-        return source.source;
+        return new NumericToken(source.source);
       },
     );
   } catch {
@@ -295,7 +307,7 @@ export const microsoftDataverseProvider: ProviderPackage = {
             $apply: `aggregate(${options.column} with ${options.method} as report_result)`,
           });
         const parsed = z
-          .object({ value: z.array(z.object({ report_result: decimal.nullable() })).length(1) })
+          .object({ value: z.array(z.object({ report_result: wireDecimal.nullable() })).length(1) })
           .safeParse(
             await exact(context, options.environmentOrigin, `/${options.entitySetName}?${query}`),
           );
