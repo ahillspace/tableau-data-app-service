@@ -163,3 +163,38 @@ test("an internal reader link prevents native navigation and adds one destinatio
   assert.deepEqual(page.history, ["#documents/storage"]);
   assert.equal(page.get("#document-body").dataset.document, "storage");
 });
+
+function followLink(page: ReturnType<typeof viewer>, hash: string) {
+  const link = {
+    classList: { contains: () => false },
+    getAttribute: () => hash,
+  };
+  page.listeners.get("click")!({
+    target: { closest: (selector: string) => (selector === 'a[href^="#"]' ? link : null) },
+    preventDefault() {},
+  });
+}
+
+test("an external flow owner clears the preceding module's dependency graph", () => {
+  const page = viewer("#modules/http");
+  assert.match(page.get("#module-dependencies").innerHTML, /Dependency direction \/ HTTP surface/);
+  followLink(page, "#flows/1/3");
+  assert.match(page.get("#step-detail").innerHTML, /href="#modules\/tableau"/);
+  followLink(page, "#modules/tableau");
+  assert.match(page.get("#module-inspector").innerHTML, /<h3>Tableau Cloud<\/h3>/);
+  assert.equal(page.get("#module-dependencies").hidden, true);
+  assert.equal(page.get("#module-dependencies").innerHTML, "");
+  followLink(page, "#modules/connections");
+  assert.equal(page.get("#module-dependencies").hidden, false);
+  assert.match(page.get("#module-dependencies").innerHTML, /Dependency direction \/ Connections/);
+});
+
+test("direct external owner links show details without an unrelated dependency graph", () => {
+  for (const id of ["tableau", "workspace-db", "objects", "heroku"]) {
+    const page = viewer(`#modules/${id}`);
+    const name = model.system.nodes.find((node: { id: string }) => node.id === id).name;
+    assert.match(page.get("#module-inspector").innerHTML, new RegExp(`<h3>${name}</h3>`));
+    assert.equal(page.get("#module-dependencies").hidden, true);
+    assert.equal(page.get("#module-dependencies").innerHTML, "");
+  }
+});

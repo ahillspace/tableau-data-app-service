@@ -230,7 +230,7 @@ function selectComponent(id) {
   renderDiagram("#system-diagram", { selected: id });
   renderInspector(id, "#system-inspector");
   renderInspector(id, "#module-inspector");
-  if (MODULE_ORDER.includes(id)) renderModuleDependencies(id);
+  renderModuleDependencies(id);
   $$(".module-card").forEach((card) => card.classList.toggle("selected", card.dataset.component === id));
   if (currentView === "flows") {
     $("#flow-inspector").hidden = false;
@@ -262,6 +262,12 @@ function showLens(lens) {
 
 /* Modules view. */
 function renderModuleDependencies(id) {
+  const panel = $("#module-dependencies");
+  panel.hidden = !MODULE_ORDER.includes(id);
+  if (panel.hidden) {
+    panel.innerHTML = "";
+    return;
+  }
   const n = NODES.get(id);
   const peers = (names) =>
     names?.length
