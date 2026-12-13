@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import fs, { access, readFile } from "node:fs/promises";
+import fs, { access, readFile, rename } from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -131,5 +131,72 @@ for (const operation of ["upload", "remove"] as const) {
       assert.equal((await slow).statusCode, 200);
     }
     await assert.rejects(access(dir), { code: "ENOENT" });
+  });
+}
+
+for (const operation of ["payload unlink", "key enumeration"] as const) {
+  test(`local removal retries cleanup after a brief volume outage during ${operation}`, async (t) => {
+    const { app, store, root, id, bucket } = await filesHttp(t);
+    const key = `${id}/files/buckets/assets/removed`;
+    await store.putObject({ key, body: Buffer.from("removed bytes") });
+    const dir = join(root, `e.${createHash("sha256").update(key).digest("hex")}`);
+    const ref = JSON.parse(await readFile(join(dir, "_object.json"), "utf8")) as {
+      payload: string;
+    };
+    const payload = join(dir, ref.payload);
+    const moved = `${root}-outage`;
+    const { readdir } = fs;
+    let interrupted = false;
+    const outage = async <T>(run: () => Promise<T>): Promise<T> => {
+      interrupted = true;
+      await rename(root, moved);
+      try {
+        return await run();
+      } finally {
+        await rename(moved, root);
+      }
+    };
+    if (operation === "payload unlink") {
+      fs.unlink = (path) =>
+        path === payload && !interrupted ? outage(() => unlink(path)) : unlink(path);
+    } else {
+      fs.readdir = ((path, ...options) =>
+        path === dir && !interrupted
+          ? outage(() => Reflect.apply(readdir, fs, [path, ...options]))
+          : Reflect.apply(readdir, fs, [path, ...options])) as typeof readdir;
+    }
+    syncBuiltinESMExports();
+    let removed: Awaited<ReturnType<typeof app.inject>>;
+    try {
+      removed = await app.inject({
+        method: "POST",
+        url: `${bucket}/remove`,
+        payload: { paths: ["removed"] },
+      });
+    } finally {
+      fs.unlink = unlink;
+      fs.readdir = readdir;
+      syncBuiltinESMExports();
+    }
+    assert.equal(interrupted, true);
+    await assert.rejects(access(join(dir, "_object.json")), { code: "ENOENT" });
+    const unrelated = await app.inject({
+      method: "POST",
+      url: `${bucket}/objects?path=unrelated`,
+      headers: { "content-type": "text/plain" },
+      payload: "preserved",
+    });
+    assert.equal(unrelated.statusCode, 200, unrelated.body);
+    await assert.rejects(access(dir), { code: "ENOENT" });
+    assert.equal(removed.statusCode, 502, removed.body);
+    assert.equal(removed.json().error.code, "files-backend-error");
+    assert.deepEqual(removed.json().error.fields, [{ path: "storage", rule: "local:ENOENT" }]);
+    assert.equal((await app.inject(`${bucket}/objects?path=unrelated`)).body, "preserved");
+    const retried = await app.inject({
+      method: "POST",
+      url: `${bucket}/remove`,
+      payload: { paths: ["removed", "always-absent"] },
+    });
+    assert.equal(retried.statusCode, 200, retried.body);
   });
 }
