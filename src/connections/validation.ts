@@ -630,7 +630,11 @@ function definitionField<K extends keyof typeof definitionSchema.shape>(
   return definitionSchema.shape[key].safeParse(input[key]) as z.ZodSafeParseResult<Definition[K]>;
 }
 
-function definitionChecks(raw: unknown, full: ParsedDefinition | undefined) {
+function definitionChecks(
+  raw: unknown,
+  full: ParsedDefinition | undefined,
+  protocolWrite: boolean,
+) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
   const input = raw as Record<string, unknown>;
   const operations = full
@@ -649,12 +653,17 @@ function definitionChecks(raw: unknown, full: ParsedDefinition | undefined) {
       if (key.success && binding.success) bindings[key.data] = binding.data;
     }
   }
+  const auth = definitionField("authentication", input, full);
+  const imported = definitionField("credentialImport", input, full);
   return {
-    authentication: definitionField("authentication", input, full),
+    authentication: auth,
+    authenticationInputs: authenticationRuleInputs(raw, auth.success ? auth.data : undefined),
+    credentialImportInputs: importSelectorChecks(raw, imported),
+    protocolWrite,
     credentialPlacement: definitionField("credentialPlacement", input, full),
     apiHosts: definitionField("apiHosts", input, full),
     ownership: definitionField("ownership", input, full),
-    credentialImport: definitionField("credentialImport", input, full),
+    credentialImport: imported,
     webhook: definitionField("webhook", input, full),
     scopes: definitionField("scopes", input, full),
     privateHosts: definitionField("privateHosts", input, full),
@@ -693,13 +702,18 @@ function authenticationRuleInputs(
 
 function importSelectorChecks(
   rawDefinition: unknown,
-  checked: DefinitionChecks["credentialImport"] | undefined,
+  checked: z.ZodSafeParseResult<Definition["credentialImport"]> | undefined,
 ) {
   if (checked?.success) {
     if (!checked.data) return undefined;
     return {
-      subject: { success: true as const, data: checked.data.fields.subject },
-      keyId: { success: true as const, data: checked.data.fields.keyId },
+      fields: {
+        privateKey: { success: true as const, data: checked.data.fields.privateKey },
+        issuer: { success: true as const, data: checked.data.fields.issuer },
+        subject: { success: true as const, data: checked.data.fields.subject },
+        keyId: { success: true as const, data: checked.data.fields.keyId },
+      },
+      tokenEndpoint: { success: true as const, data: checked.data.tokenEndpoint },
     };
   }
   if (!rawDefinition || typeof rawDefinition !== "object" || Array.isArray(rawDefinition))
@@ -717,8 +731,40 @@ function importSelectorChecks(
     return undefined;
   const fields = input.fields as Record<string, unknown>;
   return {
-    subject: schema.shape.fields.shape.subject.safeParse(fields.subject),
-    keyId: schema.shape.fields.shape.keyId.safeParse(fields.keyId),
+    fields: {
+      privateKey: schema.shape.fields.shape.privateKey.safeParse(fields.privateKey),
+      issuer: schema.shape.fields.shape.issuer.safeParse(fields.issuer),
+      subject: schema.shape.fields.shape.subject.safeParse(fields.subject),
+      keyId: schema.shape.fields.shape.keyId.safeParse(fields.keyId),
+    },
+    tokenEndpoint: schema.shape.tokenEndpoint.safeParse(input.tokenEndpoint),
+  };
+}
+
+export type CredentialChecks = Pick<
+  DefinitionChecks,
+  | "authentication"
+  | "authenticationInputs"
+  | "credentialPlacement"
+  | "apiHosts"
+  | "credentialImport"
+  | "credentialImportInputs"
+  | "ownership"
+  | "protocolWrite"
+>;
+
+/** Existing definitions retain input diagnostics when an old optional mapping is absent. */
+export function existingCredentialChecks(definition: Definition): CredentialChecks {
+  const imported = { success: true as const, data: definition.credentialImport };
+  return {
+    authentication: { success: true, data: definition.authentication },
+    authenticationInputs: authenticationRuleInputs(undefined, definition.authentication),
+    credentialPlacement: { success: true, data: definition.credentialPlacement },
+    apiHosts: { success: true, data: definition.apiHosts },
+    credentialImport: imported,
+    credentialImportInputs: importSelectorChecks(undefined, imported),
+    ownership: { success: true, data: definition.ownership },
+    protocolWrite: false,
   };
 }
 
@@ -731,7 +777,11 @@ export function validateDefinition(
   errors: FieldError[];
 } {
   const parsed = definitionSchema.safeParse(raw, fieldErrorOptions);
-  const checks = definitionChecks(raw, parsed.success ? parsed.data : undefined);
+  const checks = definitionChecks(
+    raw,
+    parsed.success ? parsed.data : undefined,
+    context.protocolWrite !== false,
+  );
   const errors = parsed.success ? [] : fieldErrors(parsed.error);
   if (checks?.audience.success) {
     checks.audience.data.forEach((id, i) => {
@@ -757,7 +807,7 @@ export function validateDefinition(
   const credentialImport = checks?.credentialImport.success
     ? checks.credentialImport.data
     : undefined;
-  const ruleInputs = authenticationRuleInputs(raw, a);
+  const ruleInputs = checks?.authenticationInputs;
   if (ruleInputs?.method === "client_credentials" && ownership && ownership !== "shared")
     errors.push({ path: "ownership", rule: "client-credentials-shared-only" });
   validateSalesforceIdentity(
@@ -940,7 +990,7 @@ export function validateDefinition(
       typeof claims.subject === "object" && claims.subject.credential === "subject";
     const requiredKeyId = requiresCredentialKeyId(claims);
     if (requiredSubject || requiredKeyId) {
-      const selectors = importSelectorChecks(raw, checks?.credentialImport);
+      const selectors = checks?.credentialImportInputs?.fields;
       if (requiredSubject && selectors?.subject.success && !selectors.subject.data)
         errors.push({ path: "credentialImport.fields.subject", rule: "required" });
       if (requiredKeyId && selectors?.keyId.success && !selectors.keyId.data)
