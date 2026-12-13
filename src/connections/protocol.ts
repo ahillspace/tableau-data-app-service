@@ -248,8 +248,8 @@ function grantRejected(status: number, body: unknown, rules: ResponseRules): boo
 export type TokenResponse = {
   status: number;
   body: unknown;
-  /** Preserve the raw grant decision when specialized validation projects or discards the body. */
-  rejectsGrant?: boolean;
+  /** Specialized token shape or tenant validation failed independently of response rules. */
+  invalidToken?: true;
 };
 export function readTokens(
   config: TokenResponseConfig,
@@ -258,7 +258,7 @@ export function readTokens(
 ): TokenReading {
   const { status, body } = response;
   const refused = (config.rules.failure ?? []).some((p) => matches(body, p));
-  const rejectsGrant = response.rejectsGrant ?? grantRejected(status, body, config.rules);
+  const rejectsGrant = grantRejected(status, body, config.rules);
   if (rejectsGrant || !responseAccepted(status, body, config.rules))
     return {
       kind: "error",
@@ -268,6 +268,7 @@ export function readTokens(
         ((status >= 400 && status < 500) || refused || rejectsGrant),
       rejectsGrant,
     };
+  if (response.invalidToken) return { kind: "error", definitive: false, rejectsGrant: false };
   const m = config.mapping,
     accessToken = select(body, m.accessToken);
   if (
@@ -446,26 +447,26 @@ export async function tokenRequest(
     privateHosts: definition.privateHosts,
   });
   const result = await readProtocolBody(response.body, config.format);
-  const rejectsGrant = grantRejected(response.status, result, config.rules);
-  if (rejectsGrant) return { status: response.status, body: result, rejectsGrant };
+  const tokenResponse: TokenResponse = { status: response.status, body: result };
+  if (
+    grantRejected(response.status, result, config.rules) ||
+    !responseAccepted(response.status, result, config.rules)
+  )
+    return tokenResponse;
   if (sfmc && response.status === 200) {
     const token = marketingCloudToken.safeParse(result);
     if (
       !token.success ||
       !returnedOrigin(token.data.rest_instance_url, new URL(definition.apiHosts[0]!).origin)
     )
-      return { status: response.status, body: null, rejectsGrant };
-    return {
-      status: response.status,
-      body: { access_token: token.data.access_token, expires_in: token.data.expires_in },
-      rejectsGrant,
-    };
+      return { ...tokenResponse, invalidToken: true };
+    return tokenResponse;
   }
   if (auth.method === "jwt_bearer" && auth.dataCloudExchange && response.status === 200) {
     const grant = salesforceCoreToken.safeParse(result);
     const core = auth.dataCloudExchange.salesforceOrigin;
     if (!grant.success || !returnedOrigin(grant.data.instance_url, core))
-      return { status: 200, body: null, rejectsGrant };
+      return { ...tokenResponse, invalidToken: true };
     // The core bearer lives only for this exchange. Never send it to the Data 360 resource origin.
     const exchange: TokenExchange = async (transport) => {
       const exchanged = await transport.request(new URL("/services/a360/token", core), {
@@ -483,20 +484,19 @@ export async function tokenRequest(
         privateHosts: false,
       });
       const exchangeBody = await readProtocolBody(exchanged.body, "json");
-      const rejectsGrant = grantRejected(exchanged.status, exchangeBody, config.rules);
-      if (exchanged.status !== 200 || rejectsGrant)
-        return { status: exchanged.status, body: exchangeBody, rejectsGrant };
+      const tokenResponse: TokenResponse = { status: exchanged.status, body: exchangeBody };
+      if (
+        grantRejected(exchanged.status, exchangeBody, config.rules) ||
+        !responseAccepted(exchanged.status, exchangeBody, config.rules)
+      )
+        return tokenResponse;
       const token = salesforceCloudToken.safeParse(exchangeBody);
       if (
         !token.success ||
         !returnedOrigin(token.data.instance_url, new URL(definition.apiHosts[0]!).origin)
       )
-        return { status: 200, body: null, rejectsGrant };
-      return {
-        status: 200,
-        body: { access_token: token.data.access_token, expires_in: token.data.expires_in },
-        rejectsGrant,
-      };
+        return { ...tokenResponse, invalidToken: true };
+      return tokenResponse;
     };
     saveExchange?.(exchange);
     return exchange(outbound);
@@ -509,10 +509,9 @@ export async function tokenRequest(
         expires_in: z.int().positive(),
       })
       .safeParse(result);
-    // Both providers return additional account identity fields that the connection does not need.
-    return { status: response.status, body: token.success ? token.data : null, rejectsGrant };
+    return token.success ? tokenResponse : { ...tokenResponse, invalidToken: true };
   }
-  return { status: response.status, body: result, rejectsGrant };
+  return tokenResponse;
 }
 
 export async function configuredRequest(

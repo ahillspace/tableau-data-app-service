@@ -649,3 +649,101 @@ for (const [format, unreadable] of [
     provider.assertComplete();
   });
 }
+
+for (const variant of [
+  "domo",
+  "marketo-custom-service",
+  "salesforce-marketing-cloud",
+  "data360-core",
+  "data360-final",
+] as const) {
+  test(`${variant} applies configured success and failure predicates before token validation`, async () => {
+    const template = structuredClone(
+      templates.find(
+        (entry) => entry.id === (variant.startsWith("data360-") ? "salesforce-data360" : variant),
+      )?.definition,
+    );
+    assert.ok(template?.authentication && "response" in template.authentication);
+    template.authentication.response.rules = {
+      successStatuses: [200],
+      success: [{ path: ["decision"], equals: "accepted" }],
+      failure: [{ path: ["error"], equals: "provider_denied" }],
+    };
+    const parsed = validateDefinition(
+      { ...template, id: "predicate-exchange" },
+      { siteIds: new Set() },
+    );
+    assert.deepEqual(parsed.errors, []);
+    const definition: ConnectionDefinition = {
+      ...parsed.definition,
+      generation: 1,
+      version: 1,
+      secretGeneration: 1,
+      retired: false,
+    };
+    const auth = definition.authentication;
+    assert.ok("response" in auth);
+    const core =
+      auth.method === "jwt_bearer" ? auth.dataCloudExchange?.salesforceOrigin : undefined;
+    const coreToken = {
+      access_token: "fixture-core-token",
+      token_type: "Bearer",
+      instance_url: core,
+      decision: "accepted",
+    };
+    const token = {
+      access_token: "fixture-provider-token",
+      token_type: "bearer",
+      expires_in: 120,
+      instance_url: new URL(definition.apiHosts[0]!).origin,
+      rest_instance_url: new URL(definition.apiHosts[0]!).origin,
+      decision: "accepted",
+    };
+    const now = new Date("2026-12-01T00:00:00Z");
+    for (const outcome of ["accepted", "refused", "unmatched", "malformed"] as const) {
+      const valid = variant === "data360-core" ? coreToken : token;
+      const reply =
+        outcome === "refused"
+          ? { error: "provider_denied" }
+          : outcome === "unmatched"
+            ? { ...valid, decision: "pending" }
+            : outcome === "malformed"
+              ? { ...valid, token_type: "invalid" }
+              : valid;
+      const replies =
+        variant === "data360-final"
+          ? [coreToken, reply]
+          : variant === "data360-core" && outcome === "accepted"
+            ? [reply, token]
+            : [reply];
+      let calls = 0;
+      const response = await tokenRequest(
+        {
+          async request() {
+            const body = replies[calls++];
+            assert.ok(body, "a refused core grant must not start the final exchange");
+            return { status: 200, headers: [], body: Readable.from([JSON.stringify(body)]) };
+          },
+        },
+        definition,
+        { clientSecret: "fixture-secret" },
+        { assertion: "fixture-assertion" },
+        false,
+        now,
+        AbortSignal.timeout(1000),
+      );
+      const reading = readTokens(auth.response, response, now);
+      if (outcome === "accepted") {
+        assert.equal(reading.kind, "ok");
+        assert.equal(calls, core ? 2 : 1);
+      } else {
+        assert.deepEqual(
+          reading,
+          { kind: "error", definitive: outcome === "refused", rejectsGrant: false },
+          outcome,
+        );
+        assert.equal(calls, variant === "data360-final" ? 2 : 1);
+      }
+    }
+  });
+}
