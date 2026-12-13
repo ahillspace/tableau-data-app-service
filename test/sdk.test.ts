@@ -785,8 +785,11 @@ test("event reconnect backoff survives interrupted responses and resets after he
       "interrupted",
       "unavailable",
       "buffered-callback",
+      "buffered-callback-chunks",
     ] as const) {
       await t.test(`${label}: ${failure}`, async (t) => {
+        const bufferedCallback = failure.startsWith("buffered-callback");
+        let bufferedBody: ReadableStream<Uint8Array> | undefined;
         let streams = 0;
         let healthy = false;
         let delayed: Promise<Response> | undefined;
@@ -815,12 +818,23 @@ test("event reconnect backoff survives interrupted responses and resets after he
                 bodies.push(body);
                 return new Response(body);
               }
-              if (failure === "buffered-callback")
-                return new Response(
+              if (bufferedCallback) {
+                const chunks =
                   streams === 3
-                    ? `${opening}event: possible-loss\ndata: {"reason":"fan-out-unavailable"}\n\n`
-                    : "",
-                );
+                    ? [opening, 'event: possible-loss\ndata: {"reason":"fan-out-unavailable"}\n\n']
+                    : [];
+                const body = new ReadableStream<Uint8Array>({
+                  start(controller) {
+                    for (const chunk of failure === "buffered-callback"
+                      ? [chunks.join("")]
+                      : chunks)
+                      controller.enqueue(encoder.encode(chunk));
+                    controller.close();
+                  },
+                });
+                if (streams === 3) bufferedBody = body;
+                return new Response(body);
+              }
               if (failure === "unavailable") return new Response(null, { status: 503 });
               if (failure !== "interrupted")
                 return new Response(failure === "empty" ? "" : opening);
@@ -850,7 +864,7 @@ test("event reconnect backoff survives interrupted responses and resets after he
             onEnd: (reason) => ended.push(reason),
             onLoss: (reason) => {
               losses.push(reason);
-              if (failure === "buffered-callback" && streams === 3 && reason === "stream-start")
+              if (bufferedCallback && streams === 3 && reason === "stream-start")
                 return callback.promise;
             },
           },
@@ -873,7 +887,7 @@ test("event reconnect backoff survives interrupted responses and resets after he
           assert.equal(streams, 1);
           for (const delay of [1_000, 2_000, 5_000, 10_000, 30_000, 30_000]) {
             await retryAfter(delay);
-            if (failure === "buffered-callback" && delay === 2_000) {
+            if (bufferedCallback && delay === 2_000) {
               assert.deepEqual(losses, ["stream-start"]);
               t.mock.timers.tick(25_000);
               await turn();
@@ -882,6 +896,7 @@ test("event reconnect backoff survives interrupted responses and resets after he
               callback.resolve();
               await turn();
               assert.deepEqual(losses, ["stream-start", "fan-out-unavailable"]);
+              assert.equal(bufferedBody?.locked, false, "buffered reader is released");
             }
           }
 

@@ -985,7 +985,7 @@ export class Events {
     signal: AbortSignal,
     onHealthy: () => void,
   ): Promise<string | undefined> {
-    const openedAt = Date.now();
+    let elapsed = 0;
     const reader = (response.body as ReadableStream<Uint8Array>).getReader();
     const cancelled = () => reader.cancel().catch(() => {});
     signal.addEventListener("abort", cancelled, { once: true });
@@ -994,16 +994,17 @@ export class Events {
       const decoder = new TextDecoder();
       let buffer = "";
       for (;;) {
+        const startedAt = Date.now();
         const { value, done } = await reader.read();
+        elapsed += Date.now() - startedAt;
         signal.throwIfAborted();
         if (done) return undefined;
-        const elapsed = Date.now() - openedAt;
         buffer += decoder.decode(value, { stream: true }).replace(/\r\n?/g, "\n");
         let boundary: number;
         while ((boundary = buffer.indexOf("\n\n")) >= 0) {
           signal.throwIfAborted();
           const block = buffer.slice(0, boundary);
-          // Traffic after one server heartbeat interval confirms a sustained connection.
+          // Waiting for traffic over one heartbeat interval confirms a sustained connection.
           if (elapsed >= 25_000) onHealthy();
           buffer = buffer.slice(boundary + 2);
           let name = "message";
