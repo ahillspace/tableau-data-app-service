@@ -1148,10 +1148,14 @@ export class ConnectionService {
         return updated?.account ? { id: updated.account, name: updated.account_name } : undefined;
       });
     } catch {
-      this.#log.info("account lookup failed", {
-        definitionId: expected.id,
-        errorCode: "account-lookup-failed",
-      });
+      try {
+        this.#log.info("account lookup failed", {
+          definitionId: expected.id,
+          errorCode: "account-lookup-failed",
+        });
+      } catch {
+        // Optional diagnostics cannot change the outcome of committed setup.
+      }
     }
   }
   async webhookSnapshot(
