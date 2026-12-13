@@ -85,6 +85,7 @@ function showSignedOut(): void {
 
   identity.textContent = "Sign in with Tableau to use Slack from this view.";
   signIn.hidden = false;
+  retrySession.hidden = true;
   send.disabled = true;
   element<HTMLButtonElement>("upload").disabled = true;
   eventsToggle.disabled = true;
@@ -107,7 +108,17 @@ async function showSignedIn(signal: AbortSignal): Promise<void> {
     ? `Signed in as ${session.userName} on ${session.siteContentUrl}.`
     : "Signed in.";
   signIn.hidden = true;
-  await refresh(signal);
+  retrySession.hidden = true;
+  say("");
+  try {
+    await refresh(signal);
+  } catch (error) {
+    signal.throwIfAborted();
+    retrySession.textContent = "Reload account";
+    retrySession.hidden = false;
+    throw error;
+  }
+  if (!status.textContent) say("Ready.");
 }
 
 const ours = (d: Definition) => d.id === config.botDefinition || d.id === config.userDefinition;
@@ -230,7 +241,6 @@ signIn.addEventListener("click", () => {
     say("Sign in with Tableau in the window that opened.");
     await signingIn;
     signal.throwIfAborted();
-    say("Ready.");
     await showSignedIn(signal);
   });
 });
@@ -305,13 +315,12 @@ async function restoreSession(signal: AbortSignal): Promise<void> {
   }
   if (restored) {
     await showSignedIn(signal);
-    if (!status.textContent) say("Ready.");
   } else {
     showSignedOut();
     say("Sign in with Tableau to continue.");
   }
 }
-retrySession.onclick = () => void attempt(restoreSession);
+retrySession.onclick = () => void attempt(service.session ? showSignedIn : restoreSession);
 void attempt(restoreSession);
 
 element<HTMLButtonElement>("upload").addEventListener("click", () => {

@@ -36,6 +36,7 @@ For the method contracts, see [auth.test](https://docs.slack.dev/reference/metho
   A normal same-tab reload or replacement Service can restore where browser storage works.
 - Offering a direct sign-in click when restore resolves `false`, with a popup that can reuse a valid first-party Tableau sign-in.
   Availability errors show a retry control.
+  If loading definitions fails after sign-in or restore, **Reload account** retries with the signed-in account.
 - Renewing the bearer in memory on the same Service, including when browser storage is unavailable.
 - Listing both definitions with their ownership and this user's connection status.
 - Connecting, reconnecting and disconnecting the personal definition through the service's OAuth popup, with a static definition offering write-only token entry instead when configured that way.

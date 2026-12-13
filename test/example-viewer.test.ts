@@ -52,20 +52,73 @@ class Option extends Element {
   }
 }
 
-async function mount(app: "github" | "slack", entry: "request" | "pager" | "events" | "idle") {
+/** Seeds a normal reload proof; this page only reads the saved selection. */
+async function savedRestore() {
+  const scope = JSON.stringify(["tdas.restore.v1", "https://service.test", "a"]);
+  const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, [
+    "encrypt",
+    "decrypt",
+  ]);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const encrypted = await crypto.subtle.encrypt(
+    { name: "AES-GCM", iv, additionalData: new TextEncoder().encode(scope) },
+    key,
+    new TextEncoder().encode("fixture-restore-token"),
+  );
+  const record = JSON.stringify([Array.from(iv), Array.from(new Uint8Array(encrypted))]);
+  return {
+    origin: "https://app.test",
+    crypto,
+    sessionStorage: { getItem: (name: string) => (name === scope ? record : null) },
+    indexedDB: {
+      open() {
+        const request = {
+          onsuccess() {},
+          result: {
+            close() {},
+            transaction() {
+              const read = { result: key, onsuccess() {} };
+              const transaction = {
+                oncomplete() {},
+                abort() {},
+                objectStore: () => ({ get: () => read }),
+              };
+              queueMicrotask(() => {
+                read.onsuccess();
+                transaction.oncomplete();
+              });
+              return transaction;
+            },
+          },
+        };
+        queueMicrotask(() => request.onsuccess());
+        return request;
+      },
+    },
+  };
+}
+
+async function mount(
+  app: "github" | "slack",
+  entry: "request" | "pager" | "events" | "idle",
+  initial: { restore?: boolean; definitionsFailure?: "http" | "network" } = {},
+) {
   const nodes = new Map<string, Element>();
   const node = (id: string) => {
-    if (!nodes.has(id))
-      nodes.set(
-        id,
-        ["repository", "branch", "pull", "definition"].includes(id) ? new Select() : new Element(),
-      );
+    if (!nodes.has(id)) {
+      const element = ["repository", "branch", "pull", "definition"].includes(id)
+        ? new Select()
+        : new Element();
+      element.disabled = ["send", "upload", "events"].includes(id);
+      nodes.set(id, element);
+    }
     return nodes.get(id)!;
   };
   let expired = false;
   let restores = 0;
   let signIns = 0;
   let restoreDenied = false;
+  let definitionsFailure = initial.definitionsFailure;
   let proofHash: string | undefined;
   const calls: string[] = [];
   let held:
@@ -144,7 +197,17 @@ async function mount(app: "github" | "slack", entry: "request" | "pager" | "even
         { error: { code: "sign-in-required" } },
         { status: 401, headers: { "tableau-service-error": "1" } },
       );
-    if (path.endsWith("/definitions")) return Response.json(definitions());
+    if (path.endsWith("/definitions")) {
+      const failure = definitionsFailure;
+      definitionsFailure = undefined;
+      if (failure === "network") throw new TypeError("Definitions temporarily unavailable");
+      if (failure === "http")
+        return Response.json(
+          { error: { code: "unavailable", message: "Definitions temporarily unavailable" } },
+          { status: 503 },
+        );
+      return Response.json(definitions());
+    }
     if (path.endsWith("/files.completeUploadExternal"))
       return Response.json({ ok: true, files: [{ id: "F1" }] });
     if (path.endsWith("/user/repos"))
@@ -170,6 +233,7 @@ async function mount(app: "github" | "slack", entry: "request" | "pager" | "even
       },
     },
   };
+  const saved = initial.restore ? await savedRestore() : {};
   runInNewContext(bundled.outputFiles[0]!.text, {
     EXAMPLE_CONFIGURATION: {
       serviceOrigin: "https://service.test",
@@ -180,6 +244,7 @@ async function mount(app: "github" | "slack", entry: "request" | "pager" | "even
     },
     document: { getElementById: node, createElement: () => new Element() },
     window: {
+      ...saved,
       location: { href: "https://app.test" },
       document: { referrer: "" },
       open: () => {
@@ -215,11 +280,13 @@ async function mount(app: "github" | "slack", entry: "request" | "pager" | "even
   });
   const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 20));
   await settle();
-  assert.equal(calls.length, 0, "fresh page load does not fetch using ambient browser identity");
-  assert.equal(node("sign-in").hidden, false);
-  node("sign-in").click();
-  await settle();
-  assert.match(node("identity").textContent, /Viewer A/);
+  if (!initial.restore) {
+    assert.equal(calls.length, 0, "fresh page load does not fetch using ambient browser identity");
+    assert.equal(node("sign-in").hidden, false);
+    node("sign-in").click();
+    await settle();
+  }
+  assert.match(node("identity").textContent, initial.restore ? /Viewer B/ : /Viewer A/);
   node("method").value = "GET";
   node("path").value = "/auth.test";
   node("definition").value = "example";
@@ -397,4 +464,35 @@ for (const phase of ["prepare", "transfer"] as const) {
     assert.doesNotMatch(h.node("upload-status").textContent, /Uploading|Uploaded/);
     assert.equal(h.node("upload").disabled, false);
   });
+}
+
+for (const restore of [false, true]) {
+  for (const definitionsFailure of ["http", "network"] as const) {
+    test(`Slack retries a ${definitionsFailure} definitions failure after ${restore ? "startup restore" : "interactive sign-in"}`, async () => {
+      const h = await mount("slack", "idle", { restore, definitionsFailure });
+      assert.equal(h.node("sign-in").hidden, true);
+      assert.equal(h.node("retry-session").hidden, false);
+      assert.equal(h.node("retry-session").textContent, "Reload account");
+      assert.match(h.node("status").textContent, /Definitions temporarily unavailable/);
+      assert.equal(h.node("definitions").children.length, 0);
+      assert.equal(h.node("send").disabled, true);
+      assert.equal(h.node("upload").disabled, true);
+      assert.equal(h.node("events").disabled, true);
+      const authenticationCalls = h.calls.filter((call) => call !== "/v1/definitions");
+      h.node("retry-session").click();
+      await h.settle();
+      assert.equal(h.node("retry-session").hidden, true);
+      assert.equal(h.node("sign-in").hidden, true);
+      assert.equal(h.node("send").disabled, false);
+      assert.equal(h.node("upload").disabled, false);
+      assert.equal(h.node("events").disabled, false);
+      assert.equal(h.node("definitions").children.length, 1);
+      assert.equal(h.node("status").textContent, "Ready.");
+      assert.deepEqual(
+        h.calls.filter((call) => call !== "/v1/definitions"),
+        authenticationCalls,
+      );
+      assert.equal(h.calls.filter((call) => call === "/v1/definitions").length, 2);
+    });
+  }
 }
