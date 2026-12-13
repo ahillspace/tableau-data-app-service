@@ -31,7 +31,7 @@ const field = z
     (v) => !v.split(".").some((p) => p === "__proto__" || p === "constructor" || p === "prototype"),
     "Invalid field",
   );
-const scalar = z.union([z.string().max(4096), z.number().finite(), z.boolean(), z.null()]);
+const scalar = z.union([z.string().max(4096), z.number().finite(), z.boolean()]);
 const cursorScalar = z.union([
   z.string().max(4096),
   z

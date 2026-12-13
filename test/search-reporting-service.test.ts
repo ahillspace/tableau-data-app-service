@@ -246,7 +246,8 @@ test("search HTTP retains exact integers, ordinary scalar filters and unrelated 
   const filters = [
     '{"kind":"term","field":"status","value":"paid"}',
     '{"kind":"term","field":"active","value":false}',
-    '{"kind":"term","field":"missing","value":null}',
+    '{"kind":"term","field":"count","value":0}',
+    '{"kind":"terms","field":"status","values":[false,0,"paid"]}',
     '{"kind":"term","field":"id","value":"9007199254740993"}',
     '{"kind":"terms","field":"id","values":[9007199254740991,9007199254740992.0,9.007199254740994e15,-9007199254740992]}',
     '{"kind":"range","field":"amount","gt":1.25,"lte":42}',
@@ -266,7 +267,8 @@ test("search HTTP retains exact integers, ordinary scalar filters and unrelated 
       assert.deepEqual(request.query.bool.filter, [
         { term: { status: "paid" } },
         { term: { active: false } },
-        { term: { missing: null } },
+        { term: { count: 0 } },
+        { terms: { status: [false, 0, "paid"] } },
         { term: { id: "9007199254740993" } },
         {
           terms: { id: [9007199254740991, 9007199254740992, 9007199254740994, -9007199254740992] },
@@ -534,4 +536,72 @@ test("Elasticsearch field capabilities HTTP preserves index failures in the publ
   ]);
   assert.equal(JSON.stringify(body).includes("private"), false);
   assert.equal(f.sent.length, 1);
+});
+
+test("search HTTP rejects null terms before sending and advertises non-null values", {
+  timeout: 25000,
+}, async (t) => {
+  const f = await fixture(t);
+  const discovery = await f.call("/v1/discovery", { bearer: f.app.bearer });
+  assert.equal(discovery.status, 200, await discovery.clone().text());
+  const view = await discovery.json();
+  for (const namespace of ["elasticsearch", "opensearch"]) {
+    for (const name of ["search", "aggregations.query"]) {
+      for (const filter of [
+        { kind: "term", field: "missing", value: null },
+        { kind: "terms", field: "missing", values: [null] },
+        { kind: "terms", field: "missing", values: [false, 0, "paid", null] },
+      ]) {
+        const response = await f.callRaw(namespace, name, JSON.stringify([filter]));
+        assert.equal(response.status, 400, await response.clone().text());
+        assert.equal((await response.json()).error.code, "invalid-request");
+        assert.deepEqual(f.sent, []);
+      }
+      const provider = view.providers.find((provider: { id: string }) => provider.id === namespace);
+      const operation = provider.operations.find(
+        (operation: { name: string }) => operation.name === `${namespace}.${name}`,
+      );
+      const alternatives = operation.contract.input.properties.filters.items.oneOf;
+      for (const kind of ["term", "terms"]) {
+        const variant = alternatives.find(
+          (variant: { properties: { kind: { const: string } } }) =>
+            variant.properties.kind.const === kind,
+        );
+        const scalar = kind === "term" ? variant.properties.value : variant.properties.values.items;
+        assert.deepEqual(
+          scalar.anyOf.map((schema: { type: string }) => schema.type),
+          ["string", "number", "boolean"],
+        );
+      }
+    }
+  }
+});
+
+test("search HTTP preserves nullable cursors and result metrics", {
+  timeout: 25000,
+}, async (t) => {
+  const response = {
+    took: 1,
+    timed_out: false,
+    _shards: { total: 1, successful: 1, failed: 0 },
+    hits: { hits: [{ _index: "sales", _id: "one", sort: [null] }] },
+    aggregations: { total: { value: null } },
+  };
+  const f = await fixture(t, undefined, response);
+  for (const namespace of ["elasticsearch", "opensearch"]) {
+    const search = await f.callBody(
+      namespace,
+      `${namespace}.search`,
+      JSON.stringify({
+        input: { sort: [{ field: "missing", order: "asc" }], searchAfter: [null] },
+      }),
+    );
+    assert.equal(search.status, 200, await search.clone().text());
+    assert.deepEqual((await search.json()).result.nextSearchAfter, [null]);
+    assert.deepEqual(JSON.parse(f.sent.at(-1)!).search_after, [null]);
+    const report = await f.callRaw(namespace, "aggregations.query", "[]");
+    assert.equal(report.status, 200, await report.clone().text());
+    assert.deepEqual((await report.json()).result.result.aggregations, response.aggregations);
+  }
+  assert.equal(f.sent.length, 4);
 });

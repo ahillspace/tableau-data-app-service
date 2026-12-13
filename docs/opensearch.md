@@ -44,6 +44,7 @@ Do not substitute an AWS access key, secret or session token into a Basic/JWT fi
 
 The [Search API](https://docs.opensearch.org/latest/api-reference/search-apis/search/) and [field capabilities API](https://docs.opensearch.org/latest/api-reference/search-apis/field-caps/) document these routes and parameters.
 The helper supports explicit term, terms, range and exists filters joined as Boolean filter conditions.
+Term values and each terms-list entry must be a string, finite number or boolean; null returns `invalid-request` before sending.
 Search and aggregation range filters require at least one bound and accept at most one lower bound, `gt` or `gte`, and one upper bound, `lt` or `lte`.
 Combining `gt` with `gte`, or `lt` with `lte`, in one filter returns `invalid-request` before sending.
 Use separate range filters on the same field when both conditions must apply.

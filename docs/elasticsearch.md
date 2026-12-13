@@ -33,6 +33,7 @@ The token remains the true permission boundary; an index option does not restric
 
 The [Search API](https://www.elastic.co/docs/api/doc/elasticsearch/operation/operation-search) and [field capabilities API](https://www.elastic.co/docs/api/doc/elasticsearch/operation/operation-field-caps) are the source contracts.
 The helper allows term, terms, exists and bounded range filters joined in a Boolean filter conjunction.
+Term values and each terms-list entry must be a string, finite number or boolean; null returns `invalid-request` before sending.
 Search and aggregation range filters require at least one bound and accept at most one lower bound, `gt` or `gte`, and one upper bound, `lt` or `lte`.
 Combining `gt` with `gte`, or `lt` with `lte`, in one filter returns `invalid-request` before sending.
 Use separate range filters on the same field when both conditions must apply.
