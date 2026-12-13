@@ -59,24 +59,34 @@ function editorHarness() {
       for (const listener of listeners) listener();
     },
   };
-  const peekListeners: (() => void)[] = [];
   const peek = {
     open: false,
-    addEventListener(_event: string, listener: () => void) {
-      peekListeners.push(listener);
-    },
+    addEventListener(): void {},
     close() {
       this.open = false;
-      for (const listener of peekListeners) listener();
     },
   };
-  const form = {
-    elements: { namedItem: control },
-    querySelector: (selector: string) => node(selector === '[type="submit"]' ? "submit" : "error"),
-    querySelectorAll: () => [],
-    oninput: null,
-    onsubmit: null,
-  } as unknown as HTMLFormElement;
+  let form: HTMLFormElement;
+  const replaceForm = () => {
+    if (form) {
+      form.onsubmit = null;
+      form.oninput = null;
+    }
+    for (const control of controls.values()) control.isConnected = false;
+    controls.clear();
+    node("submit").isConnected = false;
+    const submit = new Node();
+    const error = new Node();
+    nodes.set("submit", submit);
+    nodes.set("error", error);
+    form = {
+      elements: { namedItem: control },
+      querySelector: (selector: string) => (selector === '[type="submit"]' ? submit : error),
+      querySelectorAll: () => [],
+      oninput: null,
+      onsubmit: null,
+    } as unknown as HTMLFormElement;
+  };
   let editorBody = "";
   const dialogs = {
     modal,
@@ -87,9 +97,9 @@ function editorHarness() {
     open(_title: string, body: string) {
       peek.close();
       modal.open = true;
+      replaceForm();
+      editorBody = body;
       if (body.includes('name="displayName"')) {
-        editorBody = body;
-        controls.clear();
         for (const match of body.matchAll(/<input name="([^"]+)"[^>]*>/g)) {
           control(match[1]!).value = match[0].match(/value="([^"]*)"/)?.[1] ?? "";
           control(match[1]!).checked = match[0].includes("checked");
@@ -127,12 +137,22 @@ function editorHarness() {
       { status: 409 },
     );
   let listReads = 0;
+  let failRead: string | undefined;
+  let readBarrier: { path: string; wait: Promise<void> } | undefined;
   globalThis.fetch = (async (url, init) => {
     if (init?.method !== "GET") {
       writes.push({ method: init!.method!, body: JSON.parse(String(init!.body)) });
       return write();
     }
     const path = String(url);
+    if (readBarrier && path.endsWith(readBarrier.path)) await readBarrier.wait;
+    if (failRead && path.endsWith(failRead)) {
+      failRead = undefined;
+      return Response.json(
+        { error: { code: "request-failed", message: "Temporary read failure." } },
+        { status: 503 },
+      );
+    }
     if (path.endsWith("/sites")) return Response.json({ sites: [] });
     if (path.endsWith("/definitions")) {
       listReads++;
@@ -150,9 +170,7 @@ function editorHarness() {
   return {
     control,
     node,
-    form,
     modal,
-    peek,
     providers,
     notices,
     writes,
@@ -170,6 +188,19 @@ function editorHarness() {
     },
     set write(value: () => Promise<Response>) {
       write = value;
+    },
+    failNextRead(path: string) {
+      failRead = path;
+    },
+    pauseRead(path: string) {
+      let resume!: () => void;
+      readBarrier = {
+        path,
+        wait: new Promise<void>((resolve) => {
+          resume = resolve;
+        }),
+      };
+      return resume;
     },
     async begin() {
       providers.mount();
@@ -211,6 +242,23 @@ test("provider conflict reload preserves public edits and requires review agains
       displayName: "Concurrent name",
       enabled: false,
     };
+    for (const path of ["/definitions/editor-provider", "/sites"]) {
+      h.failNextRead(path);
+      const recovery = h.node("error").children.at(-1)!;
+      await recovery.onclick!();
+      await settle();
+      assert.equal(
+        h.control("displayName").value,
+        "My edited name",
+        `${path} failure preserves name`,
+      );
+      assert.equal(h.control("apiHosts").value, "https://edited.test");
+      assert.equal(h.control("scopes").value, "read\nwrite");
+      assert.equal(h.node("submit").disabled, true, "stale draft remains locked");
+      assert.equal(recovery.disabled, false, "failed read can be retried");
+      await h.submit();
+      assert.equal(h.writes.length, 1, "failed reload cannot resubmit a stale version");
+    }
     await h.node("error").children.at(-1)!.onclick!();
     await settle();
     assert.equal(h.control("displayName").value, "My edited name");
@@ -225,10 +273,14 @@ test("provider conflict reload preserves public edits and requires review agains
     assert.match(h.body, /Concurrent name/);
     assert.equal(h.writes.length, 1, "loading properties never resubmits");
     h.control("confirmGeneration").checked = true;
+    h.write = async () => Response.json({ definition: h.definition });
     await h.submit();
     assert.equal(h.writes[1]!.method, "PUT");
     assert.equal(h.writes[1]!.body.expectedVersion, 2);
     assert.equal(h.writes[1]!.body.displayName, "My edited name");
+    assert.deepEqual(h.writes[1]!.body.apiHosts, ["https://edited.test"]);
+    assert.deepEqual(h.writes[1]!.body.scopes, ["read", "write"]);
+    assert.equal(h.writes[1]!.body.enabled, false);
   } finally {
     h.restore();
   }
@@ -279,6 +331,32 @@ test("dismissed provider saves refresh and report outcomes without taking over l
       }
     } finally {
       h.restore();
+    }
+  }
+});
+
+test("conflict recovery reads cannot replace a dismissed editor or a later workflow", async () => {
+  for (const path of ["/definitions/editor-provider", "/sites"]) {
+    for (const next of ["dismiss", "new-editor"] as const) {
+      const h = editorHarness();
+      try {
+        await h.begin();
+        h.control("displayName").value = "Conflicted draft";
+        await h.submit();
+        const resume = h.pauseRead(path);
+        const recovering = h.node("error").children.at(-1)!.onclick!();
+        await settle();
+        h.modal.close();
+        resume();
+        if (next === "new-editor") await h.begin();
+        await recovering;
+        await settle();
+        if (next === "dismiss") assert.equal(h.modal.open, false);
+        else assert.equal(h.control("displayName").value, "Original");
+        assert.equal(h.writes.length, 1, "stale recovery never submits");
+      } finally {
+        h.restore();
+      }
     }
   }
 });

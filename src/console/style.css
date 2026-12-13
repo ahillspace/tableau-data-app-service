@@ -726,6 +726,7 @@ legend {
   overflow-wrap: anywhere;
   margin: 0 0 0.6rem;
 }
+.saved-properties,
 #bindingSchema {
   max-height: 20rem;
   overflow: auto;
