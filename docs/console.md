@@ -39,6 +39,7 @@ Add a provider opens a searchable template catalog.
 Search by provider, template ID, method, ownership or description, then select a result.
 Pressing Enter in the search field opens the sole matching template.
 The From scratch action opens the same definition form with blank setup.
+Audience choices show the deployment ID followed by the site content URL or Default site, and identify disabled sites.
 Explain redefinition consequences and the number of connections affected before submitting PUT.
 Secret inputs start empty and are never hydrated from reads; blank fields are omitted, clearing is a separate explicit action, and inputs reset after success or dismissal.
 Changing the secret destination resets the explicit clearing selection along with the replacement inputs.
