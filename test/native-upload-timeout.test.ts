@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import { connect } from "node:net";
 import { Readable } from "node:stream";
 import { test } from "node:test";
@@ -75,7 +76,7 @@ for (const placement of [
   { kind: "aws-bedrock-model", region: "us-east-1", modelId: "anthropic.fixture:0" },
   { kind: "plaid-item", clientId: "fixture-client" },
 ] satisfies Placement[]) {
-  test(`native ${placement.kind} preparation times out stalled input and permits healthy progress`, async () => {
+  test(`native ${placement.kind} preparation times out stalled input and permits healthy progress`, async (t) => {
     const outbound = new Outbound({
       connectTimeoutMs: 2000,
       headersTimeoutMs: 2000,
@@ -124,36 +125,76 @@ for (const placement of [
           ? "/"
           : "/model/anthropic.fixture%3A0/converse";
       const aws = placement.kind === "aws-sigv4";
-      const upload = (progress: boolean) =>
-        new Promise<string>((resolve, reject) => {
-          const socket = connect({ host: "127.0.0.1", port: Number(origin.port) });
-          let response = "";
-          let tick: NodeJS.Timeout | undefined;
+      // Drive inactivity separately from wall time, acknowledging each byte at the real input.
+      let elapsed = 0;
+      t.mock.method(performance, "now", () => elapsed);
+      t.mock.timers.enable({ apis: ["setInterval"] });
+      const advance = (ms: number) => {
+        elapsed += ms;
+        t.mock.timers.tick(ms);
+      };
+      const watchUpload = outbound.watchUpload.bind(outbound);
+      let receiveSource: ((source: Readable) => void) | undefined;
+      t.mock.method(outbound, "watchUpload", (source: Readable, error?: Error) => {
+        const upload = watchUpload(source, error);
+        assert.ok(receiveSource);
+        receiveSource(source);
+        receiveSource = undefined;
+        return upload;
+      });
+      const upload = async (progress: boolean) => {
+        const monitored = new Promise<Readable>((resolve) => {
+          receiveSource = resolve;
+        });
+        const socket = connect({ host: "127.0.0.1", port: Number(origin.port) });
+        const payload = '{"options":{}}';
+        const response = new Promise<string>((resolve, reject) => {
+          let wire = "";
           socket.setEncoding("utf8");
           socket.setTimeout(1000, () =>
             socket.destroy(new Error("preparation left stalled upload open")),
           );
           socket.on("error", reject);
           socket.on("data", (chunk) => {
-            response += chunk;
+            wire += chunk;
           });
-          socket.on("close", () => clearInterval(tick));
-          socket.on("end", () => resolve(response));
+          socket.on("end", () => resolve(wire));
+          socket.on("close", () => reject(new Error("upload socket closed before response end")));
           socket.on("connect", () => {
-            const payload = '{"options":{}}';
             socket.write(
               `POST /v1/native/prepared${target} HTTP/1.1\r\nHost: ${origin.host}\r\nTableau-Service-Authorization: Bearer ${f.app.bearer}\r\nContent-Type: ${aws ? "application/x-amz-json-1.1" : "application/json"}\r\n${aws ? "X-Amz-Target: AmazonAthena.GetQueryExecution\r\n" : ""}Content-Length: ${progress ? Buffer.byteLength(payload) : 100}\r\nConnection: close\r\n\r\n`,
             );
-            if (!progress) socket.write("{");
-            else {
-              let offset = 0;
-              tick = setInterval(() => {
-                socket.write(payload[offset++]!);
-                if (offset === payload.length) clearInterval(tick);
-              }, 20);
-            }
           });
         });
+        try {
+          const source = await Promise.race([monitored, response.then(() => undefined)]);
+          if (source) {
+            const write = async (chunk: string) => {
+              const reading = new AbortController();
+              try {
+                const received = once(source, "data", { signal: reading.signal });
+                socket.write(chunk);
+                return await Promise.race([received.then(() => true), response.then(() => false)]);
+              } finally {
+                reading.abort();
+              }
+            };
+            if (progress) {
+              const started = elapsed;
+              for (const chunk of payload) {
+                advance(20);
+                if (!(await write(chunk))) return await response;
+              }
+              assert.ok(elapsed - started > 50);
+            } else {
+              if (await write("{")) advance(60);
+            }
+          }
+          return await response;
+        } finally {
+          socket.destroy();
+        }
+      };
       const stalled = await upload(false);
       assert.match(stalled, /^HTTP\/1.1 504 /);
       const error = JSON.parse(stalled.split("\r\n\r\n")[1]!).error;
