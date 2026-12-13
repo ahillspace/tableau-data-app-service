@@ -5,6 +5,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { sql } from "kysely";
 import type { MetricsView, StatusView } from "../src/contracts/operator.ts";
 import { openDatabase } from "../src/persistence/database.ts";
@@ -13,7 +14,7 @@ import { standIn } from "./support/https.ts";
 import { appSignIn, identityHarness, operatorSignIn, tableauSignIn } from "./support/identity.ts";
 import { TableauStandIn } from "./support/tableau.ts";
 
-const MAIN = new URL("../dist/main.js", import.meta.url).pathname;
+const MAIN = fileURLToPath(new URL("../dist/main.js", import.meta.url));
 async function port() {
   const server = createServer();
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));

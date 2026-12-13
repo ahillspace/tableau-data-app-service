@@ -9,6 +9,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
+import { fileURLToPath } from "node:url";
 import pg from "pg";
 import { admin } from "../src/admin/bin.ts";
 import { openDatabase } from "../src/persistence/database.ts";
@@ -23,7 +24,7 @@ import {
   stopPostgres,
 } from "./support/postgres.ts";
 
-const MAIN = new URL("../src/main.ts", import.meta.url).pathname;
+const MAIN = fileURLToPath(new URL("../src/main.ts", import.meta.url));
 const ISSUED = "db-1.internal.example";
 const WRONG = "db-2.internal.example";
 const PROVISIONER_PASSWORD = "synthetic-provisioner-secret";

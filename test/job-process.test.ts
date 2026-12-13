@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 
 async function runFixture(mode: string) {
   const child = spawn(
     process.execPath,
-    [new URL("./fixtures/unresponsive-job.ts", import.meta.url).pathname],
+    [fileURLToPath(new URL("./fixtures/unresponsive-job.ts", import.meta.url))],
     { env: { ...process.env, TDAS_JOB_FIXTURE_MODE: mode }, stdio: ["ignore", "pipe", "pipe"] },
   );
   let output = "";

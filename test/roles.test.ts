@@ -10,6 +10,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { ADMIN_ACTOR, admin } from "../src/admin/bin.ts";
 import { listOperators } from "../src/identity/directory.ts";
 import { load, runApi, runWorker } from "../src/main.ts";
@@ -17,7 +18,7 @@ import { openDatabase } from "../src/persistence/database.ts";
 import { Log } from "../src/platform/log.ts";
 import { caCert, freshDatabase, freshDatabaseUrl, sealingKeysEnv, testKeys } from "./support/db.ts";
 
-const MAIN = new URL("../src/main.ts", import.meta.url).pathname;
+const MAIN = fileURLToPath(new URL("../src/main.ts", import.meta.url));
 
 async function freePort(): Promise<number> {
   return await new Promise((resolve) => {

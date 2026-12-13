@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
+import { fileURLToPath } from "node:url";
 import Fastify from "fastify";
 import type pg from "pg";
 import type { Principal } from "../src/identity/types.ts";
@@ -160,7 +161,7 @@ test("a pilot with ambiguous ownership requires an explicit matching storage-ini
   const initialized = spawnSync(
     process.execPath,
     [
-      new URL("../src/main.ts", import.meta.url).pathname,
+      fileURLToPath(new URL("../src/main.ts", import.meta.url)),
       "storage-init",
       "--confirm-existing-role-provisioning",
       "supplied",
