@@ -77,6 +77,7 @@ async function run(
   body: unknown,
   input: { id: string; first?: number } = { id: "entity-id" },
   status = 200,
+  queries: string[] = [],
 ) {
   const op = linearAnalyticsOperations.find((o) => o.name === `linear.${name}`)!;
   return op.run({
@@ -88,7 +89,9 @@ async function run(
         assert.equal(r.host, "https://api.linear.app");
         assert.equal(r.path, "/graphql");
         assert.equal(r.method, "POST");
-        assert.equal(JSON.parse(r.body as string).variables.id, input.id);
+        const request = JSON.parse(r.body as string);
+        assert.equal(request.variables.id, input.id);
+        queries.push(request.query);
         return {
           status,
           headers: [],
@@ -155,4 +158,40 @@ test("Linear analytics rejects wrong identities, malformed roots and connection 
   await assert.rejects(run("issues.customer-requests", { data }, { id: "entity-id", first: 1 }));
   data.customerNeeds.nodes[0].issue.id = "other";
   await assert.rejects(run("issues.customer-requests", { data }));
+});
+
+test("Linear customer-request projections retain linked project names and omit customer content", async () => {
+  for (const project of [null, { id: "P", name: "Launch" }]) {
+    const data = structuredClone(fixtures["issues.customer-requests"]) as any;
+    const node = data.customerNeeds.nodes[0];
+    node.project = project;
+    node.customer = { id: "C", name: "private", email: "private" };
+    node.content = "private";
+    node.url = "private";
+    node.attachment = { url: "private" };
+    const queries: string[] = [];
+    const result = await run("issues.customer-requests", { data }, undefined, 200, queries);
+    assert.equal(result.outcome, "success");
+    assert.deepEqual(result.data.customerNeeds.nodes, [
+      {
+        id: "N",
+        createdAt: "2026-01-01",
+        updatedAt: "2026-01-01",
+        archivedAt: null,
+        priority: 1,
+        issue: { id: "entity-id", identifier: "ENG-1" },
+        project,
+        customer: { id: "C" },
+      },
+    ]);
+    assert.equal(queries.length, 1);
+    assert.match(queries[0]!, /issue\{id identifier\} project\{id name\} customer\{id\}/);
+    assert.doesNotMatch(queries[0]!, /\b(body|content|email|url|attachment)\b/);
+    assert.doesNotMatch(JSON.stringify(result), /private/);
+  }
+  const data = structuredClone(fixtures["issues.customer-requests"]) as any;
+  data.customerNeeds.nodes[0].project = { id: "P" };
+  await assert.rejects(run("issues.customer-requests", { data }), {
+    code: "linear-analytics-invalid-response",
+  });
 });

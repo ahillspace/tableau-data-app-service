@@ -263,7 +263,8 @@ Existing `cycles.get` already exposes native cycle progress and issue-count/scop
 Those arrays still have no inferred calendar alignment, universal estimate unit or recomputed velocity.
 
 `linear.issues.customer-requests` uses the schema's `customerNeeds` connection filtered by the supplied issue ID.
-It projects request ID, priority, timestamps and compact issue/project/customer IDs, omitting bodies, content, names, contact profiles, URLs and attachments.
+It projects request ID, priority, timestamps, issue ID and identifier, project ID and name, and customer ID.
+It omits request bodies, content, customer names, contact profiles, URLs and attachments.
 Feature availability and underlying issue/customer permissions remain authoritative; a successful grant does not imply that customer requests or SLAs are available in every workspace.
 These reads use the existing Linear API-key or OAuth connection and add no token acquisition, write scope or customer impersonation.
 
