@@ -26,6 +26,8 @@ Continuation requires the exact commercial origin and resource path, unchanged r
 Credentials, fragments, duplicate query parameters, changed filters and external destinations are rejected before checkout requests.
 The helper never follows a link automatically and never forwards credentials to another host.
 Provider links using a pagination mechanism beyond this documented subset fail explicitly rather than silently truncating a report.
+The Link parser accepts quoted or unquoted next relations, relation lists and reordered attributes, including quoted punctuation.
+Malformed headers, multiple next links and next links with an unsupported anchor context fail explicitly.
 A Link header can legitimately lead to an empty page, so an empty items array alone does not establish completion.
 Room `lastactivity` sorting has documented anomalies above 3,000 spaces; this package leaves provider default sorting and makes no complete-inventory guarantee from a single page.
 HTTP failures and 429 hints use the shared bounded JSON reader without replay; no provider error body is returned in diagnostics.

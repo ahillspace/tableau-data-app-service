@@ -77,6 +77,52 @@ function continuation(value: string, baseline: URL): URL {
     );
   return u;
 }
+function invalidLink() {
+  return new ServiceError(
+    502,
+    "webex-invalid-continuation",
+    "Webex returned an unsafe continuation",
+    { upstream: "may-have-been-sent" },
+  );
+}
+function nextLinks(headers: [string, string][]): string[] {
+  const links: string[] = [];
+  for (const [key, value] of headers) {
+    if (key.toLowerCase() !== "link") continue;
+    let rest = value.trim();
+    while (rest) {
+      const target = /^<([^<>\r\n]*)>[ \t]*/.exec(rest);
+      if (!target) throw invalidLink();
+      rest = rest.slice(target[0].length);
+      let relation: string | undefined;
+      let anchored = false;
+      while (rest && rest[0] !== ",") {
+        const parameter =
+          /^;[ \t]*([-!#$%&'*+.^_`|~0-9A-Za-z]+)(?:[ \t]*=[ \t]*("(?:[^"\\\r\n]|\\[^\r\n])*"|[^;\s,"\\]+))?[ \t]*/.exec(
+            rest,
+          );
+        if (!parameter) throw invalidLink();
+        rest = rest.slice(parameter[0].length);
+        const name = parameter[1]!.toLowerCase();
+        // RFC 5988 uses the first rel parameter and permits quoted relation lists.
+        if (name === "rel" && relation === undefined) {
+          const raw = parameter[2];
+          if (!raw) throw invalidLink();
+          relation = raw.startsWith('"') ? raw.slice(1, -1).replace(/\\(.)/g, "$1") : raw;
+          if (!relation) throw invalidLink();
+        }
+        if (name === "anchor") anchored = true;
+      }
+      if (relation?.toLowerCase().split(/ +/).includes("next")) {
+        // An anchor changes the link context and is outside this report contract.
+        if (anchored) throw invalidLink();
+        links.push(target[1]!);
+      }
+      rest = rest.slice(1).trimStart();
+    }
+  }
+  return links;
+}
 function operation(name: "rooms.list" | "meetings.list" | "participants.list") {
   const rooms = name === "rooms.list",
     attendance = name === "participants.list";
@@ -157,9 +203,7 @@ function operation(name: "rooms.list" | "meetings.list" | "participants.list") {
           "Webex returned an unexpected bounded metadata page",
           { upstream: "may-have-been-sent" },
         );
-      const links = response.headers
-        .filter(([k]) => k.toLowerCase() === "link")
-        .flatMap(([, s]) => [...s.matchAll(/<([^>]+)>\s*;\s*rel="next"/g)].map((m) => m[1]!));
+      const links = nextLinks(response.headers);
       let nextPage: string | null = null;
       if (links.length === 1) {
         try {
@@ -167,12 +211,7 @@ function operation(name: "rooms.list" | "meetings.list" | "participants.list") {
           if (next.href === url.href) throw new Error("Nonadvancing continuation");
           nextPage = next.href;
         } catch {
-          throw new ServiceError(
-            502,
-            "webex-invalid-continuation",
-            "Webex returned an unsafe continuation",
-            { upstream: "may-have-been-sent" },
-          );
+          throw invalidLink();
         }
       }
       if (links.length > 1)

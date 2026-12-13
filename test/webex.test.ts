@@ -131,3 +131,76 @@ test("Zoom and Webex presets validate and resolve through actual registry", () =
     }
   }
 });
+
+test("Webex accepts RFC Link relation syntax on every report, including empty pages", async () => {
+  for (const [name, input, query] of [
+    ["rooms.list", {}, { max: "25" }],
+    [
+      "meetings.list",
+      { from: "2026-01-01T00:00:00Z", to: "2026-01-02T00:00:00Z" },
+      {
+        max: "25",
+        from: "2026-01-01T00:00:00Z",
+        to: "2026-01-02T00:00:00Z",
+        meetingType: "meeting",
+      },
+    ],
+    ["participants.list", {}, { max: "25", meetingId: "bound-instance" }],
+  ] as const) {
+    const endpoint =
+      name === "rooms.list"
+        ? "rooms"
+        : name === "meetings.list"
+          ? "meetings"
+          : "meetingParticipants";
+    const next = `https://webexapis.com/v1/${endpoint}?${new URLSearchParams({ ...query, after: "opaque+/=" })}`;
+    const previous =
+      '<https://webexapis.com/v1/rooms?max=25&before=old>; rel=prev; title="a, b; rel=next"';
+    for (const params of [
+      'rel="next"',
+      "rel=next",
+      'type="application/json"; rel="next"',
+      'title="a, b; c \\"quoted\\""; type="application/json"; rel=next',
+      'rel="prev next"; title="another; page, please"',
+      'REL="NEXT"',
+    ]) {
+      assert.equal(
+        (await run(name, input, { items: [] }, `${previous}, <${next}>; ${params}`)).nextPage,
+        next,
+      );
+    }
+    assert.equal((await run(name, input, { items: [] }, previous)).nextPage, null);
+  }
+});
+
+test("Webex rejects ambiguous, unsupported and malformed next links without losing filter checks", async () => {
+  const next = "https://webexapis.com/v1/rooms?max=25&after=opaque";
+  for (const link of [
+    `<${next}>; rel=next, <${next}&before=other>; type="application/json"; rel="next"`,
+    `<${next}>; type="application/json"; rel=next; anchor="/other"`,
+    `<${next.replace("after=opaque", "page=2")}>; rel=next`,
+    `<${next.replace("max=25", "max=26")}>; type="application/json"; rel=next`,
+    `<${next.replace("/rooms?", "/meetings?")}>; rel=next`,
+    `<${next.replace("webexapis.com", "other.invalid")}>; rel=next`,
+    `<${next}>; rel=next; title="unterminated`,
+  ]) {
+    await assert.rejects(run("rooms.list", {}, { items: [] }, link), {
+      code: "webex-invalid-continuation",
+    });
+  }
+  await assert.rejects(
+    run(
+      "rooms.list",
+      { nextPage: next },
+      { items: [] },
+      `<${next}>; type="application/json"; rel=next`,
+    ),
+    {
+      code: "webex-invalid-continuation",
+    },
+  );
+  assert.equal(
+    (await run("rooms.list", {}, { items: [] }, `<${next}>; rel=prev; rel=next`)).nextPage,
+    null,
+  );
+});
