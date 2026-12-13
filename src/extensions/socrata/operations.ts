@@ -36,6 +36,18 @@ const input = z.strictObject({
 function quote(v: string | number | boolean) {
   return typeof v === "string" ? `'${v.replaceAll("'", "''")}'` : String(v);
 }
+const metadata = z.object({
+  id: z.string(),
+  name: z.string(),
+  columns: z.array(
+    z.object({
+      id: z.number(),
+      name: z.string(),
+      fieldName: z.string(),
+      dataTypeName: z.string(),
+    }),
+  ),
+});
 const rows = z.array(z.record(z.string(), z.unknown())).max(1000);
 export const socrataProvider: ProviderPackage = {
   id: "socrata",
@@ -50,18 +62,7 @@ export const socrataProvider: ProviderPackage = {
       requirements: { authentication: ["none", "static"], connection: true },
       options,
       input: z.strictObject({}),
-      output: z.object({
-        id: z.string(),
-        name: z.string(),
-        columns: z.array(
-          z.object({
-            id: z.number(),
-            name: z.string(),
-            fieldName: z.string(),
-            dataTypeName: z.string(),
-          }),
-        ),
-      }),
+      output: metadata,
       example: {},
       async run(ctx) {
         const raw = await readProviderJson(
@@ -71,20 +72,7 @@ export const socrataProvider: ProviderPackage = {
             method: "GET",
           }),
         );
-        const p = z
-          .object({
-            id: z.string(),
-            name: z.string(),
-            columns: z.array(
-              z.object({
-                id: z.number(),
-                name: z.string(),
-                fieldName: z.string(),
-                dataTypeName: z.string(),
-              }),
-            ),
-          })
-          .safeParse(raw);
+        const p = metadata.safeParse(raw);
         if (!p.success || p.data.id !== ctx.options.datasetId)
           throw new ServiceError(502, "provider-invalid-response", "Unexpected Socrata metadata", {
             upstream: "may-have-been-sent",
