@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { buildConsole } from "../scripts/build-console.ts";
-import { AdminApi, type Dialogs } from "../src/console/dom.ts";
+import { AdminApi, clearToast, type Dialogs, toast } from "../src/console/dom.ts";
 import {
   clientAuthenticationReader,
   defaultAuthentication,
@@ -758,6 +758,39 @@ test("audit pagination keeps applied filters until explicit reset and ignores cl
   }
 });
 
+test("toast retains active outcomes and resets its expiry and session state", (t) => {
+  const savedDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
+  const node = { textContent: "", hidden: true };
+  Object.defineProperty(globalThis, "document", {
+    configurable: true,
+    value: { getElementById: () => node },
+  });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    toast("Alpha failed.");
+    t.mock.timers.tick(5999);
+    toast("Beta retired.");
+    t.mock.timers.tick(1);
+    assert.equal(node.hidden, false);
+    assert.match(node.textContent, /Alpha failed/);
+    assert.match(node.textContent, /Beta retired/);
+    clearToast();
+    assert.equal(node.hidden, true);
+    assert.equal(node.textContent, "");
+    toast("Fresh session.");
+    t.mock.timers.tick(5999);
+    assert.equal(node.hidden, false, "reset cancels the previous session's expiry");
+    assert.equal(node.textContent, "Fresh session.");
+    t.mock.timers.tick(1);
+    assert.equal(node.hidden, true);
+    assert.equal(node.textContent, "");
+  } finally {
+    clearToast();
+    if (savedDocument) Object.defineProperty(globalThis, "document", savedDocument);
+    else Reflect.deleteProperty(globalThis, "document");
+  }
+});
+
 test("retirement reports dismissed outcomes, refreshes state and respects session changes", async () => {
   const savedDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
   const savedFetch = globalThis.fetch;
@@ -829,10 +862,16 @@ test("retirement reports dismissed outcomes, refreshes state and respects sessio
     },
   } as unknown as Dialogs;
   let retired = false;
+  let providerId = "retire-me";
+  let pauseList = false;
+  let completeList: ((response: Response) => void) | undefined;
   let complete: (response: Response) => void = () => assert.fail("no pending retirement");
   let listReads = 0;
   const definition = (): DefinitionView => ({
-    ...newDefinition({ id: "retire-me", displayName: "Retire me" }),
+    ...newDefinition({
+      id: providerId,
+      displayName: providerId === "retire-me" ? "Retire me" : providerId,
+    }),
     retired,
     generation: 1,
     version: 1,
@@ -853,6 +892,10 @@ test("retirement reports dismissed outcomes, refreshes state and respects sessio
       });
     if (path.endsWith("/definitions")) {
       listReads++;
+      if (pauseList)
+        return new Promise<Response>((resolve) => {
+          completeList = resolve;
+        });
       return Response.json({ definitions: [definition()] });
     }
     return Response.json({ definition: definition() });
@@ -862,16 +905,20 @@ test("retirement reports dismissed outcomes, refreshes state and respects sessio
   const providers = new Providers(
     api,
     dialogs,
-    (message) => notices.push(message),
+    (message) => {
+      notices.push(message);
+      toast(message);
+    },
     () => {},
   );
-  const begin = async () => {
+  const begin = async (id = "retire-me") => {
+    providerId = id;
     retired = false;
     providers.mount();
     await providers.load();
     node("providerContent").onclick!({
       target: {
-        closest: () => ({ dataset: { peek: "retire-me" }, hasAttribute: () => false }),
+        closest: () => ({ dataset: { peek: id }, hasAttribute: () => false }),
       },
     });
     await settle();
@@ -982,6 +1029,41 @@ test("retirement reports dismissed outcomes, refreshes state and respects sessio
     modal.close();
     assert.equal(notices.length, beforeClear, "sign-out discards a deferred outcome");
 
+    clearToast();
+    const alpha = await begin("alpha");
+    const completeAlpha = complete;
+    modal.close();
+    const beta = await begin("beta");
+    const completeBeta = complete;
+    completeAlpha(
+      Response.json({ error: { code: "temporary", message: "Try again later." } }, { status: 503 }),
+    );
+    await alpha.pending;
+    assert.equal(node("toast").hidden, true, "alpha waits while beta is open");
+    deferClose = true;
+    pauseList = true;
+    retired = true;
+    completeBeta(Response.json({ connectionsEnded: 1 }));
+    await settle();
+    assert.ok(completeList, "beta's post-retirement refresh is pending");
+    assert.equal(modal.open, false);
+    for (const dispatch of closeEvents.splice(0)) dispatch();
+    assert.match(node("toast").textContent, /alpha.*Try again later/);
+    completeList(Response.json({ definitions: [definition()] }));
+    await beta.pending;
+    assert.match(node("toast").textContent, /alpha.*Try again later/);
+    assert.match(node("toast").textContent, /beta.*retired/);
+    assert.equal(node("toast").hidden, false);
+    pauseList = false;
+    deferClose = false;
+    providers.clear();
+    clearToast();
+    assert.equal(node("toast").hidden, true);
+    assert.equal(node("toast").textContent, "");
+    toast("Fresh session notification.");
+    assert.equal(node("toast").textContent, "Fresh session notification.");
+    clearToast();
+
     ({ pending } = await begin());
     const before = { reads: listReads, notices: notices.length };
     api.clear();
@@ -993,6 +1075,7 @@ test("retirement reports dismissed outcomes, refreshes state and respects sessio
     assert.equal(notices.length, before.notices);
     assert.equal(node("providers").innerHTML, "");
   } finally {
+    clearToast();
     globalThis.fetch = savedFetch;
     if (savedDocument) Object.defineProperty(globalThis, "document", savedDocument);
     else Reflect.deleteProperty(globalThis, "document");

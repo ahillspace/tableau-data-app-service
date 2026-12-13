@@ -20,10 +20,20 @@ export const field = (label: string, name: string, value = "", type = "text", hi
   `<label class="field">${esc(label)}<input name="${esc(name)}" type="${type}" value="${esc(value)}">${hint ? `<span class="hint">${esc(hint)}</span>` : ""}<span class="error" data-error="${esc(name)}"></span></label>`;
 export const option = (value: string, label: string, selected: string): string =>
   `<option value="${esc(value)}" ${value === selected ? "selected" : ""}>${esc(label)}</option>`;
-export function toast(message: string): void {
+let toastTimer: ReturnType<typeof setTimeout> | undefined;
+export function clearToast(): void {
+  clearTimeout(toastTimer);
+  toastTimer = undefined;
   const node = element("toast");
-  node.textContent = message;
+  node.textContent = "";
+  node.hidden = true;
+}
+export function toast(message: string): void {
+  clearTimeout(toastTimer);
+  const node = element("toast");
+  node.textContent = node.hidden || !node.textContent ? message : `${node.textContent} ${message}`;
   node.hidden = false;
+  toastTimer = setTimeout(clearToast, 6000);
 }
 
 export class ApiError extends Error {

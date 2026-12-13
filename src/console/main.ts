@@ -1,5 +1,14 @@
 import type { OperatorSessionView } from "../contracts/operator.ts";
-import { AdminApi, ApiError, Dialogs, element, errorText, esc } from "./dom.ts";
+import {
+  AdminApi,
+  ApiError,
+  clearToast,
+  Dialogs,
+  element,
+  errorText,
+  esc,
+  toast as notify,
+} from "./dom.ts";
 import { Providers } from "./providers.ts";
 import { Status } from "./status.ts";
 import "./style.css";
@@ -7,15 +16,6 @@ import "./style.css";
 const api = new AdminApi();
 const dialogs = new Dialogs();
 const status = new Status(api);
-let toastTimer: ReturnType<typeof setTimeout>;
-const notify = (message: string) => {
-  clearTimeout(toastTimer);
-  element("toast").textContent = message;
-  element("toast").hidden = false;
-  toastTimer = setTimeout(() => {
-    element("toast").hidden = true;
-  }, 6000);
-};
 const providers = new Providers(api, dialogs, notify, (definitions) =>
   status.definitions(definitions),
 );
@@ -38,7 +38,7 @@ function signedOut(
   element("tabs").hidden = true;
   element("operatorControls").hidden = true;
   element("operatorName").textContent = "";
-  element("toast").hidden = true;
+  clearToast();
   const title =
     reason === "nonoperator"
       ? "Operator access required"
