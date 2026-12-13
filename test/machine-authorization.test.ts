@@ -14,6 +14,7 @@ import {
   IntakeProvider,
   signingKey,
   tokenResponse,
+  verifyJwt,
 } from "./support/intake-providers.ts";
 
 const METHODS = ["none", "client_secret_basic", "client_secret_post", "private_key_jwt"] as const;
@@ -430,5 +431,91 @@ test("tdas definitions connect completes machine authorization synchronously and
   assert.equal(output.join("\n"), opened[0]);
   assert.match(errors.join("\n"), /Approve the shared connection/);
   assert.equal(provider.requests.length, 0);
+  provider.assertComplete();
+});
+
+test("machine redefinition validates retained signing keys before changing authorization", async (t) => {
+  const { provider, h } = await fixture(t);
+  const original = machine(h, provider, "signing-algorithm", "private_key_jwt");
+  await h.create(original);
+  await acquire(h, provider, original.id, "synthetic-original-signing-token");
+  const initialView = await h.view(original.id);
+  const initialConnection = await currentConnection(h, original.id);
+  assert.equal(original.authentication.method, "client_credentials");
+  const authentication = structuredClone(original.authentication);
+  assert.equal(authentication.clientAuthentication.method, "private_key_jwt");
+  authentication.clientAuthentication.jwt.algorithm = "ES256";
+  const { secrets: _secrets, ...retained } = original;
+  const rejected = await h.request(`/v1/admin/definitions/${original.id}`, {
+    method: "PUT",
+    json: { ...retained, authentication, expectedVersion: initialView.version },
+  });
+  assert.equal(rejected.status, 400, await rejected.clone().text());
+  assert.deepEqual((await rejected.json()).error.fields, [
+    { path: "secrets.signingPrivateKey", rule: "supported-signing-key" },
+  ]);
+  assert.deepEqual(await h.view(original.id), initialView);
+  assert.equal((await currentConnection(h, original.id)).id, initialConnection.id);
+  provider.expect("/native", (request) => {
+    assert.equal(request.headers.authorization, "Bearer synthetic-original-signing-token");
+  });
+  assert.equal((await h.native(original.id)).status, 200);
+
+  // Omitting a compatible key preserves it, including its ability to acquire a new token.
+  const compatible = await h.request(`/v1/admin/definitions/${original.id}`, {
+    method: "PUT",
+    json: { ...retained, expectedVersion: initialView.version },
+  });
+  assert.equal(compatible.status, 200, await compatible.clone().text());
+  const compatibleView = (await compatible.json()).definition;
+  await acquire(h, provider, original.id, "synthetic-retained-signing-token");
+
+  const ec = signingKey("ES256");
+  const replaced = await h.request(`/v1/admin/definitions/${original.id}`, {
+    method: "PUT",
+    json: {
+      ...retained,
+      authentication,
+      secrets: { signingPrivateKey: ec.privateKey },
+      expectedVersion: compatibleView.version,
+    },
+  });
+  assert.equal(replaced.status, 200, await replaced.clone().text());
+  const replacedView = (await replaced.json()).definition;
+  assert.equal(replacedView.setup.state, "ready");
+  provider.expect(
+    "/token",
+    (request) => {
+      verifyJwt(request.form.get("client_assertion")!, {
+        key: ec.publicKey,
+        algorithm: "ES256",
+        issuer: "machine-client",
+        subject: "machine-client",
+        audience: `${provider.origin}/token`,
+        ttl: 300,
+        jti: true,
+      });
+    },
+    { json: { access_token: "synthetic-ec-token", expires_in: 3600 } },
+  );
+  provider.expect("/native", () => {});
+  assert.equal((await h.native(original.id)).status, 200);
+
+  const cleared = await h.request(`/v1/admin/definitions/${original.id}`, {
+    method: "PUT",
+    json: {
+      ...retained,
+      authentication,
+      secrets: { signingPrivateKey: null },
+      expectedVersion: replacedView.version,
+    },
+  });
+  assert.equal(cleared.status, 200, await cleared.clone().text());
+  assert.deepEqual((await cleared.json()).definition.setup, {
+    state: "needs-setup",
+    missing: ["secrets.signingPrivateKey"],
+    actions: ["set-secrets", "connect"],
+  });
+  assert.equal((await h.native(original.id)).status, 403);
   provider.assertComplete();
 });

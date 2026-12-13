@@ -335,7 +335,12 @@ export class DefinitionStore {
     if (write.credential !== undefined && (d.ownership !== "shared" || auth.method === "none"))
       throw invalid([{ path: "credential", rule: "shared-credential-only" }]);
     for (const field of SECRET_FIELDS) {
-      const value = parsed.data[field];
+      const value =
+        field === "signingPrivateKey" &&
+        parsed.data[field] === undefined &&
+        requiredApplicationSecret(d) === "signingPrivateKey"
+          ? await readDefinitionSecret(tx, this.#sealer, d.id, field)
+          : parsed.data[field];
       if (value === undefined) continue;
       if (value !== null) {
         if (field === "clientSecret" && requiredApplicationSecret(d) !== "clientSecret")
