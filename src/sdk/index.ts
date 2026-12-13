@@ -294,21 +294,13 @@ function pause(ms: number, signal: AbortSignal): Promise<void> {
 function abortable<T>(pending: Promise<T>, signal: AbortSignal | null | undefined): Promise<T> {
   if (!signal) return pending;
   return new Promise((resolve, reject) => {
+    const done = () => signal.removeEventListener("abort", aborted);
     const aborted = () => {
-      signal.removeEventListener("abort", aborted);
+      done();
       reject(signal.reason);
     };
-    signal.addEventListener("abort", aborted, { once: true });
-    pending.then(
-      (value) => {
-        signal.removeEventListener("abort", aborted);
-        resolve(value);
-      },
-      (error: unknown) => {
-        signal.removeEventListener("abort", aborted);
-        reject(error);
-      },
-    );
+    signal.addEventListener("abort", aborted);
+    pending.finally(done).then(resolve, reject);
     if (signal.aborted) aborted();
   });
 }
@@ -330,7 +322,7 @@ export class Service {
   #restoring: Promise<boolean> | undefined;
   #authenticationRevision = 0;
   #signOutRevision = 0;
-  #signInPopup: Window | undefined;
+  #signIn = new AbortController();
 
   constructor(options: ServiceOptions) {
     const configured = new URL(options.origin);
@@ -409,8 +401,7 @@ export class Service {
 
   /** Forgets the page bearer. The private restore token remains for a later explicit restore. */
   signOut(): void {
-    this.#signInPopup?.close();
-    this.#signInPopup = undefined;
+    this.#resetSignIn();
     this.#signOutRevision++;
     this.#authenticationRevision++;
     this.#restoring = undefined;
@@ -472,12 +463,11 @@ export class Service {
    */
   signIn(): Promise<Session> {
     const popup = this.#openPopup();
-    this.#signInPopup?.close();
-    this.#signInPopup = popup;
-    let revision = ++this.#authenticationRevision;
+    const signal = this.#resetSignIn();
+    this.#authenticationRevision++;
     this.#restoring = undefined;
     this.#stopBackground();
-    return (async () => {
+    const pending = (async () => {
       let proof!: string;
       const message = await this.#awaitPopup(
         popup,
@@ -487,6 +477,7 @@ export class Service {
           const proofHash = base64url(
             new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(proof))),
           );
+          signal.throwIfAborted();
           const start = await this.#anonymous("/v1/app-sign-ins", {
             proofHash,
             ...this.#declaration(),
@@ -494,32 +485,40 @@ export class Service {
           if (!start.ok) throw await errorFrom(start);
           return start.json();
         })(),
+        signal,
       );
-      this.#checkSignIn(revision);
+      signal.throwIfAborted();
       const response = await this.#anonymous(
         `/v1/app-sign-ins/${segment(message.transactionId)}/redeem`,
         { code: message.code, proof },
       );
       if (!response.ok) throw await errorFrom(response);
-      const body: unknown = await response.json().catch(() => undefined);
-      this.#checkSignIn(revision);
+      return response.json().catch(() => undefined);
+    })();
+    // Cancel network waits promptly, then let the bounded reload save finish its cleanup.
+    return abortable(pending, signal).then(async (body: unknown) => {
+      signal.throwIfAborted();
       const session = this.#accept(body, true);
       // Successful interactive consent supersedes restores that started while the popup was open.
-      revision = ++this.#authenticationRevision;
+      this.#authenticationRevision++;
       this.#restoring = undefined;
       this.#stopBackground();
       await this.#reload.exchange(
-        () => revision === this.#authenticationRevision && !!this.#restoreToken,
+        () => !signal.aborted && !!this.#restoreToken,
         this.#restoreToken as string,
       );
-      this.#checkSignIn(revision, !this.#bearer);
+      if (!signal.aborted && !this.#bearer) this.#resetSignIn();
+      signal.throwIfAborted();
       return session;
-    })();
+    });
   }
 
-  #checkSignIn(revision: number, signedOut = false): void {
-    if (revision !== this.#authenticationRevision || signedOut)
-      throw new ServiceError("sign-in-cancelled", "This sign-in was superseded or signed out");
+  #resetSignIn(): AbortSignal {
+    this.#signIn.abort(
+      new ServiceError("sign-in-cancelled", "This sign-in was superseded or signed out"),
+    );
+    this.#signIn = new AbortController();
+    return this.#signIn.signal;
   }
 
   #openPopup(): Window {
@@ -545,7 +544,6 @@ export class Service {
       let transactionId = "";
       const done = () => {
         active = false;
-        if (this.#signInPopup === popup) this.#signInPopup = undefined;
         if (!popup.closed) popup.close();
         w.removeEventListener("message", onMessage);
         signal?.removeEventListener("abort", aborted);
@@ -584,7 +582,7 @@ export class Service {
       };
       const watch = setInterval(closed, 500);
       w.addEventListener("message", onMessage);
-      signal?.addEventListener("abort", aborted, { once: true });
+      signal?.addEventListener("abort", aborted);
       if (signal?.aborted) aborted();
       void start
         .then((started) => {
