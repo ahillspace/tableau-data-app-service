@@ -63,6 +63,7 @@ function operation<I extends z.ZodType, O extends z.ZodType>(config: {
   path(input: z.output<I>): string;
   body?(input: z.output<I>): unknown;
   project?(value: unknown, input: z.output<I>): unknown;
+  preserveUnsafeIntegers?: boolean;
 }) {
   return defineOperation({
     name: config.name,
@@ -91,7 +92,9 @@ function operation<I extends z.ZodType, O extends z.ZodType>(config: {
         ],
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });
-      const value = await readProviderJson(response);
+      const value = await readProviderJson(response, "Provider", {
+        preserveUnsafeIntegers: config.preserveUnsafeIntegers ?? false,
+      });
       const result = config.output.safeParse(
         config.project ? config.project(value, context.input) : value,
       );
@@ -182,6 +185,7 @@ export const lookerProvider: ProviderPackage = {
       description: "Run one bounded inline production LookML query; may execute warehouse SQL.",
       input: queryInput,
       output: queryOutput,
+      preserveUnsafeIntegers: true,
       example: { model: "sales", explore: "orders", fields: ["orders.count"], limit: 100 },
       path: () =>
         "/queries/run/json?cache=true&force_production=true&apply_formatting=false&apply_vis=false",

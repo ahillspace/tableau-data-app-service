@@ -9,7 +9,8 @@ import type { ConnectionDefinition } from "../src/connections/types.ts";
 import { definitionTemplateSchema } from "../src/connections/validation.ts";
 import { lookerProvider } from "../src/extensions/looker/operations.ts";
 import type { ProviderRequest } from "../src/extensions/provider.ts";
-import type { Outbound } from "../src/platform/outbound.ts";
+import type { Outbound, OutboundRequest } from "../src/platform/outbound.ts";
+import { intakeFixture } from "./support/intake.ts";
 
 const template = (id: string) =>
   JSON.parse(readFileSync(new URL(`../src/catalog/templates/${id}.json`, import.meta.url), "utf8"));
@@ -277,4 +278,87 @@ test("Looker rejects public-result-shaped native objects and owns query metadata
     requestedLimit: 1,
     limitReached: true,
   });
+});
+
+test("Looker HTTP preserves distinct inline query integers without coercing metadata IDs", {
+  timeout: 25000,
+}, async (t) => {
+  const f = await intakeFixture(false, [lookerProvider]);
+  t.after(() => f.close());
+  const created = await f.call("/v1/admin/definitions", {
+    body: {
+      id: "looker",
+      displayName: "Looker fixture",
+      ownership: "shared",
+      authentication: { method: "static" },
+      credentialPlacement: { kind: "bearer" },
+      credential: { kind: "token", value: "synthetic-looker" },
+      apiHosts: [options.apiBase],
+      audience: [f.siteId],
+      scopes: [],
+      enabled: true,
+      operations: Object.fromEntries(
+        ["looker.queries.run", "looker.dashboards.get"].map((name) => [
+          name,
+          { enabled: true, contractMajor: 1, options },
+        ]),
+      ),
+    },
+  });
+  assert.equal(created.status, 201, await created.clone().text());
+  const sent: string[] = [];
+  let raw =
+    '[{"orders.id":9007199254740992,"orders.details":{"ids":[9007199254740993,-9007199254740993,9.007199254740993e15],"safe":9007199254740991,"fraction":1.25,"active":true,"missing":null,"text":"9007199254740993"}},{"orders.id":9007199254740993}]';
+  const original = f.h.outbound.request.bind(f.h.outbound);
+  t.mock.method(f.h.outbound, "request", async (url: URL, init: OutboundRequest) => {
+    if (url.hostname !== "analytics.example.com") return original(url, init);
+    sent.push(url.pathname);
+    return { status: 200, headers: [], body: Readable.from([raw]) };
+  });
+  const result = await f.call("/v1/capabilities/looker/looker.queries.run", {
+    bearer: f.app.bearer,
+    body: {
+      input: {
+        model: "sales",
+        explore: "orders",
+        fields: ["orders.id", "orders.details"],
+        limit: 2,
+      },
+    },
+  });
+  assert.equal(result.status, 200, await result.clone().text());
+  assert.deepEqual((await result.json()).result, {
+    rows: [
+      {
+        "orders.id": "9007199254740992",
+        "orders.details": {
+          ids: ["9007199254740993", "-9007199254740993", "9.007199254740993e15"],
+          safe: Number.MAX_SAFE_INTEGER,
+          fraction: 1.25,
+          active: true,
+          missing: null,
+          text: "9007199254740993",
+        },
+      },
+      { "orders.id": "9007199254740993" },
+    ],
+    requestedLimit: 2,
+    limitReached: true,
+  });
+  for (const numeric of [true, false]) {
+    raw = numeric ? '{"id":9007199254740993}' : '{"id":"9007199254740993"}';
+    const metadata = await f.call("/v1/capabilities/looker/looker.dashboards.get", {
+      bearer: f.app.bearer,
+      body: { input: { dashboardId: "9007199254740993" } },
+    });
+    assert.equal(metadata.status, numeric ? 502 : 200, await metadata.clone().text());
+    const body = await metadata.json();
+    if (numeric) assert.equal(body.error.code, "provider-invalid-response");
+    else assert.deepEqual(body.result, { id: "9007199254740993" });
+  }
+  assert.deepEqual(sent, [
+    "/api/4.0/queries/run/json",
+    "/api/4.0/dashboards/9007199254740993",
+    "/api/4.0/dashboards/9007199254740993",
+  ]);
 });
