@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { createServer } from "node:net";
+import { connect, createServer, type Socket } from "node:net";
 import { after, before, beforeEach, describe, test } from "node:test";
 import Fastify from "fastify";
 import { templates } from "../src/catalog/index.ts";
@@ -109,6 +109,61 @@ async function freePort(): Promise<number> {
       server.close(() => resolve(port));
     });
   });
+}
+
+/** Forward to the private Redis while allowing its replies to disappear on a live socket. */
+async function redisReplyGate() {
+  const target = new URL(process.env.TDAS_TEST_REDIS as string);
+  const sockets = new Set<Socket>();
+  const held: { socket: Socket; chunk: Buffer }[] = [];
+  let blocked: Socket | undefined;
+  const gate = {
+    withhold: false,
+    dropped: 0,
+    accepted: 0,
+    get connections() {
+      return sockets.size;
+    },
+    url: "",
+    release() {
+      gate.withhold = false;
+      for (const { socket, chunk } of held.splice(0)) socket.write(chunk);
+    },
+    async close() {
+      for (const socket of sockets) socket.destroy();
+      await new Promise<void>((resolve, reject) =>
+        server.close((error) => (error ? reject(error) : resolve())),
+      );
+    },
+  };
+  const server = createServer((socket) => {
+    gate.accepted++;
+    const upstream = connect(Number(target.port), target.hostname);
+    for (const connection of [socket, upstream]) {
+      sockets.add(connection);
+      connection.on("error", () => socket.destroy());
+      connection.on("close", () => {
+        sockets.delete(connection);
+        socket.destroy();
+        upstream.destroy();
+      });
+    }
+    // Only the connection sending the first request after arming loses replies.
+    // Replacement connections and the subscriber keep receiving Redis responses.
+    socket.on("data", () => {
+      if (gate.withhold && !blocked) blocked = socket;
+    });
+    socket.pipe(upstream);
+    upstream.on("data", (chunk: Buffer) => {
+      if (gate.withhold && socket === blocked) {
+        gate.dropped++;
+        held.push({ socket, chunk });
+      } else socket.write(chunk);
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  gate.url = `redis://127.0.0.1:${(server.address() as { port: number }).port}`;
+  return gate;
 }
 
 describe("events", () => {
@@ -360,6 +415,74 @@ describe("events", () => {
     ).publish();
     await new Promise((r) => setTimeout(r, 200));
     assert.equal(aliceBot.frames().length, 2);
+  });
+
+  test("stalled publication replies are bounded and later deliveries recover without replay", async (t) => {
+    const gate = await redisReplyGate();
+    const r = await replica(gate.url);
+    t.after(async () => {
+      gate.release();
+      await r.service.close();
+      await gate.close();
+    });
+    await until(() => r.service.ready, "redis");
+    const sink = new Sink();
+    await r.service.open(a, ["slack-bot"], sink);
+    const delivery = await r.service.ingest("slack-bot", signedDelivery(message("stalled")));
+    assert.equal(delivery.response.status, 200);
+    gate.withhold = true;
+    let published = false;
+    const publishing = delivery.publish().then(() => {
+      published = true;
+    });
+    await until(() => gate.dropped > 0, "withheld Redis reply");
+    await until(() => published, "stalled publication to finish", 7_000);
+    await publishing;
+    assert.ok(r.lines.some((line) => line.includes("event not published")));
+    assert.ok(sink.frames().some((f) => f.data.reason === "fan-out-unavailable"));
+    await until(() => r.service.ready, "publisher recovery", 10_000);
+    assert.equal(gate.withhold, true);
+    await (await r.service.ingest("slack-bot", signedDelivery(message("after-stall")))).publish();
+    await until(() => sink.frames().some((f) => f.data.id === "after-stall"), "later delivery");
+    assert.equal(sink.frames().filter((f) => f.data.id === "stalled").length, 1);
+    await r.service.close();
+  });
+
+  test("shutdown discards an unanswered Redis publication and finishes closing streams", async (t) => {
+    const gate = await redisReplyGate();
+    const r = await replica(gate.url);
+    t.after(async () => {
+      gate.release();
+      await r.service.close();
+      await gate.close();
+    });
+    await until(() => r.service.ready, "redis");
+    const sink = new Sink();
+    await r.service.open(a, ["slack-bot"], sink);
+    gate.withhold = true;
+    const delivery = await r.service.ingest("slack-bot", signedDelivery(message("shutdown")));
+    let published = false;
+    const publishing = delivery.publish().then(() => {
+      published = true;
+    });
+    await until(() => gate.dropped > 0, "withheld Redis reply");
+    let closed = false;
+    const closing = r.service.close().then(() => {
+      closed = true;
+    });
+    assert.equal(sink.ended, true);
+    assert.deepEqual(sink.frames().at(-1), {
+      event: "end",
+      data: { reason: "service-stopping" },
+    });
+    await until(() => closed && published, "event service shutdown", 1_000);
+    await Promise.all([closing, publishing]);
+    assert.equal(r.service.ready, false);
+    await until(() => gate.connections === 0, "closed Redis sockets");
+    const accepted = gate.accepted;
+    await new Promise((resolve) => setTimeout(resolve, 1_100));
+    assert.equal(gate.connections, 0);
+    assert.equal(gate.accepted, accepted);
   });
 
   test("a rejected publication signals affected local streams while ready connections keep delivering", async (t) => {

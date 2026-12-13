@@ -157,8 +157,7 @@ export class RedisEventBus implements EventBus {
     this.#pendingLoss = false;
     this.#notifyingLoss = true;
     const notice: LossNotice = { control: "publication-loss", source: this.#source };
-    void publisher
-      .publish(this.#channel, JSON.stringify(notice))
+    void this.#send(notice)
       .catch((error: unknown) => {
         this.#log.warn("redis loss notice failed", { error });
         if (this.#handlers) this.#pendingLoss = true;
@@ -169,10 +168,30 @@ export class RedisEventBus implements EventBus {
       });
   }
 
+  /** Bound the response wait too: node-redis's command timeout only covers unsent commands. */
+  async #send(message: ServiceEvent | LossNotice): Promise<void> {
+    const publisher = this.#publisher;
+    if (!publisher?.isReady) throw new Error("event fan-out is unavailable");
+    const timeout = setTimeout(() => {
+      this.#log.warn("redis publication timed out");
+      // Reject every in-flight command and discard late replies before reconnecting.
+      publisher.destroy();
+      if (this.#handlers)
+        publisher
+          .connect()
+          .catch((error: unknown) => this.#log.warn("redis connect failed", { error }));
+    }, COMMAND_TIMEOUT_MS);
+    timeout.unref();
+    try {
+      await publisher.publish(this.#channel, JSON.stringify(message));
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
   async publish(event: ServiceEvent): Promise<void> {
     try {
-      if (!this.#publisher?.isReady) throw new Error("event fan-out is unavailable");
-      await this.#publisher.publish(this.#channel, JSON.stringify(event));
+      await this.#send(event);
     } catch (error) {
       this.#pendingLoss = true;
       this.#retryLoss();
@@ -187,13 +206,8 @@ export class RedisEventBus implements EventBus {
     this.#lossRetry = undefined;
     clearTimeout(this.#subscribeRetry);
     this.#subscribeRetry = undefined;
-    // A client still trying to reach Redis has nothing to flush, so it is destroyed instead.
-    await Promise.allSettled(
-      [this.#publisher, this.#subscriber].map(async (client) => {
-        if (client?.isReady) await client.close();
-        else client?.destroy();
-      }),
-    );
+    // Fan-out is lossy; shutdown discards pending commands instead of awaiting Redis replies.
+    for (const client of [this.#publisher, this.#subscriber]) client?.destroy();
     this.#publisher = undefined;
     this.#subscriber = undefined;
     this.#subscribed = false;
