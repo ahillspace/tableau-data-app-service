@@ -7,7 +7,7 @@ import test from "node:test";
 import { pathToFileURL } from "node:url";
 import { type CliDeps, tdas } from "../src/cli/tdas.ts";
 
-const selected = "https://selected.example";
+const projectService = "https://selected.example";
 const other = "https://other.example";
 
 test("CLI sign-in recovery keeps the selected installation and credential mode", async (t) => {
@@ -16,7 +16,10 @@ test("CLI sign-in recovery keeps the selected installation and credential mode",
   const config = join(root, "tdas-storage.json");
   await writeFile(
     config,
-    JSON.stringify({ service: selected, workspaceId: "c5d73e3d-d0a6-48a9-926f-6718cf16d947" }),
+    JSON.stringify({
+      service: projectService,
+      workspaceId: "c5d73e3d-d0a6-48a9-926f-6718cf16d947",
+    }),
   );
   const metadata = JSON.parse(await readFile("dist/release/cli.json", "utf8"));
   execFileSync("tar", ["-xzf", join("dist/release", metadata.filename), "-C", root]);
@@ -28,10 +31,11 @@ test("CLI sign-in recovery keeps the selected installation and credential mode",
     ["package", packaged.tdas],
   ] as const)
     for (const mode of ["operator", "viewer"] as const)
-      for (const selection of ["flag", "environment", "saved", "project"] as const) {
+      for (const selection of ["flag", "loopback", "environment", "saved", "project"] as const) {
         if (selection === "project" && mode === "operator") continue;
         for (const credential of ["missing", "expired"] as const)
           await t.test(`${entry}: ${mode}, ${selection}, ${credential}`, async () => {
+            const selected = selection === "loopback" ? "http://127.0.0.1:19090" : projectService;
             const errors: string[] = [];
             const current = mode === "viewer" ? "viewer-current-service" : "current-service";
             const account = mode === "viewer" ? `viewer:${selected}` : selected;
@@ -104,12 +108,12 @@ test("CLI sign-in recovery keeps the selected installation and credential mode",
                 : [
                     "whoami",
                     ...(mode === "viewer" ? ["--viewer"] : []),
-                    ...(selection === "flag" ? ["--service", selected] : []),
+                    ...(selection === "flag" || selection === "loopback"
+                      ? ["--service", selected]
+                      : []),
                   ];
             assert.equal(await run(args, deps), credential === "missing" ? 2 : 1);
-            const recovery = errors
-              .join("\n")
-              .match(/tdas login[^\n]*? --service https:\/\/selected\.example/);
+            const recovery = errors.join("\n").match(/tdas login[^\n]*/);
             assert.ok(recovery, errors.join("\n"));
             const login = recovery[0].slice("tdas ".length).split(" ");
             assert.equal(login.includes("--viewer"), mode === "viewer");
