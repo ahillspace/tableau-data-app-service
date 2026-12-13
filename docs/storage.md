@@ -374,6 +374,8 @@ Use `tdas storage migrate --predecessor <revision>` to select the expected revis
 The migration command rejects `--revision` and other unsupported options before submitting SQL.
 A failed migration leaves the previous revision intact.
 Constraint rejections, including deferred failures at commit, return a SQL diagnostic so you can correct the migration.
+Syntax errors in migrations and exploration return `storage-sql-syntax` with a `sql` field whose `position:<number>` rule identifies the one-based character position in the submitted SQL.
+Positions count Unicode characters, rather than UTF-8 bytes or UTF-16 code units, and diagnostics never include the submitted SQL.
 During exploration or migration, database shutdown, disk exhaustion, serialization failures and deadlocks return HTTP 503 with `storage-unavailable`.
 Check database availability before retrying the same operation.
 If the response reports `storage-commit-unknown`, check the migration outcome before retrying.

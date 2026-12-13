@@ -1,4 +1,4 @@
-import { parse } from "libpg-query";
+import { hasSqlDetails, parse } from "libpg-query";
 import pg from "pg";
 import { ServiceError } from "../platform/errors.ts";
 
@@ -29,14 +29,14 @@ async function statements(sql: string) {
   try {
     return (await parse(sql)).stmts ?? [];
   } catch (error) {
-    const position = (error as { cursorPosition?: unknown }).cursorPosition;
+    const position = hasSqlDetails(error) ? error.sqlDetails?.cursorPosition : undefined;
     throw new ServiceError(
       422,
       "storage-sql-syntax",
       "PostgreSQL could not parse the submitted SQL",
       {
-        ...(typeof position === "number"
-          ? { fields: [{ path: "sql", rule: `position:${position}` }] }
+        ...(typeof position === "number" && Number.isSafeInteger(position) && position >= 0
+          ? { fields: [{ path: "sql", rule: `position:${position + 1}` }] }
           : {}),
       },
     );

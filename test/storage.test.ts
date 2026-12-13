@@ -248,6 +248,24 @@ test("opt-in relational Storage serves two Tableau identities and workspace role
     await app(WORKSPACES, second.bearer, "POST", { label: "Inventory", creationKey: "inventory" })
   ).workspace;
   const peerHref = `${WORKSPACES}/${two.id}`;
+  for (const source of ["!select 1", "select 'Café東京😀'; select from from;"]) {
+    const position = source.startsWith("!") ? 1 : 31;
+    for (const action of ["query", "migrations"]) {
+      const result = await app(
+        `${w}/${action}`,
+        author.bearer,
+        "POST",
+        action === "query" ? { sql: source } : { id: "syntax", predecessor: 0, sql: source },
+        422,
+      );
+      assert.deepEqual(result.error, {
+        code: "storage-sql-syntax",
+        message: "PostgreSQL could not parse the submitted SQL",
+        fields: [{ path: "sql", rule: `position:${position}` }],
+      });
+    }
+  }
+  assert.equal((await app(w)).workspace.revision, 0);
   const sql = {
     id: "001",
     predecessor: 0,
