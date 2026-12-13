@@ -52,6 +52,9 @@ test("native latency ends at Tableau response headers while rejected-session cle
     },
   });
   assert.equal(created.status, 201, await created.text());
+  // Place completions across a minute boundary independently of provider durations.
+  let wallClock = Math.ceil(Date.now() / 60_000) * 60_000 - 1;
+  t.mock.method(f.h.clock, "now", () => new Date(wallClock));
   let monotonic = 0;
   t.mock.method(performance, "now", () => monotonic);
   const send = f.h.outbound.request.bind(f.h.outbound);
@@ -82,6 +85,7 @@ test("native latency ends at Tableau response headers while rejected-session cle
   });
   assert.equal(successful.status, 200);
   assert.deepEqual(await successful.json(), { provider: true });
+  wallClock += 2;
   let settled = false;
   const pending = f
     .call("/v1/native/tableau-latency/reject", { method: "POST", bearer: f.app.bearer })
@@ -108,18 +112,8 @@ test("native latency ends at Tableau response headers while rejected-session cle
   assert.equal(credential.accessToken, undefined);
   assert.equal(credential.input?.kind, "tableau-pat");
   await f.metrics.flush();
-  const snapshot = await f.db
-    .selectFrom("metric_snapshots")
-    .select("minute")
-    .where("definition_id", "=", "tableau-latency")
-    .executeTakeFirstOrThrow();
-  f.h.clock.offsetMs += 60_000;
-  const range = new URLSearchParams({
-    from: snapshot.minute.toISOString(),
-    to: new Date(snapshot.minute.getTime() + 60_000).toISOString(),
-    definition: "tableau-latency",
-  });
-  const response = await f.call(`/v1/admin/metrics?${range}`);
+  wallClock += 60_000;
+  const response = await f.call("/v1/admin/metrics?definition=tableau-latency");
   assert.equal(response.status, 200);
   const metrics = (await response.json()) as MetricsView;
   t.diagnostic(
@@ -128,6 +122,7 @@ test("native latency ends at Tableau response headers while rejected-session cle
       totals: metrics.totals,
     }),
   );
+  assert.equal(new Set(metrics.series.map((series) => series.minute)).size, 2);
   assert.equal(metrics.totals.requests, 2);
   assert.equal(metrics.totals.errors, 1);
   assert.equal(metrics.totals.upstreamSamples, 2);
