@@ -88,5 +88,14 @@ A configured template establishes transport authority, not live token validity, 
 
 `test/sentry.test.ts` resolves all five operations through the real registry and validated template using synthetic upstream responses.
 Coverage checks regional wire routes, trailing slashes, safe projections, exact string counts, native interval preservation, repeated filters, explicit empty issue query, opaque Link cursor extraction, untrusted-link rejection, invalid inputs, safe 403/429/malformed failures, no replay and Bearer placement.
-Run `node --test test/sentry.test.ts` and `npm run typecheck`.
+The local API test checks category selection and hourly/daily event-count intervals, including rejection before provider dispatch.
+With the [local test prerequisites](running.md#test), including Postgres and Redis, installed, run:
+
+```sh
+npm run build
+node --test --test-global-setup=test/support/global.ts --test-concurrency=1 test/sentry.test.ts
+npm run typecheck
+```
+
+The global setup starts private local Postgres and Redis processes for the synthetic API fixture.
 No live Sentry account, secrets, writes or runtime entitlement checks were used.

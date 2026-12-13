@@ -209,7 +209,16 @@ Named operations use the shared 8 MiB decoded JSON bound, validate success envel
 Valid whole-seconds `Retry-After` is retained for 429; neither path automatically retries a business request.
 Choose smaller page sizes when reporting responses exceed the named bound.
 
-`node --test test/zendesk.test.ts` checks exact tenant setup, Basic email/token placement with synthetic material, twelve operation contracts, cursor encoding, export checkpoint/end-of-stream/lag, the search cap, create HTTP 201, explicit visibility, safe update/409 and no retries.
+`test/zendesk.test.ts` checks exact tenant setup, Basic email/token placement with synthetic material, twelve operation contracts, cursor encoding, export checkpoint/end-of-stream/lag, the search cap, create HTTP 201, explicit visibility, safe update/409 and no retries.
 A synthetic test uses the real protocol functions for confidential PKCE JSON code exchange, token HTTP 201, expiry and rotating refresh mapping at the exact tenant endpoint.
+The local API test checks UTF-8 comment byte limits for both writes, unchanged accepted text and rejection before provider dispatch.
+With the [local test prerequisites](running.md#test), including Postgres and Redis, installed, run:
+
+```sh
+npm run build
+node --test --test-global-setup=test/support/global.ts --test-concurrency=1 test/zendesk.test.ts
+```
+
+The global setup starts private local Postgres and Redis processes for the synthetic API fixture.
 The tests do not prove live OAuth consent, legacy-token availability, tenant roles, indexing freshness, notification rules, collision timing or a deployed incremental checkpoint.
 No real credential, customer ticket, user, comment or notification was created.
