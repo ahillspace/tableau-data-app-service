@@ -16,17 +16,17 @@
     const button = document.querySelector("#discover");
     const result = document.querySelector("#result");
 
-    async function discover() {
-      const response = await service.request("/v1/discovery");
-      result.textContent = JSON.stringify(await response.json(), null, 2);
-    }
-
+    let selection = 0;
     button.addEventListener("click", async () => {
+      const current = ++selection;
       try {
         await service.signIn();
-        await discover();
+        if (current !== selection) return;
+        const response = await service.request("/v1/discovery");
+        const discovery = await response.json();
+        if (current === selection) result.textContent = JSON.stringify(discovery, null, 2);
       } catch (error) {
-        result.textContent = error.message;
+        if (current === selection) result.textContent = error.message;
       }
     });
   </script>

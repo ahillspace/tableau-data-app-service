@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { runInNewContext } from "node:vm";
 import { createService } from "../src/sdk/index.ts";
 import { sessionResponse } from "./support/sdk.ts";
 
@@ -700,4 +702,131 @@ test("a pending save remains independent of other app and service selections", a
     assert.equal(await isolated.service.restore(), true);
     assert.deepEqual(isolated.tokens, ["other"]);
   }
+});
+
+/** Runs the shipped page with the compiled SDK and the storage fixture used by reload tests. */
+async function discoveryPage(
+  host: ReturnType<typeof browser>,
+  read: (viewer: string) => Response | Promise<Response> = (viewer) => Response.json({ viewer }),
+) {
+  const sdkModule = "../dist/sdk/index.js";
+  const sdk = (await import(sdkModule)) as typeof import("../src/sdk/index.ts");
+  const page = readFileSync(new URL("../dist/release/example/index.html", import.meta.url), "utf8");
+  const script = /<script type="module">([\s\S]*?)<\/script>/.exec(page)?.[1];
+  assert.ok(script);
+  let click!: () => Promise<void>;
+  let service!: ReturnType<typeof createService>;
+  let viewer = 0;
+  const result = { textContent: "" };
+  runInNewContext(script.replace(/import \{ createService \} from "[^"]+";/, ""), {
+    window: { location: { origin: "https://service.test" } },
+    document: {
+      querySelector: (selector: string) =>
+        selector === "#result"
+          ? result
+          : {
+              addEventListener: (_name: string, callback: () => Promise<void>) => {
+                click = callback;
+              },
+            },
+    },
+    createService: (options: Parameters<typeof createService>[0]) => {
+      service = sdk.createService({
+        ...options,
+        window: host.window,
+        fetch: async (input, init) => {
+          const path = new URL(String(input)).pathname;
+          if (path === "/v1/app-sign-ins")
+            return Response.json({ transactionId: "tx", url: "https://service.test/sign-in/tx" });
+          if (path.endsWith("/redeem")) {
+            const selected = `viewer-${++viewer}`;
+            return sessionResponse({
+              bearer: selected,
+              restoreToken: selected,
+              session: { appId: options.appId, userName: selected },
+            });
+          }
+          assert.equal(path, "/v1/discovery");
+          const bearer = new Headers(init?.headers).get("Tableau-Service-Authorization");
+          assert.ok(bearer);
+          assert.ok(bearer.startsWith("Bearer "));
+          return read(bearer.slice(7));
+        },
+      });
+      return service;
+    },
+  });
+  return { click, result, service, factory: sdk.createService };
+}
+
+test("shipped discovery keeps the current click after an older encrypted save finishes", async () => {
+  const host = browser();
+  const gate = cryptoGate(host, "encrypt");
+  const page = await discoveryPage(host);
+  const previous = page.click();
+  await gate.entered;
+  await page.click();
+  assert.deepEqual(JSON.parse(page.result.textContent), { viewer: "viewer-2" });
+  gate.release();
+  await previous;
+  assert.deepEqual(JSON.parse(page.result.textContent), { viewer: "viewer-2" });
+  assert.equal(page.service.session?.userName, "viewer-2");
+  const restored = client(host, { appId: "discovery-example", factory: page.factory });
+  assert.equal(await restored.service.restore(), true);
+  assert.deepEqual(restored.tokens, ["viewer-2"]);
+});
+
+for (const stage of ["response", "body"] as const) {
+  for (const failure of [false, true]) {
+    test(`shipped discovery keeps the current click after older ${stage} ${failure ? "failure" : "success"}`, async () => {
+      const host = browser();
+      const arrived = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<Response>();
+      let body!: ReadableStreamDefaultController<Uint8Array>;
+      const page = await discoveryPage(host, (viewer) => {
+        if (viewer !== "viewer-1") return Response.json({ viewer });
+        arrived.resolve();
+        if (stage === "response") return release.promise;
+        return new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              body = controller;
+            },
+          }),
+        );
+      });
+      const previous = page.click();
+      await arrived.promise;
+      await page.click();
+      assert.deepEqual(JSON.parse(page.result.textContent), { viewer: "viewer-2" });
+      if (stage === "response") {
+        release.resolve(
+          failure
+            ? Response.json(
+                { error: { code: "old-unavailable", message: "older unavailable" } },
+                { status: 503 },
+              )
+            : Response.json({ viewer: "viewer-1" }),
+        );
+      } else {
+        body.enqueue(
+          new TextEncoder().encode(
+            failure ? "invalid JSON" : JSON.stringify({ viewer: "viewer-1" }),
+          ),
+        );
+        body.close();
+      }
+      await previous;
+      assert.deepEqual(JSON.parse(page.result.textContent), { viewer: "viewer-2" });
+      assert.equal(page.service.session?.userName, "viewer-2");
+    });
+  }
+}
+
+test("shipped discovery still publishes the current click's error", async () => {
+  const page = await discoveryPage(browser(), () => {
+    throw new TypeError("current unavailable");
+  });
+  await page.click();
+  assert.equal(page.result.textContent, "current unavailable");
 });
