@@ -747,3 +747,96 @@ for (const variant of [
     }
   });
 }
+
+for (const [format, unreadable] of [
+  ["json", ""],
+  ["json", "not-json"],
+  ["json", '{"scope":"read"'],
+  ["json", "null"],
+  ["form", ""],
+] as const) {
+  for (const operation of ["callback", "refresh"] as const) {
+    test(`${operation} ${format} absent-field failure rule keeps unreadable ${JSON.stringify(unreadable)} uncertain`, async (t) => {
+      const { provider, h } = await fixture(t);
+      const auth = authorization(provider);
+      auth.response = {
+        ...tokenResponse,
+        format,
+        rules: { successStatuses: [200], failure: [{ path: ["scope"], exists: false }] },
+        mapping: { ...tokenResponse.mapping, refreshToken: ["refresh_token"] },
+      };
+      await h.create(h.definition("absent-field", { authentication: auth }));
+      const flow = await beginOAuth(h, "absent-field");
+      const token = {
+        access_token: "fixture-initial-token",
+        refresh_token: "fixture-refresh",
+        expires_in: "120",
+        scope: "read",
+      };
+      const reply = (body: typeof token) =>
+        format === "json" ? { json: body } : { body: new URLSearchParams(body).toString() };
+      if (operation === "refresh") {
+        provider.expect("/token", () => {}, reply(token));
+        assert.equal((await flow.finish()).status, 200);
+        h.identity.clock.offsetMs += 130_000;
+      }
+      const before = await h.db
+        .selectFrom("connections")
+        .selectAll()
+        .where("definition_id", "=", "absent-field")
+        .execute();
+      provider.expect("/token", () => {}, { body: unreadable });
+      const failed =
+        operation === "callback" ? await flow.finish() : await h.native("absent-field");
+      assert.equal(failed.status, 502);
+      const expected = operation === "callback" ? "exchange-uncertain" : "refresh-uncertain";
+      if (operation === "callback") {
+        assert.match(await failed.text(), new RegExp(`"status":"failed","code":"${expected}"`));
+        const saved = await h.db
+          .selectFrom("connect_transactions")
+          .selectAll()
+          .where("id", "=", flow.transactionId)
+          .executeTakeFirstOrThrow();
+        assert.equal(saved.failure, expected);
+        assert.equal(saved.state_hash, null);
+        assert.equal(saved.pkce_verifier, null);
+        assert.equal((await flow.finish()).status, 400);
+      } else {
+        const error = (await failed.json()).error;
+        assert.equal(error.code, expected);
+        assert.equal(error.upstream, "not-sent");
+      }
+      assert.deepEqual(
+        await h.db
+          .selectFrom("connections")
+          .selectAll()
+          .where("definition_id", "=", "absent-field")
+          .execute(),
+        before,
+        "unreadable replies preserve stored credentials and authority",
+      );
+      assert.equal(provider.count("/token"), operation === "callback" ? 1 : 2);
+      assert.equal(provider.count("/native"), 0);
+
+      const retry = operation === "callback" ? await beginOAuth(h, "absent-field") : undefined;
+      provider.expect(
+        "/token",
+        () => {},
+        format === "json" ? { json: {} } : { body: "error=denied" },
+      );
+      const refused = retry ? await retry.finish() : await h.native("absent-field");
+      assert.equal(refused.status, 502);
+      if (retry) assert.match(await refused.text(), /"status":"failed","code":"exchange-failed"/);
+      else assert.equal((await refused.json()).error.code, "refresh-failed");
+      assert.deepEqual(
+        await h.db
+          .selectFrom("connections")
+          .selectAll()
+          .where("definition_id", "=", "absent-field")
+          .execute(),
+        before,
+      );
+      provider.assertComplete();
+    });
+  }
+}

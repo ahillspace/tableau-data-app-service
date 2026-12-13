@@ -257,7 +257,10 @@ export function readTokens(
   now: Date,
 ): TokenReading {
   const { status, body } = response;
-  const refused = (config.rules.failure ?? []).some((p) => matches(body, p));
+  const refused =
+    body !== null &&
+    body !== undefined &&
+    (config.rules.failure ?? []).some((p) => matches(body, p));
   const rejectsGrant = grantRejected(status, body, config.rules);
   if (rejectsGrant || !responseAccepted(status, body, config.rules))
     return {
