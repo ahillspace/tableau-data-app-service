@@ -43,6 +43,23 @@ import {
   validateDefinition,
 } from "./validation.ts";
 
+type SecretMetadata = Pick<Selectable<Database["definition_secrets"]>, "field" | "set_at">;
+type ConnectionMetadata = Pick<
+  Selectable<Database["connections"]>,
+  | "status"
+  | "credential_expires_at"
+  | "oauth_nonrenewable"
+  | "credential_set_at"
+  | "owner_identity_id"
+  | "authorized_at"
+  | "generation"
+>;
+type ViewMetadata = {
+  secrets: SecretMetadata[];
+  connections: ConnectionMetadata[];
+  disconnected: number;
+};
+
 export const REVISION_CHECK_MS = 1000;
 export function definitionFromRow(row: Selectable<Database["definitions"]>): ConnectionDefinition {
   return {
@@ -160,7 +177,7 @@ export class DefinitionStore {
       .setIsolationLevel("repeatable read")
       .execute(async (tx) => {
         const rows = await tx.selectFrom("definitions").selectAll().orderBy("id").execute();
-        return Promise.all(rows.map((row) => this.#view(tx, definitionFromRow(row))));
+        return this.#views(tx, rows.map(definitionFromRow));
       });
   }
   async viewForOperators(id: string): Promise<DefinitionView> {
@@ -174,7 +191,7 @@ export class DefinitionStore {
           .where("id", "=", id)
           .executeTakeFirst();
         if (!row) throw notFound("definition-not-found", "No such definition");
-        return this.#view(tx, definitionFromRow(row));
+        return (await this.#views(tx, [definitionFromRow(row)]))[0]!;
       });
   }
   async #viewById(tx: Queryable, id: string): Promise<DefinitionView> {
@@ -183,23 +200,24 @@ export class DefinitionStore {
       .selectAll()
       .where("id", "=", id)
       .executeTakeFirstOrThrow();
-    return this.#view(tx, definitionFromRow(row));
+    return (await this.#views(tx, [definitionFromRow(row)]))[0]!;
   }
-  async #view(tx: Queryable, d: ConnectionDefinition): Promise<DefinitionView> {
-    const rows = await tx
+  async #views(tx: Queryable, definitions: ConnectionDefinition[]): Promise<DefinitionView[]> {
+    if (!definitions.length) return [];
+    const ids = definitions.map((d) => d.id);
+    const metadata = new Map<string, ViewMetadata>(
+      ids.map((id) => [id, { secrets: [], connections: [], disconnected: 0 }]),
+    );
+    const secrets = await tx
       .selectFrom("definition_secrets")
-      .select(["field", "set_at"])
-      .where("definition_id", "=", d.id)
+      .select(["definition_id", "field", "set_at"])
+      .where("definition_id", "in", ids)
       .execute();
-    const secrets = Object.fromEntries(
-      SECRET_FIELDS.map((field) => {
-        const found = rows.find((r) => r.field === field);
-        return [field, { set: !!found, setAt: found?.set_at.toISOString() ?? null }];
-      }),
-    ) as DefinitionView["secrets"];
+    for (const secret of secrets) metadata.get(secret.definition_id)!.secrets.push(secret);
     const connections = await tx
       .selectFrom("connections")
       .select([
+        "definition_id",
         "status",
         "credential_expires_at",
         "oauth_nonrenewable",
@@ -208,18 +226,35 @@ export class DefinitionStore {
         "authorized_at",
         "generation",
       ])
-      .where("definition_id", "=", d.id)
+      .where("definition_id", "in", ids)
+      .where("status", "<>", "disconnected")
       .execute();
+    for (const connection of connections)
+      metadata.get(connection.definition_id)!.connections.push(connection);
+    // Preserve history counts without transferring every ended connection to the process.
+    const history = await tx
+      .selectFrom("connections")
+      .select((eb) => ["definition_id", eb.fn.countAll<string>().as("count")])
+      .where("definition_id", "in", ids)
+      .where("status", "=", "disconnected")
+      .groupBy("definition_id")
+      .execute();
+    for (const row of history) metadata.get(row.definition_id)!.disconnected = Number(row.count);
+    const now = this.#clock.now();
+    return definitions.map((d) => this.#view(d, metadata.get(d.id)!, now));
+  }
+  #view(d: ConnectionDefinition, metadata: ViewMetadata, now: Date): DefinitionView {
+    const { connections, disconnected } = metadata;
+    const secrets = Object.fromEntries(
+      SECRET_FIELDS.map((field) => {
+        const found = metadata.secrets.find((r) => r.field === field);
+        return [field, { set: !!found, setAt: found?.set_at.toISOString() ?? null }];
+      }),
+    ) as DefinitionView["secrets"];
     const shared =
       d.ownership === "shared" && d.authentication.method !== "none"
-        ? connections.find(
-            (c) =>
-              c.owner_identity_id === null &&
-              c.generation === d.generation &&
-              c.status !== "disconnected",
-          )
+        ? connections.find((c) => c.owner_identity_id === null && c.generation === d.generation)
         : undefined;
-    const now = this.#clock.now();
     const credential = { set: !!shared, setAt: shared?.credential_set_at.toISOString() ?? null };
     const missing: string[] = [],
       actions: DefinitionView["setup"]["actions"] = [];
@@ -248,11 +283,9 @@ export class DefinitionStore {
       )
     )
       actions.push("set-credential");
-    const connectionCounts = { connected: 0, needsAuthorization: 0, disconnected: 0 };
+    const connectionCounts = { connected: 0, needsAuthorization: 0, disconnected };
     for (const connection of connections) {
-      if (connection.status === "disconnected") connectionCounts.disconnected++;
-      else if (connectionNeedsAuthorization(d, connection, now))
-        connectionCounts.needsAuthorization++;
+      if (connectionNeedsAuthorization(d, connection, now)) connectionCounts.needsAuthorization++;
       else connectionCounts.connected++;
     }
     return {

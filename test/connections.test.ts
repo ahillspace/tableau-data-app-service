@@ -1228,6 +1228,190 @@ describe("connections", () => {
     );
   });
 
+  test("operator definition summaries batch metadata without loading disconnected history", async (t) => {
+    const op = await person(operatorUser, true);
+    const a = await person(alice);
+    const b = await person(bob);
+    const now = h.clock.now();
+    t.mock.method(h.clock, "now", () => new Date(now));
+    for (let i = 0; i < 25; i++)
+      await c.definitions.create(
+        "test",
+        oauthDefinition({
+          id: `report-${String(i).padStart(2, "0")}`,
+          ownership: i % 2 ? "personal" : "shared",
+          secrets: { clientSecret: provider.clientSecret },
+          ...(i === 0 ? { reauthorizationInterval: 60 } : {}),
+        }),
+      );
+    await connect(op, "report-00", "shared");
+    await connect(a, "report-01");
+    await connect(b, "report-01");
+    await connect(op, "report-02", "shared");
+    const redefined = await c.definitions.redefine(
+      "test",
+      "report-02",
+      oauthDefinition({
+        id: "report-02",
+        ownership: "shared",
+        expectedVersion: 1,
+      }),
+    );
+    assert.equal(redefined.view.connectionCounts.disconnected, 1);
+    await db
+      .updateTable("connections")
+      .set({ authorized_at: new Date(now.getTime() - 60_000) })
+      .where("definition_id", "=", "report-00")
+      .execute();
+    await db
+      .updateTable("connections")
+      .set({ credential_expires_at: now })
+      .where("definition_id", "=", "report-01")
+      .execute();
+    await db
+      .updateTable("connections")
+      .set({ oauth_nonrenewable: true })
+      .where("definition_id", "=", "report-01")
+      .where("owner_identity_id", "=", a.principal.identityId)
+      .execute();
+    await sql`insert into connections (definition_id, generation, status, sealed, authorized_at, disconnected_at, updated_at)
+      select id, 1, 'disconnected', null, ${now}, ${now}, ${now}
+      from definitions cross join generate_series(1, 200)`.execute(db);
+    let reads = 0;
+    let returnedRows = 0;
+    const observer: KyselyPlugin = {
+      transformQuery(args) {
+        if (args.node.kind === "SelectQueryNode") reads++;
+        return args.node;
+      },
+      async transformResult(args) {
+        returnedRows += args.result.rows.length;
+        return args.result;
+      },
+    };
+    const observed = connectionsHarness(db.withPlugin(observer), {
+      keys,
+      outbound: h.outbound,
+      clock: h.clock,
+    });
+    t.mock.method(observed.sealer, "open", () =>
+      assert.fail("safe views must not open credentials"),
+    );
+    const started = performance.now();
+    const listed = await observed.definitions.listForOperators();
+    t.diagnostic(
+      JSON.stringify({
+        definitions: listed.length,
+        historyRows: 5001,
+        reads,
+        returnedRows,
+        elapsedMs: performance.now() - started,
+      }),
+    );
+    assert.equal(listed.length, 25);
+    for (const view of listed) {
+      assert.deepEqual(view, await c.definitions.viewForOperators(view.id));
+      assert.equal(view.secrets.clientSecret.set, true);
+      assert.equal(view.secrets.clientSecret.setAt, now.toISOString());
+      assert.deepEqual(
+        view.connectionCounts,
+        view.id === "report-00"
+          ? { connected: 0, needsAuthorization: 1, disconnected: 200 }
+          : view.id === "report-01"
+            ? { connected: 1, needsAuthorization: 1, disconnected: 200 }
+            : {
+                connected: 0,
+                needsAuthorization: 0,
+                disconnected: view.id === "report-02" ? 201 : 200,
+              },
+      );
+    }
+    assert.deepEqual(listed[0]?.credential, { set: true, setAt: now.toISOString() });
+    assert.equal(listed[0]?.setup.state, "needs-setup");
+    assert.equal(listed[1]?.setup.state, "ready");
+    assert.equal(listed[2]?.generation, 2);
+    const patched = await c.definitions.patch("test", "report-01", {
+      expectedVersion: 1,
+      displayName: "Updated",
+    });
+    assert.deepEqual(patched.connectionCounts, listed[1]?.connectionCounts);
+    assert.ok(reads <= 4, `expected bounded reads for 25 definitions, got ${reads}`);
+    assert.ok(
+      returnedRows <= 80,
+      `expected metadata and aggregated history, got ${returnedRows} rows`,
+    );
+  });
+
+  test("operator definition summaries retain one database snapshot during retirement", async () => {
+    await c.definitions.create(
+      "test",
+      oauthDefinition({
+        ownership: "shared",
+        secrets: { clientSecret: provider.clientSecret },
+      }),
+    );
+    const op = await person(operatorUser, true);
+    await connect(op, "crm", "shared");
+    const expected = await c.definitions.listForOperators();
+    const definitionReads = new Set<object>();
+    const observer: KyselyPlugin = {
+      transformQuery(args) {
+        if (
+          args.node.kind === "SelectQueryNode" &&
+          JSON.stringify(args.node.from).includes('"name":"definitions"')
+        )
+          definitionReads.add(args.queryId);
+        return args.node;
+      },
+      async transformResult(args) {
+        if (definitionReads.delete(args.queryId))
+          await c.definitions.retire("test", "crm", { expectedVersion: expected[0]!.version });
+        return args.result;
+      },
+    };
+    const observed = connectionsHarness(db.withPlugin(observer), {
+      keys,
+      outbound: h.outbound,
+      clock: h.clock,
+    });
+    assert.deepEqual(await observed.definitions.listForOperators(), expected);
+    const retired = await c.definitions.viewForOperators("crm");
+    assert.equal(retired.retired, true);
+    assert.equal(retired.secrets.clientSecret.set, false);
+    assert.deepEqual(retired.connectionCounts, {
+      connected: 0,
+      needsAuthorization: 0,
+      disconnected: 1,
+    });
+  });
+
+  test("operator definition summaries use one authorization observation time", async (t) => {
+    const now = h.clock.now();
+    t.mock.method(h.clock, "now", () => new Date(now));
+    for (const id of ["first", "second"])
+      await c.definitions.create(
+        "test",
+        oauthDefinition({
+          id,
+          ownership: "shared",
+          authentication: { method: "static" },
+          reauthorizationInterval: 60,
+          credential: { kind: "token", value: "test-token" },
+        }),
+      );
+    let observations = 0;
+    t.mock.method(h.clock, "now", () => new Date(now.getTime() + 59_999 + observations++));
+    const listed = await c.definitions.listForOperators();
+    assert.deepEqual(
+      listed.map((d) => [d.setup.state, d.connectionCounts.connected]),
+      [
+        ["ready", 1],
+        ["ready", 1],
+      ],
+    );
+    assert.equal(observations, 1);
+  });
+
   test("V13 personal checkout never returns a shared connection", async () => {
     const op = await person(operatorUser, true);
     const a = await person(alice);
