@@ -25,6 +25,8 @@ const options = z.strictObject({
   jobName: name.optional(),
   qualityTable: name.optional(),
 });
+const jobOptions = options.extend({ jobName: name });
+const qualityOptions = options.extend({ qualityTable: name });
 const token = z.string().min(1).max(16384);
 const page = z.strictObject({
   nextToken: token.optional(),
@@ -141,16 +143,12 @@ const source = z.object({
     TableName: z.string(),
   }),
 });
-function qualitySource(o: z.output<typeof options>) {
-  if (!o.qualityTable)
-    throw new ServiceError(400, "invalid-input", "Configure one qualityTable for this binding", {
-      upstream: "not-sent",
-    });
+function qualitySource(o: z.output<typeof qualityOptions>) {
   return {
     GlueTable: { CatalogId: o.catalogId, DatabaseName: o.database, TableName: o.qualityTable },
   };
 }
-function checkSource(s: z.output<typeof source>, o: z.output<typeof options>) {
+function checkSource(s: z.output<typeof source>, o: z.output<typeof qualityOptions>) {
   if (
     s.GlueTable.DatabaseName !== o.database ||
     s.GlueTable.TableName !== o.qualityTable ||
@@ -317,7 +315,7 @@ export const awsglueProvider: ProviderPackage = {
         "One fixed job run-state/timing/capacity page; no arguments, error text, IAM policies or log locations.",
       requirements,
       requiredApiHosts: (options) => [apiHost(options.region)],
-      options,
+      options: jobOptions,
       input: page,
       output: z.object({
         JobRuns: z
@@ -342,13 +340,6 @@ export const awsglueProvider: ProviderPackage = {
       example: { limit: 25 },
       errors,
       async run(c) {
-        if (!c.options.jobName)
-          throw new ServiceError(
-            400,
-            "invalid-input",
-            "Configure a fixed jobName for job metadata",
-            { upstream: "not-sent" },
-          );
         const p = parse(
           z.object({
             JobRuns: z
@@ -387,7 +378,7 @@ export const awsglueProvider: ProviderPackage = {
         "One fixed table data-quality evaluation metadata page; does not evaluate rules or start paid jobs.",
       requirements,
       requiredApiHosts: (options) => [apiHost(options.region)],
-      options,
+      options: qualityOptions,
       input: page,
       output: z.object({ Results: z.array(quality).max(100), NextToken: token.optional() }),
       example: { limit: 25 },
@@ -412,7 +403,7 @@ export const awsglueProvider: ProviderPackage = {
         "One existing data-quality score/rule-status projection verified against the fixed Glue table, excluding rule SQL and evaluation messages.",
       requirements,
       requiredApiHosts: (options) => [apiHost(options.region)],
-      options,
+      options: qualityOptions,
       input: z.strictObject({ resultId: z.string().min(1).max(255) }),
       output: z.object({
         ResultId: z.string(),
@@ -434,7 +425,6 @@ export const awsglueProvider: ProviderPackage = {
       example: { resultId: "operator-selected-result-id" },
       errors,
       async run(c) {
-        qualitySource(c.options);
         const p = parse(
           z.object({
             ResultId: z.string(),

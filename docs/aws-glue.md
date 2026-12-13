@@ -12,6 +12,8 @@ Shared ownership deliberately shares that IAM principal's reporting authority wi
 Bind with `{region, catalogId, database, jobName?, qualityTable?}`.
 `catalogId` is the fixed 12-digit AWS account/root catalog identifier, and `database` fixes the table namespace.
 `jobName` is required for job-run metadata and `qualityTable` is required for quality reads.
+Their operation contracts require these settings when a binding is saved; existing incomplete bindings are unavailable until corrected.
+Catalog, database and table reads require neither setting.
 The root catalog list can show child catalogs; traversing arbitrary hierarchical/federated catalog IDs is not exposed as a caller input.
 Actual access remains subject to IAM, resource policies and Lake Formation, not the mere presence of a catalog ID.
 
@@ -63,5 +65,5 @@ Native AWS JSON reads use `service.fetch("aws-glue", "/", {method:"POST", header
 Native calls need their own projection/paging review and remain constrained by IAM and the service's signing policy; named database/job/table bindings do not rewrite IAM permissions.
 
 Official AWS references and current botocore service models verified target prefix `AWSGlue`, JSON 1.1, inputs and response shapes.
-Three fixture tests cover all seven normal operations, exact signed-wire requests, projection/redaction, scope checks, pagination and error handling.
+Fixture tests cover all seven normal operations, binding contracts and availability, exact signed-wire requests, projection/redaction, scope checks, pagination and error handling.
 No real AWS credentials, account request, data read, paid job or external write was used.

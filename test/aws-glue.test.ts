@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { Readable } from "node:stream";
 import test from "node:test";
 import { Extensions } from "../src/connections/extensions.ts";
-import { definitionTemplateSchema } from "../src/connections/validation.ts";
+import { definitionTemplateSchema, validateDefinition } from "../src/connections/validation.ts";
 import { awsglueProvider as provider } from "../src/extensions/aws-glue/operations.ts";
 import type { ProviderRequest } from "../src/extensions/provider.ts";
 
@@ -174,9 +174,6 @@ test("Glue scope and repeated cursor checks reject rather than returning unrelat
     { code: "aws-glue-rate-limited" },
   );
   await assert.rejects(call(1, {}, undefined, 403), { code: "aws-glue-http-error" });
-  await assert.rejects(call(4, {}, undefined, 200, { ...options, jobName: undefined }), {
-    code: "invalid-input",
-  });
 });
 
 test("Glue by-ID detail requires confirmed catalog identity", async () => {
@@ -194,4 +191,107 @@ test("Glue by-ID detail requires confirmed catalog identity", async () => {
       ),
       { code: "aws-glue-scope-mismatch" },
     );
+});
+
+test("Glue binding contracts require job and quality settings only for their dependent operations", async () => {
+  const registry = new Extensions({ providerPackages: [provider] });
+  const template = JSON.parse(
+    readFileSync(new URL("../src/catalog/templates/aws-glue.json", import.meta.url), "utf8"),
+  );
+  const checked = validateDefinition(
+    { ...template.definition, id: "aws-glue" },
+    { siteIds: new Set() },
+  );
+  assert.deepEqual(checked.errors, []);
+  const definition = checked.definition;
+  const minimal = {
+    region: options.region,
+    catalogId: options.catalogId,
+    database: options.database,
+  };
+  for (const [index, key, value] of [
+    [4, "jobName", options.jobName],
+    [5, "qualityTable", options.qualityTable],
+    [6, "qualityTable", options.qualityTable],
+  ] as const) {
+    const operation = provider.operations[index]!;
+    const contract = registry.operationContract(provider.id, operation.name)!;
+    assert.ok((contract.options.required as string[]).includes(key));
+    const otherSetting =
+      key === "jobName" ? { qualityTable: options.qualityTable } : { jobName: options.jobName };
+    for (const incomplete of [minimal, { ...minimal, ...otherSetting }]) {
+      const binding = { enabled: true, contractMajor: 1, options: incomplete };
+      const validation = registry.validateBindings({
+        ...definition,
+        operations: { [operation.name]: binding },
+      });
+      assert.ok(validation.errors.some((e) => e.path.endsWith(`.options.${key}`)));
+      const resolved = registry.resolve(operation.name, binding, definition);
+      assert.equal(resolved.ready, false);
+      assert.equal(resolved.ready ? undefined : resolved.reason, "operation-options-invalid");
+    }
+    const binding = { enabled: true, contractMajor: 1, options: { ...minimal, [key]: value } };
+    assert.deepEqual(
+      registry.validateBindings({
+        ...definition,
+        operations: { [operation.name]: binding },
+      }).errors,
+      [],
+    );
+    const resolved = registry.resolve(operation.name, binding, definition);
+    assert.ok(resolved.ready);
+    const body =
+      index === 4
+        ? { JobRuns: [] }
+        : index === 5
+          ? { Results: [] }
+          : {
+              ResultId: "operator-selected-result-id",
+              DataSource: source,
+            };
+    let sent: Record<string, unknown> | undefined;
+    operation.output.parse(
+      await operation.run({
+        input: operation.input.parse(operation.example),
+        options: resolved.options,
+        signal: AbortSignal.timeout(1000),
+        upstream: {
+          async request(request) {
+            sent = JSON.parse(request.body as string);
+            return { status: 200, headers: [], body: Readable.from([JSON.stringify(body)]) };
+          },
+        },
+      }),
+    );
+    assert.ok(sent);
+    if (index === 4) assert.equal(sent.JobName, options.jobName);
+    if (index === 5)
+      assert.deepEqual(sent.Filter, {
+        DataSource: {
+          GlueTable: {
+            CatalogId: options.catalogId,
+            DatabaseName: options.database,
+            TableName: options.qualityTable,
+          },
+        },
+      });
+  }
+  for (const [index, body] of [
+    [0, { CatalogList: [] }],
+    [1, { DatabaseList: [] }],
+    [2, { TableList: [] }],
+    [3, { Table: { Name: "reporting" } }],
+  ] as const) {
+    const operation = provider.operations[index]!;
+    const binding = { enabled: true, contractMajor: 1, options: minimal };
+    assert.deepEqual(
+      registry.validateBindings({
+        ...definition,
+        operations: { [operation.name]: binding },
+      }).errors,
+      [],
+    );
+    assert.ok(registry.resolve(operation.name, binding, definition).ready);
+    assert.ok((await call(index, body, undefined, 200, minimal)).request);
+  }
 });
