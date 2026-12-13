@@ -17,7 +17,7 @@ export type LossReason =
 
 /**
  * Carries events between API replicas. Delivery is lossy: no replay and no backlog.
- * `onLoss` fires when the bus may have missed events (disconnect, reconnect).
+ * `onLoss` fires when the bus may have missed events, including a failed publication on another replica.
  */
 export interface EventBus {
   publish(event: ServiceEvent): Promise<void>;

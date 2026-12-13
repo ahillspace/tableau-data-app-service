@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { RedisClientType } from "redis";
 import type { Log } from "../platform/log.ts";
 import type { EventBus, LossReason, ServiceEvent } from "./types.ts";
@@ -9,6 +9,10 @@ export function eventChannel(publicOrigin: string): string {
 }
 const COMMAND_TIMEOUT_MS = 5_000;
 const SUBSCRIBE_RETRY_MS = 1_000;
+const LOSS_RETRY_MS = 1_000;
+
+// No business fields: older replicas discard this at their subscription predicate.
+type LossNotice = { control: "publication-loss"; source: string };
 
 /**
  * Redis publish and subscribe fan-out. The `redis` module is imported only when this bus starts,
@@ -24,6 +28,10 @@ export class RedisEventBus implements EventBus {
   #subscribing: Promise<void> | undefined;
   #subscribeRetry: NodeJS.Timeout | undefined;
   #wasReady = false;
+  readonly #source = randomUUID();
+  #pendingLoss = false;
+  #notifyingLoss = false;
+  #lossRetry: NodeJS.Timeout | undefined;
   #handlers: { onEvent(event: ServiceEvent): void; onLoss(reason: LossReason): void } | undefined;
 
   constructor(options: { url: string; publicOrigin: string; log: Log }) {
@@ -65,6 +73,7 @@ export class RedisEventBus implements EventBus {
         // node-redis resubscribes after a reconnect; this covers a subscribe that never succeeded.
         void this.#subscribe();
         this.#changed();
+        this.#reportLoss();
       });
     }
     // connect() keeps retrying while Redis is unreachable, so startup does not wait for it: the
@@ -100,14 +109,18 @@ export class RedisEventBus implements EventBus {
     const subscriber = this.#subscriber;
     if (!subscriber) return;
     await subscriber.subscribe(this.#channel, (message) => {
-      let event: ServiceEvent;
+      let event: ServiceEvent | LossNotice;
       try {
-        event = JSON.parse(message) as ServiceEvent;
+        event = JSON.parse(message) as ServiceEvent | LossNotice;
       } catch {
         this.#log.warn("redis event unreadable");
         return;
       }
-      this.#handlers?.onEvent(event);
+      if ("control" in event && event.control === "publication-loss") {
+        if (event.source !== this.#source) this.#handlers?.onLoss("fan-out-unavailable");
+        return;
+      }
+      this.#handlers?.onEvent(event as ServiceEvent);
     });
     if (this.#handlers && this.#subscriber === subscriber) this.#subscribed = true;
   }
@@ -121,13 +134,57 @@ export class RedisEventBus implements EventBus {
     this.#handlers?.onLoss(ready ? "fan-out-reconnected" : "fan-out-unavailable");
   }
 
+  #retryLoss(): void {
+    if (!this.#handlers || this.#lossRetry) return;
+    this.#lossRetry = setTimeout(() => {
+      this.#lossRetry = undefined;
+      this.#reportLoss();
+    }, LOSS_RETRY_MS);
+    this.#lossRetry.unref();
+  }
+
+  /** One coalesced notice, retried independently of business publications. */
+  #reportLoss(): void {
+    const publisher = this.#publisher;
+    if (
+      !this.#handlers ||
+      !this.#pendingLoss ||
+      !publisher?.isReady ||
+      this.#notifyingLoss ||
+      this.#lossRetry
+    )
+      return;
+    this.#pendingLoss = false;
+    this.#notifyingLoss = true;
+    const notice: LossNotice = { control: "publication-loss", source: this.#source };
+    void publisher
+      .publish(this.#channel, JSON.stringify(notice))
+      .catch((error: unknown) => {
+        this.#log.warn("redis loss notice failed", { error });
+        if (this.#handlers) this.#pendingLoss = true;
+      })
+      .finally(() => {
+        this.#notifyingLoss = false;
+        if (this.#pendingLoss) this.#retryLoss();
+      });
+  }
+
   async publish(event: ServiceEvent): Promise<void> {
-    if (!this.#publisher?.isReady) throw new Error("event fan-out is unavailable");
-    await this.#publisher.publish(this.#channel, JSON.stringify(event));
+    try {
+      if (!this.#publisher?.isReady) throw new Error("event fan-out is unavailable");
+      await this.#publisher.publish(this.#channel, JSON.stringify(event));
+    } catch (error) {
+      this.#pendingLoss = true;
+      this.#retryLoss();
+      throw error;
+    }
   }
 
   async close(): Promise<void> {
     this.#handlers = undefined;
+    this.#pendingLoss = false;
+    clearTimeout(this.#lossRetry);
+    this.#lossRetry = undefined;
     clearTimeout(this.#subscribeRetry);
     this.#subscribeRetry = undefined;
     // A client still trying to reach Redis has nothing to flush, so it is destroyed instead.

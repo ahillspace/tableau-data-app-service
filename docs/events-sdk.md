@@ -78,6 +78,14 @@ If admission is denied or cannot be verified, the stream closes with `session-en
 ### Failure
 
 A Redis failure stops event fan-out, and streams report `possible-loss` with `fan-out-unavailable`, then `fan-out-reconnected` when it recovers.
+If publication fails while the bus remains ready, the receiving replica signals `fan-out-unavailable` to its streams subscribed to the affected definition.
+The replica retains one pending loss indication in memory for the installation and retries sending it independently of ordinary events.
+When Redis accepts the notice, other replicas signal `fan-out-unavailable` on their open streams even if their own connections stayed healthy.
+Missed provider events are never replayed.
+All replicas must be upgraded to receive these additional notices during a rolling update.
+Older replicas continue ordinary event delivery and ignore the notices.
+Recovery notices are best effort and have no durable storage.
+A publishing replica that stops before its notice succeeds can leave healthy replicas without a loss signal, and a disconnected subscriber can miss a notice.
 If the current definition cannot be checked for a delivery, streams subscribed to that definition receive `possible-loss` with `fan-out-unavailable`.
 Later events resume on the same stream once the definition can be checked again.
 The app uses the loss signal to reconcile missed changes.

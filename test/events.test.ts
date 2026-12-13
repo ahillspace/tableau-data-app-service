@@ -121,11 +121,14 @@ describe("events", () => {
   let carolPrincipal: Principal;
   const services: EventService[] = [];
 
-  const replica = async (url = process.env.TDAS_TEST_REDIS as string) => {
+  const replica = async (
+    url = process.env.TDAS_TEST_REDIS as string,
+    publicOrigin = "https://service.test",
+  ) => {
     const lines: string[] = [];
     const service = new EventService({
       bus: new RedisEventBus({
-        publicOrigin: "https://service.test",
+        publicOrigin,
         url,
         log: new Log((l) => lines.push(l)),
       }),
@@ -382,7 +385,10 @@ describe("events", () => {
       },
     );
     const r = await replica();
-    await until(() => r.service.ready, "redis");
+    const other = await replica();
+    await until(() => r.service.ready && other.service.ready, "redis");
+    const remote = new Sink();
+    await other.service.open(a, ["slack-bot"], remote);
     const fast = new Sink();
     const slow = new Sink();
     const otherDefinition = new Sink();
@@ -407,6 +413,10 @@ describe("events", () => {
     ]);
     await (await r.service.ingest("slack-bot", signedDelivery(message("after")))).publish();
     await until(() => fast.frames().some((f) => f.data.id === "after"), "continued delivery");
+    await until(
+      () => remote.frames().some((f) => f.data.id === "after"),
+      "remote continued delivery",
+    );
     slow.drain();
     for (const sink of [fast, slow]) {
       assert.ok(!sink.frames().some((f) => f.data.id === "missed"));
@@ -421,6 +431,163 @@ describe("events", () => {
         ],
       );
     }
+    await until(
+      () => remote.frames().some((f) => f.data.reason === "fan-out-unavailable"),
+      "remote rejection loss",
+    );
+    assert.deepEqual(
+      remote
+        .frames()
+        .filter((f) => f.event === "event")
+        .map((f) => f.data.id),
+      ["before", "after"],
+    );
+    assert.equal(remote.frames().filter((f) => f.data.reason === "fan-out-unavailable").length, 1);
+  });
+
+  test("publisher recovery notifies healthy replicas without replaying events or changing legacy delivery", async (t) => {
+    const { createClient, RedisClient } = await import("redis");
+    const connect = RedisClient.prototype.connect;
+    const clients: InstanceType<typeof RedisClient>[] = [];
+    t.mock.method(
+      RedisClient.prototype,
+      "connect",
+      function (this: InstanceType<typeof RedisClient>) {
+        clients.push(this);
+        return connect.call(this);
+      },
+    );
+    const receiving = await replica();
+    const publisher = clients[0]! as unknown as import("redis").RedisClientType;
+    const other = await replica();
+    const isolated = await replica(undefined, "https://isolated.test");
+    await until(
+      () => receiving.service.ready && other.service.ready && isolated.service.ready,
+      "replicas",
+    );
+    const healthy = new Sink();
+    const isolatedSink = new Sink();
+    await other.service.open(a, ["slack-bot"], healthy);
+    await isolated.service.open(a, ["slack-bot"], isolatedSink);
+
+    // The old Redis adapter parsed every message as a ServiceEvent and handed it to this predicate.
+    const legacySubscriber = createClient({ url: process.env.TDAS_TEST_REDIS as string });
+    await legacySubscriber.connect();
+    const legacy = new EventService({
+      bus: {
+        ready: true,
+        start: async (handlers) => {
+          await legacySubscriber.subscribe(eventChannel("https://service.test"), (message) => {
+            handlers.onEvent(JSON.parse(message));
+          });
+        },
+        publish: async () => {},
+        close: async () => {
+          await legacySubscriber.close();
+        },
+      },
+      connections: c.connections,
+      clock: h.clock,
+      log: new Log(() => {}),
+      sessionUntil: async (principal) => principal.expiresAt,
+    });
+    await legacy.start();
+    services.push(legacy);
+    const legacySink = new Sink();
+    await legacy.open(a, ["slack-bot"], legacySink);
+    await (
+      await receiving.service.ingest("slack-bot", signedDelivery(message("before")))
+    ).publish();
+    await until(
+      () =>
+        healthy.frames().some((f) => f.data.id === "before") &&
+        legacySink.frames().some((f) => f.data.id === "before"),
+      "initial delivery",
+    );
+
+    publisher.destroy();
+    assert.equal(receiving.service.ready, false);
+    assert.equal(other.service.ready, true);
+    for (let i = 0; i < 3; i++) {
+      const missed = await receiving.service.ingest(
+        "slack-bot",
+        signedDelivery(message(`missed-${i}`)),
+      );
+      assert.equal(missed.response.status, 200);
+      await missed.publish();
+    }
+    const publish = publisher.publish.bind(publisher);
+    let rejections = 2;
+    let noticeAttempts = 0;
+    t.mock.method(publisher, "publish", async (...args: Parameters<typeof publish>) => {
+      const body = JSON.parse(args[1] as string) as { definitionId?: string };
+      if (!body.definitionId) {
+        noticeAttempts++;
+        if (rejections-- > 0) throw new Error("synthetic recovery notice rejection");
+      }
+      return await publish(...args);
+    });
+    await publisher.connect();
+    await until(
+      () => receiving.lines.some((line) => line.includes("redis loss notice failed")),
+      "rejected recovery notice",
+    );
+    const beforeBusiness = noticeAttempts;
+    const resumed = await receiving.service.ingest("slack-bot", signedDelivery(message("resumed")));
+    assert.equal(resumed.response.status, 200);
+    await resumed.publish();
+    await until(
+      () => healthy.frames().some((f) => f.data.id === "resumed"),
+      "business delivery despite rejected notice",
+    );
+    assert.equal(noticeAttempts, beforeBusiness);
+    await until(
+      () => healthy.frames().some((f) => f.data.reason === "fan-out-unavailable"),
+      "remote loss retry",
+    );
+    await (await receiving.service.ingest("slack-bot", signedDelivery(message("after")))).publish();
+    await until(
+      () =>
+        healthy.frames().some((f) => f.data.id === "after") &&
+        legacySink.frames().some((f) => f.data.id === "after"),
+      "recovered delivery",
+    );
+    assert.equal(other.service.ready, true);
+    assert.deepEqual(
+      healthy.frames().map((f) => [f.event, f.data.reason ?? f.data.id]),
+      [
+        ["possible-loss", "stream-start"],
+        ["event", "before"],
+        ["event", "resumed"],
+        ["possible-loss", "fan-out-unavailable"],
+        ["event", "after"],
+      ],
+    );
+    assert.deepEqual(
+      legacySink.frames().map((f) => [f.event, f.data.reason ?? f.data.id]),
+      [
+        ["possible-loss", "stream-start"],
+        ["event", "before"],
+        ["event", "resumed"],
+        ["event", "after"],
+      ],
+    );
+    assert.deepEqual(isolatedSink.frames(), [
+      { event: "possible-loss", data: { reason: "stream-start" } },
+    ]);
+
+    let attemptsBeforeClose = 0;
+    t.mock.method(publisher, "publish", async () => {
+      attemptsBeforeClose++;
+      throw new Error("synthetic persistent publication rejection");
+    });
+    await (
+      await receiving.service.ingest("slack-bot", signedDelivery(message("shutdown-miss")))
+    ).publish();
+    await until(() => attemptsBeforeClose === 2, "notice rejected before shutdown");
+    await receiving.service.close();
+    await new Promise((resolve) => setTimeout(resolve, 1_100));
+    assert.equal(attemptsBeforeClose, 2);
   });
 
   test("a failed event authority lookup reports loss to affected subscribers before delivery recovers", async (t) => {
@@ -593,6 +760,8 @@ describe("events", () => {
           attempts++;
           if (rejectNext) {
             rejectNext = false;
+            // Finish both initial ready callbacks before rejecting on healthy connections.
+            await until(() => clients.every((client) => client.isReady), "both Redis clients");
             throw new Error("temporary subscription failure");
           }
           await subscribe(...args);
