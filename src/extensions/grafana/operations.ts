@@ -64,7 +64,12 @@ const datasource = z.object({
   isDefault: z.boolean().optional(),
   readOnly: z.boolean().optional(),
 });
-function operation<I extends z.ZodType, O extends z.ZodType, W extends z.ZodType>(c: {
+const apiHost = (options: { apiBase: string }) => options.apiBase;
+function operation<
+  I extends z.ZodType,
+  O extends z.ZodType,
+  W extends z.ZodType<{ apiBase: string }>,
+>(c: {
   name: string;
   description: string;
   input: I;
@@ -81,6 +86,7 @@ function operation<I extends z.ZodType, O extends z.ZodType, W extends z.ZodType
     requirements: { authentication: ["static"], connection: true },
     input: c.input,
     options: c.options,
+    requiredApiHosts: (options) => [apiHost(options)],
     output: c.output,
     example: c.example,
     errors: [
@@ -92,7 +98,7 @@ function operation<I extends z.ZodType, O extends z.ZodType, W extends z.ZodType
     async run(context) {
       const v = await readProviderJson(
         await context.upstream.request({
-          host: (context.options as { apiBase: string }).apiBase,
+          host: apiHost(context.options),
           path: c.path(context.input, context.options),
           method: "GET",
           headers: [["accept", "application/json"]],

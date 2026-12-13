@@ -174,3 +174,31 @@ test("API key goes only to its exact header and saved base", () => {
   assert.throws(() => destination(definition, "/emailCampaigns", "https://untrusted.invalid/v3"));
   assert.equal(op("campaigns.report").input.safeParse({ campaignId: -1 }).success, false);
 });
+
+test("Brevo bindings require the selected v3 base rather than a child endpoint", () => {
+  for (const operation of brevoProvider.operations) {
+    const binding = { contractMajor: 1, enabled: true, options: {} };
+    for (const host of ["https://api.brevo.com/v2", "https://api.brevo.com/v3/emailCampaigns"]) {
+      const excluded = {
+        ...definition,
+        apiHosts: [host],
+        operations: { [operation.name]: binding },
+      };
+      assert.deepEqual(registry.validateBindings(excluded).errors, [
+        { path: `operations.${operation.name}`, rule: "operation-definition-requirements" },
+      ]);
+      const resolved = registry.resolve(operation.name, binding, excluded);
+      assert.equal(resolved.ready, false);
+      if (!resolved.ready) assert.equal(resolved.reason, "definition-requirements");
+    }
+    for (const host of ["https://api.brevo.com/v3", "https://api.brevo.com"]) {
+      const compatible = {
+        ...definition,
+        apiHosts: [host],
+        operations: { [operation.name]: binding },
+      };
+      assert.deepEqual(registry.validateBindings(compatible).errors, []);
+      assert.ok(registry.resolve(operation.name, binding, compatible).ready);
+    }
+  }
+});

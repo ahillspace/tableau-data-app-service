@@ -94,6 +94,10 @@ function invalid(): never {
   );
 }
 function operation(kind: "products.list" | "products.get" | "performance.daily") {
+  const reporting = kind === "performance.daily";
+  const host = reporting
+    ? "https://merchantapi.googleapis.com/reports/v1/accounts"
+    : "https://merchantapi.googleapis.com/products/v1/accounts";
   const input =
     kind === "products.get"
       ? z.strictObject({
@@ -118,6 +122,7 @@ function operation(kind: "products.list" | "products.get" | "performance.daily")
       "Read stable Merchant API v1 processed product diagnostics or fixed daily performance for one approved merchant account.",
     requirements,
     options,
+    requiredApiHosts: () => [host],
     input,
     output: z.object({
       httpStatus: z.number().int(),
@@ -145,11 +150,7 @@ function operation(kind: "products.list" | "products.get" | "performance.daily")
         from?: string;
         to?: string;
       };
-      const parent = `accounts/${options.accountId}`,
-        reporting = kind === "performance.daily",
-        host = reporting
-          ? "https://merchantapi.googleapis.com/reports/v1/accounts"
-          : "https://merchantapi.googleapis.com/products/v1/accounts";
+      const parent = `accounts/${options.accountId}`;
       const q = new URLSearchParams();
       if (v.pageSize) q.set("pageSize", String(v.pageSize));
       if (v.pageToken) q.set("pageToken", v.pageToken);

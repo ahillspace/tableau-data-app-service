@@ -55,6 +55,7 @@ const options = z.strictObject({
   columns: z.array(column).max(100).default([]),
   breakdowns: z.array(column).max(50).default([]),
 });
+const apiHost = (o: z.output<typeof options>) => honeycombRegions[o.region];
 const cell = z.union([z.string(), z.number().finite(), z.boolean(), z.null()]);
 const rows = z.array(z.object({ data: z.record(z.string(), cell) })).max(1000);
 const wire = z.object({
@@ -95,6 +96,7 @@ function operation(kind: "queries.create" | "results.create" | "results.get") {
       "Bounded fixed-dataset aggregate query lifecycle; one step per invocation, no automatic rerun or polling.",
     requirements: { authentication: ["static"], connection: true },
     options,
+    requiredApiHosts: (options) => [apiHost(options)],
     input:
       kind === "queries.create"
         ? create
@@ -110,7 +112,7 @@ function operation(kind: "queries.create" | "results.create" | "results.get") {
           : { resultId: "result123" },
     async run({ upstream, input, options }) {
       const base = `/${kind === "queries.create" ? "queries" : "query_results"}/${encodeURIComponent(options.dataset)}`;
-      const host = honeycombRegions[options.region];
+      const host = apiHost(options);
       const request = async (path: string, body?: unknown) => {
         const response = await upstream.request({
           host,

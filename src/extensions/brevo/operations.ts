@@ -3,6 +3,7 @@ import { ServiceError } from "../../platform/errors.ts";
 import { readProviderJson } from "../http-json.ts";
 import { API_MAJOR, defineOperation, type ProviderPackage } from "../provider.ts";
 
+const host = "https://api.brevo.com/v3";
 const id = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 const options = z.strictObject({});
 const tag = z.string().min(1).max(255);
@@ -49,6 +50,7 @@ function operation<I extends z.ZodType, O extends z.ZodType>(
     description,
     requirements: { authentication: ["static"], connection: true },
     options,
+    requiredApiHosts: () => [host],
     input,
     output: z.object({
       httpStatus: z.number().int(),
@@ -68,7 +70,7 @@ function operation<I extends z.ZodType, O extends z.ZodType>(
       for (const [k, v] of Object.entries(req.query)) if (v !== undefined) q.set(k, String(v));
       const response = await upstream.request({
         method: "GET",
-        host: "https://api.brevo.com/v3",
+        host,
         path: `${req.path}?${q}`,
         headers: [["accept", "application/json"]],
       });

@@ -3,6 +3,10 @@ import { ServiceError } from "../../platform/errors.ts";
 import { readProviderJson } from "../http-json.ts";
 import { defineOperation, type ProviderPackage } from "../provider.ts";
 
+const hosts = {
+  chat: "https://api.groq.com/openai/v1/chat/completions",
+  models: "https://api.groq.com/openai/v1/models",
+};
 const model = z.enum([
   "llama-3.1-8b-instant",
   "llama-3.3-70b-versatile",
@@ -95,6 +99,7 @@ export const groqProvider: ProviderPackage = {
   operations: [
     defineOperation({
       name: "groq.chat.complete",
+      requiredApiHosts: () => [hosts.chat],
       contractMajor: 1,
       description:
         "Generate bounded text/code or operator-defined strict JSON with an approved Groq model; retain finish reasons and usage without tools or fallback.",
@@ -122,7 +127,7 @@ export const groqProvider: ProviderPackage = {
             { upstream: "not-sent" },
           );
         const response = await upstream.request({
-          host: "https://api.groq.com/openai/v1/chat/completions",
+          host: hosts.chat,
           path: "",
           method: "POST",
           headers: [
@@ -155,6 +160,7 @@ export const groqProvider: ProviderPackage = {
     }),
     defineOperation({
       name: "groq.models.list",
+      requiredApiHosts: () => [hosts.models],
       contractMajor: 1,
       description:
         "Return only operator-approved Groq model metadata from one bounded catalog response.",
@@ -166,7 +172,7 @@ export const groqProvider: ProviderPackage = {
       async run({ options, upstream }) {
         const raw = await readProviderJson(
           await upstream.request({
-            host: "https://api.groq.com/openai/v1/models",
+            host: hosts.models,
             path: "",
             method: "GET",
             headers: [["accept", "application/json"]],

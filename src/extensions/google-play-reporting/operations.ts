@@ -75,6 +75,7 @@ const common = {
     connection: true,
   },
   options,
+  requiredApiHosts: () => [host],
   errors: [
     "playreporting-http-error",
     "playreporting-rate-limited",
