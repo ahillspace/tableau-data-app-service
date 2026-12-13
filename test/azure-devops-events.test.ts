@@ -22,6 +22,7 @@ const checked = validateDefinition(
   { siteIds: new Set() },
 );
 assert.deepEqual(checked.errors, []);
+assert.ok(checked.definition);
 const config = checked.definition.webhook as Webhook;
 const secret = "synthetic-inbound-password";
 const header = `Basic ${Buffer.from(`tdas-hooks:${secret}`).toString("base64")}`;

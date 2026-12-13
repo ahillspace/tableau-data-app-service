@@ -275,6 +275,7 @@ test("CloudWatch binding contracts reserve filterPattern for filter and keep get
     { siteIds: new Set() },
   );
   assert.deepEqual(checked.errors, []);
+  assert.ok(checked.definition);
   const definition = checked.definition;
   const get = registry.operationContract(cloudWatchLogsProvider.id, op("get").name)!;
   const filter = registry.operationContract(cloudWatchLogsProvider.id, op("filter").name)!;

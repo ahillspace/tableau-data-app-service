@@ -490,6 +490,7 @@ for (const [variant, predicate] of [
       ];
     const parsed = validateDefinition({ ...template, id: "specialized" }, { siteIds: new Set() });
     assert.deepEqual(parsed.errors, []);
+    assert.ok(parsed.definition);
     const definition: ConnectionDefinition = {
       ...parsed.definition,
       generation: 1,
@@ -802,6 +803,7 @@ for (const variant of [
       { siteIds: new Set() },
     );
     assert.deepEqual(parsed.errors, []);
+    assert.ok(parsed.definition);
     const definition: ConnectionDefinition = {
       ...parsed.definition,
       generation: 1,

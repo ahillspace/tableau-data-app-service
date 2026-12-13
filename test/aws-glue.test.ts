@@ -203,6 +203,7 @@ test("Glue binding contracts require job and quality settings only for their dep
     { siteIds: new Set() },
   );
   assert.deepEqual(checked.errors, []);
+  assert.ok(checked.definition);
   const definition = checked.definition;
   const minimal = {
     region: options.region,

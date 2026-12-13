@@ -20,6 +20,7 @@ function slack(mode: "bot" | "user"): ConnectionDefinition {
     { siteIds: new Set() },
   );
   assert.deepEqual(parsed.errors, []);
+  assert.ok(parsed.definition);
   return { ...parsed.definition, generation: 1, version: 1, secretGeneration: 1, retired: false };
 }
 const now = new Date();

@@ -112,7 +112,12 @@ test("definition writes report independent field errors together and leave state
       secrets: { signingSecret: "valid-but-unrelated-secret" },
       credential: { kind: "token", value: "valid-but-unrelated-token" },
     },
-    { displayName: "min:1", "authentication.method": "invalid_union", "audience.0": "type:string" },
+    {
+      displayName: "min:1",
+      "authentication.method": "invalid_union",
+      "audience.0": "type:string",
+      "secrets.signingSecret": "webhook-not-configured",
+    },
   );
 });
 
@@ -140,10 +145,14 @@ test("definition writes collect binding, credential and secret diagnostics indep
   const stored = await rows();
   const writes = [
     {
+      displayName: "",
+      audience: ["00000000-0000-0000-0000-000000000000"],
       credential: { kind: "basic", username: "synthetic-user", password: "synthetic-password" },
       secrets: { signingSecret: "synthetic-signing-secret" },
       operations: { "missing.operation": { enabled: true, contractMajor: 1, options: {} } },
       expected: [
+        "displayName",
+        "audience.0",
         "credential.kind",
         "secrets.signingSecret",
         "operations.missing.operation.contractMajor",
@@ -189,6 +198,55 @@ test("definition writes collect binding, credential and secret diagnostics indep
         assert.ok(!JSON.stringify(result).includes(value));
       assert.deepEqual(await rows(), stored);
     }
+  }
+  for (const [invalid, expected] of [
+    [
+      { ownership: "invalid" },
+      [
+        "ownership",
+        "credential.kind",
+        "secrets.signingSecret",
+        "operations.missing.operation.contractMajor",
+      ],
+    ],
+    [
+      { credentialPlacement: { kind: "invalid" } },
+      [
+        "credentialPlacement.kind",
+        "secrets.signingSecret",
+        "operations.missing.operation.contractMajor",
+      ],
+    ],
+    [{ webhook: 17 }, ["webhook", "credential.kind", "operations.missing.operation.contractMajor"]],
+    [
+      { apiHosts: ["http://invalid.example"] },
+      [
+        "apiHosts.0",
+        "credential.kind",
+        "secrets.signingSecret",
+        "operations.missing.operation.contractMajor",
+      ],
+    ],
+  ] as const) {
+    const response = await f.call("/v1/admin/definitions", {
+      body: {
+        ...definition,
+        credential: writes[0]!.credential,
+        secrets: writes[0]!.secrets,
+        operations: writes[0]!.operations,
+        ...invalid,
+        id: "invalid-prerequisites",
+        displayName: "Valid name",
+        audience: [f.siteId],
+      },
+    });
+    assert.equal(response.status, 400, await response.clone().text());
+    const result = await response.json();
+    assert.deepEqual(
+      result.error.fields.map((field: { path: string }) => field.path).sort(),
+      [...expected].sort(),
+    );
+    assert.deepEqual(await rows(), stored);
   }
 });
 
@@ -239,6 +297,42 @@ test("mixed JWT diagnostics preserve required key IDs and leave working credenti
     ]);
     assert.ok(!JSON.stringify(result).includes(key.privateKey));
     assert.ok(!JSON.stringify(result).includes("synthetic-unused-secret"));
+    assert.deepEqual(
+      (await (await f.call("/v1/admin/definitions/jwt-diagnostics")).json()).definition,
+      before,
+    );
+    assert.deepEqual(await f.db.selectFrom("connections").selectAll().execute(), connections);
+  }
+  for (const method of ["POST", "PATCH", "PUT"]) {
+    const credentialImport = {
+      format: "json",
+      fields: { privateKey: ["privateKey"], issuer: ["issuer"] },
+    };
+    const response = await f.call(
+      method === "POST" ? "/v1/admin/definitions" : "/v1/admin/definitions/jwt-diagnostics",
+      {
+        method,
+        body:
+          method === "PATCH"
+            ? { displayName: "", credentialImport, expectedVersion: before.version }
+            : {
+                ...definition,
+                displayName: "",
+                credentialImport,
+                ...(method === "POST"
+                  ? { id: "rejected-jwt-import" }
+                  : { expectedVersion: before.version }),
+              },
+      },
+    );
+    assert.equal(response.status, 400, await response.clone().text());
+    const fields = (await response.json()).error.fields;
+    assert.deepEqual(
+      fields.map((field: { path: string }) => field.path).sort(),
+      method === "PATCH"
+        ? ["credentialImport", "displayName"]
+        : ["credentialImport.fields.keyId", "displayName"],
+    );
     assert.deepEqual(
       (await (await f.call("/v1/admin/definitions/jwt-diagnostics")).json()).definition,
       before,

@@ -585,6 +585,17 @@ const definitionSchema = z.strictObject({
     })
     .optional(),
 });
+const protocolDefinitionSchema = definitionSchema
+  .omit({
+    id: true,
+    displayName: true,
+    audience: true,
+    operations: true,
+    enabled: true,
+    reauthorizationInterval: true,
+    webhook: true,
+  })
+  .strip();
 /** Catalog defaults use the same field schemas; incomplete top-level setup stays editable. */
 export type ParsedDefinition = z.output<typeof definitionSchema>;
 export const definitionTemplateSchema = definitionSchema.omit({ operations: true }).partial();
@@ -610,11 +621,36 @@ export function unknownKeyErrors(
       rule: k in definitionSchema.shape ? "requires-redefine" : "unknown-field",
     }));
 }
+function definitionField<K extends keyof typeof definitionSchema.shape>(key: K, value: unknown) {
+  // Each schema is the validation boundary for the corresponding public definition field.
+  return definitionSchema.shape[key].safeParse(value) as z.ZodSafeParseResult<Definition[K]>;
+}
+
+function definitionChecks(raw: unknown) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const input = raw as Record<string, unknown>;
+  return {
+    authentication: definitionField("authentication", input.authentication),
+    credentialPlacement: definitionField("credentialPlacement", input.credentialPlacement),
+    apiHosts: definitionField("apiHosts", input.apiHosts),
+    ownership: definitionField("ownership", input.ownership),
+    credentialImport: definitionField("credentialImport", input.credentialImport),
+    webhook: definitionField("webhook", input.webhook),
+    operations: definitionSchema.shape.operations.safeParse(input.operations),
+  };
+}
+export type DefinitionChecks = NonNullable<ReturnType<typeof definitionChecks>>;
+
 export function validateDefinition(
   raw: unknown,
   context: { siteIds: ReadonlySet<string>; protocolWrite?: boolean },
-): { definition: DefinitionInput; errors: FieldError[] } {
+): {
+  definition: DefinitionInput | undefined;
+  checks: DefinitionChecks | undefined;
+  errors: FieldError[];
+} {
   const parsed = definitionSchema.safeParse(raw, fieldErrorOptions);
+  const checks = definitionChecks(raw);
   const errors = parsed.success ? [] : fieldErrors(parsed.error);
   if (raw && typeof raw === "object" && !Array.isArray(raw)) {
     const audience = (raw as Record<string, unknown>).audience;
@@ -635,8 +671,9 @@ export function validateDefinition(
     ownership.data.ownership !== "shared"
   )
     errors.push({ path: "ownership", rule: "client-credentials-shared-only" });
-  if (parsed.success) {
-    const d = parsed.data;
+  const protocol = protocolDefinitionSchema.safeParse(raw);
+  if (protocol.success) {
+    const d = protocol.data;
     validateSalesforceIdentity(d, errors);
     if (d.authentication.method === "authorization_code" && d.authentication.ebayRuName) {
       const a = d.authentication;
@@ -842,7 +879,7 @@ export function validateDefinition(
     )
       errors.push({ path: "credentialImport.tokenEndpoint", rule: "token-endpoint-required" });
   }
-  return { definition: parsed.data as Definition, errors };
+  return { definition: parsed.success ? (parsed.data as Definition) : undefined, checks, errors };
 }
 export function publicDefinition(d: ConnectionDefinition): Definition {
   const { generation: _g, retired: _r, version: _v, secretGeneration: _s, ...definition } = d;

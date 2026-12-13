@@ -15,6 +15,7 @@ const checked = validateDefinition(
   { siteIds: new Set() },
 );
 assert.deepEqual(checked.errors, []);
+assert.ok(checked.definition);
 const config = checked.definition.webhook as Webhook;
 const now = new Date("2026-01-01T00:00:00Z");
 const secret = "synthetic-webhook-only-secret";

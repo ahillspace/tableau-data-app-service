@@ -437,6 +437,7 @@ test("resolution preserves saved values with one parse while filling nested defa
     siteIds: new Set(["site-a"]),
   });
   assert.deepEqual(validated.errors, []);
+  assert.ok(validated.definition);
   const resolved = extensions.resolve(name, binding, validated.definition);
   assert.equal(parses, 1);
   assert.equal(resolved.ready, true);
@@ -574,6 +575,7 @@ test("raw and helper-built selectors retain their descriptor receiver and parsed
       { siteIds: new Set(["site-a"]) },
     );
     assert.deepEqual(validated.errors, []);
+    assert.ok(validated.definition);
     const binding = { contractMajor: 1, enabled: true, options: {} };
     assert.deepEqual(registry.validateBindings(validated.definition).errors, []);
     const resolved = registry.resolve(operation.name, binding, validated.definition);
@@ -623,6 +625,7 @@ test("raw and helper-built class operations preserve prototype selectors and the
         { siteIds: new Set(["site-a"]) },
       );
       assert.deepEqual(validated.errors, []);
+      assert.ok(validated.definition);
       const binding = { contractMajor: 1, enabled: true, options: {} };
       assert.deepEqual(
         registry.validateBindings(validated.definition).errors,

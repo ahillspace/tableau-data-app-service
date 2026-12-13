@@ -279,6 +279,7 @@ test("interactive report inventory covers every signed callback and its distinct
     { siteIds: new Set() },
   );
   assert.deepEqual(parsed.errors, []);
+  assert.ok(parsed.definition);
   const webhook = parsed.definition.webhook!;
   assert.equal(webhook.verification.kind, "hmac");
   if (webhook.verification.kind !== "hmac") throw new Error("Expected Slack HMAC");

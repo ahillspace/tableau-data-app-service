@@ -53,7 +53,8 @@ export function signingKey(pem: string, algorithm?: JwtClaims["algorithm"]): Key
 }
 
 export function normalizeCredential(
-  definition: Definition,
+  definition: Pick<Definition, "authentication" | "credentialImport"> &
+    Partial<Pick<Definition, "credentialPlacement" | "apiHosts">>,
   raw: unknown,
   now = new Date(),
 ): Exclude<CredentialInput, { kind: "import" }> {
@@ -100,30 +101,31 @@ export function normalizeCredential(
     if (input.kind !== "tableau-pat")
       throw invalid([{ path: "credential.kind", rule: "tableau-pat" }]);
   } else if (method === "static") {
+    const placement = definition.credentialPlacement;
+    if (!placement) throw new TypeError("Static credential placement must be validated");
     if (input.kind === "aws" && input.expiresAt && Date.parse(input.expiresAt) <= now.getTime())
       throw invalid([{ path: "credential.expiresAt", rule: "future-aws-expiry" }]);
-    const basic = requiresCredentialPair(definition.credentialPlacement);
-    const kind = usesAwsCredentials(definition.credentialPlacement)
-      ? "aws"
-      : basic
-        ? "basic"
-        : "token";
+    const basic = requiresCredentialPair(placement);
+    const kind = usesAwsCredentials(placement) ? "aws" : basic ? "basic" : "token";
     if (input.kind !== kind) throw invalid([{ path: "credential.kind", rule: kind }]);
     if (
       input.kind === "token" &&
-      definition.credentialPlacement.kind === "plaid-item" &&
+      placement.kind === "plaid-item" &&
       !/^[\x21-\x7e]{1,4096}$/.test(input.value)
     )
       throw invalid([{ path: "credential.value", rule: "plaid-item-access-token" }]);
     if (
-      definition.credentialPlacement.kind === "basic-api-key" &&
+      placement.kind === "basic-api-key" &&
       input.kind === "token" &&
       /[:\x00-\x1f\x7f]/u.test(input.value)
     )
       throw invalid([{ path: "credential.value", rule: "valid-basic-api-key" }]);
-    if (definition.credentialPlacement.kind === "webhook-url" && input.kind === "token")
-      webhookPath(definition.apiHosts[0], input.value);
-    if (definition.credentialPlacement.kind === "header-pair" && input.kind === "basic") {
+    if (placement.kind === "webhook-url" && input.kind === "token") {
+      const base = definition.apiHosts?.[0];
+      if (!base) throw new TypeError("Webhook credential API hosts must be validated");
+      webhookPath(base, input.value);
+    }
+    if (placement.kind === "header-pair" && input.kind === "basic") {
       for (const key of ["username", "password"] as const) {
         try {
           validateHeaderValue(key, input[key]);
@@ -132,11 +134,7 @@ export function normalizeCredential(
         }
       }
     }
-    if (
-      input.kind === "token" &&
-      definition.credentialPlacement.kind !== "query" &&
-      /[\r\n\0]/.test(input.value)
-    )
+    if (input.kind === "token" && placement.kind !== "query" && /[\r\n\0]/.test(input.value))
       throw invalid([{ path: "credential.value", rule: "header-safe" }]);
   } else if (
     method === "jwt_bearer" ||

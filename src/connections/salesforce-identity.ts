@@ -33,7 +33,20 @@ export const marketingCloudToken = bearer.extend({
   expires_in: z.int().positive(),
 });
 
-export function validateSalesforceIdentity(d: ParsedDefinition, errors: FieldError[]) {
+export function validateSalesforceIdentity(
+  d: Pick<
+    ParsedDefinition,
+    | "authentication"
+    | "ownership"
+    | "privateHosts"
+    | "credentialPlacement"
+    | "accountLookup"
+    | "revocation"
+    | "apiHosts"
+    | "scopes"
+  >,
+  errors: FieldError[],
+) {
   const a = d.authentication;
   const sfmc = a.method === "client_credentials" && a.tokenRequestFormat === "sfmc-identity";
   const exchange = a.method === "jwt_bearer" ? a.dataCloudExchange : undefined;

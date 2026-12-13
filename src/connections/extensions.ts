@@ -149,38 +149,54 @@ export function operationRequiresConnection(
   return operation.requirements?.connection === true && definition.authentication.method !== "none";
 }
 
-function supportsDefinition(operation: ProviderOperation, definition: Definition): boolean {
+// Diagnostics omit invalid prerequisite fields; execution supplies a complete definition.
+type OperationDefinition = Pick<
+  Definition,
+  "authentication" | "credentialPlacement" | "ownership" | "apiHosts"
+>;
+
+function supportsDefinition(
+  operation: ProviderOperation,
+  definition: Partial<OperationDefinition>,
+): boolean {
   const requirements = operation.requirements;
+  const apiHosts = definition.apiHosts;
   return (
     (!requirements?.connection ||
-      operationRequiresConnection(operation, definition) ||
+      !definition.authentication ||
+      definition.authentication.method !== "none" ||
       requirements.authentication?.includes("none") === true) &&
     (!requirements?.authentication ||
+      !definition.authentication ||
       requirements.authentication.includes(definition.authentication.method)) &&
     (!requirements?.awsJsonService ||
+      !definition.credentialPlacement ||
       (definition.credentialPlacement.kind === "aws-sigv4" &&
         definition.credentialPlacement.service === requirements.awsJsonService)) &&
     (!requirements?.credentialPlacements ||
+      !definition.credentialPlacement ||
       requirements.credentialPlacements.includes(definition.credentialPlacement.kind)) &&
-    (!requirements?.ownership || requirements.ownership.includes(definition.ownership)) &&
+    (!requirements?.ownership ||
+      !definition.ownership ||
+      requirements.ownership.includes(definition.ownership)) &&
     (!requirements?.apiHosts ||
-      requirements.apiHosts.every((host) =>
-        definition.apiHosts.some((base) => matchesApiHost(base, host)),
-      ))
+      !apiHosts ||
+      requirements.apiHosts.every((host) => apiHosts.some((base) => matchesApiHost(base, host))))
   );
 }
 
 function supportsOptionHosts(
   operation: ProviderOperation,
   options: unknown,
-  definition: Definition,
+  definition: Partial<OperationDefinition>,
 ): boolean {
   const hosts = operation.requiredApiHosts?.(options) ?? [];
   const placement = definition.credentialPlacement;
   return hosts.every(
     (host) =>
-      definition.apiHosts.some((base) => matchesApiHost(base, host)) &&
+      (!definition.apiHosts || definition.apiHosts.some((base) => matchesApiHost(base, host))) &&
       (!operation.requirements?.awsJsonService ||
+        !placement ||
         (placement.kind === "aws-sigv4" &&
           normalizeApiHost(host, false) ===
             `https://${placement.service}.${placement.region}.amazonaws.com`)),
@@ -332,7 +348,10 @@ export class Extensions {
     const installed = this.#operations.get(name);
     return installed && operationContract(installed);
   }
-  validateBindings(definition: Definition, previous: OperationBindings = {}) {
+  validateBindings(
+    definition: Pick<Definition, "operations"> & Partial<Definition>,
+    previous: OperationBindings = {},
+  ) {
     const operations = { ...definition.operations };
     const errors: FieldError[] = [];
     for (const [name, binding] of Object.entries(operations)) {

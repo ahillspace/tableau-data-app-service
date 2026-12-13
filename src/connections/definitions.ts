@@ -37,6 +37,7 @@ import {
 } from "./types.ts";
 import {
   credentialSchema,
+  type DefinitionChecks,
   IN_PLACE_FIELDS,
   publicDefinition,
   secretWritesSchema,
@@ -169,38 +170,53 @@ export class DefinitionStore {
     });
     const errors = [...inputErrors, ...parsed.errors];
     let definition: Definition | undefined = parsed.definition;
-    if (definition) {
+    const checks = parsed.checks;
+    if (checks?.operations.success) {
+      let operations = checks.operations.data;
       if (change.kind === "redefine") {
         if (
           raw.operations !== undefined &&
-          !isDeepStrictEqual(definition.operations ?? {}, change.current.operations ?? {})
+          !isDeepStrictEqual(operations, change.current.operations ?? {})
         )
           errors.push({ path: "operations", rule: "edit-with-patch" });
-        const operations = Object.fromEntries(
+        operations = Object.fromEntries(
           Object.entries(change.current.operations ?? {}).map(([name, binding]) => [
             name,
             { ...binding, enabled: false },
           ]),
         );
-        definition = { ...definition, operations };
       } else {
         const bindings = this.extensions.validateBindings(
-          definition,
+          {
+            operations,
+            ...(checks.authentication.success
+              ? { authentication: checks.authentication.data }
+              : {}),
+            ...(checks.credentialPlacement.success
+              ? { credentialPlacement: checks.credentialPlacement.data }
+              : {}),
+            ...(checks.ownership.success ? { ownership: checks.ownership.data } : {}),
+            ...(checks.apiHosts.success ? { apiHosts: checks.apiHosts.data } : {}),
+          },
           change.kind === "patch" ? change.current.operations : undefined,
         );
         errors.push(...bindings.errors);
-        definition = { ...definition, operations: bindings.operations };
+        operations = bindings.operations;
       }
+      if (definition) definition = { ...definition, operations };
     }
     const prepared = await this.#prepareWrite(
       tx,
-      definition,
+      checks,
       write,
       change.kind === "redefine" ? change.current : undefined,
     );
     errors.push(...prepared.errors);
     if (errors.length || !definition || !prepared.write)
-      throw invalid(errors, "The definition is invalid");
+      throw invalid(
+        errors,
+        parsed.errors.length ? "The definition is invalid" : "The request is invalid",
+      );
     return { definition, write: prepared.write };
   }
   async #lock(tx: Tx, id: string, version: number): Promise<ConnectionDefinition> {
@@ -371,7 +387,7 @@ export class DefinitionStore {
   }
   async #prepareWrite(
     tx: Queryable,
-    d: Definition | undefined,
+    checks: DefinitionChecks | undefined,
     write: ReturnType<typeof splitWrite>,
     existing?: ConnectionDefinition,
   ): Promise<{ errors: FieldError[]; write?: PreparedWrite }> {
@@ -379,70 +395,100 @@ export class DefinitionStore {
     const rawSecrets = write.secrets === undefined ? {} : write.secrets;
     const secrets = secretWritesSchema.safeParse(rawSecrets, fieldErrorOptions);
     if (!secrets.success) errors.push(...fieldErrors(secrets.error, "secrets"));
+    const authentication = checks?.authentication.success ? checks.authentication.data : undefined;
+    const placement = checks?.credentialPlacement.success
+      ? checks.credentialPlacement.data
+      : undefined;
+    const credentialInput =
+      write.credential === undefined || write.credential === null
+        ? { success: true as const, data: write.credential }
+        : credentialSchema.safeParse(write.credential, fieldErrorOptions);
     let credential: PreparedWrite["credential"];
-    let credentialValid = true;
-    if (write.credential === undefined || write.credential === null) credential = write.credential;
-    else if (d) {
+    let credentialValid = credentialInput.success;
+    if (!credentialInput.success) errors.push(...fieldErrors(credentialInput.error, "credential"));
+    else if (credentialInput.data === undefined || credentialInput.data === null)
+      credential = credentialInput.data;
+    else if (
+      authentication &&
+      (credentialInput.data.kind !== "import" || checks?.credentialImport.success) &&
+      (authentication.method !== "static" ||
+        (placement && (placement.kind !== "webhook-url" || checks?.apiHosts.success)))
+    ) {
       try {
-        credential = normalizeCredential(d, write.credential, this.#clock.now());
+        credential = normalizeCredential(
+          {
+            authentication,
+            ...(placement ? { credentialPlacement: placement } : {}),
+            ...(checks?.apiHosts.success ? { apiHosts: checks.apiHosts.data } : {}),
+            ...(checks?.credentialImport.success
+              ? { credentialImport: checks.credentialImport.data }
+              : {}),
+          },
+          credentialInput.data,
+          this.#clock.now(),
+        );
       } catch (error) {
         if (!(error instanceof ServiceError) || error.code !== "invalid-request" || !error.fields)
           throw error;
         credentialValid = false;
         errors.push(...error.fields);
       }
-    } else {
-      const parsed = credentialSchema.safeParse(write.credential, fieldErrorOptions);
-      if (!parsed.success) errors.push(...fieldErrors(parsed.error, "credential"));
-    }
-    if (d) {
-      const auth = d.authentication;
-      if (write.credential !== undefined && (d.ownership !== "shared" || auth.method === "none"))
-        errors.push({ path: "credential", rule: "shared-credential-only" });
-      if (rawSecrets && typeof rawSecrets === "object" && !Array.isArray(rawSecrets)) {
-        for (const field of SECRET_FIELDS) {
-          // A malformed sibling must not prevent checks on a valid individual field.
-          const supplied = secretWritesSchema.shape[field].safeParse(
-            (rawSecrets as Record<string, unknown>)[field],
-          );
-          if (!supplied.success) continue;
-          let value = supplied.data;
+    } else credentialValid = false;
+    if (
+      write.credential !== undefined &&
+      authentication &&
+      checks?.ownership.success &&
+      (checks.ownership.data !== "shared" || authentication.method === "none")
+    )
+      errors.push({ path: "credential", rule: "shared-credential-only" });
+    if (checks && rawSecrets && typeof rawSecrets === "object" && !Array.isArray(rawSecrets)) {
+      for (const field of SECRET_FIELDS) {
+        const supplied = secretWritesSchema.shape[field].safeParse(
+          (rawSecrets as Record<string, unknown>)[field],
+        );
+        if (!supplied.success) continue;
+        let value = supplied.data;
+        if (
+          field === "signingPrivateKey" &&
+          value === undefined &&
+          existing &&
+          authentication &&
+          placement &&
+          requiredApplicationSecret({ authentication, credentialPlacement: placement }) ===
+            "signingPrivateKey"
+        )
+          value = await readDefinitionSecret(tx, this.#sealer, existing.id, field);
+        if (value === undefined || value === null) continue;
+        if (field === "clientSecret") {
           if (
-            field === "signingPrivateKey" &&
-            value === undefined &&
-            existing &&
-            requiredApplicationSecret(d) === "signingPrivateKey"
+            authentication &&
+            placement &&
+            requiredApplicationSecret({ authentication, credentialPlacement: placement }) !==
+              "clientSecret"
           )
-            value = await readDefinitionSecret(tx, this.#sealer, existing.id, field);
-          if (value === undefined || value === null) continue;
-          if (field === "clientSecret" && requiredApplicationSecret(d) !== "clientSecret")
             errors.push({ path: `secrets.${field}`, rule: "not-used-by-method" });
-          if (
-            field === "clientSecret" &&
-            d.credentialPlacement.kind === "plaid-item" &&
-            !/^[\x21-\x7e]{1,512}$/.test(value)
-          )
+          if (placement?.kind === "plaid-item" && !/^[\x21-\x7e]{1,512}$/.test(value))
             errors.push({ path: "secrets.clientSecret", rule: "plaid-application-secret" });
-          if (field === "signingPrivateKey") {
-            if (
-              !("clientAuthentication" in auth) ||
-              auth.clientAuthentication.method !== "private_key_jwt"
-            )
-              errors.push({ path: `secrets.${field}`, rule: "not-used-by-method" });
-            else {
-              try {
-                signingKey(value, auth.clientAuthentication.jwt.algorithm);
-              } catch {
-                errors.push({ path: `secrets.${field}`, rule: "supported-signing-key" });
-              }
+        }
+        if (field === "signingPrivateKey" && authentication) {
+          if (
+            !("clientAuthentication" in authentication) ||
+            authentication.clientAuthentication.method !== "private_key_jwt"
+          )
+            errors.push({ path: `secrets.${field}`, rule: "not-used-by-method" });
+          else {
+            try {
+              signingKey(value, authentication.clientAuthentication.jwt.algorithm);
+            } catch {
+              errors.push({ path: `secrets.${field}`, rule: "supported-signing-key" });
             }
           }
-          if (field === "signingSecret" && !d.webhook)
-            errors.push({ path: `secrets.${field}`, rule: "webhook-not-configured" });
         }
+        if (field === "signingSecret" && checks.webhook.success && !checks.webhook.data)
+          errors.push({ path: `secrets.${field}`, rule: "webhook-not-configured" });
       }
     }
-    if (!d || !secrets.success || !credentialValid || errors.length) return { errors };
+    if (!checks || !secrets.success || !credentialValid || errors.length) return { errors };
     return { errors, write: { secrets: secrets.data, credential } };
   }
   async #writeSecrets(
