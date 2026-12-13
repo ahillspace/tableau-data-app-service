@@ -212,6 +212,54 @@ test("Plaid holdings only existing investment accounts, dated positions and refe
       { code: "plaid-invalid-response" },
     );
   }
+  for (const securities of [
+    response.securities.slice(1),
+    [...response.securities, response.securities[0]!],
+    [...response.securities, response.securities[1]!],
+  ]) {
+    await assert.rejects(
+      call(2, [
+        { ...accounts, accounts: [investment] },
+        { ...response, securities },
+      ]),
+      { code: "plaid-invalid-response" },
+    );
+  }
+});
+test("Plaid maximum holdings snapshot preserves position order and shared security projection", async () => {
+  const investment = { ...account, type: "investment", subtype: "brokerage" };
+  const holdings = Array.from({ length: 10000 }, (_, index) => ({
+    account_id: "account_fixture",
+    security_id: `security_${index === 9999 ? 0 : index}`,
+    institution_price: 10.25,
+    institution_price_as_of: "2025-01-01",
+    institution_price_datetime: null,
+    institution_value: 20.5,
+    cost_basis: null,
+    quantity: 2,
+    ...currency,
+  }));
+  const securities = Array.from({ length: 10000 }, (_, index) => ({
+    security_id: `security_${index}`,
+    ticker_symbol: `FIX${index}`,
+    name: "omit-this",
+  })).reverse();
+  const p = await call(
+    2,
+    [
+      { ...accounts, accounts: [investment] },
+      { accounts: [investment], item, holdings, securities, request_id: "request_holdings" },
+    ],
+    {},
+    [],
+    { ...options, maxHoldings: 10000 },
+  );
+  assert.equal(p.requests.length, 2);
+  assert.deepEqual(p.output.holdings, holdings);
+  assert.deepEqual(
+    p.output.securities,
+    securities.slice(1).map(({ security_id, ticker_symbol }) => ({ security_id, ticker_symbol })),
+  );
 });
 test("Plaid scope/product/pagination/malformed/auth/throttle failures do not initialize products or retry", async () => {
   await assert.rejects(call(0, [{ ...accounts, item: { ...item, item_id: "other" } }]), {

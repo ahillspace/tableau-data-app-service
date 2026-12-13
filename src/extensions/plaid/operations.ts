@@ -368,10 +368,8 @@ export const plaidProvider: ProviderPackage = {
         )
           mismatch();
         const ids = new Set(p.holdings.map((h) => h.security_id));
-        if (
-          [...ids].some((id) => !p.securities.some((s) => s.security_id === id)) ||
-          new Set(p.securities.map((s) => s.security_id)).size !== p.securities.length
-        )
+        const securityIds = new Set(p.securities.map((s) => s.security_id));
+        if ([...ids].some((id) => !securityIds.has(id)) || securityIds.size !== p.securities.length)
           invalid();
         return {
           itemId: o.itemId,
