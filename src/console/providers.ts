@@ -290,7 +290,11 @@ export class Providers {
     }
   }
 
-  async #editor(draft: Definition, original?: DefinitionView, reviewSites?: Site[]): Promise<void> {
+  async #editor(
+    draft: Definition,
+    original?: DefinitionView,
+    review?: { sites: Site[]; advanced?: string },
+  ): Promise<void> {
     const loading = this.#dialogs.open(
       original ? "Edit provider" : "Configure provider",
       stateBox("Loading trusted sites", "Reading the audience choices."),
@@ -301,7 +305,8 @@ export class Providers {
     let sites: Site[];
     try {
       sites =
-        reviewSites ?? (await this.#api.request<{ sites: Site[] }>("GET", "/v1/admin/sites")).sites;
+        review?.sites ??
+        (await this.#api.request<{ sites: Site[] }>("GET", "/v1/admin/sites")).sites;
     } catch (error) {
       if (workflow === this.#workflow && this.#dialogs.modal.open) showFormError(loading, error);
       return;
@@ -309,7 +314,7 @@ export class Providers {
     if (workflow !== this.#workflow || !this.#dialogs.modal.open) return;
     const form = this.#dialogs.open(
       original ? "Edit provider" : "Configure provider",
-      `${reviewSites && original ? `<div class="notice">Latest properties loaded. Your public edits are preserved. Review the current saved properties and generation consequences before saving again.</div><details><summary>Current saved properties</summary><pre class="saved-properties">${esc(JSON.stringify(editableDefinition(original), null, 2))}</pre></details>` : ""}<div class="fields">${field("Name", "displayName", draft.displayName)}${field("Definition ID", "id", draft.id)}<label class="field">Method<select name="method">${METHODS.map((m) => option(m, m, draft.authentication.method)).join("")}</select></label><label class="field">Ownership<select name="ownership">${option("shared", "Shared", draft.ownership)}${option("personal", "Personal", draft.ownership)}</select></label><label class="field wide">API hosts<textarea name="apiHosts">${esc(draft.apiHosts.join("\n"))}</textarea><span class="hint">One HTTPS base URL per line. Wildcard entries require a concrete matching host at use time.</span></label><label class="field wide">Audience<select name="audience" multiple size="${Math.min(5, Math.max(2, sites.length))}">${sites.map((s) => `<option value="${esc(s.id)}" ${draft.audience.includes(s.id) ? "selected" : ""}>${esc(s.deploymentId)} - ${esc(s.contentUrl || "Default site")}${s.enabled ? "" : " (disabled)"}</option>`).join("")}</select><span class="hint">Use Ctrl or Command to select multiple sites. ${sites.length ? "" : "No trusted sites are configured."}</span></label><label class="field wide">Scopes<textarea name="scopes">${esc(draft.scopes.join("\n"))}</textarea><span class="hint">One scope per line.</span></label></div><fieldset class="form-section" id="commonProtocol"><legend>Authentication and placement</legend><div id="methodFields"></div><div class="fields form-section"><label class="field">Credential placement<select name="placement">${["bearer", "bearer-client-id", "header", "query", "basic", "basic-api-key", "header-pair", "webhook-url", "meta-app-secret-proof", "aws-sigv4", "aws-s3-read", "aws-bedrock-model", "plaid-item"].map((p) => option(p, p === "plaid-item" ? "Plaid application and item token" : p === "aws-bedrock-model" ? "AWS signed Bedrock model" : p === "aws-s3-read" ? "Amazon S3 signed reads" : p === "meta-app-secret-proof" ? "Meta access token with app secret proof" : p === "bearer-client-id" ? "Bearer and OAuth client ID header" : p === "aws-sigv4" ? "AWS Signature Version 4" : p === "basic-api-key" ? "HTTP Basic with API key" : p === "basic" ? "HTTP Basic" : p === "header-pair" ? "Two named headers" : p === "webhook-url" ? "Fixed webhook URL" : p, draft.credentialPlacement.kind)).join("")}</select></label><label class="field">AWS service<select name="awsService" aria-label="AWS service">${AWS_JSON_SERVICES.map((service) => option(service, { athena: "Amazon Athena", ce: "AWS Cost Explorer", dynamodb: "Amazon DynamoDB", glue: "AWS Glue", "redshift-data": "Amazon Redshift Data API", logs: "Amazon CloudWatch Logs" }[service], draft.credentialPlacement.kind === "aws-sigv4" ? draft.credentialPlacement.service : "athena")).join("")}</select></label>${field("AWS region", "awsRegion", usesAwsCredentials(draft.credentialPlacement) ? draft.credentialPlacement.region : "us-east-1")}${field("Plaid client ID", "plaidClientId", draft.credentialPlacement.kind === "plaid-item" ? draft.credentialPlacement.clientId : "")}${field("Bedrock model ID", "awsModelId", draft.credentialPlacement.kind === "aws-bedrock-model" ? draft.credentialPlacement.modelId : "")}${field("S3 bucket", "awsBucket", draft.credentialPlacement.kind === "aws-s3-read" ? draft.credentialPlacement.bucket : "")}${field("Header or query name", "placementName", "name" in draft.credentialPlacement ? draft.credentialPlacement.name : "")}${field("Header prefix", "placementPrefix", "prefix" in draft.credentialPlacement ? draft.credentialPlacement.prefix : "")}${field("First credential header", "usernameHeader", draft.credentialPlacement.kind === "header-pair" ? draft.credentialPlacement.usernameHeader : "")}${field("Second credential header", "passwordHeader", draft.credentialPlacement.kind === "header-pair" ? draft.credentialPlacement.passwordHeader : "")}</div></fieldset><div class="fields form-section">${field("Reauthorization interval (seconds, optional)", "reauthorizationInterval", draft.reauthorizationInterval ?? "", "number")}</div><label class="inline-check"><input name="enabled" type="checkbox" ${draft.enabled ? "checked" : ""}> Enabled</label><label class="inline-check"><input name="privateHosts" type="checkbox" ${draft.privateHosts ? "checked" : ""}> Allow private host addresses</label><p class="hint">Metadata addresses remain refused. This setting changes the credential destination boundary.</p><div class="notice" id="generationNotice"></div><label class="inline-check" id="generationConfirm" hidden><input name="confirmGeneration" type="checkbox"> I understand existing connections will be disconnected and enabled operations will be disabled.</label><details><summary>Advanced protocol configuration</summary><p class="hint">Edit the same Authentication, Webhook, AccountLookup, ProtocolRequest and CredentialImport data accepted by the operator API. Editing JSON makes it authoritative for protocol properties and disables the common protocol controls. No secret values belong here.</p><textarea name="advanced" aria-label="Advanced protocol configuration" spellcheck="false"></textarea><button type="button" id="useCommon">Use common protocol controls</button><p class="hint">This button discards unsaved advanced JSON edits.</p></details>`,
+      `${review && original ? `<div class="notice">Latest properties loaded. Your public edits are preserved. Review the current saved properties and generation consequences before saving again.</div><details><summary>Current saved properties</summary><pre class="saved-properties">${esc(JSON.stringify(editableDefinition(original), null, 2))}</pre></details>` : ""}<div class="fields">${field("Name", "displayName", draft.displayName)}${field("Definition ID", "id", draft.id)}<label class="field">Method<select name="method">${METHODS.map((m) => option(m, m, draft.authentication.method)).join("")}</select></label><label class="field">Ownership<select name="ownership">${option("shared", "Shared", draft.ownership)}${option("personal", "Personal", draft.ownership)}</select></label><label class="field wide">API hosts<textarea name="apiHosts">${esc(draft.apiHosts.join("\n"))}</textarea><span class="hint">One HTTPS base URL per line. Wildcard entries require a concrete matching host at use time.</span></label><label class="field wide">Audience<select name="audience" multiple size="${Math.min(5, Math.max(2, sites.length))}">${sites.map((s) => `<option value="${esc(s.id)}" ${draft.audience.includes(s.id) ? "selected" : ""}>${esc(s.deploymentId)} - ${esc(s.contentUrl || "Default site")}${s.enabled ? "" : " (disabled)"}</option>`).join("")}</select><span class="hint">Use Ctrl or Command to select multiple sites. ${sites.length ? "" : "No trusted sites are configured."}</span></label><label class="field wide">Scopes<textarea name="scopes">${esc(draft.scopes.join("\n"))}</textarea><span class="hint">One scope per line.</span></label></div><fieldset class="form-section" id="commonProtocol"><legend>Authentication and placement</legend><div id="methodFields"></div><div class="fields form-section"><label class="field">Credential placement<select name="placement">${["bearer", "bearer-client-id", "header", "query", "basic", "basic-api-key", "header-pair", "webhook-url", "meta-app-secret-proof", "aws-sigv4", "aws-s3-read", "aws-bedrock-model", "plaid-item"].map((p) => option(p, p === "plaid-item" ? "Plaid application and item token" : p === "aws-bedrock-model" ? "AWS signed Bedrock model" : p === "aws-s3-read" ? "Amazon S3 signed reads" : p === "meta-app-secret-proof" ? "Meta access token with app secret proof" : p === "bearer-client-id" ? "Bearer and OAuth client ID header" : p === "aws-sigv4" ? "AWS Signature Version 4" : p === "basic-api-key" ? "HTTP Basic with API key" : p === "basic" ? "HTTP Basic" : p === "header-pair" ? "Two named headers" : p === "webhook-url" ? "Fixed webhook URL" : p, draft.credentialPlacement.kind)).join("")}</select></label><label class="field">AWS service<select name="awsService" aria-label="AWS service">${AWS_JSON_SERVICES.map((service) => option(service, { athena: "Amazon Athena", ce: "AWS Cost Explorer", dynamodb: "Amazon DynamoDB", glue: "AWS Glue", "redshift-data": "Amazon Redshift Data API", logs: "Amazon CloudWatch Logs" }[service], draft.credentialPlacement.kind === "aws-sigv4" ? draft.credentialPlacement.service : "athena")).join("")}</select></label>${field("AWS region", "awsRegion", usesAwsCredentials(draft.credentialPlacement) ? draft.credentialPlacement.region : "us-east-1")}${field("Plaid client ID", "plaidClientId", draft.credentialPlacement.kind === "plaid-item" ? draft.credentialPlacement.clientId : "")}${field("Bedrock model ID", "awsModelId", draft.credentialPlacement.kind === "aws-bedrock-model" ? draft.credentialPlacement.modelId : "")}${field("S3 bucket", "awsBucket", draft.credentialPlacement.kind === "aws-s3-read" ? draft.credentialPlacement.bucket : "")}${field("Header or query name", "placementName", "name" in draft.credentialPlacement ? draft.credentialPlacement.name : "")}${field("Header prefix", "placementPrefix", "prefix" in draft.credentialPlacement ? draft.credentialPlacement.prefix : "")}${field("First credential header", "usernameHeader", draft.credentialPlacement.kind === "header-pair" ? draft.credentialPlacement.usernameHeader : "")}${field("Second credential header", "passwordHeader", draft.credentialPlacement.kind === "header-pair" ? draft.credentialPlacement.passwordHeader : "")}</div></fieldset><div class="fields form-section">${field("Reauthorization interval (seconds, optional)", "reauthorizationInterval", draft.reauthorizationInterval ?? "", "number")}</div><label class="inline-check"><input name="enabled" type="checkbox" ${draft.enabled ? "checked" : ""}> Enabled</label><label class="inline-check"><input name="privateHosts" type="checkbox" ${draft.privateHosts ? "checked" : ""}> Allow private host addresses</label><p class="hint">Metadata addresses remain refused. This setting changes the credential destination boundary.</p><div class="notice" id="generationNotice"></div><label class="inline-check" id="generationConfirm" hidden><input name="confirmGeneration" type="checkbox"> I understand existing connections will be disconnected and enabled operations will be disabled.</label><details ${review?.advanced !== undefined ? "open" : ""}><summary>Advanced protocol configuration</summary><p class="hint">Edit the same Authentication, Webhook, AccountLookup, ProtocolRequest and CredentialImport data accepted by the operator API. Editing JSON makes it authoritative for protocol properties and disables the common protocol controls. No secret values belong here.</p><textarea name="advanced" aria-label="Advanced protocol configuration" spellcheck="false"></textarea><button type="button" id="useCommon">Use common protocol controls</button><p class="hint">This button discards unsaved advanced JSON edits.</p></details>`,
       original ? "Save changes" : "Create provider",
     );
     const input = <T extends HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(
@@ -318,7 +323,7 @@ export class Providers {
     if (original) input<HTMLInputElement>("id").readOnly = true;
     let auth = structuredClone(draft.authentication);
     let readClientAuthentication = clientAuthenticationReader(auth);
-    let advancedMode = false;
+    let advancedMode = review?.advanced !== undefined;
     let locked = false;
     const protocol = () => ({
       authentication: auth,
@@ -333,7 +338,10 @@ export class Providers {
         `<div class="fields">${a.method === "tableau_pat" ? `${field("REST API version", "apiVersion", a.apiVersion)}${field("Site content URL (blank for the default site)", "siteContentUrl", a.siteContentUrl)}${field("Site LUID", "siteId", a.siteId)}${field("Session cache limit (seconds)", "sessionCacheSeconds", a.sessionCacheSeconds, "number")}` : ""}${"authorizationEndpoint" in a ? field("Authorization endpoint", "authorizationEndpoint", a.authorizationEndpoint, "url", true) : ""}${"tokenEndpoint" in a ? field("Token endpoint", "tokenEndpoint", a.tokenEndpoint, "url", true) : ""}${"refreshEndpoint" in a || a.method === "authorization_code" ? field("Refresh endpoint (optional)", "refreshEndpoint", "refreshEndpoint" in a ? a.refreshEndpoint : "", "url", true) : ""}${"clientAuthentication" in a ? `${field("Client ID", "clientId", a.clientAuthentication.clientId ?? "")}<label class="field">Client authentication<select name="clientAuth">${["none", "client_secret_basic", "client_secret_post", "private_key_jwt"].map((m) => option(m, m, a.clientAuthentication.method)).join("")}</select></label>` : ""}${a.method === "authorization_code" ? `<label class="field">PKCE<select name="pkce">${option("S256", "S256", a.pkce)}${option("none", "None", a.pkce)}</select></label>` : ""}${"scopeParameter" in a ? `${field("Scope parameter", "scopeName", a.scopeParameter.name)}<label class="field">Scope separator<select name="scopeSeparator">${option(" ", "Space", a.scopeParameter.separator)}${option(",", "Comma", a.scopeParameter.separator)}</select></label>` : ""}${"jwt" in a ? `<label class="field">JWT algorithm<select name="jwtAlgorithm">${option("RS256", "RS256", a.jwt.algorithm)}${option("ES256", "ES256", a.jwt.algorithm)}</select></label>${field("JWT lifetime (seconds, 1-3600)", "jwtTtl", a.jwt.ttlSeconds, "number")}${field(a.method === "signed_jwt_exchange" ? "JWT audience (optional)" : "JWT audience", "jwtAudience", typeof a.jwt.audience === "string" ? a.jwt.audience : "", "text", true)}${a.method === "signed_jwt_direct" ? `<label class="inline-check"><input type="checkbox" name="selectedOrigin" ${typeof a.jwt.audience === "object" ? "checked" : ""}> Use selected native origin as JWT audience</label>` : ""}<p class="hint">The signing credential belongs to a connection. Configure literal or credential-derived claims in advanced JSON.</p>` : ""}</div>`;
     };
     renderMethod();
-    input<HTMLTextAreaElement>("advanced").value = JSON.stringify(protocol(), null, 2);
+    input<HTMLTextAreaElement>("advanced").value =
+      review?.advanced ?? JSON.stringify(protocol(), null, 2);
+    element<HTMLFieldSetElement>("commonProtocol").disabled = advancedMode;
+    input<HTMLSelectElement>("method").disabled = advancedMode;
     const placementSelect = input<HTMLSelectElement>("placement");
     const showPlacementFields = () => {
       const kind = placementSelect.value;
@@ -402,7 +410,7 @@ export class Providers {
       }
       return a;
     };
-    const read = (): Definition => {
+    const read = (useAdvanced = advancedMode): Definition => {
       const definition = structuredClone(draft);
       definition.id = input<HTMLInputElement>("id").value.trim();
       definition.displayName = input<HTMLInputElement>("displayName").value.trim();
@@ -462,7 +470,7 @@ export class Providers {
                     : kind === "query" || kind === "bearer-client-id"
                       ? { kind, name: input<HTMLInputElement>("placementName").value }
                       : { kind };
-      if (advancedMode) {
+      if (useAdvanced) {
         let extra: Record<string, unknown>;
         try {
           extra = JSON.parse(input<HTMLTextAreaElement>("advanced").value);
@@ -590,13 +598,17 @@ export class Providers {
         if (error instanceof ApiError && error.code === "definition-conflict" && original) {
           locked = true;
           this.#conflict(form, original.id, (latest, sites) => {
-            const edits = definitionChanges(editableDefinition(original), read()).patch;
+            // Raw advanced edits remain in their control and never seed structured controls.
+            const edits = definitionChanges(editableDefinition(original), read(false)).patch;
             const draft = editableDefinition(latest);
             for (const [key, value] of Object.entries(edits)) {
               if (value === null) Reflect.deleteProperty(draft, key);
               else Object.assign(draft, { [key]: value });
             }
-            void this.#editor(draft, latest, sites);
+            void this.#editor(draft, latest, {
+              sites,
+              ...(advancedMode ? { advanced: input<HTMLTextAreaElement>("advanced").value } : {}),
+            });
           });
         }
       } finally {

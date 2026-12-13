@@ -238,6 +238,10 @@ function editorHarness() {
       node("editProvider").onclick!();
       await settle();
     },
+    editAdvanced(value: string) {
+      control("advanced").value = value;
+      form.oninput!({ target: control("advanced") } as unknown as InputEvent);
+    },
     submit() {
       return form.onsubmit!({ preventDefault() {} } as SubmitEvent);
     },
@@ -469,6 +473,47 @@ test("conflict recovery distinguishes reordered audience options from edited mem
           "concurrent membership stays current",
         );
       assert.equal(h.writes[1]!.body.expectedVersion, 2);
+    } finally {
+      h.restore();
+    }
+  }
+});
+
+test("conflict recovery retains incomplete advanced protocol JSON without rendering it as structured data", async () => {
+  for (const protocol of [
+    { authentication: null },
+    { authentication: { method: "client_credentials", clientAuthentication: null } },
+    { authentication: { method: "none" }, credentialPlacement: null },
+  ]) {
+    const h = editorHarness();
+    try {
+      await h.begin();
+      h.control("displayName").value = "My advanced draft";
+      const advanced = JSON.stringify(protocol, null, 4);
+      h.editAdvanced(advanced);
+      h.control("confirmGeneration").checked = true;
+      await h.submit();
+      h.definition = { ...h.definition, version: 2 };
+      await h.node("error").children.at(-1)!.onclick!();
+      await settle();
+      assert.equal(h.control("displayName").value, "My advanced draft");
+      assert.equal(h.control("advanced").value, advanced, "preserves raw advanced text");
+      assert.equal(h.node("commonProtocol").disabled, true);
+      assert.equal(h.control("method").disabled, true);
+      assert.equal(h.control("confirmGeneration").checked, false);
+      assert.equal(h.writes.length, 1);
+      h.editAdvanced(
+        JSON.stringify({
+          authentication: { method: "static" },
+          credentialPlacement: { kind: "bearer" },
+        }),
+      );
+      h.control("confirmGeneration").checked = true;
+      h.write = async () => Response.json({ definition: h.definition });
+      await h.submit();
+      assert.equal(h.writes[1]!.body.expectedVersion, 2);
+      assert.deepEqual(h.writes[1]!.body.authentication, { method: "static" });
+      assert.equal(h.writes[1]!.body.displayName, "My advanced draft");
     } finally {
       h.restore();
     }
