@@ -611,10 +611,26 @@ export function validateDefinition(
 ): { definition: DefinitionInput; errors: FieldError[] } {
   const parsed = definitionSchema.safeParse(raw, fieldErrorOptions);
   const errors = parsed.success ? [] : fieldErrors(parsed.error);
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    const audience = (raw as Record<string, unknown>).audience;
+    if (Array.isArray(audience))
+      audience.forEach((value, i) => {
+        const site = definitionSchema.shape.audience.element.safeParse(value);
+        if (site.success && !context.siteIds.has(site.data))
+          errors.push({ path: `audience.${i}`, rule: "trusted-site" });
+      });
+  }
+  const ownership = definitionSchema
+    .pick({ authentication: true, ownership: true })
+    .strip()
+    .safeParse(raw);
+  if (
+    ownership.success &&
+    ownership.data.authentication.method === "client_credentials" &&
+    ownership.data.ownership !== "shared"
+  )
+    errors.push({ path: "ownership", rule: "client-credentials-shared-only" });
   if (parsed.success) {
-    parsed.data.audience.forEach((id, i) => {
-      if (!context.siteIds.has(id)) errors.push({ path: `audience.${i}`, rule: "trusted-site" });
-    });
     const d = parsed.data;
     validateSalesforceIdentity(d, errors);
     if (d.authentication.method === "authorization_code" && d.authentication.ebayRuName) {
@@ -644,8 +660,6 @@ export function validateDefinition(
       )
         errors.push({ path: "authentication", rule: "ebay-native-authorization-code" });
     }
-    if (d.authentication.method === "client_credentials" && d.ownership !== "shared")
-      errors.push({ path: "ownership", rule: "client-credentials-shared-only" });
     if (
       d.authentication.method === "client_credentials" &&
       (d.authentication.tokenRequestFormat === "marketo-identity" ||

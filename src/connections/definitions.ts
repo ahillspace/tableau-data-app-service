@@ -14,7 +14,7 @@ import {
 import { bumpRevision, currentRevision } from "../persistence/revision.ts";
 import type { Database } from "../persistence/schema.ts";
 import type { Clock } from "../platform/clock.ts";
-import { invalid, notFound, ServiceError } from "../platform/errors.ts";
+import { type FieldError, invalid, notFound, ServiceError } from "../platform/errors.ts";
 import { fieldErrorOptions, fieldErrors } from "../platform/validation.ts";
 import { definitionSecretRecordId } from "../sealing/reseal.ts";
 import type { Sealer } from "../sealing/sealer.ts";
@@ -36,6 +36,7 @@ import {
   type SecretField,
 } from "./types.ts";
 import {
+  credentialSchema,
   IN_PLACE_FIELDS,
   publicDefinition,
   secretWritesSchema,
@@ -98,6 +99,13 @@ function splitWrite(raw: Record<string, unknown>) {
   const { secrets, credential, expectedVersion: _v, ...definition } = raw;
   return { definition, secrets, credential };
 }
+type CheckedWrite = {
+  secrets: ReturnType<typeof secretWritesSchema.parse>;
+  credential: ReturnType<typeof credentialSchema.parse> | null | undefined;
+};
+type PreparedWrite = Omit<CheckedWrite, "credential"> & {
+  credential: ReturnType<typeof normalizeCredential> | null | undefined;
+};
 export type RedefineResult = {
   definition: DefinitionView;
   view: DefinitionView;
@@ -148,10 +156,30 @@ export class DefinitionStore {
   async #sites(db: Queryable): Promise<Set<string>> {
     return new Set((await db.selectFrom("trusted_sites").select("id").execute()).map((r) => r.id));
   }
-  async #validate(raw: unknown, tx: Queryable): Promise<Definition> {
+  async #validate(
+    raw: unknown,
+    tx: Queryable,
+    write: ReturnType<typeof splitWrite>,
+    errors: FieldError[] = [],
+  ): Promise<{ definition: Definition; write: CheckedWrite }> {
     const parsed = validateDefinition(raw, { siteIds: await this.#sites(tx) });
-    if (parsed.errors.length) throw invalid(parsed.errors, "The definition is invalid");
-    return parsed.definition;
+    errors.push(...parsed.errors);
+    const secrets = secretWritesSchema.safeParse(
+      write.secrets === undefined ? {} : write.secrets,
+      fieldErrorOptions,
+    );
+    if (!secrets.success) errors.push(...fieldErrors(secrets.error, "secrets"));
+    const credential =
+      write.credential === undefined || write.credential === null
+        ? { success: true as const, data: write.credential }
+        : credentialSchema.safeParse(write.credential, fieldErrorOptions);
+    if (!credential.success) errors.push(...fieldErrors(credential.error, "credential"));
+    if (errors.length || !secrets.success || !credential.success)
+      throw invalid(errors, "The definition is invalid");
+    return {
+      definition: parsed.definition,
+      write: { secrets: secrets.data, credential: credential.data },
+    };
   }
   async #lock(tx: Tx, id: string, version: number): Promise<ConnectionDefinition> {
     const row = await tx
@@ -319,62 +347,70 @@ export class DefinitionStore {
       connectionCounts,
     };
   }
-  async #writeSecrets(
-    tx: Tx,
-    d: ConnectionDefinition,
-    write: ReturnType<typeof splitWrite>,
-    actor: string,
-  ): Promise<void> {
-    const parsed = secretWritesSchema.safeParse(
-      write.secrets === undefined ? {} : write.secrets,
-      fieldErrorOptions,
-    );
-    if (!parsed.success) throw invalid(fieldErrors(parsed.error, "secrets"));
+  async #prepareWrite(tx: Tx, d: Definition, write: CheckedWrite): Promise<PreparedWrite> {
     const auth = d.authentication;
-    const credential =
-      write.credential === undefined || write.credential === null
-        ? write.credential
-        : normalizeCredential(d, write.credential, this.#clock.now());
+    const errors: FieldError[] = [];
+    let credential: PreparedWrite["credential"];
+    if (write.credential === undefined || write.credential === null) credential = write.credential;
+    else {
+      try {
+        credential = normalizeCredential(d, write.credential, this.#clock.now());
+      } catch (error) {
+        if (!(error instanceof ServiceError) || error.code !== "invalid-request" || !error.fields)
+          throw error;
+        errors.push(...error.fields);
+      }
+    }
     if (write.credential !== undefined && (d.ownership !== "shared" || auth.method === "none"))
-      throw invalid([{ path: "credential", rule: "shared-credential-only" }]);
+      errors.push({ path: "credential", rule: "shared-credential-only" });
     for (const field of SECRET_FIELDS) {
       const value =
         field === "signingPrivateKey" &&
-        parsed.data[field] === undefined &&
+        write.secrets[field] === undefined &&
         requiredApplicationSecret(d) === "signingPrivateKey"
           ? await readDefinitionSecret(tx, this.#sealer, d.id, field)
-          : parsed.data[field];
-      if (value === undefined) continue;
-      if (value !== null) {
-        if (field === "clientSecret" && requiredApplicationSecret(d) !== "clientSecret")
-          throw invalid([{ path: `secrets.${field}`, rule: "not-used-by-method" }]);
+          : write.secrets[field];
+      if (value === undefined || value === null) continue;
+      if (field === "clientSecret" && requiredApplicationSecret(d) !== "clientSecret")
+        errors.push({ path: `secrets.${field}`, rule: "not-used-by-method" });
+      if (
+        field === "clientSecret" &&
+        d.credentialPlacement.kind === "plaid-item" &&
+        !/^[\x21-\x7e]{1,512}$/.test(value)
+      )
+        errors.push({ path: "secrets.clientSecret", rule: "plaid-application-secret" });
+      if (field === "signingPrivateKey") {
         if (
-          field === "clientSecret" &&
-          d.credentialPlacement.kind === "plaid-item" &&
-          !/^[\x21-\x7e]{1,512}$/.test(value)
+          !("clientAuthentication" in auth) ||
+          auth.clientAuthentication.method !== "private_key_jwt"
         )
-          throw invalid([{ path: "secrets.clientSecret", rule: "plaid-application-secret" }]);
-        if (field === "signingPrivateKey") {
-          if (
-            !("clientAuthentication" in auth) ||
-            auth.clientAuthentication.method !== "private_key_jwt"
-          )
-            throw invalid([{ path: `secrets.${field}`, rule: "not-used-by-method" }]);
+          errors.push({ path: `secrets.${field}`, rule: "not-used-by-method" });
+        else {
           try {
             signingKey(value, auth.clientAuthentication.jwt.algorithm);
           } catch {
-            throw invalid([{ path: `secrets.${field}`, rule: "supported-signing-key" }]);
+            errors.push({ path: `secrets.${field}`, rule: "supported-signing-key" });
           }
         }
-        if (field === "signingSecret" && !d.webhook)
-          throw invalid([{ path: `secrets.${field}`, rule: "webhook-not-configured" }]);
       }
+      if (field === "signingSecret" && !d.webhook)
+        errors.push({ path: `secrets.${field}`, rule: "webhook-not-configured" });
     }
+    if (errors.length) throw invalid(errors);
+    return { secrets: write.secrets, credential };
+  }
+  async #writeSecrets(
+    tx: Tx,
+    d: ConnectionDefinition,
+    write: PreparedWrite,
+    actor: string,
+  ): Promise<void> {
+    const { credential } = write;
     // All inputs validate before the first write; the caller transaction also protects rollback.
-    const changed = SECRET_FIELDS.filter((field) => parsed.data[field] !== undefined);
+    const changed = SECRET_FIELDS.filter((field) => write.secrets[field] !== undefined);
     const now = this.#clock.now();
     for (const field of changed) {
-      const value = parsed.data[field];
+      const value = write.secrets[field];
       if (value === null)
         await tx
           .deleteFrom("definition_secrets")
@@ -517,16 +553,17 @@ export class DefinitionStore {
     try {
       view = await transaction(this.#db, async (tx) => {
         await lockSiteAudiences(tx);
-        const d = await this.#validate(write.definition, tx);
+        const { definition: d, write: checked } = await this.#validate(write.definition, tx, write);
         const { errors, operations } = this.extensions.validateBindings(d);
         if (errors.length) throw invalid(errors);
+        const prepared = await this.#prepareWrite(tx, d, checked);
         const row = await tx
           .insertInto("definitions")
           .values({ id: d.id, ...columns({ ...d, operations }), updated_at: this.#clock.now() })
           .returningAll()
           .executeTakeFirstOrThrow();
         const created = definitionFromRow(row);
-        await this.#writeSecrets(tx, created, write, actor);
+        await this.#writeSecrets(tx, created, prepared, actor);
         if (write.credential !== null) await this.#initializeMachine(tx, created);
         await bumpRevision(tx);
         await writeAudit(tx, {
@@ -549,14 +586,21 @@ export class DefinitionStore {
     const input = object(raw),
       version = expectedVersion(input),
       write = splitWrite(input);
-    const errors = unknownKeyErrors(input, IN_PLACE_FIELDS);
-    if (errors.length) throw invalid(errors);
+    const inputErrors = unknownKeyErrors(input, IN_PLACE_FIELDS);
     const view = await transaction(this.#db, async (tx) => {
       await lockSiteAudiences(tx);
       const current = await this.#lock(tx, id, version);
-      const merged = { ...publicDefinition(current), ...write.definition };
+      const changes = Object.fromEntries(
+        Object.entries(write.definition).filter(([key]) => IN_PLACE_FIELDS.has(key)),
+      );
+      const merged = { ...publicDefinition(current), ...changes };
       if (merged.reauthorizationInterval === null) delete merged.reauthorizationInterval;
-      const d = await this.#validate(merged, tx);
+      const { definition: d, write: checked } = await this.#validate(
+        merged,
+        tx,
+        write,
+        inputErrors,
+      );
       const { errors, operations } = this.extensions.validateBindings(d, current.operations);
       if (errors.length) throw invalid(errors);
       const updated = { ...d, operations };
@@ -569,7 +613,12 @@ export class DefinitionStore {
         isDeepStrictEqual(operations, current.operations)
       )
         return this.#viewById(tx, id);
-      await this.#writeSecrets(tx, { ...current, ...updated }, write, actor);
+      await this.#writeSecrets(
+        tx,
+        { ...current, ...updated },
+        await this.#prepareWrite(tx, updated, checked),
+        actor,
+      );
       await tx
         .updateTable("definitions")
         .set({
@@ -606,7 +655,11 @@ export class DefinitionStore {
     const result = await transaction(this.#db, async (tx) => {
       await lockSiteAudiences(tx);
       const existing = await this.#lock(tx, id, version);
-      const d = await this.#validate({ ...write.definition, id }, tx);
+      const { definition: d, write: checked } = await this.#validate(
+        { ...write.definition, id },
+        tx,
+        write,
+      );
       if (
         write.definition.operations !== undefined &&
         !isDeepStrictEqual(d.operations ?? {}, existing.operations ?? {})
@@ -618,6 +671,7 @@ export class DefinitionStore {
           { ...binding, enabled: false },
         ]),
       );
+      const prepared = await this.#prepareWrite(tx, d, checked);
       const now = this.#clock.now();
       const generation = existing.generation + 1;
       const updated = await tx
@@ -634,7 +688,7 @@ export class DefinitionStore {
       const connectionsEnded = await endConnections(tx, id, "redefined", now);
       await failPendingConnects(tx, id);
       const redefined = definitionFromRow(updated);
-      await this.#writeSecrets(tx, redefined, write, actor);
+      await this.#writeSecrets(tx, redefined, prepared, actor);
       if (write.credential !== null) await this.#initializeMachine(tx, redefined);
       await bumpRevision(tx);
       await writeAudit(tx, {

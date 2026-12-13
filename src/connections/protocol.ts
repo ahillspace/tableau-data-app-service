@@ -19,6 +19,7 @@ import { leaseFor } from "./store.ts";
 import type {
   ConnectionDefinition,
   CredentialInput,
+  Definition,
   ExchangeJwtClaims,
   JwtClaims,
   ProtocolRequest,
@@ -48,7 +49,7 @@ export function signingKey(pem: string, algorithm?: JwtClaims["algorithm"]): Key
 }
 
 export function normalizeCredential(
-  definition: ConnectionDefinition,
+  definition: Definition,
   raw: unknown,
   now = new Date(),
 ): Exclude<CredentialInput, { kind: "import" }> {
