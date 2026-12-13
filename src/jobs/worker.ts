@@ -352,6 +352,7 @@ export class JobWorker {
     }, this.#renewMs);
     let step: JobStepResult | undefined;
     let thrown: unknown;
+    let stop: Stop | undefined;
     let enteredHandler = false;
     let callbackIssued = false;
     // A handler may catch a denied operation and return any step. Keep the first denial
@@ -430,15 +431,13 @@ export class JobWorker {
       clearTimeout(disposal);
       controller.signal.removeEventListener("abort", aborting);
       clearInterval(renew);
+      // Shutdown after handler settlement must not replace its outcome while renewal drains.
+      stop = controller.signal.reason instanceof Stop ? controller.signal.reason : undefined;
       // The caller can close the database as soon as this attempt settles.
       await renewing;
     }
 
-    const stop =
-      controller.signal.aborted && controller.signal.reason instanceof Stop
-        ? controller.signal.reason
-        : undefined;
-    if (stop?.why === "lease-lost") {
+    if (controller.signal.reason instanceof Stop && controller.signal.reason.why === "lease-lost") {
       log.warn("job lease lost; another worker owns the Job now");
       return;
     }
