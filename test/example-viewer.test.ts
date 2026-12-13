@@ -311,8 +311,9 @@ async function mount(
       restoreDenied = true;
       node("send").click();
     },
-    expire: () => {
+    expire: (denyRestore = false) => {
       expired = true;
+      restoreDenied = denyRestore;
       node("events").click();
     },
     holdNext: (path: string) => {
@@ -347,6 +348,40 @@ for (const [app, entry] of [
     assert.equal(calls.filter((path) => path.endsWith("/restore")).length, 1);
   });
 }
+
+test("Slack offers sign-in and clears account controls when Events cannot renew the session", async () => {
+  const h = await mount("slack", "idle");
+  h.expire(true);
+  await h.settle();
+  assert.equal(h.calls.filter((path) => path.endsWith("/restore")).length, 1);
+  assert.equal(h.node("sign-in").hidden, false);
+  assert.doesNotMatch(h.node("identity").textContent, /Viewer A/);
+  assert.equal(h.node("definitions").children.length, 0);
+  assert.equal(h.node("definition").children.length, 0);
+  for (const control of ["send", "upload", "events"]) assert.equal(h.node(control).disabled, true);
+  assert.equal(h.node("retry-session").hidden, true);
+  assert.match(h.node("event-log").children[0]!.textContent, /sign-in-required/);
+  h.node("sign-in").click();
+  await h.settle();
+  assert.match(h.node("identity").textContent, /Viewer B/);
+  assert.equal(h.node("sign-in").hidden, true);
+  assert.equal(h.node("send").disabled, false);
+});
+
+test("Slack keeps its signed-in controls when Events is disabled", async () => {
+  const h = await mount("slack", "idle");
+  const stream = h.holdNext("/v1/events/stream");
+  h.node("events").click();
+  await stream.started;
+  stream.release(Response.json({ error: { code: "not-found" } }, { status: 404 }));
+  await h.settle();
+  assert.match(h.node("identity").textContent, /Viewer A/);
+  assert.equal(h.node("sign-in").hidden, true);
+  assert.equal(h.node("definitions").children.length, 1);
+  for (const control of ["send", "upload", "events"]) assert.equal(h.node(control).disabled, false);
+  assert.equal(h.node("events").textContent, "Listen for events");
+  assert.match(h.node("event-log").children[0]!.textContent, /not-found/);
+});
 
 for (const action of ["disconnect", "refresh", "send", "upload"] as const) {
   test(`Slack discards delayed ${action} results after Events changes the viewer`, async () => {

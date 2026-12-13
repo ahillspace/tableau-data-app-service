@@ -282,6 +282,7 @@ eventsToggle.addEventListener("click", () => {
       },
       onEnd: (reason) => {
         if (signal.aborted) return;
+        if (reason === "sign-in-required") showSignedOut();
         if (reason === "viewer-changed") viewerChanged();
         note(`The event stream ended (${reason}).`);
         subscription = undefined;
