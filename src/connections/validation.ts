@@ -491,27 +491,32 @@ export const jwtCredentialSchema = z.strictObject({
   keyId: text.optional(),
 });
 export const importCredentialSchema = z.strictObject({ kind: z.literal("import"), value: secret });
-export const awsCredentialSchema = z
-  .strictObject({
-    kind: z.literal("aws"),
-    accessKeyId: z.string().regex(/^[A-Z0-9]{16,128}$/),
-    secretAccessKey: z
-      .string()
-      .min(16)
-      .max(256)
-      .regex(/^[A-Za-z0-9/+=]+$/),
-    sessionToken: z
-      .string()
-      .min(1)
-      .max(16384)
-      .regex(/^[A-Za-z0-9/+=_-]+$/)
-      .optional(),
-    expiresAt: z.iso.datetime({ offset: true }).optional(),
-  })
-  .refine(
-    (v) => Boolean(v.sessionToken) === Boolean(v.expiresAt),
-    "Temporary AWS credentials require a session token and expiry",
-  );
+const awsCredentialFields = z.strictObject({
+  kind: z.literal("aws"),
+  accessKeyId: z.string().regex(/^[A-Z0-9]{16,128}$/),
+  secretAccessKey: z
+    .string()
+    .min(16)
+    .max(256)
+    .regex(/^[A-Za-z0-9/+=]+$/),
+  sessionToken: z
+    .string()
+    .min(1)
+    .max(16384)
+    .regex(/^[A-Za-z0-9/+=_-]+$/)
+    .optional(),
+  expiresAt: z.iso.datetime({ offset: true }).optional(),
+});
+const awsTemporaryFields = awsCredentialFields
+  .pick({ sessionToken: true, expiresAt: true })
+  .strip();
+export const awsCredentialSchema = awsCredentialFields.refine(
+  (v) => Boolean(v.sessionToken) === Boolean(v.expiresAt),
+  {
+    error: "Temporary AWS credentials require a session token and expiry",
+    when: ({ value, issues }) => !issues.length || awsTemporaryFields.safeParse(value).success,
+  },
+);
 export const credentialSchema = z.discriminatedUnion("kind", [
   awsCredentialSchema,
   z.strictObject({ kind: z.literal("tableau-pat"), name: text, secret }),
@@ -662,6 +667,61 @@ function definitionChecks(raw: unknown, full: ParsedDefinition | undefined) {
 }
 export type DefinitionChecks = NonNullable<ReturnType<typeof definitionChecks>>;
 
+type JwtAuthenticationClaims = Extract<Definition["authentication"], { jwt: unknown }>["jwt"];
+
+function authenticationRuleInputs(
+  rawDefinition: unknown,
+  full: Definition["authentication"] | undefined,
+) {
+  if (full) return { method: full.method, claims: "jwt" in full ? full.jwt : undefined };
+  if (!rawDefinition || typeof rawDefinition !== "object" || Array.isArray(rawDefinition))
+    return undefined;
+  const raw = (rawDefinition as Record<string, unknown>).authentication;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const input = raw as Record<string, unknown>;
+  for (const variant of authentication.options) {
+    const method = variant.shape.method.safeParse(input.method);
+    if (!method.success) continue;
+    const claims = "jwt" in variant.shape ? variant.shape.jwt.safeParse(input.jwt) : undefined;
+    return {
+      method: method.data,
+      claims: claims?.success ? (claims.data as JwtAuthenticationClaims) : undefined,
+    };
+  }
+  return undefined;
+}
+
+function importSelectorChecks(
+  rawDefinition: unknown,
+  checked: DefinitionChecks["credentialImport"] | undefined,
+) {
+  if (checked?.success) {
+    if (!checked.data) return undefined;
+    return {
+      subject: { success: true as const, data: checked.data.fields.subject },
+      keyId: { success: true as const, data: checked.data.fields.keyId },
+    };
+  }
+  if (!rawDefinition || typeof rawDefinition !== "object" || Array.isArray(rawDefinition))
+    return undefined;
+  const raw = (rawDefinition as Record<string, unknown>).credentialImport;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const input = raw as Record<string, unknown>;
+  const schema = definitionSchema.shape.credentialImport.unwrap();
+  if (
+    !schema.shape.format.safeParse(input.format).success ||
+    !input.fields ||
+    typeof input.fields !== "object" ||
+    Array.isArray(input.fields)
+  )
+    return undefined;
+  const fields = input.fields as Record<string, unknown>;
+  return {
+    subject: schema.shape.fields.shape.subject.safeParse(fields.subject),
+    keyId: schema.shape.fields.shape.keyId.safeParse(fields.keyId),
+  };
+}
+
 export function validateDefinition(
   raw: unknown,
   context: { siteIds: ReadonlySet<string>; protocolWrite?: boolean },
@@ -697,7 +757,8 @@ export function validateDefinition(
   const credentialImport = checks?.credentialImport.success
     ? checks.credentialImport.data
     : undefined;
-  if (a?.method === "client_credentials" && ownership && ownership !== "shared")
+  const ruleInputs = authenticationRuleInputs(raw, a);
+  if (ruleInputs?.method === "client_credentials" && ownership && ownership !== "shared")
     errors.push({ path: "ownership", rule: "client-credentials-shared-only" });
   validateSalesforceIdentity(
     {
@@ -870,18 +931,21 @@ export function validateDefinition(
   if (credentialImport && a) {
     if (!["jwt_bearer", "signed_jwt_exchange", "signed_jwt_direct"].includes(a.method))
       errors.push({ path: "credentialImport", rule: "jwt-method-only" });
-    if (context.protocolWrite !== false && "jwt" in a) {
-      if (
-        typeof a.jwt.subject === "object" &&
-        a.jwt.subject.credential === "subject" &&
-        !credentialImport.fields.subject
-      )
-        errors.push({ path: "credentialImport.fields.subject", rule: "required" });
-      if (requiresCredentialKeyId(a.jwt) && !credentialImport.fields.keyId)
-        errors.push({ path: "credentialImport.fields.keyId", rule: "required" });
-    }
     if (credentialImport.tokenEndpoint && !["jwt_bearer", "signed_jwt_exchange"].includes(a.method))
       errors.push({ path: "credentialImport.tokenEndpoint", rule: "token-endpoint-required" });
+  }
+  const claims = ruleInputs?.claims;
+  if (context.protocolWrite !== false && claims) {
+    const requiredSubject =
+      typeof claims.subject === "object" && claims.subject.credential === "subject";
+    const requiredKeyId = requiresCredentialKeyId(claims);
+    if (requiredSubject || requiredKeyId) {
+      const selectors = importSelectorChecks(raw, checks?.credentialImport);
+      if (requiredSubject && selectors?.subject.success && !selectors.subject.data)
+        errors.push({ path: "credentialImport.fields.subject", rule: "required" });
+      if (requiredKeyId && selectors?.keyId.success && !selectors.keyId.data)
+        errors.push({ path: "credentialImport.fields.keyId", rule: "required" });
+    }
   }
   return { definition: parsed.success ? (parsed.data as Definition) : undefined, checks, errors };
 }

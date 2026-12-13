@@ -240,7 +240,7 @@ function awsCredentialErrors(source: CredentialSource, now: Date) {
     : [];
 }
 
-function staticCredentialErrors(checks: CredentialChecks, source: CredentialSource, now: Date) {
+function staticCredentialErrors(checks: CredentialChecks, source: CredentialSource) {
   const errors: ServiceError[] = [];
   if (!checks.credentialPlacement.success) return { errors, complete: false };
   const placement = checks.credentialPlacement.data;
@@ -250,7 +250,6 @@ function staticCredentialErrors(checks: CredentialChecks, source: CredentialSour
       ? "basic"
       : "token";
   if (source.kind !== expected) errors.push(invalid([{ path: "credential.kind", rule: expected }]));
-  if (source.kind === "aws") errors.push(...awsCredentialErrors(source, now));
   if (source.kind === "basic" && placement.kind === "header-pair")
     errors.push(...headerPairCredentialErrors(source));
   if (source.kind === "token" && expected === "token") {
@@ -311,13 +310,14 @@ function checkCredential(
     failures.push(...imported.errors);
     complete = complete && imported.complete;
   }
+  if (source.kind === "aws") failures.push(...awsCredentialErrors(source, now));
   if (!authentication || !checks) complete = false;
   else if (source.kind && source.kind !== "import") {
     if (authentication.method === "tableau_pat") {
       if (source.kind !== "tableau-pat")
         failures.push(invalid([{ path: "credential.kind", rule: "tableau-pat" }]));
     } else if (authentication.method === "static") {
-      const checked = staticCredentialErrors(checks, source, now);
+      const checked = staticCredentialErrors(checks, source);
       failures.push(...checked.errors);
       complete = complete && checked.complete;
     } else if (
