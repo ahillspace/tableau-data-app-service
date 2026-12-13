@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { ServiceError } from "../../platform/errors.ts";
-import { readProviderJson } from "../http-json.ts";
+import { readProviderJson, retryAfterSeconds } from "../http-json.ts";
 import {
   API_MAJOR,
   defineOperation,
@@ -84,15 +84,13 @@ async function request(
   if (response.status === 429) {
     response.body.destroy();
     const value = response.headers.find(([name]) => name.toLowerCase() === "retry-after")?.[1];
-    const seconds = value && /^\d+$/.test(value) ? Number(value) : undefined;
     throw new ServiceError(
       429,
       "airtable-rate-limited",
       "Airtable rate limit reached; the operation was not retried",
       {
         upstream: "may-have-been-sent",
-        retryAfterSeconds:
-          seconds !== undefined && Number.isSafeInteger(seconds) ? Math.max(30, seconds) : 30,
+        retryAfterSeconds: Math.max(30, retryAfterSeconds(value) ?? 0),
       },
     );
   }

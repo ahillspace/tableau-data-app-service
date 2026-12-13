@@ -97,7 +97,7 @@ After an uncertain transport outcome, reconcile existing records before resubmit
 ## Rate limits and errors
 
 Airtable documents [five requests per second per base and fifty per second per PAT owner or service account](https://airtable.com/developers/web/api/rate-limits).
-A 429 becomes `airtable-rate-limited` with a safe wait hint of at least thirty seconds, or a longer valid provider `Retry-After` duration.
+A 429 becomes `airtable-rate-limited` with a safe wait hint of at least thirty seconds, or a longer valid provider `Retry-After` delay in seconds or HTTP-date form.
 TDAS never retries the business request or adds a rate scheduler.
 Monthly plan limits may also produce 429, so waiting is not a guarantee that another request will succeed.
 HTTP errors become `airtable-http-error` without reflecting raw provider diagnostics or cell values.
