@@ -207,6 +207,7 @@ The Google template selects client_email, private_key and private_key_id from JS
 Reject missing expected token_uri, mismatch, URL credentials, fragments and unsupported source fields used as destinations.
 An imported URL never becomes an outbound destination.
 When the JWT subject selects `credential.subject`, an import mapping must include `fields.subject`; definition creation and redefinition reject an unsatisfiable mapping before credentials are entered.
+In-place edits retain an existing protocol and do not recheck these mapping consistency rules; credential writes still validate the actual input against that protocol.
 Slack bot/user templates carry scope parameter differences, nested initial user token mapping, independent refresh mappings, HTTP-200 failure predicates, lookup, revoke and webhook data.
 Static Slack tokens use a static definition with Slack host and webhook defaults, not optional OAuth behavior hidden behind a missing client ID.
 

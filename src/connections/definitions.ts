@@ -163,7 +163,10 @@ export class DefinitionStore {
     change: DefinitionChange,
     inputErrors: FieldError[] = [],
   ): Promise<{ definition: Definition; write: PreparedWrite }> {
-    const parsed = validateDefinition(raw, { siteIds: await this.#sites(tx) });
+    const parsed = validateDefinition(raw, {
+      siteIds: await this.#sites(tx),
+      protocolWrite: change.kind !== "patch",
+    });
     const errors = [...inputErrors, ...parsed.errors];
     let definition: Definition | undefined = parsed.definition;
     if (definition) {

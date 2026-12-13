@@ -612,7 +612,7 @@ export function unknownKeyErrors(
 }
 export function validateDefinition(
   raw: unknown,
-  context: { siteIds: ReadonlySet<string> },
+  context: { siteIds: ReadonlySet<string>; protocolWrite?: boolean },
 ): { definition: DefinitionInput; errors: FieldError[] } {
   const parsed = definitionSchema.safeParse(raw, fieldErrorOptions);
   const errors = parsed.success ? [] : fieldErrors(parsed.error);
@@ -820,6 +820,7 @@ export function validateDefinition(
     )
       errors.push({ path: "credentialImport", rule: "jwt-method-only" });
     if (
+      context.protocolWrite !== false &&
       d.credentialImport &&
       "jwt" in d.authentication &&
       typeof d.authentication.jwt.subject === "object" &&
@@ -828,6 +829,7 @@ export function validateDefinition(
     )
       errors.push({ path: "credentialImport.fields.subject", rule: "required" });
     if (
+      context.protocolWrite !== false &&
       d.credentialImport &&
       "jwt" in d.authentication &&
       requiresCredentialKeyId(d.authentication.jwt) &&
