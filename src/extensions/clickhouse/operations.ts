@@ -51,6 +51,17 @@ const queries = {
   columns:
     "SELECT database, table, name, type, position, default_kind, comment FROM system.columns WHERE database = {database:String} AND table = {table:String} ORDER BY position",
 };
+// HTTP query parameters use ClickHouse's escaped text format before URL encoding.
+function escapeParameter(value: string): string {
+  return value
+    .replace(/\\/g, "\\\\")
+    .replace(/\0/g, "\\0")
+    .replace(/[\b]/g, "\\b")
+    .replace(/\f/g, "\\f")
+    .replace(/\r/g, "\\r")
+    .replace(/\n/g, "\\n")
+    .replace(/\t/g, "\\t");
+}
 function operation<I extends z.ZodType, W extends z.ZodType>(c: {
   name: string;
   description: string;
@@ -99,7 +110,7 @@ function operation<I extends z.ZodType, W extends z.ZodType>(c: {
         default_format: "JSON",
         output_format_json_quote_64bit_integers: "1",
       });
-      for (const [k, v] of Object.entries(q.params)) params.set(`param_${k}`, v);
+      for (const [k, v] of Object.entries(q.params)) params.set(`param_${k}`, escapeParameter(v));
       const response = await context.upstream.request({
         host: o.apiOrigin,
         path: `/?${params}`,

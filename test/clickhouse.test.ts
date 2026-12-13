@@ -106,6 +106,30 @@ test("ClickHouse exact native POST uses parameter encoding, query ID and protect
     assert.equal(params.get(k), v);
   assert.deepEqual(data, { queryId, outcome: "success", exceptionCode: null, result });
 });
+test("ClickHouse parameter text preserves controls and literal escape sequences", async () => {
+  for (const [value, escaped] of [
+    ["abc\t123", "abc\\t123"],
+    ["abc\\t123", "abc\\\\t123"],
+    ["line\nnext\r\n", "line\\nnext\\r\\n"],
+    ["nul\0back\bform\f", "nul\\0back\\bform\\f"],
+    ["\\N", "\\\\N"],
+    ["9007199254740993", "9007199254740993"],
+    ["West' & +%= 雪", "West' & +%= 雪"],
+  ]) {
+    const requests: ProviderRequest[] = [];
+    const actual = await invoke(
+      "clickhouse.query",
+      { queryId, parameters: { region: value } },
+      result,
+      (request) => requests.push(request),
+    );
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0]!.body, query);
+    const params = new URL(requests[0]!.path, apiOrigin).searchParams;
+    assert.equal(params.get("param_region"), escaped);
+    assert.deepEqual(actual, { queryId, outcome: "success", exceptionCode: null, result });
+  }
+});
 test("ClickHouse discovery uses fixed metadata SQL and named parameters", async () => {
   const requests: ProviderRequest[] = [];
   for (const [name, input] of [

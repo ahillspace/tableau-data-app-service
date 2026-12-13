@@ -55,6 +55,7 @@ const result = await service.capability("clickhouse-db", "clickhouse.query", {
 
 Placeholder names and ClickHouse types belong in the operator's SQL, such as `{region:String}` or `{minimum:UInt64}`.
 Values are sent as documented `param_NAME` HTTP parameters, never interpolated into SQL.
+The helper escapes control characters and backslashes in ClickHouse escaped text format before URL encoding, so callers supply ordinary strings without pre-escaping them.
 Parameter text can appear in upstream HTTP query logs, so avoid sensitive values or configure logging appropriately.
 Missing parameters and invalid typed values fail at ClickHouse rather than silently falling back to another query.
 An omitted query ID becomes a generated UUID; successful/error envelopes retain that submitted ID for correlation.
@@ -99,7 +100,7 @@ This package does not operate ClickHouse Cloud service provisioning, network rul
 
 ## Verification
 
-Five synthetic tests capture Basic credential placement, metadata SQL, typed parameter encoding, query IDs and all protective request settings.
+Six synthetic tests capture Basic credential placement, metadata SQL, typed parameter encoding, query IDs and all protective request settings.
 They cover HTTP 200 exception markers, malformed late-error tails, row-count mismatch, strict browser inputs and single-request 429 behavior.
 No database credentials, private endpoint, live query or warehouse charge was used.
 The tests establish wire contracts and failure handling, not a deployed server's grants, settings constraints or cancellation behavior.
