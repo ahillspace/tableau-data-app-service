@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import type { KyselyPlugin } from "kysely";
 import { definitionSecretRecordId, reseal } from "../src/sealing/reseal.ts";
 import { Sealer } from "../src/sealing/sealer.ts";
 import { freshDatabase, testKeys } from "./support/db.ts";
@@ -32,7 +33,7 @@ test("V9: the key ID is bound, so relabelling a value with another key fails", (
   assert.throws(() => sealer.open("credential", "c", { ...sealed, keyId: "k1" }));
 });
 
-test("reseal replaces old-key values online and is rerunnable", async () => {
+async function resealFixture() {
   const { db, close } = await freshDatabase();
   try {
     const oldKeys = testKeys("old");
@@ -106,6 +107,16 @@ test("reseal replaces old-key values online and is rerunnable", async () => {
       })
       .where("id", "=", live)
       .execute();
+    return { db, close, sealer, live };
+  } catch (error) {
+    await close();
+    throw error;
+  }
+}
+
+test("reseal replaces old-key values online and is rerunnable", async () => {
+  const { db, close, sealer, live } = await resealFixture();
+  try {
     const report = await reseal(db, sealer);
     assert.equal(report.remaining, 0);
     assert.equal(report.resealed, 2);
@@ -121,3 +132,72 @@ test("reseal replaces old-key values online and is rerunnable", async () => {
     await close();
   }
 });
+
+for (const table of ["definition_secrets", "connections"] as const) {
+  test(`reseal preserves a concurrent write to ${table}`, async (t) => {
+    const { db, close, sealer, live } = await resealFixture();
+    t.after(close);
+    const secretId = definitionSecretRecordId("d1", "clientSecret");
+    const newerSecret = sealer.seal("client-secret", secretId, "new-secret");
+    const newerCredential = sealer.seal("credential", live, "new-token");
+    const selects = new Set<object>();
+    let writes = 0;
+    const interleave: KyselyPlugin = {
+      transformQuery(args) {
+        if (
+          args.node.kind === "SelectQueryNode" &&
+          JSON.stringify(args.node.from).includes(`"name":"${table}"`)
+        )
+          selects.add(args.queryId);
+        return args.node;
+      },
+      async transformResult(args) {
+        if (selects.has(args.queryId) && args.result.rows.length && writes === 0) {
+          // Commit the ordinary writer after reseal selected the old value, before replacement.
+          writes++;
+          if (table === "definition_secrets")
+            await db
+              .updateTable("definition_secrets")
+              .set({ sealed: JSON.stringify(newerSecret) })
+              .where("definition_id", "=", "d1")
+              .where("field", "=", "clientSecret")
+              .executeTakeFirstOrThrow();
+          else
+            await db
+              .updateTable("connections")
+              .set({ sealed: JSON.stringify(newerCredential) })
+              .where("id", "=", live)
+              .executeTakeFirstOrThrow();
+        }
+        return args.result;
+      },
+    };
+    assert.deepEqual(await reseal(db.withPlugin(interleave), sealer), {
+      resealed: 1,
+      remaining: 0,
+    });
+    assert.equal(writes, 1, "the newer write committed between selection and replacement");
+    const secret = await db
+      .selectFrom("definition_secrets")
+      .select("sealed")
+      .where("definition_id", "=", "d1")
+      .where("field", "=", "clientSecret")
+      .executeTakeFirstOrThrow();
+    const connection = await db
+      .selectFrom("connections")
+      .select("sealed")
+      .where("id", "=", live)
+      .executeTakeFirstOrThrow();
+    assert.equal(
+      sealer.open("client-secret", secretId, secret.sealed),
+      table === "definition_secrets" ? "new-secret" : "cs",
+    );
+    assert.equal(
+      sealer.open("credential", live, connection.sealed as never),
+      table === "connections" ? "new-token" : "tok",
+    );
+    if (table === "definition_secrets") assert.deepEqual(secret.sealed, newerSecret);
+    else assert.deepEqual(connection.sealed, newerCredential);
+    assert.deepEqual(await reseal(db, sealer), { resealed: 0, remaining: 0 });
+  });
+}
