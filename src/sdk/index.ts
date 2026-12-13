@@ -687,27 +687,19 @@ export class Service {
     });
   }
 
-  async #json<T>(
-    method: string,
-    path: string,
-    options: { body?: unknown; signal?: AbortSignal } = {},
-  ): Promise<T> {
-    const init: RequestInit = {
-      method,
-      signal: options.signal ?? null,
-      ...(options.body === undefined ? {} : jsonBody(options.body)),
-    };
-    return (await (await this.request(path, init)).json()) as T;
-  }
-
   /** @internal Used by Jobs and Events. */
-  call<T>(
+  async call<T>(
     method: string,
     path: string,
     body?: unknown,
     options: { signal?: AbortSignal } = {},
   ): Promise<T> {
-    return this.#json<T>(method, path, { ...options, ...(body === undefined ? {} : { body }) });
+    const init: RequestInit = {
+      method,
+      signal: options.signal ?? null,
+      ...(body === undefined ? {} : jsonBody(body)),
+    };
+    return (await (await this.request(path, init)).json()) as T;
   }
 
   /**
