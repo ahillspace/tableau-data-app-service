@@ -830,6 +830,21 @@ describe("http", () => {
     assert.equal(seen?.headers.authorization, "Native app value");
     assert.equal(seen?.headers["tableau-service-authorization"], undefined);
 
+    const rawJson = Buffer.concat([
+      Buffer.from('{"value":"'),
+      Buffer.from([0xff]),
+      Buffer.from('"}'),
+    ]);
+    const forwarded = await call("/v1/native/files/raw-json", {
+      method: "POST",
+      bearer,
+      headers: { "content-type": "application/json" },
+      body: new Uint8Array(rawJson),
+    });
+    assert.equal(forwarded.status, 207);
+    await forwarded.arrayBuffer();
+    assert.deepEqual(provider.apiRequests.at(-1)?.body, rawJson);
+
     // A preflight is answered by the service; any other OPTIONS goes to the provider.
     const preflight = await call("/v1/native/files/items", {
       method: "OPTIONS",
@@ -1113,16 +1128,32 @@ describe("http", () => {
       json: { done: true },
     });
     assert.equal(wrong.status, 401);
+    const malformed = await call(`/v1/jobs/callbacks/${job.id}`, {
+      method: "POST",
+      bearer: waitVerifier as string,
+      headers: { "content-type": "application/json" },
+      body: new Uint8Array(
+        Buffer.concat([Buffer.from('{"done":"'), Buffer.from([0xff]), Buffer.from('"}')]),
+      ),
+    });
+    assert.equal(malformed.status, 400, await malformed.clone().text());
+    assert.equal(await errorCode(malformed), "invalid-request");
+    assert.equal(
+      ((await (await call(`/v1/jobs/${job.id}`, { bearer })).json()) as { job: { state: string } })
+        .job.state,
+      "waiting",
+    );
+    const resumed = { done: "Résumé 東京 😀 �" };
     const accepted = await call(`/v1/jobs/callbacks/${job.id}`, {
       method: "POST",
       bearer: waitVerifier as string,
-      json: { done: true },
+      json: resumed,
     });
     assert.equal(accepted.status, 202);
     await step();
     const result = await call(`/v1/jobs/${job.id}/result`, { bearer });
     assert.equal(result.status, 200);
-    assert.deepEqual(await result.json(), { result: { input: { n: 1 }, resumed: { done: true } } });
+    assert.deepEqual(await result.json(), { result: { input: { n: 1 }, resumed } });
     assertNoSecretsLogged([waitVerifier as string, bearer, op, "alice-key"]);
     const mine = await call("/v1/jobs?state=succeeded", { bearer });
     assert.equal(((await mine.json()) as { jobs: unknown[] }).jobs.length, 1);

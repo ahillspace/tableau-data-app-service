@@ -2,11 +2,11 @@ import { isUtf8 } from "node:buffer";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { invalid } from "../platform/errors.ts";
 
-/** Retain valid UTF-8 JSON text within a route scope using the default JSON parser. */
-export function captureJsonBodies(
+/** Validate UTF-8 before the default JSON parser decodes application input. */
+export function parseJsonBodies(
   scope: FastifyInstance,
-): (request: FastifyRequest) => string | undefined {
-  const bodies = new WeakMap<FastifyRequest, string>();
+  capture?: (request: FastifyRequest, text: string) => void,
+): void {
   const parseJson = scope.getDefaultJsonParser("error", "error");
   scope.removeContentTypeParser("application/json");
   scope.addContentTypeParser<Buffer>(
@@ -18,10 +18,18 @@ export function captureJsonBodies(
         return;
       }
       const text = body.toString("utf8");
-      bodies.set(request, text);
+      capture?.(request, text);
       parseJson(request, text, done);
     },
   );
+}
+
+/** Retain validated JSON text only in route scopes that need its exact representation. */
+export function captureJsonBodies(
+  scope: FastifyInstance,
+): (request: FastifyRequest) => string | undefined {
+  const bodies = new WeakMap<FastifyRequest, string>();
+  parseJsonBodies(scope, (request, text) => bodies.set(request, text));
   return (request) => bodies.get(request);
 }
 

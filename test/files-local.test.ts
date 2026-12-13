@@ -379,6 +379,46 @@ test("Files local service supports the full HTTP and SDK flow against isolated P
     body: JSON.stringify({ name: "assets" }),
   });
 
+  const replacementPath = "reports/�.txt";
+  const rawFile = Buffer.from([0xff, 0, 0xc3]);
+  await req(`${base}/objects?path=${encodeURIComponent(replacementPath)}`, author.bearer, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: new Uint8Array(rawFile),
+  });
+  for (const [action, prefix, suffix] of [
+    ["remove", '{"paths":["reports/', '.txt"]}'],
+    ["sign", '{"path":"reports/', '.txt","expiresIn":60}'],
+  ]) {
+    const rejected = await req(
+      `${base}/${action}`,
+      author.bearer,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: new Uint8Array(
+          Buffer.concat([Buffer.from(prefix!), Buffer.from([0xff]), Buffer.from(suffix!)]),
+        ),
+      },
+      400,
+    );
+    assert.equal(rejected.body.error.code, "invalid-request");
+  }
+  const preservedReplacement = await fetch(
+    `${origin}${base}/objects?path=${encodeURIComponent(replacementPath)}`,
+    {
+      headers: { "tableau-service-authorization": `Bearer ${author.bearer}` },
+    },
+  );
+  assert.equal(preservedReplacement.status, 200);
+  assert.deepEqual(Buffer.from(await preservedReplacement.arrayBuffer()), rawFile);
+  const replacementRemoved = await req(`${base}/remove`, author.bearer, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ paths: [replacementPath] }),
+  });
+  assert.deepEqual(replacementRemoved.body.data, [{ name: replacementPath }]);
+
   const uploadPath = "reports/q1.csv";
   const payload = Buffer.from("alpha,beta\n1,2\n");
   const upload = await req(

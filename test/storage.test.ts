@@ -31,7 +31,7 @@ const bootstrap = (podOrigin: string) => ({
   firstSite: { deploymentId: DEPLOYMENT, contentUrl: "alpha" },
   firstOperator: { deploymentId: DEPLOYMENT, siteContentUrl: "alpha", username: "op@example.com" },
 });
-const migrationSql = (editor: string, reader: string) => `-- UTF-8 boundary: approbación; coût
+const migrationSql = (editor: string, reader: string) => `-- UTF-8 boundary: approbación; coût; �
 create table product (sku text primary key, price numeric(30,12) not null);
 create domain required_label as text not null;
 create domain nested_label as required_label;
@@ -251,12 +251,30 @@ test("opt-in relational Storage serves two Tableau identities and workspace role
   const sql = {
     id: "001",
     predecessor: 0,
-    sql: `-- ${"migration comment ".repeat(8192)}
+    sql: `-- MARKER ${"migration comment ".repeat(8192)}
 ${migrationSql(one.roles.editor, one.roles.reader)}
     create function peer_probe() returns int language plpgsql stable as $$begin
       return (select count(*)::int from ${identifier(two.namespace)}.product); end$$;
     grant execute on function peer_probe() to ${one.roles.editor};`,
   };
+  const [migrationPrefix, migrationSuffix] = JSON.stringify(sql).split("MARKER");
+  const malformedMigration = await fetch(`${first}${w}/migrations`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "tableau-service-authorization": `Bearer ${author.bearer}`,
+    },
+    body: new Uint8Array(
+      Buffer.concat([
+        Buffer.from(migrationPrefix!),
+        Buffer.from([0xff]),
+        Buffer.from(migrationSuffix!),
+      ]),
+    ),
+  });
+  assert.equal(malformedMigration.status, 400, await malformedMigration.clone().text());
+  assert.equal((await malformedMigration.json()).error.code, "invalid-request");
+  assert.equal((await app(w)).workspace.revision, 0);
   const migrated = await Promise.all([
     app(`${w}/migrations`, author.bearer, "POST", sql),
     request(replica, `${w}/migrations`, author.bearer, "POST", sql),
@@ -593,6 +611,34 @@ ${migrationSql(one.roles.editor, one.roles.reader)}
     ).data.allProducts.nodes[0].sku,
     "marker",
   );
+  const unicodeSku = "Résumé 東京 😀 �";
+  const unicodeMutation = `mutation New($p:ProductInput!){createProduct(input:{product:$p}){product{sku price}}}`;
+  const [prefix, suffix] = JSON.stringify({
+    query: unicodeMutation,
+    variables: { p: { sku: "MARKER", price: "3.21" } },
+  }).split("MARKER");
+  const malformedMutation = await fetch(`${first}${w}/graphql`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "tableau-service-authorization": `Bearer ${author.bearer}`,
+    },
+    body: new Uint8Array(
+      Buffer.concat([Buffer.from(prefix!), Buffer.from([0xff]), Buffer.from(suffix!)]),
+    ),
+  });
+  assert.equal(malformedMutation.status, 400, await malformedMutation.clone().text());
+  assert.equal((await malformedMutation.json()).error.code, "invalid-request");
+  assert.deepEqual((await recheck('{ productBySku(sku:"�") { sku } }')).data, {
+    productBySku: null,
+  });
+  const unicodeCreated = await recheck(unicodeMutation, { p: { sku: unicodeSku, price: "3.21" } });
+  assert.equal(unicodeCreated.data.createProduct.product.sku, unicodeSku);
+  const unicodeDeleted = await recheck(
+    `mutation Remove($sku:String!){deleteProductBySku(input:{sku:$sku}){product{sku}}}`,
+    { sku: unicodeSku },
+  );
+  assert.equal(unicodeDeleted.data.deleteProductBySku.product.sku, unicodeSku);
   const createOne = await recheck(
     `mutation New($p:ProductInput!){createProduct(input:{product:$p}){product{sku price}}}`,
     { p: { sku: "pen", price: "3.21" } },

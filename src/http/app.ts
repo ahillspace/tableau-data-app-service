@@ -3,6 +3,7 @@ import Fastify, { type FastifyError, type FastifyInstance } from "fastify";
 import { ServiceError } from "../platform/errors.ts";
 import { UNLIMITED_HEADER_BYTES } from "../platform/outbound.ts";
 import { corsHeaders, exposeHeader, isApiPath, isPreflight, preflightHeaders } from "./cors.ts";
+import { parseJsonBodies } from "./request.ts";
 import { adminRoutes } from "./routes/admin.ts";
 import { connectionRoutes } from "./routes/connections.ts";
 import { consoleRoutes } from "./routes/console.ts";
@@ -47,6 +48,9 @@ export async function createApi(services: Services): Promise<FastifyInstance> {
     exposeHeadRoutes: false,
     forceCloseConnections: "idle",
   });
+
+  // Validate application JSON before decoding can change names, values or callback payloads.
+  parseJsonBodies(app);
 
   // Native routing forwards any method a provider might accept.
   for (const method of METHODS)
