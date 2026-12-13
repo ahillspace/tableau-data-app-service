@@ -70,14 +70,12 @@ test("deferred cleanup never reopens a global scan across live replacements", as
   const enteredB = Promise.withResolvers<void>();
   const releaseA = Promise.withResolvers<void>();
   const releaseB = Promise.withResolvers<void>();
-  const scannedTarget = Promise.withResolvers<void>();
-  const releaseScan = Promise.withResolvers<void>();
   let failedA = false;
   let failedB = false;
-  let scanPhase = false;
-  let pausedScan = false;
-  let globalScan = false;
+  let rootEnumerations = 0;
+  // filesHttp has already completed startup recovery before this observation begins.
   fs.readdir = (async (path, ...options) => {
+    if (path === root) rootEnumerations++;
     if (path === dir("a") && !failedA) {
       enteredA.resolve();
       await releaseA.promise;
@@ -90,22 +88,7 @@ test("deferred cleanup never reopens a global scan across live replacements", as
       failedB = true;
       throw Object.assign(new Error("fixture B"), { code: "EIO" });
     }
-    if (scanPhase && globalScan && path === dir("target") && !pausedScan) {
-      pausedScan = true;
-      scannedTarget.resolve();
-      await releaseScan.promise;
-    }
-    if (scanPhase && path === root) globalScan = true;
-    const entries = await Reflect.apply(readdir, fs, [path, ...options]);
-    if (scanPhase && path === root) {
-      // Visit the committed target before the other keys during a global recovery.
-      const target = dir("target").split("/").at(-1);
-      entries.sort(
-        (a: { name: string }, b: { name: string }) =>
-          Number(b.name === target) - Number(a.name === target),
-      );
-    }
-    return entries;
+    return Reflect.apply(readdir, fs, [path, ...options]);
   }) as typeof readdir;
   syncBuiltinESMExports();
   const operations: Promise<unknown>[] = [];
@@ -116,24 +99,19 @@ test("deferred cleanup never reopens a global scan across live replacements", as
     await Promise.all([enteredA.promise, enteredB.promise]);
     releaseA.resolve();
     assert.equal((await a).statusCode, 200);
-    scanPhase = true;
     const c = upload("c", "C");
     operations.push(c);
-    // A correct implementation can finish C without scanning the unrelated target.
-    await Promise.race([c, scannedTarget.promise]);
     releaseB.resolve();
     assert.equal((await b).statusCode, 200);
-    assert.equal((await upload("target", "latest")).statusCode, 200);
-    assert.equal((await app.inject(`${bucket}/objects?path=target`)).body, "latest");
-    releaseScan.resolve();
     assert.equal((await c).statusCode, 200);
+    assert.equal((await upload("target", "latest")).statusCode, 200);
     const latest = await app.inject(`${bucket}/objects?path=target`);
     assert.equal(latest.statusCode, 200, latest.body);
     assert.equal(latest.body, "latest");
+    assert.equal(rootEnumerations, 0, "writes after startup must not enumerate the root");
   } finally {
     releaseA.resolve();
     releaseB.resolve();
-    releaseScan.resolve();
     await Promise.allSettled(operations);
     fs.readdir = readdir;
     syncBuiltinESMExports();
