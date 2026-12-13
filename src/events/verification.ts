@@ -47,10 +47,13 @@ function equalSecret(given: unknown, expected: string): boolean {
     createHash("sha256").update(expected).digest(),
   );
 }
+function decodeUtf8(body: Buffer): string {
+  return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(body);
+}
 function parseJson(body: Buffer | string): unknown {
   try {
     return JSON.parse(
-      typeof body === "string" ? body : body.toString("utf8"),
+      typeof body === "string" ? body : decodeUtf8(body),
       (_key: string, value: unknown, context?: { source?: string }) => {
         // Preserve identity before selectors and JSON fan-out can round provider integers.
         if (
@@ -67,6 +70,19 @@ function parseJson(body: Buffer | string): unknown {
     throw new ServiceError(400, "event-invalid", "The delivery is not valid JSON");
   }
 }
+function formComponent(value: string): string {
+  // Decode percent escapes as bytes before UTF-8 so malformed text cannot become replacement text.
+  const bytes = value
+    .replaceAll("+", " ")
+    .replace(/%([0-9a-f]{2})/gi, (_match, hex: string) =>
+      String.fromCharCode(Number.parseInt(hex, 16)),
+    );
+  try {
+    return decodeUtf8(Buffer.from(bytes, "latin1"));
+  } catch {
+    throw new ServiceError(400, "event-invalid", "The form is not valid UTF-8");
+  }
+}
 /** Decode a signature-verified form for callback responses and subsequent event projection. */
 function signedForm(form: SignedForm, delivery: EventDelivery): unknown {
   const mediaType = header(delivery, "content-type")?.split(";", 1)[0]?.trim().toLowerCase();
@@ -74,11 +90,14 @@ function signedForm(form: SignedForm, delivery: EventDelivery): unknown {
     throw new ServiceError(415, "event-invalid", "This delivery requires a URL-encoded form");
   if (delivery.body.length > 1024 * 1024)
     throw new ServiceError(413, "event-too-large", "The signed form exceeds the size limit");
-  const params = new URLSearchParams(delivery.body.toString("utf8"));
-  if (params.size > 128)
+  const params = delivery.body.toString("latin1").split("&").filter(Boolean);
+  if (params.length > 128)
     throw new ServiceError(400, "event-invalid", "The form has too many parameters");
   const fields: Record<string, string> = Object.create(null);
-  for (const [name, value] of params) {
+  for (const parameter of params) {
+    const equals = parameter.indexOf("=");
+    const name = formComponent(equals < 0 ? parameter : parameter.slice(0, equals));
+    const value = formComponent(equals < 0 ? "" : parameter.slice(equals + 1));
     if (Object.hasOwn(fields, name))
       throw new ServiceError(400, "event-invalid", "The form contains a repeated parameter");
     fields[name] = value;

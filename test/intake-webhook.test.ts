@@ -134,6 +134,108 @@ const verifiers: Record<"slack" | "github" | "stripe", Webhook["verification"]> 
   },
 };
 
+for (const format of ["json", "signed-form", "plain-form"] as const) {
+  test(`${format} webhook text rejects malformed UTF-8 before publication`, {
+    timeout: 20_000,
+  }, async (t) => {
+    const { h, other } = await fixture(t);
+    const webhook = eventConfig(verifiers.github);
+    webhook.event.payload = { fields: { text: ["text"] } };
+    if (format !== "json") {
+      webhook.verification = {
+        kind: "hmac",
+        algorithm: "sha256",
+        header: "X-Hub-Signature-256",
+        prefix: "sha256=",
+        encoding: "hex",
+        parts: [{ rawBody: true }],
+        form: {
+          ...(format === "signed-form" ? { jsonParameter: "payload" } : {}),
+          fields: { id: ["id"], type: ["type"], account: ["account"], text: ["text"] },
+        },
+      };
+    }
+    await h.create(h.definition(format, { webhook, secrets: { signingSecret: SECRET } }));
+    const received = await stream(t, h, other.origin, format);
+    const bodyFor = (text: string) => {
+      const value = { id: text, type: "updated", account: "fixture", text };
+      return Buffer.from(
+        format === "json"
+          ? JSON.stringify(value)
+          : new URLSearchParams(
+              format === "signed-form" ? { payload: JSON.stringify(value) } : value,
+            ).toString(),
+      );
+    };
+    const post = (body: Buffer) =>
+      h.request(`/v1/events/ingest/${format}`, {
+        method: "POST",
+        headers: {
+          "content-type":
+            format === "json" ? "application/json" : "application/x-www-form-urlencoded",
+          ...signed("github", body),
+        },
+        body: new Uint8Array(body),
+      });
+    for (const invalid of ["E9", "EA", "C3", "C0%AF", "ED%A0%80", "F4%90%80%80"]) {
+      const base = bodyFor("cafINVALID").toString();
+      const percentEncoded = base.replaceAll("INVALID", `%${invalid}`);
+      const malformed =
+        format === "json"
+          ? Buffer.from(
+              percentEncoded.replace(/%([0-9a-f]{2})/gi, (_match, hex) =>
+                String.fromCharCode(Number.parseInt(hex, 16)),
+              ),
+              "latin1",
+            )
+          : Buffer.from(percentEncoded);
+      const refused = await post(malformed);
+      assert.equal(refused.status, 400, `${invalid}: ${await refused.clone().text()}`);
+      assert.equal((await refused.json()).error.code, "event-invalid");
+      if (format !== "json") {
+        const raw = Buffer.from(
+          percentEncoded.replace(/%([0-9a-f]{2})/gi, (_match, hex) =>
+            String.fromCharCode(Number.parseInt(hex, 16)),
+          ),
+          "latin1",
+        );
+        assert.equal((await post(raw)).status, 400);
+      }
+    }
+    if (format !== "json") {
+      for (const parameter of ["bad%E9=ignored", "ignored=bad%EA"]) {
+        const malformed = Buffer.concat([bodyFor("unpublished"), Buffer.from(`&${parameter}`)]);
+        assert.equal((await post(malformed)).status, 400);
+      }
+    }
+    const texts = ["café", "cafê", "caf�", "Revenue + costs & tax=50% ☃", "%E9 %EA % +"];
+    for (const text of texts) assert.equal((await post(bodyFor(text))).status, 200);
+    if (format !== "json") {
+      const mixed = Buffer.from(
+        bodyFor("mixed-café").toString().replaceAll("%C3", "\xc3"),
+        "latin1",
+      );
+      assert.equal((await post(mixed)).status, 200);
+      texts.push("mixed-café");
+      const literalPercent = Buffer.from(
+        bodyFor("literal-%oops").toString().replaceAll("%25", "%"),
+      );
+      assert.equal((await post(literalPercent)).status, 200);
+      texts.push("literal-%oops");
+    }
+    await until(() => received.events.length >= texts.length, "valid text events");
+    assert.deepEqual(
+      received.events.map((event) => event.id),
+      texts,
+    );
+    assert.deepEqual(
+      received.events.map((event) => event.payload),
+      texts.map((text) => ({ text })),
+    );
+    assert.deepEqual(received.failures, []);
+  });
+}
+
 for (const format of ["json", "signed-form"] as const) {
   test(`${format} webhook integers retain their identity in SDK callbacks across Redis replicas`, {
     timeout: 20_000,
