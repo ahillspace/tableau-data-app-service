@@ -24,6 +24,7 @@ The helper never returns or follows OneLake, workspace-specific or continuation 
 All lists return one bounded native page and optional opaque `continuationToken`; callers explicitly submit that token for another page.
 The APIs do not expose a documented page-size input here, so the helper imposes a local 1,000-item page ceiling and fails above it rather than inventing provider pagination controls.
 A filtered workspace page can be empty while another native page remains, so follow its token rather than treating an empty approved set as completion.
+UUID identity checks ignore hexadecimal letter case, while returned identifiers and continuation tokens retain their original text.
 Repeated tokens, mismatched item workspace/type and wrong detail identities fail explicitly.
 Native HTTP/429 errors use the shared bounded reader and retry hint without automatic replay.
 No lakehouse table contents, notebook definitions, SQL execution, job starts, refresh, capacity assignment or permission mutation is exposed.

@@ -7,12 +7,18 @@ import { microsoftFabricProvider } from "../src/extensions/microsoft-fabric/oper
 
 const workspaceId = "11111111-1111-4111-8111-111111111111",
   lakehouseId = "22222222-2222-4222-8222-222222222222";
-async function run(name: string, body: unknown, input: unknown = {}, status = 200) {
+async function run(
+  name: string,
+  body: unknown,
+  input: unknown = {},
+  status = 200,
+  binding = { workspaceId, lakehouseId, itemType: "Lakehouse" },
+) {
   const op = microsoftFabricProvider.operations.find((o) => o.name === `microsoft-fabric.${name}`)!;
   let path = "";
   const result = await op.run({
     input: op.input.parse(input),
-    options: op.options.parse({ workspaceId, lakehouseId, itemType: "Lakehouse" }),
+    options: op.options.parse(binding),
     signal: AbortSignal.timeout(1000),
     upstream: {
       async request(r) {
@@ -98,4 +104,102 @@ test("Fabric template is shared-only Entra machine grant with exact resource aud
   assert.equal(t.definition.ownership, "shared");
   assert.equal(t.definition.authentication.method, "client_credentials");
   assert.deepEqual(t.definition.scopes, ["https://api.fabric.microsoft.com/.default"]);
+});
+
+test("Fabric compares validated UUID identity without changing response spellings or page tokens", async () => {
+  const workspaceUuid = "cfafbeb1-8037-4d0c-896e-a46fb27ff229";
+  const lakehouseUuid = "550e8400-e29b-41d4-a716-446655440000";
+  for (const upperBinding of [true, false]) {
+    const boundWorkspace = upperBinding ? workspaceUuid.toUpperCase() : workspaceUuid;
+    const boundLakehouse = upperBinding ? lakehouseUuid.toUpperCase() : lakehouseUuid;
+    const returnedWorkspace = upperBinding ? workspaceUuid : workspaceUuid.toUpperCase();
+    const returnedLakehouse = upperBinding ? lakehouseUuid : lakehouseUuid.toUpperCase();
+    const binding = {
+      workspaceId: boundWorkspace,
+      lakehouseId: boundLakehouse,
+      itemType: "Lakehouse",
+    };
+    for (const name of [
+      "workspaces.list",
+      "workspaces.get",
+      "items.list",
+      "lakehouses.list",
+      "lakehouses.get",
+    ]) {
+      const row = name.startsWith("workspaces")
+        ? { id: returnedWorkspace, displayName: "Approved" }
+        : {
+            id: returnedLakehouse,
+            workspaceId: returnedWorkspace,
+            type: "Lakehouse",
+            displayName: "Lake",
+          };
+      const list = name.endsWith("list");
+      const value = list
+        ? {
+            value: [
+              row,
+              ...(name === "workspaces.list" ? [{ id: lakehouseId, displayName: "Other" }] : []),
+            ],
+            continuationToken: "Next-MiXeD+/=",
+          }
+        : row;
+      const { result, path } = await run(
+        name,
+        value,
+        list ? { continuationToken: "Input-MiXeD+/=" } : {},
+        200,
+        binding,
+      );
+      assert.deepEqual(list ? result.result.value : result.result, list ? [row] : row);
+      assert.equal(result.scannedCount, list ? (name === "workspaces.list" ? 2 : 1) : null);
+      if (name !== "workspaces.list") assert.ok(path.startsWith(`/workspaces/${boundWorkspace}`));
+      if (name === "lakehouses.get") assert.ok(path.includes(`/lakehouses/${boundLakehouse}`));
+      if (list) {
+        assert.equal(result.result.continuationToken, "Next-MiXeD+/=");
+        assert.equal(
+          new URL(path, "https://unit.invalid").searchParams.get("continuationToken"),
+          "Input-MiXeD+/=",
+        );
+      }
+    }
+    await assert.rejects(
+      run(
+        "items.list",
+        { value: [{ ...lakehouse, workspaceId: lakehouseUuid }] },
+        {},
+        200,
+        binding,
+      ),
+      { code: "microsoft-fabric-binding-mismatch" },
+    );
+    await assert.rejects(
+      run(
+        "items.list",
+        { value: [{ ...lakehouse, workspaceId: returnedWorkspace, type: "Notebook" }] },
+        {},
+        200,
+        binding,
+      ),
+      { code: "microsoft-fabric-binding-mismatch" },
+    );
+    await assert.rejects(
+      run(
+        "lakehouses.get",
+        { ...lakehouse, id: returnedLakehouse, workspaceId: lakehouseUuid },
+        {},
+        200,
+        binding,
+      ),
+      { code: "microsoft-fabric-invalid-response" },
+    );
+    await assert.rejects(
+      run("lakehouses.get", { ...lakehouse, workspaceId: returnedWorkspace }, {}, 200, binding),
+      { code: "microsoft-fabric-invalid-response" },
+    );
+    await assert.rejects(
+      run("workspaces.get", { id: lakehouseUuid, displayName: "Other" }, {}, 200, binding),
+      { code: "microsoft-fabric-invalid-response" },
+    );
+  }
 });

@@ -134,11 +134,12 @@ function operation(
             { upstream: "may-have-been-sent" },
           );
         if (name === "workspaces.list")
-          r.value = r.value.filter((w) => w.id === options.workspaceId);
+          r.value = r.value.filter((w) => w.id.toLowerCase() === options.workspaceId.toLowerCase());
         else if (
           r.value.some(
             (i) =>
-              ("workspaceId" in i && i.workspaceId !== options.workspaceId) ||
+              ("workspaceId" in i &&
+                i.workspaceId?.toLowerCase() !== options.workspaceId.toLowerCase()) ||
               (name === "items.list" && options.itemType && i.type !== options.itemType),
           )
         )
@@ -153,11 +154,11 @@ function operation(
       const parsed = row.safeParse(raw);
       if (
         !parsed.success ||
-        parsed.data.id !==
-          (name === "workspaces.get" ? options.workspaceId : options.lakehouseId) ||
+        parsed.data.id.toLowerCase() !==
+          (name === "workspaces.get" ? options.workspaceId : options.lakehouseId)?.toLowerCase() ||
         (name === "lakehouses.get" &&
           "workspaceId" in parsed.data &&
-          parsed.data.workspaceId !== options.workspaceId)
+          parsed.data.workspaceId?.toLowerCase() !== options.workspaceId.toLowerCase())
       )
         throw new ServiceError(
           502,
