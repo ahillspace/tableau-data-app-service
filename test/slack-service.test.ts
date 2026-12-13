@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { installedExtensions } from "../src/extensions/index.ts";
 import { slackProvider } from "../src/extensions/slack/operations.ts";
 import type { OutboundRequest } from "../src/platform/outbound.ts";
+import { ServiceError as SdkServiceError } from "../src/sdk/index.ts";
 import { intakeFixture } from "./support/intake.ts";
 import { restorableService } from "./support/sdk.ts";
 
@@ -172,6 +173,117 @@ test("installed Slack operations use caller bindings, sealed credentials, and su
     [...f.lines, ...f.h.lines, ...f.c.lines].some((line) => line.includes(credential)),
     false,
   );
+});
+
+test("List status failures preserve the known export through HTTP and SDK without replay", {
+  timeout: 25000,
+}, async (t) => {
+  const f = await intakeFixture(false, [slackProvider]);
+  t.after(() => f.close());
+  const start = "slack.slack-lists.download.start";
+  const get = "slack.slack-lists.download.get";
+  const handle = {
+    list_id: "F1234567",
+    job_id: "Le123",
+    format: "csv",
+    include_archived: false,
+    include_threads: false,
+    include_attachments: false,
+  };
+  const create = await f.call("/v1/admin/definitions", {
+    body: {
+      id: "slack",
+      displayName: "Slack Lists",
+      ownership: "shared",
+      authentication: { method: "static" },
+      apiHosts: ["https://slack.com/api"],
+      credentialPlacement: { kind: "bearer" },
+      audience: [f.siteId],
+      scopes: [],
+      enabled: true,
+      credential: { kind: "token", value: "synthetic-list-token" },
+      operations: Object.fromEntries(
+        [start, get].map((name) => [
+          name,
+          {
+            enabled: true,
+            contractMajor: 1,
+            options: {},
+          },
+        ]),
+      ),
+    },
+  });
+  assert.equal(create.status, 201, await create.clone().text());
+  let mode: "interrupted" | "malformed" | "rate-limit" = "interrupted";
+  let calls = 0;
+  const original = f.h.outbound.request.bind(f.h.outbound);
+  t.mock.method(f.h.outbound, "request", async (url: URL, init: OutboundRequest) => {
+    if (url.hostname !== "slack.com") return original(url, init);
+    calls++;
+    assert.equal(init.method, "POST");
+    return {
+      status: mode === "rate-limit" ? 429 : 200,
+      headers: mode === "rate-limit" ? ([["Retry-After", "17"]] as [string, string][]) : [],
+      body:
+        mode === "interrupted"
+          ? Readable.from(
+              (async function* () {
+                yield '{"ok":true,';
+                throw new Error("synthetic private stream details");
+              })(),
+            )
+          : Readable.from(['{"ok":']),
+    };
+  });
+  const path = `/v1/capabilities/slack/${get}`;
+  const interrupted = await f.call(path, { bearer: f.app.bearer, body: { input: { handle } } });
+  assert.equal(interrupted.status, 502);
+  assert.deepEqual((await interrupted.json()).error.confirmedResource, {
+    kind: "slack-list-export",
+    id: handle.job_id,
+  });
+  assert.equal(calls, 1);
+  const service = await restorableService(
+    { origin: f.origin, appId: "app-one" },
+    f.operator.cookie,
+  );
+  assert.equal(await service.restore(), true);
+  for (const [failure, code, status] of [
+    ["interrupted", "slack-report-unconfirmed", 502],
+    ["malformed", "slack-invalid-response", 502],
+    ["rate-limit", "slack-rate-limited", 429],
+  ] as const) {
+    mode = failure;
+    const before: number = calls;
+    await assert.rejects(service.capability("slack", get, { handle }), (error) => {
+      assert.ok(error instanceof SdkServiceError);
+      assert.equal(error.status, status);
+      assert.equal(error.code, code);
+      assert.equal(error.upstream, "may-have-been-sent");
+      assert.deepEqual(error.confirmedResource, {
+        kind: "slack-list-export",
+        id: handle.job_id,
+      });
+      assert.equal(String(error).includes("private stream details"), false);
+      if (failure === "rate-limit") {
+        assert.equal(error.upstreamStatus, 429);
+        assert.equal(error.retryAfterSeconds, 17);
+      }
+      return true;
+    });
+    assert.equal(calls, before + 1);
+  }
+  mode = "interrupted";
+  const before = calls;
+  await assert.rejects(service.capability("slack", start, { list_id: handle.list_id }), (error) => {
+    assert.ok(error instanceof SdkServiceError);
+    assert.equal(error.code, "capability-failed");
+    assert.equal(error.confirmedResource, undefined);
+    assert.equal(String(error).includes("private stream details"), false);
+    return true;
+  });
+  assert.equal(calls, before + 1);
 });
 
 test("a Slack incoming webhook bound to a sealed URL returns only the confirmed plain-text acknowledgment", async (t) => {
