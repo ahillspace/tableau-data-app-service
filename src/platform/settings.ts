@@ -125,10 +125,20 @@ const sealingKeys = z.string().transform((value, ctx): SealingKeys => {
   return { current: shape.data.current, keys };
 });
 
+/** Use the same URL parser as startup before handing connection settings to their drivers. */
+function hasUrlScheme(value: string, schemes: string[]): boolean {
+  try {
+    const { protocol } = new URL(value);
+    return schemes.includes(protocol) && value.startsWith(`${protocol}//`);
+  } catch {
+    return false;
+  }
+}
+
 const schema = z.object({
   DATABASE_URL: z
     .string({ error: "required" })
-    .refine((v) => /^postgres(ql)?:\/\//.test(v), "postgres-url"),
+    .refine((v) => hasUrlScheme(v, ["postgres:", "postgresql:"]), "postgres-url"),
   DATABASE_CA_CERT: z.string().optional(),
   DATABASE_TLS_SERVER_NAME: z.string().refine(isTlsServerName, "host-name").optional(),
   DATABASE_SCHEMA: z.string().refine(isSchemaName, "schema-name").optional(),
@@ -140,7 +150,7 @@ const schema = z.object({
   BOOTSTRAP: z.string({ error: "required" }).min(1, "required"),
   REDIS_URL: z
     .string()
-    .refine((v) => /^rediss?:\/\//.test(v), "redis-url")
+    .refine((v) => hasUrlScheme(v, ["redis:", "rediss:"]), "redis-url")
     .optional(),
   PORT: port.default(3000),
   CONSOLE_ENABLED: z

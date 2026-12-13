@@ -82,6 +82,40 @@ test("V1: every failing setting is listed with its rule and no secret value", ()
   assert.ok(!text.includes(secretKey));
 });
 
+test("V1: malformed database and Redis URLs report all setting failures", () => {
+  for (const [databaseUrl, redisUrl] of [
+    ["postgres://user:private-db@db.example:bad/main", "redis://:private-cache@cache.example:bad"],
+    ["postgresql://db.example:65536/main", "rediss://cache.example:65536"],
+    ["postgres://[invalid/main", "redis://[invalid"],
+    ["postgres:database", "redis:cache"],
+  ]) {
+    const error = failure(() =>
+      loadSettings({ ...goodEnv, DATABASE_URL: databaseUrl, REDIS_URL: redisUrl, PORT: "bad" }),
+    );
+    assert.equal(error.code, "invalid-settings");
+    assert.deepEqual(error.fields, [
+      { path: "DATABASE_URL", rule: "postgres-url" },
+      { path: "REDIS_URL", rule: "redis-url" },
+      { path: "PORT", rule: "port" },
+    ]);
+    assert.ok(!JSON.stringify(error.toBody()).includes("private-"));
+  }
+  for (const databaseUrl of [
+    "postgres://db.example/main",
+    "postgresql://u:p@db.example:5432/main?application_name=tdas",
+    "postgresql://u:p@[::1]:5432/main",
+  ])
+    for (const redisUrl of [
+      "redis://cache.example",
+      "rediss://u:p@cache.example:6380/0",
+      "redis://[::1]:6379",
+    ])
+      assert.equal(
+        loadSettings({ ...goodEnv, DATABASE_URL: databaseUrl, REDIS_URL: redisUrl }).redisUrl,
+        redisUrl,
+      );
+});
+
 test("V1: bootstrap validation lists every failing field", () => {
   const error = failure(() =>
     parseBootstrap({
