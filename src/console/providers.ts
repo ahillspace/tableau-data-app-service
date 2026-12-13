@@ -413,7 +413,8 @@ export class Providers {
     const read = (useAdvanced = advancedMode): Definition => {
       const definition = structuredClone(draft);
       definition.id = input<HTMLInputElement>("id").value.trim();
-      definition.displayName = input<HTMLInputElement>("displayName").value.trim();
+      const displayName = input<HTMLInputElement>("displayName").value;
+      definition.displayName = displayName === draft.displayName ? displayName : displayName.trim();
       definition.ownership = input<HTMLSelectElement>("ownership").value as Definition["ownership"];
       definition.apiHosts = lines(input<HTMLTextAreaElement>("apiHosts").value);
       definition.scopes = lines(input<HTMLTextAreaElement>("scopes").value);

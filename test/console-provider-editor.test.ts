@@ -314,6 +314,40 @@ test("provider conflict reload preserves public edits and requires review agains
   }
 });
 
+test("conflict recovery preserves untouched saved names and trims distinct name edits", async () => {
+  for (const renamed of [false, true]) {
+    const h = editorHarness();
+    try {
+      h.definition = { ...h.definition, displayName: "Quarterly reports " };
+      await h.begin();
+      assert.equal(h.control("displayName").value, "Quarterly reports ");
+      h.control("scopes").value = "read";
+      if (renamed) h.control("displayName").value = " My edited name ";
+      await h.submit();
+      assert.equal(h.writes[0]!.method, "PATCH");
+      assert.equal(h.writes[0]!.body.expectedVersion, 1);
+      assert.deepEqual(h.writes[0]!.body.scopes, ["read"]);
+      if (renamed) assert.equal(h.writes[0]!.body.displayName, "My edited name");
+      else assert.equal(Object.hasOwn(h.writes[0]!.body, "displayName"), false);
+      h.definition = { ...h.definition, displayName: "Weekly reports", version: 2 };
+      await h.node("error").children.at(-1)!.onclick!();
+      await settle();
+      assert.equal(h.control("displayName").value, renamed ? "My edited name" : "Weekly reports");
+      assert.equal(h.control("scopes").value, "read");
+      assert.match(h.body, /Weekly reports/);
+      h.write = async () => Response.json({ definition: h.definition });
+      await h.submit();
+      assert.equal(h.writes[1]!.method, "PATCH");
+      assert.equal(h.writes[1]!.body.expectedVersion, 2);
+      assert.deepEqual(h.writes[1]!.body.scopes, ["read"]);
+      if (renamed) assert.equal(h.writes[1]!.body.displayName, "My edited name");
+      else assert.equal(Object.hasOwn(h.writes[1]!.body, "displayName"), false);
+    } finally {
+      h.restore();
+    }
+  }
+});
+
 test("dismissed provider saves refresh and report outcomes without taking over later dialogs", async () => {
   for (const outcome of ["saved", "failed", "later-dialog", "signed-out"] as const) {
     const h = editorHarness();
