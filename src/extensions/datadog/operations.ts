@@ -41,13 +41,15 @@ const timeseries = z.object({
             query_index: z.number().int().optional(),
             unit: z
               .array(
-                z.object({
-                  family: z.string().optional(),
-                  name: z.string().optional(),
-                  plural: z.string().optional(),
-                  scale_factor: z.number().optional(),
-                  short_name: z.string().optional(),
-                }),
+                z
+                  .object({
+                    family: z.string().optional(),
+                    name: z.string().optional(),
+                    plural: z.string().optional(),
+                    scale_factor: z.number().optional(),
+                    short_name: z.string().optional(),
+                  })
+                  .nullable(),
               )
               .nullable()
               .optional(),

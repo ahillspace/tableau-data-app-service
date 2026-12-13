@@ -303,6 +303,40 @@ test("Datadog metrics retains null values and rejects misaligned timeseries", as
   }
 });
 
+test("Datadog metric units preserve missing secondary units without relaxing timeseries validation", async () => {
+  const op = operation("metrics.query");
+  const unit = { name: "percent", family: "percentage", scale_factor: 1 };
+  for (const sample of [
+    { unit: undefined, invalid: false },
+    { unit: null, invalid: false },
+    { unit: [unit], invalid: false },
+    { unit: [unit, null], invalid: false },
+    { unit: [unit, 7], invalid: true },
+    { unit: [{ name: 7 }, null], invalid: true },
+    { unit: [unit, null], invalid: true, values: [[1]] },
+  ]) {
+    const fixture = structuredClone(fixtures["metrics.query"]?.body) as {
+      data: { attributes: { series: { unit?: unknown }[]; values: unknown } };
+    };
+    fixture.data.attributes.series = [sample.unit === undefined ? {} : { unit: sample.unit }];
+    if (sample.values) fixture.data.attributes.values = sample.values;
+    const result = (await op.run({
+      input: op.input.parse(op.example),
+      options: op.options.parse({}),
+      signal: AbortSignal.timeout(1000),
+      upstream: {
+        async request() {
+          return response(fixture);
+        },
+      },
+    })) as { outcome: string; result?: { data: { attributes: { series: unknown[] } } } };
+    assert.equal(result.outcome, sample.invalid ? "failed" : "success", JSON.stringify(sample));
+    assert.ok(op.output.safeParse(result).success);
+    if (sample.invalid) assert.equal(result.result, undefined);
+    else assert.deepEqual(result.result?.data.attributes.series, fixture.data.attributes.series);
+  }
+});
+
 test("Datadog HTTP200 query errors cannot become an unqualified success", async () => {
   const op = operation("metrics.query");
   for (const data of [fixtures["metrics.query"]?.body, {}]) {

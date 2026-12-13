@@ -88,6 +88,7 @@ Metrics use Datadog's recommended v2 timeseries endpoint with one `metrics` quer
 The result retains series group tags/query indices/units, millisecond `times` and aligned numeric/null `values` arrays.
 It validates that each series has a matching value array and every value array matches the time axis.
 A null point remains a null measurement; it is not converted to zero.
+A missing secondary unit remains null in its array position.
 Datadog may choose a larger interval than requested to fit its point limits, so use returned timestamps rather than constructing a time axis from the requested interval.
 Other data sources or multi-query formula requests remain available through native routing.
 
@@ -142,7 +143,7 @@ Native responses preserve provider status, headers and body and do not apply nam
 Do not mistake a returned Datadog application URL for an API destination or widen a definition to an arbitrary URL.
 This package does not implement OAuth, key administration or telemetry ingestion.
 
-`node --test test/datadog.test.ts` passes 19 synthetic registry/template/wire tests.
+`node --test test/datadog.test.ts` exercises synthetic registry/template/wire tests.
 They verify both key headers, the finite site map and saved-host enforcement, all six endpoints, millisecond ranges, timeseries alignment/nulls, metadata projection, opaque cursors, partial warnings/errors/status and safe HTTP/rate failures without retries.
 Typecheck and targeted Biome checks passed for the addition.
 Official documentation establishes the API contracts; no live keys, real logs/metrics, monitor/dashboard configuration, private account data or paid queries were used.
