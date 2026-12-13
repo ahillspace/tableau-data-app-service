@@ -1,3 +1,4 @@
+import { isUtf8 } from "node:buffer";
 import { parseRfc7231DateTime } from "@smithy/core/serde";
 import { ServiceError } from "../platform/errors.ts";
 import type { ProviderResponse } from "./provider.ts";
@@ -29,6 +30,20 @@ async function readBytes(response: ProviderResponse, provider: string): Promise<
   }
   return Buffer.concat(chunks, size);
 }
+function invalidJsonResponse(provider: string): ServiceError {
+  return new ServiceError(
+    502,
+    `${provider.toLowerCase()}-invalid-response`,
+    `${provider} returned an invalid JSON response`,
+    { upstream: "may-have-been-sent" },
+  );
+}
+
+function decodeJsonText(bytes: Buffer, provider: string): string {
+  if (!isUtf8(bytes)) throw invalidJsonResponse(provider);
+  return bytes.toString("utf8");
+}
+
 function parseJson(text: string, provider: string, options: JsonReadOptions = {}): unknown {
   try {
     const path =
@@ -79,12 +94,7 @@ function parseJson(text: string, provider: string, options: JsonReadOptions = {}
     }
     return parsed;
   } catch {
-    throw new ServiceError(
-      502,
-      `${provider.toLowerCase()}-invalid-response`,
-      `${provider} returned an invalid JSON response`,
-      { upstream: "may-have-been-sent" },
-    );
+    throw invalidJsonResponse(provider);
   }
 }
 
@@ -94,7 +104,11 @@ export async function readProviderJsonBody(
   provider = "Provider",
   options: JsonReadOptions = {},
 ): Promise<unknown> {
-  return parseJson((await readBytes(response, provider)).toString("utf8"), provider, options);
+  return parseJson(
+    decodeJsonText(await readBytes(response, provider), provider),
+    provider,
+    options,
+  );
 }
 
 function retryAfterSeconds(header: string | undefined): number | undefined {
@@ -188,7 +202,11 @@ export async function readProviderJsonLines(
   maxRows: number,
   provider = "Provider",
 ): Promise<unknown[]> {
-  return parseProviderJsonLines(await readProviderText(response, provider), maxRows, provider);
+  return parseProviderJsonLines(
+    decodeJsonText(await readProviderBytes(response, provider), provider),
+    maxRows,
+    provider,
+  );
 }
 
 export function parseProviderJsonLines(text: string, maxRows: number, provider: string): unknown[] {

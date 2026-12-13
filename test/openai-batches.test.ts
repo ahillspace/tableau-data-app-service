@@ -256,3 +256,39 @@ test("OpenAI batch row overflow, malformed files and rate limits remain explicit
   );
   assert.equal(calls, 1);
 });
+
+test("OpenAI batch results reject malformed UTF-8 custom IDs and preserve valid Unicode IDs", async () => {
+  const row = { id: "r", custom_id: "row-�-😀", response: null, error: { code: "sample" } };
+  const valid = Buffer.from(JSON.stringify(row) + "\n");
+  const invalid = Buffer.concat([
+    Buffer.from('{"id":"r","custom_id":"row-'),
+    Buffer.from([0x80]),
+    Buffer.from('-😀","response":null,"error":{"code":"sample"}}\n'),
+  ]);
+  for (const payload of [valid, Buffer.concat([valid, invalid])]) {
+    const calls: string[] = [];
+    const result = invoke("results", { batch_id: batch.id, kind: "output" }, (req) => {
+      calls.push(req.path);
+      if (calls.length === 1) return json({ ...batch, output_file_id: "file-out" });
+      return {
+        status: 200,
+        headers: [],
+        body: Readable.from(Array.from(payload, (byte) => Buffer.from([byte]))),
+      };
+    });
+    if (payload === valid)
+      assert.deepEqual(await result, {
+        batch_id: batch.id,
+        status: batch.status,
+        file_id: "file-out",
+        rows: [row],
+      });
+    else
+      await assert.rejects(result, {
+        status: 502,
+        code: "openai-invalid-response",
+        upstream: "may-have-been-sent",
+      });
+    assert.deepEqual(calls, ["/batches/batch_example", "/files/file-out/content"]);
+  }
+});

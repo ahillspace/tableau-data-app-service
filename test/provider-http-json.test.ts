@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import { Readable } from "node:stream";
 import test from "node:test";
-import { readProviderJson } from "../src/extensions/http-json.ts";
+import {
+  readProviderBytes,
+  readProviderJson,
+  readProviderJsonBody,
+  readProviderJsonLines,
+  readProviderText,
+} from "../src/extensions/http-json.ts";
+import type { ProviderResponse } from "../src/extensions/provider.ts";
 import { ServiceError } from "../src/platform/errors.ts";
 
 test("provider rate limits retain seconds and HTTP-date advice without retrying", async (context) => {
@@ -71,4 +78,72 @@ test("integer-preserving readers retain native metadata outside the selected pay
     await readProviderJson(response(), "Provider", { preserveUnsafeIntegers: ["missing"] }),
     native,
   );
+});
+
+function response(chunks: Buffer[], status = 200): ProviderResponse {
+  return { status, headers: [], body: Readable.from(chunks) };
+}
+const jsonLines = (reply: ProviderResponse, provider: string) =>
+  readProviderJsonLines(reply, 2, provider);
+const jsonReaders = [readProviderJson, readProviderJsonBody, jsonLines];
+
+test("JSON readers reject malformed UTF-8 instead of changing record identifiers", async () => {
+  for (const invalid of [
+    [0x80],
+    [0xc0, 0xaf],
+    [0xe2, 0x82],
+    [0xed, 0xa0, 0x80],
+    [0xf4, 0x90, 0x80, 0x80],
+  ]) {
+    const chunks = [Buffer.from('{"custom_id":"row-'), Buffer.from(invalid), Buffer.from('"}')];
+    for (const read of jsonReaders)
+      await assert.rejects(read(response(chunks), "Fixture"), (error) => {
+        assert.ok(error instanceof ServiceError);
+        assert.equal(error.status, 502);
+        assert.equal(error.code, "fixture-invalid-response");
+        assert.equal(error.upstream, "may-have-been-sent");
+        assert.equal(error.message, "Fixture returned an invalid JSON response");
+        return true;
+      });
+  }
+});
+
+test("JSON readers preserve split UTF-8 and valid replacement characters and reject BOMs", async () => {
+  const row = { custom_id: "row-�-é-漢-😀" };
+  const bytes = Buffer.from(JSON.stringify(row));
+  const chunks = Array.from(bytes, (byte) => Buffer.from([byte]));
+  assert.deepEqual(await readProviderJson(response(chunks), "Fixture"), row);
+  assert.deepEqual(await readProviderJsonBody(response(chunks, 400), "Fixture"), row);
+  assert.deepEqual(await readProviderJsonLines(response(chunks), 2, "Fixture"), [row]);
+  for (const read of jsonReaders)
+    await assert.rejects(read(response([Buffer.from([0xef, 0xbb, 0xbf]), bytes]), "Fixture"), {
+      code: "fixture-invalid-response",
+    });
+});
+
+test("bounded readers retain byte limits and status handling before JSON decoding", async () => {
+  const maximumBytes = 8 * 1024 * 1024;
+  const bytes = Buffer.from('"' + "é".repeat((maximumBytes - 2) / 2) + '"');
+  assert.equal(bytes.length, maximumBytes);
+  for (const read of [...jsonReaders, readProviderText, readProviderBytes]) {
+    await read(response([bytes]), "Fixture");
+    const oversized = response([bytes, Buffer.from(" ")]);
+    await assert.rejects(read(oversized, "Fixture"), { code: "fixture-response-too-large" });
+    assert.equal(oversized.body.destroyed, true);
+  }
+  for (const read of [readProviderJson, jsonLines, readProviderText, readProviderBytes]) {
+    const failed = response([Buffer.from([0x80])], 503);
+    await assert.rejects(read(failed, "Fixture"), {
+      code: "fixture-http-error",
+      upstreamStatus: 503,
+    });
+    assert.equal(failed.body.destroyed, true);
+  }
+});
+
+test("plain text acknowledgments and binary exports retain their own decoding behavior", async () => {
+  const bytes = Buffer.from([0xef, 0xbb, 0xbf, 0x6f, 0x6b, 0x80]);
+  assert.deepEqual(await readProviderBytes(response([bytes]), "Fixture"), bytes);
+  assert.equal(await readProviderText(response([bytes]), "Fixture"), "\ufeffok�");
+  assert.equal(await readProviderText(response([Buffer.from("ok")]), "Slack"), "ok");
 });
