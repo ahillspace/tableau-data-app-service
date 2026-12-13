@@ -1,6 +1,7 @@
 import { isUtf8 } from "node:buffer";
 import { parseRfc7231DateTime } from "@smithy/core/serde";
 import { ServiceError } from "../platform/errors.ts";
+import { classifyFailure } from "../platform/outbound.ts";
 import type { ProviderResponse } from "./provider.ts";
 
 const maximumResponseBytes = 8 * 1024 * 1024;
@@ -12,21 +13,25 @@ type JsonReadOptions = {
 async function readBytes(response: ProviderResponse, provider: string): Promise<Buffer> {
   const chunks: Buffer[] = [];
   let size = 0;
-  for await (const chunk of response.body) {
-    const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-    size += bytes.length;
-    if (size > maximumResponseBytes) {
-      response.body.destroy();
-      throw new ServiceError(
-        502,
-        `${provider.toLowerCase()}-response-too-large`,
-        `${provider} response exceeds the named operation limit`,
-        {
-          upstream: "may-have-been-sent",
-        },
-      );
+  try {
+    for await (const chunk of response.body) {
+      const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      size += bytes.length;
+      if (size > maximumResponseBytes) {
+        response.body.destroy();
+        throw new ServiceError(
+          502,
+          `${provider.toLowerCase()}-response-too-large`,
+          `${provider} response exceeds the named operation limit`,
+          {
+            upstream: "may-have-been-sent",
+          },
+        );
+      }
+      chunks.push(bytes);
     }
-    chunks.push(bytes);
+  } catch (error) {
+    throw classifyFailure(error, provider, "response-body");
   }
   return Buffer.concat(chunks, size);
 }

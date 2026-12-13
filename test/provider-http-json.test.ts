@@ -185,3 +185,25 @@ test("integer preservation selects document fields across an explicit array segm
     result: { null: { id: JSON.parse(keyed).result.null.id }, "0": { id: "9007199254740993" } },
   });
 });
+
+test("bounded provider readers classify body timeouts and interruptions", async () => {
+  for (const read of [...jsonReaders, readProviderText, readProviderBytes]) {
+    for (const [transportCode, status, code] of [
+      ["UND_ERR_BODY_TIMEOUT", 504, "upstream-timeout"],
+      ["ECONNRESET", 502, "upstream-interrupted"],
+    ] as const) {
+      const body = Readable.from(
+        (async function* () {
+          yield Buffer.from('{"id":');
+          throw Object.assign(new Error("synthetic body failure"), { code: transportCode });
+        })(),
+      );
+      await assert.rejects(read({ status: 200, headers: [], body }, "Fixture"), {
+        status,
+        code,
+        upstream: "may-have-been-sent",
+      });
+      assert.equal(body.destroyed, true);
+    }
+  }
+});
