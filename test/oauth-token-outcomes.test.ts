@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
+import { Readable } from "node:stream";
 import { type TestContext, test } from "node:test";
+import { templates } from "../src/catalog/index.ts";
+import { readTokens, tokenRequest } from "../src/connections/protocol.ts";
+import type { ConnectionDefinition } from "../src/connections/types.ts";
+import { validateDefinition } from "../src/connections/validation.ts";
 import type { Authentication } from "../src/contracts/operator.ts";
+import { ServiceError } from "../src/platform/errors.ts";
 import {
   deferred,
   type IntakeHarness,
@@ -325,3 +331,163 @@ test("OAuth callback reports an expressly configured HTTP 200 grant rejection as
   assert.equal(saved.failure, "exchange-failed");
   provider.assertComplete();
 });
+
+for (const variant of [
+  "domo",
+  "marketo-custom-service",
+  "salesforce-marketing-cloud",
+  "data360-core",
+  "data360-final",
+] as const) {
+  test(`${variant} preserves configured grant denial before token projection`, async () => {
+    const templateId = variant.startsWith("data360-") ? "salesforce-data360" : variant;
+    const template = structuredClone(
+      templates.find((entry) => entry.id === templateId)?.definition,
+    );
+    assert.ok(template?.authentication && "response" in template.authentication);
+    if (variant !== "domo")
+      template.authentication.response.rules.rejectedGrant = [
+        { path: ["error"], equals: "invalid_grant" },
+      ];
+    const parsed = validateDefinition({ ...template, id: "specialized" }, { siteIds: new Set() });
+    assert.deepEqual(parsed.errors, []);
+    const definition: ConnectionDefinition = {
+      ...parsed.definition,
+      generation: 1,
+      version: 1,
+      secretGeneration: 1,
+      retired: false,
+    };
+    const auth = definition.authentication;
+    assert.ok("response" in auth && "tokenEndpoint" in auth);
+    const initialOrigin = new URL(auth.tokenEndpoint).origin;
+    const responseConfig = auth.response;
+    const now = new Date("2026-12-01T00:00:00Z");
+    const origin = new URL(definition.apiHosts[0]!).origin;
+    const core =
+      auth.method === "jwt_bearer" ? auth.dataCloudExchange?.salesforceOrigin : undefined;
+    const base = {
+      access_token: "fixture-specialized-token",
+      token_type: "bearer",
+      expires_in: 120,
+    };
+    const coreToken = {
+      access_token: "fixture-core-token",
+      token_type: "Bearer",
+      instance_url: core,
+    };
+    const finalToken = { ...base, instance_url: origin };
+    const valid: Record<string, unknown> =
+      variant === "data360-core"
+        ? coreToken
+        : variant === "data360-final"
+          ? finalToken
+          : variant === "salesforce-marketing-cloud"
+            ? { ...base, rest_instance_url: origin }
+            : base;
+    const denial = { error: variant === "domo" ? "invalid_client" : "invalid_grant" };
+    const parameters: Record<string, string> =
+      auth.method === "jwt_bearer"
+        ? {
+            grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+            assertion: "fixture-assertion",
+          }
+        : { grant_type: "client_credentials" };
+    async function exchange(body: Record<string, unknown>, status = 200, failure?: ServiceError) {
+      const replies =
+        variant === "data360-final"
+          ? [
+              { status: 200, body: coreToken },
+              { status, body },
+            ]
+          : [
+              { status, body },
+              ...(variant === "data360-core" ? [{ status: 200, body: finalToken }] : []),
+            ];
+      let calls = 0;
+      const operation = tokenRequest(
+        {
+          async request(url, init) {
+            const index = calls++;
+            assert.equal(init.signal?.aborted, false);
+            const initial = index === 0;
+            assert.equal(url.origin, initial ? initialOrigin : core);
+            if (failure && (variant !== "data360-final" || !initial)) throw failure;
+            const reply = replies[index];
+            assert.ok(reply, "no extra provider requests");
+            return {
+              status: reply.status,
+              headers: [],
+              body: Readable.from([JSON.stringify(reply.body)]),
+            };
+          },
+        },
+        definition,
+        { clientSecret: "fixture-client-secret" },
+        parameters,
+        false,
+        now,
+        AbortSignal.timeout(1000),
+      );
+      try {
+        const response = await operation;
+        return { reading: readTokens(responseConfig, response, now), calls };
+      } finally {
+        if (failure) assert.equal(calls, variant === "data360-final" ? 2 : 1);
+      }
+    }
+    const success = await exchange(valid);
+    assert.equal(success.reading.kind, "ok");
+    assert.equal(success.calls, core ? 2 : 1);
+    for (const status of [200, 400, 429, 503]) {
+      for (const body of [denial, { ...valid, ...denial }]) {
+        const outcome = await exchange(body, status);
+        assert.deepEqual(
+          outcome.reading,
+          {
+            kind: "error",
+            definitive: status === 200 || status === 400,
+            rejectsGrant: status === 200 || status === 400,
+          },
+          `${status} denial with ${Object.keys(body).join(",")}`,
+        );
+        assert.equal(outcome.calls, variant === "data360-final" ? 2 : 1);
+      }
+    }
+    const malformed = { ...valid, token_type: "not-a-bearer" };
+    assert.deepEqual((await exchange(malformed)).reading, {
+      kind: "error",
+      definitive: false,
+      rejectsGrant: false,
+    });
+    const incomplete = { ...valid };
+    if (variant === "data360-core") incomplete.instance_url = "https://other.my.salesforce.com";
+    else delete incomplete.expires_in;
+    assert.deepEqual((await exchange(incomplete)).reading, {
+      kind: "error",
+      definitive: false,
+      rejectsGrant: false,
+    });
+    if (variant === "salesforce-marketing-cloud" || variant === "data360-final") {
+      const wrongOrigin = {
+        ...valid,
+        [variant === "salesforce-marketing-cloud" ? "rest_instance_url" : "instance_url"]:
+          "https://other.invalid",
+      };
+      assert.deepEqual((await exchange(wrongOrigin)).reading, {
+        kind: "error",
+        definitive: false,
+        rejectsGrant: false,
+      });
+    }
+    for (const upstream of ["not-sent", "may-have-been-sent"] as const) {
+      const failure = new ServiceError(
+        502,
+        "fixture-transport-failure",
+        "Synthetic transport failure",
+        { upstream },
+      );
+      await assert.rejects(exchange(valid, 200, failure), (error) => error === failure);
+    }
+  });
+}

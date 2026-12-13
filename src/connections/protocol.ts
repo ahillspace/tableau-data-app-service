@@ -234,6 +234,11 @@ export type TokenReading =
       scopes: string[] | undefined;
     }
   | { kind: "error"; definitive: boolean; rejectsGrant: boolean };
+function grantRejected(status: number, body: unknown, rules: ResponseRules): boolean {
+  return (
+    status < 500 && status !== 429 && (rules.rejectedGrant ?? []).some((p) => matches(body, p))
+  );
+}
 export function readTokens(
   config: TokenResponseConfig,
   response: { status: number; body: unknown },
@@ -241,10 +246,7 @@ export function readTokens(
 ): TokenReading {
   const { status, body } = response;
   const refused = (config.rules.failure ?? []).some((p) => matches(body, p));
-  const rejectsGrant =
-    status < 500 &&
-    status !== 429 &&
-    (config.rules.rejectedGrant ?? []).some((p) => matches(body, p));
+  const rejectsGrant = grantRejected(status, body, config.rules);
   if (rejectsGrant || !responseAccepted(status, body, config.rules))
     return {
       kind: "error",
@@ -434,6 +436,8 @@ export async function tokenRequest(
     privateHosts: definition.privateHosts,
   });
   const result = await readProtocolBody(response.body, config.format);
+  if (grantRejected(response.status, result, config.rules))
+    return { status: response.status, body: result };
   if (sfmc && response.status === 200) {
     const token = marketingCloudToken.safeParse(result);
     if (
@@ -468,7 +472,8 @@ export async function tokenRequest(
         privateHosts: false,
       });
       const exchangeBody = await readProtocolBody(exchanged.body, "json");
-      if (exchanged.status !== 200) return { status: exchanged.status, body: exchangeBody };
+      if (exchanged.status !== 200 || grantRejected(exchanged.status, exchangeBody, config.rules))
+        return { status: exchanged.status, body: exchangeBody };
       const token = salesforceCloudToken.safeParse(exchangeBody);
       if (
         !token.success ||
