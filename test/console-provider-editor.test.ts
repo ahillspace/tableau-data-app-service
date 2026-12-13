@@ -121,8 +121,12 @@ function editorHarness(
         control("audience").selectedOptions = [
           ...audience.matchAll(/<option value="([^"]+)" selected/g),
         ].map((match) => ({ value: match[1]! }));
-        control("ownership").value = "shared";
-        control("placement").value = "bearer";
+        for (const name of ["ownership", "placement"]) {
+          const options = body.match(
+            new RegExp(`<select name="${name}"[^>]*>(.*?)</select>`, "s"),
+          )![1]!;
+          control(name).value = options.match(/<option value="([^"]+)" selected/)![1]!;
+        }
       }
       return form;
     },
@@ -183,8 +187,13 @@ function editorHarness(
     (message) => notices.push(message),
     () => {},
   );
+  const editField = (name: string, value: string) => {
+    control(name).value = value;
+    form.oninput!({ target: control(name) } as unknown as InputEvent);
+  };
   return {
     control,
+    editField,
     node,
     modal,
     providers,
@@ -238,8 +247,7 @@ function editorHarness(
       await settle();
     },
     editAdvanced(value: string) {
-      control("advanced").value = value;
-      form.oninput!({ target: control("advanced") } as unknown as InputEvent);
+      editField("advanced", value);
     },
     submit() {
       return form.onsubmit!({ preventDefault() {} } as SubmitEvent);
@@ -602,6 +610,73 @@ test("provider create and edit distinguish audience sites across deployments and
       assert.equal(h.writes[0]!.method, editing ? "PATCH" : "POST");
       assert.deepEqual(h.writes[0]!.body.audience, ["east-default", "west-team"]);
       if (editing) assert.equal(h.writes[0]!.body.expectedVersion, 3);
+    } finally {
+      h.restore();
+    }
+  }
+});
+
+test("provider edits preserve header prefixes and explain genuine redefinitions", async () => {
+  for (const prefix of [undefined, "", "Token "]) {
+    const h = editorHarness();
+    try {
+      h.definition = {
+        ...h.definition,
+        id: "header-provider",
+        apiHosts: ["https://provider.test"],
+        authentication: { method: "static" },
+        credentialPlacement: {
+          kind: "header",
+          name: "X-Api-Key",
+          ...(prefix !== undefined ? { prefix } : {}),
+        },
+        generation: 2,
+        version: 3,
+        credential: { set: true, setAt: null },
+        connectionCounts: {
+          connected: prefix === undefined ? 0 : 1,
+          needsAuthorization: 0,
+          disconnected: 0,
+        },
+        operations: { "synthetic/read": { enabled: true, contractMajor: 1, options: {} } },
+      };
+      await h.begin();
+      assert.equal(h.control("placement").value, "header");
+      assert.equal(h.control("placementName").value, "X-Api-Key");
+      assert.equal(h.control("placementPrefix").value, prefix ?? "");
+      assert.equal(
+        h.node("generationConfirm").hidden,
+        true,
+        `unchanged prefix ${JSON.stringify(prefix)}`,
+      );
+      h.editField("displayName", "Renamed");
+      assert.equal(h.node("generationConfirm").hidden, true);
+      h.editField("placementPrefix", "Different ");
+      assert.equal(
+        h.node("generationConfirm").hidden,
+        false,
+        "a genuine prefix change still requires redefinition",
+      );
+      assert.match(h.node("generationNotice").textContent, /Enabled operations will be disabled/);
+      assert.match(
+        h.node("generationNotice").textContent,
+        /review and re-enable.*Manage operations/i,
+      );
+      assert.match(
+        h.node("generationNotice").textContent,
+        new RegExp(`disconnects ${h.definition.connectionCounts.connected} active connection`),
+      );
+      assert.match(
+        h.body,
+        /I understand existing connections will be disconnected and enabled operations will be disabled/,
+      );
+      h.editField("placementPrefix", prefix ?? "");
+      assert.equal(h.node("generationConfirm").hidden, true);
+      h.write = async () => Response.json({ definition: h.definition });
+      await h.submit();
+      assert.deepEqual(h.writes, [
+        { method: "PATCH", body: { displayName: "Renamed", expectedVersion: 3 } },
+      ]);
     } finally {
       h.restore();
     }
