@@ -119,9 +119,9 @@ export function destination(
   definition: ConnectionDefinition,
   target: string,
   requestedHost: string | undefined,
-): { origin: string; target: string; url: URL } {
+): { origin: string; authority: string; target: string; url: URL } {
   const host = selectApiHost(definition.apiHosts, requestedHost);
-  const base = new URL(host);
+  const base = host.url;
   const basePath = base.pathname.replace(/\/$/, "");
   if (target !== "" && !target.startsWith("/") && !target.startsWith("?"))
     throw invalid(
@@ -148,7 +148,12 @@ export function destination(
       [{ path: "path", rule: "under-api-host" }],
       "The path must stay under the API host",
     );
-  return { origin: base.origin, target: raw.startsWith("/") ? raw : `/${raw}`, url };
+  return {
+    origin: base.origin,
+    authority: host.authority,
+    target: raw.startsWith("/") ? raw : `/${raw}`,
+    url,
+  };
 }
 
 /** Forwards a Data App's native request with the definition's credential and streams the answer back. */
@@ -306,7 +311,7 @@ export class NativeRouter {
       if (lease.definition.credentialPlacement.kind === "webhook-url")
         throw invalid([{ path: "credentials", rule: "fixed-webhook-credential-required" }]);
     } else lease.apply(outgoing);
-    if (!lease.prepareRequest) outgoing.headers.push(["host", chosen.url.host]);
+    if (!lease.prepareRequest) outgoing.headers.push(["host", chosen.authority]);
     const started = performance.now();
     observe?.start();
     try {

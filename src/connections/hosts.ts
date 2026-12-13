@@ -52,12 +52,15 @@ export function matchesApiHost(configured: string, selected: string): boolean {
   return path === "" || b.pathname === path || b.pathname.startsWith(`${path}/`);
 }
 
-export function selectApiHost(hosts: string[], requested?: string): string {
+export function selectApiHost(
+  hosts: string[],
+  requested?: string,
+): { url: URL; authority: string } {
   if (requested === undefined) {
     const exact = hosts.find((host) => !new URL(host).hostname.includes("*"));
     if (!exact)
       throw new ServiceError(400, "host-selection-required", "Select a concrete API host");
-    return exact;
+    return selectedHost(exact, exact);
   }
   const concrete = normalizeApiHost(requested.trim(), false);
   if (!concrete || !hosts.some((host) => matchesApiHost(host, concrete)))
@@ -65,5 +68,12 @@ export function selectApiHost(hosts: string[], requested?: string): string {
       [{ path: "Tableau-Service-Host", rule: "matching-api-host" }],
       "The selected host does not match the definition",
     );
-  return concrete;
+  return selectedHost(concrete, requested.trim());
+}
+
+function selectedHost(base: string, selected: string): { url: URL; authority: string } {
+  const url = new URL(base);
+  // URL erases the default port; some APIs require it in the HTTP authority.
+  const explicitDefaultPort = /^https:\/\/[^/?#]*:0*443(?:\/|$)/i.test(selected);
+  return { url, authority: `${url.host}${explicitDefaultPort ? ":443" : ""}` };
 }

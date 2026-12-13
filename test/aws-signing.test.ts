@@ -226,6 +226,7 @@ test("AWS sealed keys rotate across replicas, native and named sends sign once, 
       method: "POST",
       headers: {
         "Tableau-Service-Authorization": "Bearer " + f.app.bearer,
+        "Tableau-Service-Host": "https://ce.us-east-1.amazonaws.com:443",
         "content-type": "application/x-amz-json-1.1",
         "x-amz-target": "AWSInsightsIndexService.GetCostAndUsage",
         cookie: "caller=secret",

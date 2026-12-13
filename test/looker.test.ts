@@ -362,3 +362,64 @@ test("Looker HTTP preserves distinct inline query integers without coercing meta
     "/api/4.0/dashboards/9007199254740993",
   ]);
 });
+
+test("Looker saved reads retain explicit default and nondefault ports in outbound Host", {
+  timeout: 25000,
+}, async (t) => {
+  const f = await intakeFixture(false, [lookerProvider]);
+  t.after(() => f.close());
+  const original = f.h.outbound.request.bind(f.h.outbound);
+  const sent: OutboundRequest[] = [];
+  let value: unknown;
+  t.mock.method(f.h.outbound, "request", async (url: URL, init: OutboundRequest) => {
+    if (url.hostname !== "analytics.example.com") return original(url, init);
+    sent.push(init);
+    return response(value);
+  });
+  const reads = [
+    ["looker.models.list", {}, []],
+    ["looker.explores.get", { model: "sales", explore: "orders" }, { name: "orders" }],
+    ["looker.dashboards.search", {}, []],
+    ["looker.dashboards.get", { dashboardId: "42" }, { id: "42" }],
+    ["looker.queries.run", { model: "sales", explore: "orders", fields: ["orders.count"] }, []],
+  ] as const;
+  for (const templateId of ["looker", "looker-oauth"]) {
+    for (const port of [":443", "", ":19999"]) {
+      const apiBase = `https://analytics.example.com${port}/api/4.0`;
+      const definitionId = `${templateId}-${port.replace(":", "") || "default"}`;
+      const created = await f.call("/v1/admin/definitions", {
+        body: {
+          ...template(templateId).definition,
+          id: definitionId,
+          // Both placements use a pre-issued fixture token; acquisition does not select the host.
+          authentication: { method: "static" },
+          ownership: "shared",
+          credential: { kind: "token", value: "synthetic-looker" },
+          audience: [f.siteId],
+          apiHosts: [apiBase],
+          operations: Object.fromEntries(
+            reads.map(([name]) => [
+              name,
+              { enabled: true, contractMajor: 1, options: { apiBase } },
+            ]),
+          ),
+        },
+      });
+      assert.equal(created.status, 201, await created.clone().text());
+      for (const [name, input, result] of reads) {
+        value = result;
+        const read = await f.call(`/v1/capabilities/${definitionId}/${name}`, {
+          bearer: f.app.bearer,
+          body: { input },
+        });
+        assert.equal(read.status, 200, await read.clone().text());
+        assert.deepEqual(
+          sent.at(-1)?.headers.filter(([k]) => k === "host"),
+          [["host", `analytics.example.com${port}`]],
+        );
+        assert.ok(sent.at(-1)?.rawTarget?.startsWith("/api/4.0/"));
+      }
+    }
+  }
+  assert.equal(sent.length, 30);
+});

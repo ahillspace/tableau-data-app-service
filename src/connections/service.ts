@@ -342,7 +342,7 @@ export class ConnectionService {
       const generated = auth.method !== "authorization_code";
       const selectedOrigin =
         auth.method === "signed_jwt_direct" && typeof auth.jwt.audience !== "string"
-          ? new URL(selectApiHost(d.apiHosts, requestedHost)).origin
+          ? selectApiHost(d.apiHosts, requestedHost).url.origin
           : undefined;
       const cacheKey = JSON.stringify([
         d.generation,

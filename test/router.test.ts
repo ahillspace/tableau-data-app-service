@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { Readable } from "node:stream";
 import { after, before, beforeEach, describe, test } from "node:test";
+import { matchesApiHost, normalizeApiHost } from "../src/connections/hosts.ts";
 import { listSites } from "../src/identity/directory.ts";
 import type { Principal, SignInSession } from "../src/identity/types.ts";
 import type { Db } from "../src/persistence/database.ts";
@@ -59,6 +60,19 @@ function base(apiHosts: string[]) {
 }
 
 describe("router", () => {
+  test("API host normalization and matching retain effective port equality", () => {
+    assert.equal(normalizeApiHost("https://API.example:0443/v2/"), "https://api.example/v2");
+    assert.equal(normalizeApiHost("https://API.example/v2/"), "https://api.example/v2");
+    for (const configured of ["https://api.example/v2", "https://api.example:443/v2"]) {
+      for (const selected of ["https://api.example/v2", "https://api.example:443/v2"]) {
+        assert.equal(matchesApiHost(configured, selected), true);
+      }
+      assert.equal(matchesApiHost(configured, "https://api.example:19999/v2"), false);
+      assert.equal(matchesApiHost(configured, "https://api.example/apix"), false);
+      assert.equal(matchesApiHost(configured, "https://api.example/v2/../other"), false);
+    }
+  });
+
   test("the service's own headers and cookies never reach the provider; everything else does", () => {
     assert.deepEqual(
       forwardableRequestHeaders([
@@ -86,6 +100,11 @@ describe("router", () => {
     );
     assert.equal(destination(d, "", undefined).target, "/v2");
     assert.equal(destination(d, "?q=1", undefined).target, "/v2?q=1");
+    assert.equal(
+      destination(d, "/items", "https://api.example:0443/v2").authority,
+      "api.example:443",
+    );
+    assert.equal(destination(d, "/items", undefined).authority, "api.example");
     assert.equal(destination(d, "/upload", "https://files.example").url.host, "files.example");
     const rule = (fn: () => unknown) => {
       try {

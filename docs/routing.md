@@ -14,6 +14,7 @@ If all hosts are patterns, a concrete selection is required; a wildcard literal 
 For ordinary header and query credentials, the router preserves the raw path and joins it under the selected base path.
 Some credential placements also bind the outbound request to a specific path, method or body, as described below.
 A selected host must preserve scheme, effective port and base-path segment boundaries.
+For ordinary header and query credentials, an explicitly selected `:443` is retained in the outgoing Host header even though it matches the implicit HTTPS port.
 A wildcard occurs only inside the leftmost DNS label and cannot cross labels.
 A nonmatching host or escaping path fails before sending credentials; see [host patterns](provider-protocol.md#host-patterns).
 
