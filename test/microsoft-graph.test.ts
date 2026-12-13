@@ -258,6 +258,62 @@ test("Graph collection pages reject blank or stalled continuations without dropp
   }
 });
 
+test("Graph numeric offsets reject equivalent leading-zero continuations", async () => {
+  const name = "microsoft-graph.excel.rows.list";
+  const input = { driveId: "drive", itemId: "file", tableId: "table", top: 2 };
+  const base =
+    "https://graph.microsoft.com/v1.0/drives/drive/items/file/workbook/tables/table/rows";
+  for (const [previous, following] of [
+    ["2", "02"],
+    ["02", "2"],
+    ["0", "000"],
+    ["9007199254740993", "009007199254740993"],
+  ])
+    await assert.rejects(
+      invoke(
+        name,
+        { ...input, cursor: `${base}?$top=2&$skip=${previous}` },
+        {
+          value: [{ index: 2, values: [["row"]] }],
+          "@odata.nextLink": `${base}?$top=2&$skip=${following}`,
+        },
+      ),
+      { code: "provider-invalid-response" },
+    );
+});
+
+test("Graph distinct offsets and opaque tokens retain exact continuation URLs", async () => {
+  const name = "microsoft-graph.excel.rows.list";
+  const input = { driveId: "drive", itemId: "file", tableId: "table", top: 2 };
+  const base =
+    "https://graph.microsoft.com/v1.0/drives/drive/items/file/workbook/tables/table/rows";
+  for (const [previous, following] of [
+    ["$skip=2", "$skip=03"],
+    ["$skip=9007199254740992", "$skip=9007199254740993"],
+    ["$skiptoken=2", "$skiptoken=02"],
+    ["$skip=2", "$skiptoken=2"],
+    ["$skiptoken=2", "$skip=02"],
+  ]) {
+    const next = `${base}?$top=2&${following}`;
+    assert.deepEqual(
+      await invoke(
+        name,
+        { ...input, cursor: `${base}?$top=2&${previous}` },
+        {
+          value: [],
+          "@odata.nextLink": next,
+        },
+      ),
+      { value: [], cursor: next },
+    );
+    let captured = "";
+    await invoke(name, { ...input, cursor: next }, { value: [] }, (request) => {
+      captured = request.path;
+    });
+    assert.equal(captured, next.slice("https://graph.microsoft.com/v1.0".length));
+  }
+});
+
 test("Graph invalid successes and HTTP/429 failures make one request with no retry", async () => {
   for (const [status, value, code] of [
     [200, { value: "wrong" }, "provider-invalid-response"],

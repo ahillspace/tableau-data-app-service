@@ -44,6 +44,9 @@ function invalid() {
 
 /** A continuation can only add a paging token to the same operation's fixed resource and projection. */
 export function continuation(next: string, path: string, parameters: URLSearchParams) {
+  return path + continuationUrl(next, path, parameters).search;
+}
+function continuationUrl(next: string, path: string, parameters: URLSearchParams) {
   let url: URL;
   try {
     url = new URL(next);
@@ -72,7 +75,14 @@ export function continuation(next: string, path: string, parameters: URLSearchPa
     (skip !== null && !/^\d+$/.test(skip))
   )
     throw invalidCursor();
-  return path + url.search;
+  return url;
+}
+function pagePosition(url: URL) {
+  const skip = url.searchParams.get("$skip");
+  // Normalize only the comparison key; preserve the provider's URL and opaque token.
+  return skip === null
+    ? `$skiptoken=${url.searchParams.get("$skiptoken")}`
+    : `$skip=${skip.replace(/^0+(?=\d)/, "")}`;
 }
 function invalidCursor() {
   return new ServiceError(
@@ -144,8 +154,9 @@ function collection<I extends z.ZodType, O extends z.ZodType>(config: {
       const path = config.path(context.input),
         parameters = config.parameters(context.input);
       const next = (context.input as { cursor?: string }).cursor;
-      const target = next
-        ? continuation(next, path, parameters)
+      const previous = next ? continuationUrl(next, path, parameters) : undefined;
+      const target = previous
+        ? path + previous.search
         : `${path}${parameters.size ? `?${parameters}` : ""}`;
       const result = z
         .object({
@@ -157,13 +168,8 @@ function collection<I extends z.ZodType, O extends z.ZodType>(config: {
       const link = result.data["@odata.nextLink"];
       if (link) {
         try {
-          continuation(link, path, parameters);
-          if (next) {
-            const current = new URL(link).searchParams,
-              previous = new URL(next).searchParams;
-            if (["$skiptoken", "$skip"].every((key) => current.get(key) === previous.get(key)))
-              throw invalid();
-          }
+          const current = continuationUrl(link, path, parameters);
+          if (previous && pagePosition(current) === pagePosition(previous)) throw invalid();
         } catch {
           throw invalid();
         }
