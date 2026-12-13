@@ -20,6 +20,7 @@ import {
   type CredentialStore,
   credentialAccount,
   login,
+  loginCommand,
   type Mode,
   type Options,
   serviceOrigin,
@@ -591,7 +592,7 @@ export async function tdas(argv: string[], deps: CliDeps): Promise<number> {
     if (error instanceof ApiError) {
       deps.err(JSON.stringify(error.body ?? { error: { message: error.message } }, null, 2));
       if (error.status === 401)
-        deps.err(`Sign in again with tdas login${error.mode === "viewer" ? " --viewer" : ""}.`);
+        deps.err(`Sign in again with ${loginCommand(error.mode, error.origin)}.`);
       return 1;
     }
     deps.err((error as Error).message);

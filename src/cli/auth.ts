@@ -33,12 +33,14 @@ export class ApiError extends Error {
   readonly status: number;
   readonly body: unknown;
   readonly mode: Mode;
-  constructor(status: number, body: unknown, mode: Mode = "operator") {
+  readonly origin: string;
+  constructor(status: number, body: unknown, mode: Mode, origin: string) {
     const error = (body as { error?: { code?: string; message?: string } } | undefined)?.error;
     super(error?.message ?? `The service answered ${status}`);
     this.status = status;
     this.body = body;
     this.mode = mode;
+    this.origin = origin;
   }
 }
 
@@ -83,14 +85,15 @@ export class Client {
       throw new Error(
         "The service returned an empty JSON response; check the installation URL and proxy.",
       );
-    if (!response.ok) throw new ApiError(response.status, parsed, this.#mode);
+    if (!response.ok) throw new ApiError(response.status, parsed, this.#mode, this.origin);
     return parsed as T;
   }
 }
 
 const currentAccount = (mode: Mode) =>
   mode === "viewer" ? "viewer-current-service" : "current-service";
-const loginCommand = (mode: Mode) => (mode === "viewer" ? "tdas login --viewer" : "tdas login");
+export const loginCommand = (mode: Mode, origin: string) =>
+  `tdas login${mode === "viewer" ? " --viewer" : ""} --service ${origin}`;
 
 export const credentialAccount = (origin: string, mode: Mode) =>
   mode === "viewer" ? `viewer:${origin}` : origin;
@@ -106,7 +109,7 @@ export async function serviceOrigin(
     deps.env.TDAS_SERVICE ??
     configuredOrigin ??
     (await deps.store.get(currentAccount(mode)));
-  if (!given) throw new UsageError(`No service: run ${loginCommand(mode)} --service <origin>`);
+  if (!given) throw new UsageError(`No service: run ${loginCommand(mode, "<origin>")}`);
   const origin = canonicalOrigin(given.replace(/\/$/, ""));
   if (!origin) throw new UsageError("--service must be an HTTPS origin, or HTTP on loopback");
   return origin;
@@ -120,7 +123,8 @@ export async function signedIn(
 ): Promise<Client> {
   const origin = await serviceOrigin(deps, options, mode, configuredOrigin);
   const bearer = await deps.store.get(credentialAccount(origin, mode));
-  if (!bearer) throw new UsageError(`Not signed in to ${origin}: run ${loginCommand(mode)}`);
+  if (!bearer)
+    throw new UsageError(`Not signed in to ${origin}: run ${loginCommand(mode, origin)}`);
   return new Client(deps, origin, bearer, mode);
 }
 

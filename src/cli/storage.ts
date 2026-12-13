@@ -683,7 +683,7 @@ export async function storageCommand(
         variables,
         operationName: flag("operation-name"),
       });
-      if (result.errors?.length) throw new ApiError(200, result, "viewer");
+      if (result.errors?.length) throw new ApiError(200, result, "viewer", client.origin);
       return print(result);
     }
     case "identities": {
