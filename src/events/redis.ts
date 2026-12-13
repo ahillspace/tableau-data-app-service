@@ -8,6 +8,7 @@ export function eventChannel(publicOrigin: string): string {
   return `tableau-data-app-service:events:v1:${createHash("sha256").update(installation).digest("hex")}`;
 }
 const COMMAND_TIMEOUT_MS = 5_000;
+const CONNECT_RETRY_MS = 1_000;
 const SUBSCRIBE_RETRY_MS = 1_000;
 const LOSS_RETRY_MS = 1_000;
 
@@ -24,6 +25,7 @@ export class RedisEventBus implements EventBus {
   readonly #log: Log;
   #publisher: RedisClientType | undefined;
   #subscriber: RedisClientType | undefined;
+  readonly #reconnectTimers = new Map<RedisClientType, NodeJS.Timeout>();
   #subscribed = false;
   #subscribing: Promise<void> | undefined;
   #subscribeRetry: NodeJS.Timeout | undefined;
@@ -64,16 +66,38 @@ export class RedisEventBus implements EventBus {
     this.#publisher = make();
     this.#subscriber = make();
     for (const client of [this.#publisher, this.#subscriber]) {
+      let handshake: NodeJS.Timeout | undefined;
+      const clearHandshake = () => {
+        clearTimeout(handshake);
+        handshake = undefined;
+      };
       client.on("connect", () => {
+        clearHandshake();
         // A TCP attempt can finish after close(), before destroy() could reach its socket.
-        if (!this.#handlers) client.destroy();
+        if (!this.#handlers) {
+          client.destroy();
+          return;
+        }
+        // connectTimeout ends at TCP connect; readiness also needs Redis startup replies.
+        handshake = setTimeout(() => {
+          this.#log.warn("redis handshake timed out");
+          this.#reset(client);
+        }, COMMAND_TIMEOUT_MS);
+        handshake.unref();
       });
       client.on("error", (error: unknown) => {
+        clearHandshake();
         this.#log.warn("redis error", { error });
         this.#changed();
       });
-      client.on("end", () => this.#changed());
+      client.on("end", () => {
+        clearHandshake();
+        this.#changed();
+      });
       client.on("ready", () => {
+        clearHandshake();
+        clearTimeout(this.#reconnectTimers.get(client));
+        this.#reconnectTimers.delete(client);
         // node-redis resubscribes after a reconnect; this covers a subscribe that never succeeded.
         void this.#subscribe();
         this.#changed();
@@ -84,6 +108,19 @@ export class RedisEventBus implements EventBus {
     // ready handlers subscribe and report readiness, and events resume whenever Redis is back.
     for (const client of [this.#publisher, this.#subscriber])
       client.connect().catch((error: unknown) => this.#log.warn("redis connect failed", { error }));
+  }
+
+  /** Reset only the failed client; allow its pending connect to unwind before another attempt. */
+  #reset(client: RedisClientType): void {
+    client.destroy();
+    if (!this.#handlers || this.#reconnectTimers.has(client)) return;
+    const retry = setTimeout(() => {
+      this.#reconnectTimers.delete(client);
+      if (!this.#handlers || client.isOpen) return;
+      client.connect().catch((error: unknown) => this.#log.warn("redis connect failed", { error }));
+    }, CONNECT_RETRY_MS);
+    retry.unref();
+    this.#reconnectTimers.set(client, retry);
   }
 
   /** Single-flight: both clients report ready, and a second listener would duplicate events. */
@@ -179,11 +216,7 @@ export class RedisEventBus implements EventBus {
     const timeout = setTimeout(() => {
       this.#log.warn("redis publication timed out");
       // Reject every in-flight command and discard late replies before reconnecting.
-      publisher.destroy();
-      if (this.#handlers)
-        publisher
-          .connect()
-          .catch((error: unknown) => this.#log.warn("redis connect failed", { error }));
+      this.#reset(publisher);
     }, COMMAND_TIMEOUT_MS);
     timeout.unref();
     try {
@@ -210,6 +243,8 @@ export class RedisEventBus implements EventBus {
     this.#lossRetry = undefined;
     clearTimeout(this.#subscribeRetry);
     this.#subscribeRetry = undefined;
+    for (const retry of this.#reconnectTimers.values()) clearTimeout(retry);
+    this.#reconnectTimers.clear();
     // Fan-out is lossy; shutdown discards pending commands instead of awaiting Redis replies.
     for (const client of [this.#publisher, this.#subscriber]) client?.destroy();
     this.#publisher = undefined;

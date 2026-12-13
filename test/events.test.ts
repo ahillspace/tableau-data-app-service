@@ -123,6 +123,7 @@ async function redisReplyGate() {
     accepted: 0,
     requests: 0,
     withholdNewReplies: false,
+    withholdConnections: new Set<number>(),
     get connections() {
       return sockets.size;
     },
@@ -139,7 +140,7 @@ async function redisReplyGate() {
     },
   };
   const server = createServer((socket) => {
-    gate.accepted++;
+    const number = ++gate.accepted;
     const upstream = connect(Number(target.port), target.hostname);
     for (const connection of [socket, upstream]) {
       sockets.add(connection);
@@ -158,7 +159,11 @@ async function redisReplyGate() {
     });
     socket.pipe(upstream);
     upstream.on("data", (chunk: Buffer) => {
-      if ((gate.withhold && socket === blocked) || gate.withholdNewReplies) {
+      if (
+        (gate.withhold && socket === blocked) ||
+        gate.withholdNewReplies ||
+        gate.withholdConnections.has(number)
+      ) {
         gate.dropped++;
         held.push({ socket, chunk });
       } else socket.write(chunk);
@@ -420,7 +425,7 @@ describe("events", () => {
     assert.equal(aliceBot.frames().length, 2);
   });
 
-  test("stalled publication replies are bounded and later deliveries recover without replay", async (t) => {
+  test("stalled publication and replacement handshake recover without replay or idle client churn", async (t) => {
     const gate = await redisReplyGate();
     const r = await replica(gate.url);
     t.after(async () => {
@@ -433,6 +438,7 @@ describe("events", () => {
     await r.service.open(a, ["slack-bot"], sink);
     const delivery = await r.service.ingest("slack-bot", signedDelivery(message("stalled")));
     assert.equal(delivery.response.status, 200);
+    gate.withholdConnections.add(3);
     gate.withhold = true;
     let published = false;
     const publishing = delivery.publish().then(() => {
@@ -443,12 +449,50 @@ describe("events", () => {
     await publishing;
     assert.ok(r.lines.some((line) => line.includes("event not published")));
     assert.ok(sink.frames().some((f) => f.data.reason === "fan-out-unavailable"));
-    await until(() => r.service.ready, "publisher recovery", 10_000);
+    await until(() => r.service.ready, "publisher recovery after stalled handshake", 10_000);
     assert.equal(gate.withhold, true);
+    assert.equal(gate.accepted, 4);
+    await until(() => gate.connections === 4, "only healthy publisher and subscriber sockets");
     await (await r.service.ingest("slack-bot", signedDelivery(message("after-stall")))).publish();
     await until(() => sink.frames().some((f) => f.data.id === "after-stall"), "later delivery");
     assert.equal(sink.frames().filter((f) => f.data.id === "stalled").length, 1);
+    await new Promise((resolve) => setTimeout(resolve, 5_500));
+    assert.equal(r.service.ready, true);
+    assert.equal(gate.accepted, 4);
+    assert.equal(gate.connections, 4);
+    await (await r.service.ingest("slack-bot", signedDelivery(message("after-idle")))).publish();
+    await until(
+      () => sink.frames().some((f) => f.data.id === "after-idle"),
+      "idle client delivery",
+    );
+    assert.equal(sink.frames().filter((f) => f.data.id === "stalled").length, 1);
     await r.service.close();
+  });
+
+  test("initial publisher and subscriber handshakes recover when one startup reply stalls", async (t) => {
+    await Promise.all(
+      [1, 2].map(async (held) => {
+        const gate = await redisReplyGate();
+        gate.withholdConnections.add(held);
+        const r = await replica(gate.url);
+        t.after(async () => {
+          gate.release();
+          await r.service.close();
+          await gate.close();
+        });
+        await until(() => r.service.ready, `initial client ${held} handshake recovery`, 8_000);
+        assert.equal(gate.accepted, 3);
+        await until(() => gate.connections === 4, "two healthy initial clients");
+        const sink = new Sink();
+        await r.service.open(a, ["slack-bot"], sink);
+        const id = `startup-${held}`;
+        await (await r.service.ingest("slack-bot", signedDelivery(message(id)))).publish();
+        await until(() => sink.frames().some((f) => f.data.id === id), "startup recovery delivery");
+        assert.equal(sink.frames().filter((f) => f.data.id === id).length, 1);
+        await r.service.close();
+        await until(() => gate.connections === 0, "startup clients closed");
+      }),
+    );
   });
 
   test("shutdown discards an unanswered Redis publication and finishes closing streams", async (t) => {
