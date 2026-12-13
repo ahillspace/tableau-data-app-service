@@ -65,6 +65,7 @@ export class Providers {
   #loaded = false;
   #epoch = 0;
   #workflow = 0;
+  #sessionEpoch = 0;
   #popupCleanup: (() => void) | undefined;
 
   constructor(
@@ -84,6 +85,7 @@ export class Providers {
   }
 
   clear(): void {
+    this.#sessionEpoch++;
     this.#observedAt = null;
     this.#loaded = false;
     this.#epoch++;
@@ -800,6 +802,7 @@ export class Providers {
       "Retire provider",
     );
     const workflow = ++this.#workflow;
+    const sessionEpoch = this.#sessionEpoch;
     form.onsubmit = async (e) => {
       e.preventDefault();
       const submit = form.querySelector<HTMLButtonElement>('[type="submit"]')!;
@@ -812,15 +815,16 @@ export class Providers {
           `/v1/admin/definitions/${encodeURIComponent(d.id)}/retire`,
           { expectedVersion: d.version },
         );
-        if (workflow !== this.#workflow) return;
-        this.#dialogs.modal.close();
+        if (sessionEpoch !== this.#sessionEpoch) return;
+        if (workflow === this.#workflow) this.#dialogs.modal.close();
         await this.load();
-        this.#notify("Provider retired.");
+        if (sessionEpoch === this.#sessionEpoch) this.#notify("Provider retired.");
       } catch (error) {
+        if (sessionEpoch !== this.#sessionEpoch) return;
         if (workflow === this.#workflow) {
           showFormError(form, error);
           submit.disabled = error instanceof ApiError && error.code === "definition-conflict";
-        }
+        } else this.#notify(`Provider retirement did not complete. ${errorText(error)}`);
       }
     };
   }

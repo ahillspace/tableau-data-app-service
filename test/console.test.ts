@@ -603,3 +603,156 @@ test("audit pagination keeps applied filters until explicit reset and ignores cl
     else Reflect.deleteProperty(globalThis, "document");
   }
 });
+
+test("retirement reports dismissed outcomes, refreshes state and respects session changes", async () => {
+  const savedDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
+  const savedFetch = globalThis.fetch;
+  const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
+  class ConsoleNode {
+    value = "";
+    innerHTML = "";
+    textContent = "";
+    hidden = false;
+    disabled = false;
+    checked = true;
+    onclick: ((event?: unknown) => void) | null = null;
+    replaceChildren(): void {
+      this.innerHTML = "";
+    }
+    focus(): void {}
+    addEventListener(): void {}
+  }
+  const nodes = new Map<string, ConsoleNode>();
+  const node = (id: string): ConsoleNode => {
+    if (!nodes.has(id)) nodes.set(id, new ConsoleNode());
+    return nodes.get(id)!;
+  };
+  Object.defineProperty(globalThis, "document", {
+    configurable: true,
+    value: { getElementById: node },
+  });
+  const listeners: (() => void)[] = [];
+  const modal = {
+    open: false,
+    addEventListener: (_event: string, listener: () => void) => listeners.push(listener),
+    close() {
+      if (!this.open) return;
+      this.open = false;
+      for (const listener of listeners) listener();
+    },
+  };
+  const form = {
+    elements: { namedItem: () => node("confirm") },
+    querySelector: (selector: string) => node(selector === '[type="submit"]' ? "submit" : "error"),
+    querySelectorAll: () => [],
+    onsubmit: null,
+  } as unknown as HTMLFormElement;
+  const dialogs = {
+    modal,
+    peek: { open: true },
+    showPeek() {},
+    open: () => {
+      modal.open = true;
+      return form;
+    },
+  } as unknown as Dialogs;
+  let retired = false;
+  let complete: (response: Response) => void = () => assert.fail("no pending retirement");
+  let listReads = 0;
+  const definition = (): DefinitionView => ({
+    ...newDefinition({ id: "retire-me", displayName: "Retire me" }),
+    retired,
+    generation: 1,
+    version: 1,
+    secrets: {
+      clientSecret: { set: false, setAt: null },
+      signingPrivateKey: { set: false, setAt: null },
+      signingSecret: { set: false, setAt: null },
+    },
+    credential: { set: true, setAt: null },
+    setup: { state: retired ? "retired" : "ready", missing: [], actions: [] },
+    connectionCounts: { connected: retired ? 0 : 1, needsAuthorization: 0, disconnected: 0 },
+  });
+  globalThis.fetch = (async (url) => {
+    const path = String(url);
+    if (path.endsWith("/retire"))
+      return new Promise<Response>((resolve) => {
+        complete = resolve;
+      });
+    if (path.endsWith("/definitions")) {
+      listReads++;
+      return Response.json({ definitions: [definition()] });
+    }
+    return Response.json({ definition: definition() });
+  }) as typeof fetch;
+  const notices: string[] = [];
+  const api = new AdminApi();
+  const providers = new Providers(
+    api,
+    dialogs,
+    (message) => notices.push(message),
+    () => {},
+  );
+  const begin = async () => {
+    retired = false;
+    providers.mount();
+    await providers.load();
+    node("providerContent").onclick!({
+      target: {
+        closest: () => ({ dataset: { peek: "retire-me" }, hasAttribute: () => false }),
+      },
+    });
+    await settle();
+    node("retireProvider").onclick!();
+    const pending = form.onsubmit!({ preventDefault() {} } as SubmitEvent);
+    assert.equal(node("submit").disabled, true);
+    return { pending };
+  };
+  try {
+    let { pending } = await begin();
+    modal.close();
+    retired = true;
+    complete(Response.json({ connectionsEnded: 1 }));
+    await pending;
+    assert.match(node("providerContent").innerHTML, /Retired/);
+    assert.equal(notices.at(-1), "Provider retired.");
+
+    ({ pending } = await begin());
+    modal.close();
+    modal.open = true; // Another workflow may be opened before the response arrives.
+    complete(
+      Response.json({ error: { code: "temporary", message: "Try again later." } }, { status: 503 }),
+    );
+    await pending;
+    assert.equal(modal.open, true);
+    assert.match(notices.at(-1)!, /Try again later/);
+
+    ({ pending } = await begin());
+    complete(
+      Response.json({ error: { code: "temporary", message: "Try again later." } }, { status: 503 }),
+    );
+    await pending;
+    assert.equal(node("submit").disabled, false);
+    assert.match(node("error").textContent, /Try again later/);
+    pending = form.onsubmit!({ preventDefault() {} } as SubmitEvent);
+    retired = true;
+    complete(Response.json({ connectionsEnded: 1 }));
+    await pending;
+    assert.match(node("providerContent").innerHTML, /Retired/);
+
+    ({ pending } = await begin());
+    const before = { reads: listReads, notices: notices.length };
+    api.clear();
+    providers.clear();
+    modal.close();
+    complete(Response.json({ connectionsEnded: 1 }));
+    await pending;
+    assert.equal(listReads, before.reads);
+    assert.equal(notices.length, before.notices);
+    assert.equal(node("providers").innerHTML, "");
+  } finally {
+    globalThis.fetch = savedFetch;
+    if (savedDocument) Object.defineProperty(globalThis, "document", savedDocument);
+    else Reflect.deleteProperty(globalThis, "document");
+  }
+});
