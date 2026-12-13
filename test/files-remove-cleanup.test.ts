@@ -65,3 +65,71 @@ test("local removal retains payload cleanup retries after a deletion fault", asy
   });
   assert.equal(retried.statusCode, 200, retried.body);
 });
+
+for (const operation of ["upload", "remove"] as const) {
+  test(`a slow local removal does not block an unrelated ${operation}`, async (t) => {
+    const { app, store, root, id, bucket } = await filesHttp(t);
+    const key = `${id}/files/buckets/assets/slow`;
+    await store.putObject({ key, body: Buffer.from("removed") });
+    await store.putObject({
+      key: `${id}/files/buckets/assets/other`,
+      body: Buffer.from("other"),
+    });
+    const dir = join(root, `e.${createHash("sha256").update(key).digest("hex")}`);
+    const ref = JSON.parse(await readFile(join(dir, "_object.json"), "utf8")) as {
+      payload: string;
+    };
+    const payload = join(dir, ref.payload);
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    fs.unlink = async (path) => {
+      if (path === payload) {
+        entered.resolve();
+        await release.promise;
+      }
+      return unlink(path);
+    };
+    syncBuiltinESMExports();
+    const slow = app
+      .inject({
+        method: "POST",
+        url: `${bucket}/remove`,
+        payload: { paths: ["slow"] },
+      })
+      .then((response) => response);
+    let timeout: NodeJS.Timeout | undefined;
+    try {
+      await entered.promise;
+      const unrelated =
+        operation === "upload"
+          ? app.inject({
+              method: "POST",
+              url: `${bucket}/objects?path=written`,
+              headers: { "content-type": "text/plain" },
+              payload: "written",
+            })
+          : app.inject({
+              method: "POST",
+              url: `${bucket}/remove`,
+              payload: { paths: ["other"] },
+            });
+      const completed = await Promise.race([
+        unrelated,
+        new Promise<never>((_resolve, reject) => {
+          timeout = setTimeout(() => reject(new Error("unrelated write blocked on removal")), 1000);
+        }),
+      ]);
+      assert.equal(completed.statusCode, 200, completed.body);
+      if (operation === "upload")
+        assert.equal((await app.inject(`${bucket}/objects?path=written`)).body, "written");
+      else assert.equal((await app.inject(`${bucket}/objects?path=other`)).statusCode, 404);
+    } finally {
+      clearTimeout(timeout);
+      release.resolve();
+      fs.unlink = unlink;
+      syncBuiltinESMExports();
+      assert.equal((await slow).statusCode, 200);
+    }
+    await assert.rejects(access(dir), { code: "ENOENT" });
+  });
+}

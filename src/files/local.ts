@@ -494,9 +494,13 @@ export class LocalStore implements FilesBackend {
             throw backendError(error, "remove");
           });
         }
-        this.#pendingReclaims.add(dir);
-        await this.#reclaim(dir);
         this.#pendingReclaims.delete(dir);
+        try {
+          await this.#reclaim(dir);
+        } catch (error) {
+          this.#pendingReclaims.add(dir);
+          throw error;
+        }
       });
     }
   }
