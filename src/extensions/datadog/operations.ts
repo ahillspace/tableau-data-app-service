@@ -132,7 +132,7 @@ const eventSummary = z.object({
               hostname: z.string().optional(),
               status: z.string().optional(),
               source_type_name: z.string().optional(),
-              monitor_id: z.number().int().optional(),
+              monitor_id: z.number().int().nullable().optional(),
             })
             .optional(),
         })

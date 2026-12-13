@@ -337,6 +337,57 @@ test("Datadog metric units preserve missing secondary units without relaxing tim
   }
 });
 
+test("Datadog event pages preserve absent, null and integer monitor IDs", async () => {
+  const op = operation("events.search");
+  for (const invalid of [undefined, "7", 1.5, {}]) {
+    const monitorIds = [undefined, null, 7, ...(invalid === undefined ? [] : [invalid])];
+    const data = monitorIds.map((monitorId, index) => ({
+      id: `event-${index}`,
+      type: "event",
+      attributes: {
+        timestamp: "2026-01-01T00:00:00Z",
+        message: "must-not-return",
+        attributes: {
+          title: "Event",
+          ...(monitorId === undefined ? {} : { monitor_id: monitorId }),
+          custom: "must-not-return",
+          monitor: { query: "must-not-return" },
+        },
+      },
+    }));
+    const result = (await op.run({
+      input: op.input.parse(op.example),
+      options: op.options.parse({}),
+      signal: AbortSignal.timeout(1000),
+      upstream: {
+        async request() {
+          return response({ data, meta: { status: "done", page: { after: "next-events" } } });
+        },
+      },
+    })) as { outcome: string; result?: { data: unknown[] }; meta: { page: { after: string } } };
+    assert.equal(result.outcome, invalid === undefined ? "success" : "failed");
+    assert.ok(op.output.safeParse(result).success);
+    assert.equal(result.meta.page.after, "next-events");
+    if (invalid === undefined) {
+      assert.deepEqual(
+        result.result?.data,
+        monitorIds.map((monitorId, index) => ({
+          id: `event-${index}`,
+          type: "event",
+          attributes: {
+            timestamp: "2026-01-01T00:00:00Z",
+            attributes: {
+              title: "Event",
+              ...(monitorId === undefined ? {} : { monitor_id: monitorId }),
+            },
+          },
+        })),
+      );
+    } else assert.equal(result.result, undefined);
+    assert.ok(!JSON.stringify(result).includes("must-not-return"));
+  }
+});
+
 test("Datadog HTTP200 query errors cannot become an unqualified success", async () => {
   const op = operation("metrics.query");
   for (const data of [fixtures["metrics.query"]?.body, {}]) {
