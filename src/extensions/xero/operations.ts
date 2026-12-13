@@ -26,8 +26,8 @@ const row = z
     Rows: z.array(z.json()).optional(),
   })
   .catchall(z.json());
-const reports = z.object({
-  Status: z.literal("OK").optional(),
+const accountingStatus = z.object({ Status: z.literal("OK").optional() });
+const reports = accountingStatus.extend({
   Reports: z.array(
     z.object({
       ReportID: z.string(),
@@ -77,8 +77,7 @@ const invoice = z.object({
   UpdatedDateUTC: z.string().optional(),
   HasErrors: z.boolean().optional(),
 });
-const invoiceData = z.object({
-  Status: z.literal("OK").optional(),
+const invoiceData = accountingStatus.extend({
   Invoices: z.array(invoice),
   pagination: z
     .object({
@@ -317,7 +316,7 @@ function operation(d: Descriptor) {
       });
       const raw = await readProviderJson(response, "Xero");
       const parsed = d.output.safeParse(raw);
-      if (!parsed.success)
+      if (!parsed.success || (d.tenant && !accountingStatus.safeParse(raw).success))
         throw new ServiceError(
           502,
           "xero-invalid-response",

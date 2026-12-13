@@ -303,3 +303,50 @@ test("Xero chart/organisation projections and permission/rate/malformed failures
     code: "xero-invalid-response",
   });
 });
+
+test("Xero settings validate envelope status while preserving resource statuses and warnings", async () => {
+  for (const [name, key, records] of [
+    [
+      "organisation.get",
+      "Organisations",
+      [{ OrganisationID: tenantId, OrganisationStatus: "ACTIVE" }],
+    ],
+    ["accounts.list", "Accounts", [{ AccountID: tenantId, Status: "ARCHIVED" }]],
+    [
+      "tracking-categories.list",
+      "TrackingCategories",
+      [
+        {
+          TrackingCategoryID: tenantId,
+          Status: "ARCHIVED",
+          Options: [{ TrackingOptionID: other, Status: "ACTIVE" }],
+        },
+      ],
+    ],
+  ] as const) {
+    for (const status of [{}, { Status: "OK" }]) {
+      for (const items of [[], records]) {
+        const result = (await run(name, {}, { ...status, [key]: items })) as any;
+        assert.equal(result.outcome, "success");
+        assert.deepEqual(result.data, { [key]: items });
+        assert.ok(operation(name).output.safeParse(result).success);
+      }
+      const partial = (await run(
+        name,
+        {},
+        { ...status, [key]: records, Warnings: [{ Message: "private" }] },
+      )) as any;
+      assert.equal(partial.outcome, "partial");
+      assert.deepEqual(partial.data, { [key]: records });
+      assert.deepEqual(partial.warnings, { count: 1, detailsOmitted: true });
+      assert.doesNotMatch(JSON.stringify(partial), /private/);
+    }
+    for (const Status of ["ERROR", "", "ok", null, 42]) {
+      for (const items of [[], records]) {
+        await assert.rejects(run(name, {}, { Status, [key]: items }), {
+          code: "xero-invalid-response",
+        });
+      }
+    }
+  }
+});
