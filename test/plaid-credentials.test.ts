@@ -60,6 +60,14 @@ test("Plaid combines the currently sealed app and personal item credentials only
     );
   const d = await h.create(def);
   assert.deepEqual(d.setup.missing, ["secrets.clientSecret"]);
+  const missingOwner = await h.request(`/v1/native/${name}/accounts/get`, {
+    bearer: h.app.bearer,
+    method: "POST",
+    json: {},
+  });
+  assert.equal(missingOwner.status, 403);
+  assert.equal((await missingOwner.json()).error.code, "not-connected");
+
   const credential = (value: string) =>
     h.request("/v1/definitions/" + name + "/credential", {
       method: "PUT",
@@ -89,7 +97,15 @@ test("Plaid combines the currently sealed app and personal item credentials only
   assert.equal((await credential("invalid\naccess")).status, 400);
   assert.equal((await secret("invalid\nsecret")).status, 400);
   assert.equal((await credential(firstItem)).status, 200);
-  assert.equal((await read("/accounts/get")).status, 409);
+  {
+    const count = p.requests.length;
+    const unavailable = await read("/accounts/get");
+    assert.equal(unavailable.status, 409);
+    const body = await unavailable.json();
+    assert.equal(body.error.code, "credential-unavailable");
+    assert.equal(body.error.upstream, "not-sent");
+    assert.equal(p.requests.length, count);
+  }
   const clientSet = await secret(firstSecret);
   assert.equal(clientSet.status, 200);
   const capture = (path: string, s: string, item: string, body: Record<string, unknown>) =>
@@ -136,9 +152,20 @@ test("Plaid combines the currently sealed app and personal item credentials only
   capture("/investments/holdings/get", nextSecret, nextItem, {});
   assert.equal((await read("/investments/holdings/get")).status, 200);
   assert.equal((await secret(null)).status, 200);
-  assert.equal((await read("/accounts/get")).status, 409);
+  {
+    const count = p.requests.length;
+    const unavailable = await read("/accounts/get");
+    assert.equal(unavailable.status, 409);
+    const body = await unavailable.json();
+    assert.equal(body.error.code, "credential-unavailable");
+    assert.equal(body.error.upstream, "not-sent");
+    assert.equal(p.requests.length, count);
+  }
+  assert.equal((await secret(nextSecret)).status, 200);
+  capture("/accounts/get", nextSecret, nextItem, {});
+  assert.equal((await read("/accounts/get")).status, 200);
   p.assertComplete();
-  assert.equal(p.requests.length, 3);
+  assert.equal(p.requests.length, 4);
   await h.assertSafe(
     [firstSecret, nextSecret, firstItem, nextItem],
     [JSON.stringify(d), await clientSet.text()],

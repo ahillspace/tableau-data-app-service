@@ -42,6 +42,12 @@ test("Meta derives app secret proof from separately sealed current secrets on ea
     h.definition(name, { ...template, ownership: "personal", audience: [h.siteId] }),
   );
   assert.deepEqual(d.setup.missing, ["secrets.clientSecret"]);
+  const missingOwner = await h.request(`/v1/native/${name}/me/adaccounts`, {
+    bearer: h.app.bearer,
+  });
+  assert.equal(missingOwner.status, 403);
+  assert.equal((await missingOwner.json()).error.code, "not-connected");
+
   const setToken = (value: string) =>
     h.request(`/v1/definitions/${name}/credential`, {
       method: "PUT",
@@ -49,7 +55,10 @@ test("Meta derives app secret proof from separately sealed current secrets on ea
       json: { credential: { kind: "token", value } },
     });
   assert.equal((await setToken(token)).status, 200);
-  assert.equal((await h.native(name, "/me/adaccounts")).status, 409);
+  const missingSecret = await h.native(name, "/me/adaccounts");
+  assert.equal(missingSecret.status, 409);
+  assert.equal((await missingSecret.json()).error.code, "credential-unavailable");
+  assert.equal(p.requests.length, 0);
   const setSecret = async (secret: string | null) => {
     const v = await h.view(name);
     const res = await other.request(`/v1/admin/definitions/${name}/secrets`, {
@@ -84,7 +93,16 @@ test("Meta derives app secret proof from separately sealed current secrets on ea
   capture(secretB, rotated);
   assert.equal((await request()).status, 200);
   await setSecret(null);
-  assert.equal((await request()).status, 409);
+  const count = p.requests.length;
+  const clearedSecret = await request();
+  assert.equal(clearedSecret.status, 409);
+  const body = await clearedSecret.json();
+  assert.equal(body.error.code, "credential-unavailable");
+  assert.equal(body.error.upstream, "not-sent");
+  assert.equal(p.requests.length, count);
+  await setSecret(secretB);
+  capture(secretB, rotated);
+  assert.equal((await request()).status, 200);
   p.assertComplete();
   for (const patch of [
     { apiHosts: ["https://example.invalid/v27.0"] },

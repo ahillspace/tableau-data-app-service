@@ -315,11 +315,18 @@ export class ConnectionService {
         const kind = d.credentialPlacement.kind;
         if (kind === "meta-app-secret-proof" || kind === "plaid-item") {
           const secret = await readDefinitionSecret(tx, this.#sealer, id, "clientSecret");
-          if (!secret || credential.input?.kind !== "token")
+          if (!secret)
+            throw new ServiceError(
+              409,
+              "credential-unavailable",
+              "The application secret is not set",
+              { upstream: "not-sent" },
+            );
+          if (credential.input?.kind !== "token")
             throw new ServiceError(
               409,
               "credential-incomplete",
-              "The application secret and connection access token are required",
+              "The connection access token is not set",
               { upstream: "not-sent" },
             );
           const value =

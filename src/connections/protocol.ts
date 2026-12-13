@@ -410,7 +410,7 @@ export async function tokenRequest(
   const client = auth.clientAuthentication;
   if (client.method === "client_secret_basic" || client.method === "client_secret_post") {
     if (!secrets.clientSecret)
-      throw new ServiceError(409, "credential-incomplete", "The client secret is not set", {
+      throw new ServiceError(409, "credential-unavailable", "The client secret is not set", {
         upstream: "not-sent",
       });
     if (client.method === "client_secret_basic")
@@ -426,7 +426,7 @@ export async function tokenRequest(
     if (client.clientId) body.set("client_id", client.clientId);
     if (client.method === "private_key_jwt") {
       if (!secrets.signingPrivateKey)
-        throw new ServiceError(409, "credential-incomplete", "The client signing key is not set", {
+        throw new ServiceError(409, "credential-unavailable", "The client signing key is not set", {
           upstream: "not-sent",
         });
       body.set("client_assertion_type", "urn:ietf:params:oauth:client-assertion-type:jwt-bearer");
