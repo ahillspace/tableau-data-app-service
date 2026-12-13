@@ -69,6 +69,9 @@ Named inputs deliberately exclude tool definitions, tool outputs, images, files 
 
 Optional settings include `instructions`, `reasoning`, `text`, `temperature`, `top_p`, `max_output_tokens`, `metadata`, `truncation` and a provider-stored `previous_response_id`.
 The `text.format` setting supports text, JSON-object mode or a named JSON Schema with an explicit schema and optional strict mode.
+Named OpenAI operations reject HTTP integer literals that would change when forwarded, including nested schema bounds in generation, token counting, report analysis and batch input.
+These requests return `invalid-request` with the affected input field before contacting OpenAI.
+Lossless integer values and ordinary decimals remain accepted; the service cannot recover a value that a client rounded before sending.
 Use only settings supported by the selected model; the package does not guess or silently remove incompatible parameters.
 The request explicitly disables streaming, background execution and tool choice.
 `store` defaults to `false` and is sent explicitly, overriding the provider's storage default for named generation calls.

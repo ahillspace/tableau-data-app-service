@@ -84,6 +84,7 @@ export function operation<I extends z.ZodType, O extends z.ZodType>(config: {
   return defineOperation({
     name: `openai.${config.name}`,
     contractMajor: 1,
+    exactInputIntegers: true,
     description: `${config.description}. Fixed OpenAI API endpoint; JSON results up to 8 MiB. No automatic retries.`,
     requirements: { apiHosts: [host], authentication: ["static"], connection: true },
     options,
