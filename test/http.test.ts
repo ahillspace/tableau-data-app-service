@@ -1167,7 +1167,7 @@ describe("http", () => {
     assert.equal(await errorCode(expired), "sign-in-required");
   });
 
-  test("events over HTTP: a signed delivery is acknowledged and reaches an open stream", async () => {
+  test("events over HTTP: a signed delivery is acknowledged and reaches an open stream", async (t) => {
     assert.ok(events, "the test run provides Redis");
     const op = await operatorBearer(new Browser(operatorUser));
     await defineWithSecret(
@@ -1188,8 +1188,17 @@ describe("http", () => {
     const { bearer } = await appSignIn(new Browser(alice));
     const deadline = Date.now() + 5000;
     while (!events.ready && Date.now() < deadline) await new Promise((r) => setTimeout(r, 20));
+    assert.ok(events.ready, "Redis fan-out did not become ready within 5 seconds");
 
     const controller = new AbortController();
+    const timeout = setTimeout(
+      () => controller.abort(new Error("Timed out waiting for the HTTP event stream")),
+      5000,
+    );
+    t.after(() => {
+      clearTimeout(timeout);
+      controller.abort();
+    });
     const stream = await call("/v1/events/stream?definitions=slack-bot", {
       bearer,
       signal: controller.signal,
@@ -1264,8 +1273,6 @@ describe("http", () => {
       events.open(principal, ["slack-bot"], { write: () => true, onDrain() {}, end() {} }),
       (error: unknown) => error instanceof PlatformError && error.code === "service-stopping",
     );
-    controller.abort();
-    await reader.cancel().catch(() => {});
     assertNoSecretsLogged([SIGNING_SECRET, bearer, op, signature]);
   });
 
