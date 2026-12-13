@@ -42,6 +42,8 @@ Summing group membership counts does not produce a distinct organisation user co
 Profiles expose only selected business name/department/title fields, and omit login/email, credentials, arbitrary custom profile fields and credential/recovery links.
 
 [System Log queries](https://developer.okta.com/docs/reference/system-log-query/) require explicit ordered `since` and `until` timestamps, ascending order and at most 1,000 events per page.
+The initial request sends both date bounds; continuation requests send the validated `after` cursor instead of `since`, retaining `until`, limit, ordering and the sign-in filter.
+Keep both original date bounds in the operation input when continuing.
 The package deliberately uses bounded queries instead of unbounded polling, whose next link can remain present on empty pages.
 An empty page with a next cursor is not completion.
 Logs older than 90 days are unavailable, and late-arriving events mean results are not an immutable snapshot.

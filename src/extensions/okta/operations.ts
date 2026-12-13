@@ -212,7 +212,7 @@ const logs = z
   .refine((i) => Date.parse(i.since) < Date.parse(i.until), "since must precede until");
 const logQuery = (i: z.output<typeof logs>) => {
   const q = paging(i);
-  q.set("since", i.since);
+  if (!i.after) q.set("since", i.since);
   q.set("until", i.until);
   q.set("sortOrder", "ASCENDING");
   return q;

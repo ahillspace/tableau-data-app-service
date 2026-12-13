@@ -249,3 +249,53 @@ test("Okta user memberships expose continuation without changing the default req
     { code: "okta-invalid-response" },
   );
 });
+
+test("Okta bounded log continuations use after without since and preserve report parameters", async () => {
+  const input = { since: "2026-11-01T00:00:00Z", until: "2026-11-02T00:00:00Z", limit: 17 };
+  for (const name of ["system-log.list", "sign-ins.list"]) {
+    let firstQuery: URLSearchParams | undefined;
+    const first = (await run(
+      name,
+      input,
+      [],
+      [["Link", '<https://example.okta.com/api/v1/logs?after=opaque%2B%2F%3D>; rel="next"']],
+      200,
+      (r) => {
+        firstQuery = new URL(r.path, orgOrigin).searchParams;
+        assert.equal(firstQuery.get("since"), input.since);
+        assert.equal(firstQuery.get("after"), null);
+      },
+    )) as { pagination: { nextAfter: string } };
+    assert.equal(first.pagination.nextAfter, "opaque+/=");
+    const continued = { ...input, after: first.pagination.nextAfter };
+    assert.deepEqual(
+      await run(name, continued, [], [], 200, (r) => {
+        const q = new URL(r.path, orgOrigin).searchParams;
+        assert.equal(q.get("since"), null);
+        assert.equal(q.get("after"), "opaque+/=");
+        for (const key of ["until", "limit", "sortOrder", "filter"]) {
+          assert.equal(q.get(key), firstQuery!.get(key));
+        }
+      }),
+      { items: [], pagination: {} },
+    );
+    for (const query of [
+      "after=opaque%2B%2F%3D",
+      "after=other&limit=99",
+      "after=other&until=2026-11-03T00%3A00%3A00Z",
+      "after=other&sortOrder=DESCENDING",
+      "after=other&filter=changed",
+      "after=other&after=duplicate",
+    ]) {
+      await assert.rejects(
+        run(
+          name,
+          continued,
+          [],
+          [["Link", `<https://example.okta.com/api/v1/logs?${query}>; rel="next"`]],
+        ),
+        { code: "okta-invalid-response" },
+      );
+    }
+  }
+});
