@@ -76,7 +76,7 @@ Common protocol fields have structured controls, while advanced JSON edits the s
 
 Unavailable responses offer retry without inventing healthy data.
 A failed provider list refresh preserves the selected metrics and audit filters.
-Dismissing a submitted retirement keeps the request active, reports its outcome and refreshes the provider list after success.
+Dismissing a submitted provider save or retirement keeps the request active, reports its outcome and refreshes the provider list after success.
 The outcome identifies the provider and appears after any open dialog closes.
 Secret controls clear after submission or dismissal and never rehydrate on a failed request.
 Concurrent edits preserve public draft values but require a fresh safe version and explicit review before resubmission.

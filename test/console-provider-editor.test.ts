@@ -233,3 +233,52 @@ test("provider conflict reload preserves public edits and requires review agains
     h.restore();
   }
 });
+
+test("dismissed provider saves refresh and report outcomes without taking over later dialogs", async () => {
+  for (const outcome of ["saved", "failed", "later-dialog", "signed-out"] as const) {
+    const h = editorHarness();
+    try {
+      await h.begin();
+      let complete: ((response: Response) => void) | undefined;
+      h.write = () =>
+        new Promise<Response>((resolve) => {
+          complete = resolve;
+        });
+      h.control("apiHosts").value = "https://changed.test";
+      h.control("confirmGeneration").checked = true;
+      const pending = h.submit();
+      assert.ok(complete);
+      h.modal.close();
+      if (outcome === "later-dialog") await h.begin();
+      if (outcome === "signed-out") h.providers.clear();
+      const readsBeforeCompletion = h.listReads;
+      h.definition = { ...h.definition, generation: 2, version: 2 };
+      complete(
+        outcome === "failed"
+          ? Response.json(
+              { error: { code: "request-failed", message: "Try again later." } },
+              { status: 503 },
+            )
+          : Response.json({ definition: h.definition }),
+      );
+      await pending;
+      if (outcome === "signed-out") {
+        assert.equal(h.listReads, readsBeforeCompletion);
+        assert.deepEqual(h.notices, []);
+      } else if (outcome === "failed") {
+        assert.match(h.notices.join(" "), /editor-provider.*did not complete.*Try again later/);
+      } else {
+        assert.equal(h.listReads, readsBeforeCompletion + 1);
+        assert.match(h.node("providerContent").innerHTML, /class="num">2<\/td>/);
+        if (outcome === "later-dialog") {
+          assert.equal(h.modal.open, true, "the new editor remains open");
+          assert.deepEqual(h.notices, [], "outcome waits until it can be seen");
+          h.modal.close();
+        }
+        assert.match(h.notices.join(" "), /editor-provider.*saved/);
+      }
+    } finally {
+      h.restore();
+    }
+  }
+});

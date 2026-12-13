@@ -66,7 +66,7 @@ export class Providers {
   #epoch = 0;
   #workflow = 0;
   #sessionEpoch = 0;
-  #retirementOutcomes: string[] = [];
+  #outcomes: string[] = [];
   #popupCleanup: (() => void) | undefined;
 
   constructor(
@@ -82,14 +82,14 @@ export class Providers {
     this.#dialogs.modal.addEventListener("close", () => {
       this.#workflow++;
       this.#popupCleanup?.();
-      this.#flushRetirementOutcomes();
+      this.#flushOutcomes();
     });
-    this.#dialogs.peek.addEventListener("close", () => this.#flushRetirementOutcomes());
+    this.#dialogs.peek.addEventListener("close", () => this.#flushOutcomes());
   }
 
   clear(): void {
     this.#sessionEpoch++;
-    this.#retirementOutcomes = [];
+    this.#outcomes = [];
     this.#observedAt = null;
     this.#loaded = false;
     this.#epoch++;
@@ -297,6 +297,7 @@ export class Providers {
       "",
     );
     const workflow = ++this.#workflow;
+    const sessionEpoch = this.#sessionEpoch;
     let sites: Site[];
     try {
       sites = (await this.#api.request<{ sites: Site[] }>("GET", "/v1/admin/sites")).sites;
@@ -569,12 +570,19 @@ export class Providers {
               }
             : definition,
         );
-        if (workflow !== this.#workflow) return;
-        this.#dialogs.modal.close();
+        if (sessionEpoch !== this.#sessionEpoch) return;
+        if (workflow === this.#workflow) this.#dialogs.modal.close();
         await this.load();
-        this.#notify("Provider saved.");
+        if (sessionEpoch === this.#sessionEpoch)
+          this.#reportOutcome(`Provider ${definition.displayName} (${definition.id}) saved.`);
       } catch (error) {
-        if (workflow !== this.#workflow) return;
+        if (sessionEpoch !== this.#sessionEpoch) return;
+        if (workflow !== this.#workflow || !this.#dialogs.modal.open) {
+          this.#reportOutcome(
+            `Saving provider ${draft.id || draft.displayName || "new provider"} did not complete. ${errorText(error)}`,
+          );
+          return;
+        }
         showFormError(form, error);
         if (error instanceof ApiError && error.code === "definition-conflict" && original) {
           locked = true;
@@ -813,15 +821,14 @@ export class Providers {
     };
   }
 
-  #reportRetirement(message: string): void {
-    this.#retirementOutcomes.push(message);
-    this.#flushRetirementOutcomes();
+  #reportOutcome(message: string): void {
+    this.#outcomes.push(message);
+    this.#flushOutcomes();
   }
 
-  #flushRetirementOutcomes(): void {
-    if (this.#dialogs.modal.open || this.#dialogs.peek.open || !this.#retirementOutcomes.length)
-      return;
-    this.#notify(this.#retirementOutcomes.splice(0).join(" "));
+  #flushOutcomes(): void {
+    if (this.#dialogs.modal.open || this.#dialogs.peek.open || !this.#outcomes.length) return;
+    this.#notify(this.#outcomes.splice(0).join(" "));
   }
 
   #retire(d: DefinitionView): void {
@@ -848,14 +855,14 @@ export class Providers {
         if (workflow === this.#workflow) this.#dialogs.modal.close();
         await this.load();
         if (sessionEpoch === this.#sessionEpoch)
-          this.#reportRetirement(`Provider ${d.displayName} (${d.id}) retired.`);
+          this.#reportOutcome(`Provider ${d.displayName} (${d.id}) retired.`);
       } catch (error) {
         if (sessionEpoch !== this.#sessionEpoch) return;
         if (workflow === this.#workflow && this.#dialogs.modal.open) {
           showFormError(form, error);
           submit.disabled = error instanceof ApiError && error.code === "definition-conflict";
         } else
-          this.#reportRetirement(
+          this.#reportOutcome(
             `Retirement of ${d.displayName} (${d.id}) did not complete. ${errorText(error)}`,
           );
       }
