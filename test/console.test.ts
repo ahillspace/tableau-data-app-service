@@ -197,7 +197,7 @@ test("provider edits preserve header prefixes and explain genuine redefinitions"
       let editorBody = "";
       const dialogs = {
         modal: { open: true, addEventListener() {}, close() {} },
-        peek: { open: true },
+        peek: { open: true, addEventListener() {} },
         showPeek() {},
         open: (_title: string, body: string) => {
           editorBody = body;
@@ -632,13 +632,28 @@ test("retirement reports dismissed outcomes, refreshes state and respects sessio
     value: { getElementById: node },
   });
   const listeners: (() => void)[] = [];
+  const closeEvents: (() => void)[] = [];
+  let deferClose = false;
   const modal = {
     open: false,
     addEventListener: (_event: string, listener: () => void) => listeners.push(listener),
     close() {
       if (!this.open) return;
       this.open = false;
-      for (const listener of listeners) listener();
+      const dispatch = () => {
+        for (const listener of listeners) listener();
+      };
+      if (deferClose) closeEvents.push(dispatch);
+      else dispatch();
+    },
+  };
+  const peekListeners: (() => void)[] = [];
+  const peek = {
+    open: false,
+    addEventListener: (_event: string, listener: () => void) => peekListeners.push(listener),
+    close() {
+      this.open = false;
+      for (const listener of peekListeners) listener();
     },
   };
   const form = {
@@ -649,9 +664,12 @@ test("retirement reports dismissed outcomes, refreshes state and respects sessio
   } as unknown as HTMLFormElement;
   const dialogs = {
     modal,
-    peek: { open: true },
-    showPeek() {},
+    peek,
+    showPeek() {
+      peek.open = true;
+    },
     open: () => {
+      peek.close();
       modal.open = true;
       return form;
     },
@@ -715,16 +733,59 @@ test("retirement reports dismissed outcomes, refreshes state and respects sessio
     complete(Response.json({ connectionsEnded: 1 }));
     await pending;
     assert.match(node("providerContent").innerHTML, /Retired/);
-    assert.equal(notices.at(-1), "Provider retired.");
+    assert.match(notices.at(-1)!, /retired/);
 
     ({ pending } = await begin());
     modal.close();
     modal.open = true; // Another workflow may be opened before the response arrives.
+    node("modalBody").innerHTML = "Another provider confirmation";
+    const beforeFailure = notices.length;
     complete(
       Response.json({ error: { code: "temporary", message: "Try again later." } }, { status: 503 }),
     );
     await pending;
     assert.equal(modal.open, true);
+    assert.equal(node("modalBody").innerHTML, "Another provider confirmation");
+    assert.equal(notices.length, beforeFailure, "the notice timer waits for the newer dialog");
+    modal.close();
+    assert.match(notices.at(-1)!, /Retire me.*retire-me.*Try again later/);
+
+    ({ pending } = await begin());
+    modal.close();
+    modal.open = true;
+    const beforeSuccess = notices.length;
+    retired = true;
+    complete(Response.json({ connectionsEnded: 1 }));
+    await pending;
+    assert.match(node("providerContent").innerHTML, /Retired/);
+    assert.equal(modal.open, true);
+    assert.equal(notices.length, beforeSuccess);
+    modal.close();
+    assert.match(notices.at(-1)!, /Retire me.*retire-me.*retired/);
+
+    ({ pending } = await begin());
+    modal.close();
+    peek.open = true;
+    const beforePeek = notices.length;
+    complete(
+      Response.json({ error: { code: "temporary", message: "Try again later." } }, { status: 503 }),
+    );
+    await pending;
+    assert.equal(notices.length, beforePeek);
+    peek.close();
+    assert.match(notices.at(-1)!, /Retire me.*retire-me.*Try again later/);
+
+    ({ pending } = await begin());
+    deferClose = true;
+    modal.close();
+    const noticeCount = notices.length;
+    complete(
+      Response.json({ error: { code: "temporary", message: "Try again later." } }, { status: 503 }),
+    );
+    await pending;
+    for (const dispatch of closeEvents.splice(0)) dispatch();
+    deferClose = false;
+    assert.equal(notices.length, noticeCount + 1);
     assert.match(notices.at(-1)!, /Try again later/);
 
     ({ pending } = await begin());
@@ -739,6 +800,33 @@ test("retirement reports dismissed outcomes, refreshes state and respects sessio
     complete(Response.json({ connectionsEnded: 1 }));
     await pending;
     assert.match(node("providerContent").innerHTML, /Retired/);
+
+    ({ pending } = await begin());
+    const beforeConflict = notices.length;
+    complete(
+      Response.json(
+        { error: { code: "definition-conflict", message: "Review the current version." } },
+        { status: 409 },
+      ),
+    );
+    await pending;
+    assert.equal(modal.open, true);
+    assert.equal(node("submit").disabled, true);
+    assert.match(node("error").textContent, /Review the current version/);
+    assert.equal(notices.length, beforeConflict);
+    modal.close();
+
+    ({ pending } = await begin());
+    modal.close();
+    modal.open = true;
+    const beforeClear = notices.length;
+    complete(
+      Response.json({ error: { code: "temporary", message: "Try again later." } }, { status: 503 }),
+    );
+    await pending;
+    providers.clear();
+    modal.close();
+    assert.equal(notices.length, beforeClear, "sign-out discards a deferred outcome");
 
     ({ pending } = await begin());
     const before = { reads: listReads, notices: notices.length };

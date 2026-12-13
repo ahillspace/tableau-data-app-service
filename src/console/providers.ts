@@ -66,6 +66,7 @@ export class Providers {
   #epoch = 0;
   #workflow = 0;
   #sessionEpoch = 0;
+  #retirementOutcomes: string[] = [];
   #popupCleanup: (() => void) | undefined;
 
   constructor(
@@ -81,11 +82,14 @@ export class Providers {
     this.#dialogs.modal.addEventListener("close", () => {
       this.#workflow++;
       this.#popupCleanup?.();
+      this.#flushRetirementOutcomes();
     });
+    this.#dialogs.peek.addEventListener("close", () => this.#flushRetirementOutcomes());
   }
 
   clear(): void {
     this.#sessionEpoch++;
+    this.#retirementOutcomes = [];
     this.#observedAt = null;
     this.#loaded = false;
     this.#epoch++;
@@ -794,6 +798,17 @@ export class Providers {
     };
   }
 
+  #reportRetirement(message: string): void {
+    this.#retirementOutcomes.push(message);
+    this.#flushRetirementOutcomes();
+  }
+
+  #flushRetirementOutcomes(): void {
+    if (this.#dialogs.modal.open || this.#dialogs.peek.open || !this.#retirementOutcomes.length)
+      return;
+    this.#notify(this.#retirementOutcomes.splice(0).join(" "));
+  }
+
   #retire(d: DefinitionView): void {
     const form = this.#dialogs.open(
       "Retire provider",
@@ -817,13 +832,17 @@ export class Providers {
         if (sessionEpoch !== this.#sessionEpoch) return;
         if (workflow === this.#workflow) this.#dialogs.modal.close();
         await this.load();
-        if (sessionEpoch === this.#sessionEpoch) this.#notify("Provider retired.");
+        if (sessionEpoch === this.#sessionEpoch)
+          this.#reportRetirement(`Provider ${d.displayName} (${d.id}) retired.`);
       } catch (error) {
         if (sessionEpoch !== this.#sessionEpoch) return;
-        if (workflow === this.#workflow) {
+        if (workflow === this.#workflow && this.#dialogs.modal.open) {
           showFormError(form, error);
           submit.disabled = error instanceof ApiError && error.code === "definition-conflict";
-        } else this.#notify(`Provider retirement did not complete. ${errorText(error)}`);
+        } else
+          this.#reportRetirement(
+            `Retirement of ${d.displayName} (${d.id}) did not complete. ${errorText(error)}`,
+          );
       }
     };
   }

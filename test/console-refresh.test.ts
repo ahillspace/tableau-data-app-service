@@ -108,7 +108,7 @@ test("failed provider refresh preserves metric and audit scopes through pending 
     const status = new Status(api);
     const providers = new Providers(
       api,
-      { modal: { addEventListener() {} } } as unknown as Dialogs,
+      { modal: { addEventListener() {} }, peek: { addEventListener() {} } } as unknown as Dialogs,
       () => {},
       (items) => status.definitions(items),
     );
