@@ -11,11 +11,15 @@ import {
 
 async function fixture(t: TestContext) {
   const provider = await new IntakeProvider().start();
-  const h = await intakeHarness(provider);
+  let h: IntakeHarness | undefined;
   t.after(async () => {
-    await h.close();
-    await provider.close();
+    try {
+      await h?.close();
+    } finally {
+      await provider.close();
+    }
   });
+  h = await intakeHarness(provider);
   return { provider, h };
 }
 
