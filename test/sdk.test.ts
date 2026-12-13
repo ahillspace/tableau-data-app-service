@@ -1117,6 +1117,7 @@ test("superseded popups cannot issue late redemptions or replace a newer private
   for (const inFlight of [false, true]) {
     const listeners = new Set<(event: MessageEvent) => void>();
     const popups: { closed: boolean; location: { href: string }; close(): void }[] = [];
+    const navigated: Promise<void>[] = [];
     const oldReply = Promise.withResolvers<void>();
     const oldSent = Promise.withResolvers<void>();
     const calls: string[] = [];
@@ -1127,9 +1128,15 @@ test("superseded popups cannot issue late redemptions or replace a newer private
       attribution: {},
       window: {
         open: () => {
+          const ready = Promise.withResolvers<void>();
+          navigated.push(ready.promise);
           const popup = {
             closed: false,
-            location: { href: "" },
+            location: {
+              set href(_url: string) {
+                ready.resolve();
+              },
+            },
             close() {
               this.closed = true;
             },
@@ -1165,9 +1172,6 @@ test("superseded popups cannot issue late redemptions or replace a newer private
         return Response.json({ transactionId: id, url: `https://service.test/sign-in/${id}` });
       }) as typeof fetch,
     });
-    const tick = async () => {
-      await new Promise((resolve) => setTimeout(resolve, 5));
-    };
     const complete = (index: number, id: string) => {
       for (const listener of [...listeners])
         listener({
@@ -1177,16 +1181,15 @@ test("superseded popups cannot issue late redemptions or replace a newer private
         } as unknown as MessageEvent);
     };
     const old = service.signIn().catch((error: unknown) => error);
-    await tick();
+    await navigated[0]!;
     if (inFlight) {
       complete(0, "old");
       await oldSent.promise;
     }
     const current = service.signIn();
-    await tick();
+    await navigated[1]!;
     assert.equal(popups[0]?.closed, true);
     complete(1, "new");
-    await tick();
     assert.equal((await current).userName, "new");
     assert.deepEqual(calls, inFlight ? ["old", "new"] : ["new"]);
     oldReply.resolve();
@@ -1334,14 +1337,18 @@ test("sign-out publishes its cleared state before reentrant subscription end cal
 });
 
 test("successful popup redemption stops interim polls and streams before new-viewer work", async () => {
+  const navigated = Promise.withResolvers<void>();
   const popup = {
     closed: false,
-    location: { href: "" },
+    location: {
+      set href(_url: string) {
+        navigated.resolve();
+      },
+    },
     close() {
       this.closed = true;
     },
   };
-  const listening = Promise.withResolvers<void>();
   let message!: (event: MessageEvent) => void;
   let cancelled = false;
   let delivered = 0;
@@ -1364,7 +1371,6 @@ test("successful popup redemption stops interim polls and streams before new-vie
       open: () => popup,
       addEventListener: (_: string, listener: (event: MessageEvent) => void) => {
         message = listener;
-        listening.resolve();
       },
       removeEventListener() {},
     } as unknown as Window,
@@ -1390,13 +1396,13 @@ test("successful popup redemption stops interim polls and streams before new-vie
   });
   await service.restore();
   const signingIn = service.signIn();
-  await listening.promise;
+  await navigated.promise;
   const waiting = service.jobs.wait("old", { intervalMs: 30, signal: AbortSignal.timeout(500) });
   const stopped = assert.rejects(waiting, { code: "sign-in-required" });
   const subscription = service.events.subscribe([], () => {
     delivered++;
   });
-  await new Promise((resolve) => setTimeout(resolve, 5));
+  await new Promise<void>((resolve) => setImmediate(resolve));
   message({
     origin: "https://service.test",
     source: popup,
