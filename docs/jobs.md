@@ -23,6 +23,8 @@ A Data App submits a Job by handler name and the definition it runs against, whi
   A new Job also requires a successful checkout of the definition.
 - An unknown handler is refused with `handler-not-found`, and an inapplicable definition with `invalid-request`.
 - Input larger than the input cap, 100 MiB by default, is refused with `input-too-large`.
+- JSON integers whose value changes during parsing are refused with `invalid-request` and the field rule `integer:lossless`.
+  Use a quoted decimal string for an integer that cannot be represented exactly.
 - The submission key is printable ASCII of 1 to 200 characters, unique per owner identity and handler.
   A second submission with the same key returns the existing Job if the definition and input match, and `submission-key-conflict` if either differs.
   Inputs are compared by a SHA-256 hash of their canonical JSON.
@@ -58,6 +60,8 @@ A handler that starts work elsewhere asks for a callback, which returns a URL an
 The Job moves to `waiting`, releases its worker slot and stores the task ID.
 The external system calls `POST /v1/jobs/callbacks/{jobId}` with the verifier as the `Tableau-Service-Authorization` bearer.
 A verified callback is answered with 202 and moves the Job back to `queued`, and the handler receives the callback body as `resume`.
+Callback JSON applies the same integer validation as submission input.
+A rejected callback leaves the verifier available for a corrected body.
 A callback that arrives while the Job is still running or queued is kept and takes effect once the wait is recorded.
 The callback verifier permits recording the response independently of the owner's access.
 Resuming the handler still requires current admission.

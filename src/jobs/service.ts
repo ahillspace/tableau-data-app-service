@@ -13,6 +13,7 @@ import {
 } from "../persistence/database.ts";
 import type { Clock } from "../platform/clock.ts";
 import { invalid, notFound, ServiceError, type ServiceErrorBody } from "../platform/errors.ts";
+import { inexactJsonIntegers } from "../platform/json-integers.ts";
 import type { Log } from "../platform/log.ts";
 import { hashToken, sameSecret } from "../platform/secrets.ts";
 import {
@@ -195,6 +196,7 @@ export class JobService {
   async submit(
     principal: Principal,
     submission: Submission,
+    jsonBody?: string,
   ): Promise<{ job: Job; created: boolean }> {
     if (principal.kind !== "app" || !principal.appId)
       throw new ServiceError(
@@ -210,6 +212,14 @@ export class JobService {
     if (typeof submission.submissionKey !== "string" || !KEY_PATTERN.test(submission.submissionKey))
       errors.push({ path: "key", rule: "printable-1-200" });
     if (errors.length) throw invalid(errors);
+    if (jsonBody !== undefined) {
+      const errors = inexactJsonIntegers(jsonBody, "input");
+      if (errors.length)
+        throw invalid(
+          errors,
+          "A Job integer changed during JSON parsing. Use a quoted decimal string.",
+        );
+    }
     const canonical = canonicalJson(submission.input ?? null);
     const hash = inputHash(canonical.text);
     const existing = await this.#bySubmissionKey(
@@ -571,7 +581,12 @@ export class JobService {
    * An external task's callback. The verifier is single use. A Job that is still running (the task
    * finished before the wait was recorded) keeps the body and resumes as soon as the wait is recorded.
    */
-  async callback(id: string, verifier: string | undefined, body: unknown): Promise<void> {
+  async callback(
+    id: string,
+    verifier: string | undefined,
+    body: unknown,
+    jsonBody?: string,
+  ): Promise<void> {
     const rejected = (status: number, reason: string) => {
       this.#log.warn("job callback rejected", { jobId: id, reason });
       return new ServiceError(
@@ -595,6 +610,14 @@ export class JobService {
     )
       throw rejected(401, "verifier-mismatch");
     const limit = limitsFor(this.#limits, this.#handler(row.handler).handler).inputBytes;
+    if (jsonBody !== undefined) {
+      const errors = inexactJsonIntegers(jsonBody);
+      if (errors.length)
+        throw invalid(
+          errors,
+          "A Job integer changed during JSON parsing. Use a quoted decimal string.",
+        );
+    }
     const canonical = canonicalJson(body ?? null);
     if (canonical.bytes > limit)
       throw new ServiceError(

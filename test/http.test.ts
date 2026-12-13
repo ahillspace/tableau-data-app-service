@@ -1161,6 +1161,103 @@ describe("http", () => {
     assert.equal(((await all.json()) as { jobs: unknown[] }).jobs.length, 1);
   });
 
+  test("Job submission keys and callback resumes reject integers changed by JSON parsing", async () => {
+    await c.definitions.create("test", {
+      id: "work",
+      displayName: "Work",
+      authentication: { method: "static" },
+      ownership: "personal",
+      apiHosts: ["https://work.example"],
+      audience: [alpha],
+    });
+    const { bearer } = await appSignIn(new Browser(alice));
+    const principal = await h.identity.authenticate(bearer);
+    assert.ok(principal);
+    await c.connections.setPersonalCredential(principal, "work", { kind: "token", value: "key" });
+    const submit = (input: string, key = "exact-integer") =>
+      call("/v1/jobs", {
+        method: "POST",
+        bearer,
+        headers: { "content-type": "application/json" },
+        body: `{"handler":"remote","definitionId":"work","submissionKey":"${key}","input":${input}}`,
+      });
+    const first = await submit('{"ids":[9007199254740992]}');
+    assert.equal(first.status, 201);
+    const { job } = (await first.json()) as { job: { id: string } };
+    for (const integer of ["9007199254740993", "9007199254740993.0", "90071992547409930e-1"]) {
+      const rejected = await submit(`{"ids":[${integer}]}`);
+      assert.equal(rejected.status, 400, await rejected.clone().text());
+      assert.deepEqual(await rejected.json(), {
+        error: {
+          code: "invalid-request",
+          message: "A Job integer changed during JSON parsing. Use a quoted decimal string.",
+          fields: [{ path: "input.ids.0", rule: "integer:lossless" }],
+        },
+      });
+    }
+    const repeat = await submit('{"ids":[9007199254740992.0]}');
+    assert.equal(repeat.status, 200);
+    assert.equal(((await repeat.json()) as { job: { id: string } }).job.id, job.id);
+    for (const input of ['{"ids":["9007199254740993"]}', '{"ids":[9007199254740991]}']) {
+      const conflict = await submit(input);
+      assert.equal(conflict.status, 409);
+      assert.equal(await errorCode(conflict), "submission-key-conflict");
+    }
+
+    const worker = new JobWorker({
+      db,
+      connections: c.connections,
+      jobs,
+      clock: h.clock,
+      log: new Log(() => {}),
+      concurrency: 1,
+    });
+    const step = async () => {
+      const claimed = await worker.claim();
+      assert.ok(claimed);
+      await worker.execute(claimed);
+    };
+    await step();
+    const callback = (body: string) =>
+      call(`/v1/jobs/callbacks/${job.id}`, {
+        method: "POST",
+        bearer: waitVerifier as string,
+        headers: { "content-type": "application/json" },
+        body,
+      });
+    for (const body of ['{"ids":[-9007199254740993]}', "9007199254740993"]) {
+      const rejected = await callback(body);
+      assert.equal(rejected.status, 400, await rejected.clone().text());
+      assert.equal(await errorCode(rejected), "invalid-request");
+      assert.equal((await jobs.get(principal, job.id)).state, "waiting");
+    }
+    const resume = {
+      ids: ["9007199254740993", 9007199254740992, -9007199254740992],
+      fraction: 1.25,
+      large: 1e30,
+    };
+    const accepted = await callback(JSON.stringify(resume));
+    assert.equal(accepted.status, 202);
+    await step();
+    assert.deepEqual(await jobs.result(principal, job.id), {
+      input: { ids: [9007199254740992] },
+      resumed: resume,
+    });
+    // Other exact JSON values, including large finite numbers, still reach the handler.
+    const other = await submit(JSON.stringify(resume), "other-json-values");
+    assert.equal(other.status, 201);
+    const otherJob = ((await other.json()) as { job: { id: string } }).job;
+    await step();
+    const otherCallback = await call(`/v1/jobs/callbacks/${otherJob.id}`, {
+      method: "POST",
+      bearer: waitVerifier as string,
+      json: null,
+    });
+    assert.equal(otherCallback.status, 202);
+    await step();
+    assert.deepEqual(await jobs.result(principal, otherJob.id), { input: resume, resumed: null });
+  });
+
   test("event stream opening reports admission lost while loading definitions", async (t) => {
     assert.ok(events);
     const { bearer } = await appSignIn(new Browser(alice));
