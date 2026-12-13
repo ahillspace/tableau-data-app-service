@@ -25,7 +25,7 @@ import {
   type Submission,
 } from "./types.ts";
 
-const KEY_PATTERN = /^[\x21-\x7e]{1,200}$/;
+const KEY_PATTERN = /^[\x20-\x7e]{1,200}$/;
 const REMOTE_CANCEL_MS = 10_000;
 
 /** The canonical JSON of a value and its byte length, or a field error when it is not JSON. */

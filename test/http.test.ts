@@ -1161,6 +1161,66 @@ describe("http", () => {
     assert.equal(((await all.json()) as { jobs: unknown[] }).jobs.length, 1);
   });
 
+  test("Job submission keys preserve every printable ASCII character and reject other characters", async () => {
+    await c.definitions.create("test", {
+      id: "work",
+      displayName: "Work",
+      authentication: { method: "none" },
+      ownership: "shared",
+      apiHosts: ["https://work.example"],
+      audience: [alpha],
+    });
+    const { bearer } = await appSignIn(new Browser(alice));
+    const submit = (submissionKey: string, input: unknown = { n: 1 }) =>
+      call("/v1/jobs", {
+        method: "POST",
+        bearer,
+        json: { handler: "remote", definitionId: "work", input, submissionKey },
+      });
+    const printable = Array.from({ length: 95 }, (_, i) => String.fromCharCode(32 + i)).join("");
+    const keys = ["monthly report 12", "monthlyreport12", " ", "x", " ".repeat(200), printable];
+    const ids = new Set<string>();
+    for (const key of keys) {
+      const first = await submit(key);
+      assert.equal(first.status, 201, JSON.stringify(key));
+      const { job, created } = (await first.json()) as {
+        job: { id: string; submissionKey: string };
+        created: boolean;
+      };
+      assert.equal(created, true);
+      assert.equal(job.submissionKey, key);
+      ids.add(job.id);
+      const repeat = await submit(key);
+      assert.equal(repeat.status, 200);
+      const repeated = (await repeat.json()) as { job: { id: string }; created: boolean };
+      assert.equal(repeated.created, false);
+      assert.equal(repeated.job.id, job.id);
+      const conflict = await submit(key, { n: 2 });
+      assert.equal(conflict.status, 409);
+      assert.equal(await errorCode(conflict), "submission-key-conflict");
+    }
+    assert.equal(ids.size, keys.length);
+    for (const key of [
+      "",
+      "x".repeat(201),
+      "a\t",
+      "a\n",
+      "a\r",
+      "\u0000",
+      "\u001f",
+      "\u007f",
+      "é",
+    ]) {
+      const rejected = await submit(key);
+      assert.equal(rejected.status, 400, JSON.stringify(key));
+      const body = (await rejected.json()) as { error: { code: string; fields: unknown } };
+      assert.equal(body.error.code, "invalid-request");
+      assert.deepEqual(body.error.fields, [{ path: "key", rule: "printable-1-200" }]);
+    }
+    const stored = await db.selectFrom("jobs").select("submission_key").execute();
+    assert.deepEqual(stored.map((row) => row.submission_key).sort(), keys.toSorted());
+  });
+
   test("Job submission keys and callback resumes reject integers changed by JSON parsing", async () => {
     await c.definitions.create("test", {
       id: "work",
