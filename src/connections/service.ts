@@ -1036,11 +1036,12 @@ export class ConnectionService {
         ])
         .where("id", "=", connectionId)
         .executeTakeFirstOrThrow();
-      return { definition, connectionId, view: appDefinitionView(definition, row, now) };
+      return { definition, connectionId, row };
     });
+    const view = appDefinitionView(committed.definition, committed.row, this.#clock.now());
     const account = await this.#lookup(principal, committed.definition, committed.connectionId);
-    if (account) committed.view.account = account;
-    return committed.view;
+    if (account) view.account = account;
+    return view;
   }
   /** Enrichment is optional after custody commits; it never changes the mutation's outcome. */
   async afterDefinitionMutation(
