@@ -20,7 +20,7 @@ export async function standIn(
     { key: readFileSync(join(root, "server.key")), cert: readFileSync(join(root, "server.crt")) },
     handler,
   );
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  await listenStandIn(server);
   const port = (server.address() as AddressInfo).port;
   return {
     origin: `https://${host}:${port}`,
@@ -32,6 +32,20 @@ export async function standIn(
         server.close(() => resolve());
       }),
   };
+}
+
+/** Reject bind failures so the fixture owner can dispose its other resources. */
+export async function listenStandIn(server: Server): Promise<void> {
+  let failed!: (error: Error) => void;
+  try {
+    await new Promise<void>((resolve, reject) => {
+      failed = reject;
+      server.once("error", failed);
+      server.listen(0, "127.0.0.1", resolve);
+    });
+  } finally {
+    server.off("error", failed);
+  }
 }
 
 export async function readBody(req: IncomingMessage): Promise<Buffer> {

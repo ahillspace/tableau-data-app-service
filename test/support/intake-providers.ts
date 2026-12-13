@@ -17,7 +17,7 @@ import { Outbound } from "../../src/platform/outbound.ts";
 import { NativeRouter } from "../../src/router/router.ts";
 import { connectionsHarness } from "./connections.ts";
 import { caCert, freshDatabase, testKeys } from "./db.ts";
-import { loopback, readBody } from "./https.ts";
+import { listenStandIn, loopback, readBody } from "./https.ts";
 import { appSignIn, identityHarness, operatorSignIn, tableauSignIn } from "./identity.ts";
 import { makeCertificates } from "./postgres.ts";
 import { fixtureSetup } from "./resources.ts";
@@ -66,66 +66,69 @@ export class IntakeProvider {
   }
 
   async start(): Promise<this> {
-    this.#root = mkdtempSync(join(tmpdir(), "intake-provider-"));
-    makeCertificates(
-      this.#root,
-      "localhost",
-      [
-        "DNS:localhost",
-        "DNS:aiplatform.googleapis.com",
-        "DNS:us-central1-aiplatform.googleapis.com",
-      ].join(","),
-    );
-    this.#server = createServer(
-      {
-        key: readFileSync(join(this.#root, "server.key")),
-        cert: readFileSync(join(this.#root, "server.crt")),
-      },
-      (req, res) => {
-        void (async () => {
-          const body = await readBody(req);
-          const request: ProviderRequest = {
-            method: req.method ?? "",
-            url: new URL(req.url ?? "/", `https://${req.headers.host}`),
-            headers: req.headers,
-            body,
-            form: new URLSearchParams(body.toString("utf8")),
-          };
-          this.requests.push(request);
-          const index = this.#expected.findIndex((entry) => entry.path === request.url.pathname);
-          assert.ok(index >= 0, "provider received an unexpected request");
-          const expected = this.#expected.splice(index, 1)[0];
-          assert.ok(expected);
-          expected.check(request);
-          await expected.reply.wait;
-          if (expected.reply.drop) {
-            req.socket.destroy();
-            return;
-          }
-          res.writeHead(expected.reply.status ?? 200, {
-            "content-type": expected.reply.json === undefined ? "text/plain" : "application/json",
-            ...expected.reply.headers,
+    return fixtureSetup(async (resources) => {
+      this.#root = mkdtempSync(join(tmpdir(), "intake-provider-"));
+      resources.defer(() => this.close());
+      makeCertificates(
+        this.#root,
+        "localhost",
+        [
+          "DNS:localhost",
+          "DNS:aiplatform.googleapis.com",
+          "DNS:us-central1-aiplatform.googleapis.com",
+        ].join(","),
+      );
+      this.#server = createServer(
+        {
+          key: readFileSync(join(this.#root, "server.key")),
+          cert: readFileSync(join(this.#root, "server.crt")),
+        },
+        (req, res) => {
+          void (async () => {
+            const body = await readBody(req);
+            const request: ProviderRequest = {
+              method: req.method ?? "",
+              url: new URL(req.url ?? "/", `https://${req.headers.host}`),
+              headers: req.headers,
+              body,
+              form: new URLSearchParams(body.toString("utf8")),
+            };
+            this.requests.push(request);
+            const index = this.#expected.findIndex((entry) => entry.path === request.url.pathname);
+            assert.ok(index >= 0, "provider received an unexpected request");
+            const expected = this.#expected.splice(index, 1)[0];
+            assert.ok(expected);
+            expected.check(request);
+            await expected.reply.wait;
+            if (expected.reply.drop) {
+              req.socket.destroy();
+              return;
+            }
+            res.writeHead(expected.reply.status ?? 200, {
+              "content-type": expected.reply.json === undefined ? "text/plain" : "application/json",
+              ...expected.reply.headers,
+            });
+            if (expected.reply.interruptBody) {
+              res.write('{"access_token":');
+              setImmediate(() => res.destroy());
+              return;
+            }
+            res.end(
+              expected.reply.json === undefined
+                ? (expected.reply.body ?? "")
+                : JSON.stringify(expected.reply.json),
+            );
+          })().catch((error: unknown) => {
+            this.failures.push(error);
+            if (!res.headersSent) res.writeHead(500, { "content-type": "application/json" });
+            res.end('{"error":"fixture-rejected-request"}');
           });
-          if (expected.reply.interruptBody) {
-            res.write('{"access_token":');
-            setImmediate(() => res.destroy());
-            return;
-          }
-          res.end(
-            expected.reply.json === undefined
-              ? (expected.reply.body ?? "")
-              : JSON.stringify(expected.reply.json),
-          );
-        })().catch((error: unknown) => {
-          this.failures.push(error);
-          if (!res.headersSent) res.writeHead(500, { "content-type": "application/json" });
-          res.end('{"error":"fixture-rejected-request"}');
-        });
-      },
-    );
-    await new Promise<void>((resolve) => this.#server?.listen(0, "127.0.0.1", resolve));
-    this.port = (this.#server.address() as AddressInfo).port;
-    return this;
+        },
+      );
+      await listenStandIn(this.#server);
+      this.port = (this.#server.address() as AddressInfo).port;
+      return this;
+    });
   }
 
   outbound(): Outbound {

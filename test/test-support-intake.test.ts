@@ -121,3 +121,73 @@ test("provider harness completes teardown after an API close failure", async () 
     console.log('expected failure');
   `);
 });
+
+async function startupProcess(source: string) {
+  const result = await run(process.execPath, ["--input-type=module", "-e", source], {
+    timeout: 8000,
+  });
+  assert.equal(result.stderr, "");
+  assert.equal(result.stdout.trim(), "expected failure");
+}
+
+const startupImports = `
+  import assert from 'node:assert/strict';
+  import fs from 'node:fs';
+  import childProcess from 'node:child_process';
+  import { Server } from 'node:net';
+  import { syncBuiltinESMExports } from 'node:module';
+  import { IntakeProvider } from './test/support/intake-providers.ts';
+  import { standIn } from './test/support/https.ts';
+  const roots = [];
+  process.once('exit', () => { for (const root of roots) fs.rmSync(root, { recursive: true, force: true }); });
+  const mkdtemp = fs.mkdtempSync;
+  fs.mkdtempSync = (...args) => { const root = mkdtemp(...args); roots.push(root); return root; };
+  syncBuiltinESMExports();
+`;
+
+test("provider startup removes its private directory when certificate generation fails", async () => {
+  await startupProcess(`${startupImports}
+    const exec = childProcess.execFileSync;
+    const failure = new Error('certificate startup failed');
+    childProcess.execFileSync = () => { throw failure; };
+    syncBuiltinESMExports();
+    const provider = new IntakeProvider();
+    await assert.rejects(provider.start(), error => error === failure);
+    assert.equal(roots.length, 1);
+    assert.equal(fs.existsSync(roots[0]), false);
+    childProcess.execFileSync = exec;
+    syncBuiltinESMExports();
+    await provider.start();
+    await provider.close();
+    assert.ok(roots.every(root => !fs.existsSync(root)));
+    console.log('expected failure');
+  `);
+});
+
+test("both HTTPS helpers reject asynchronous listener startup errors and release resources", async () => {
+  await startupProcess(`${startupImports}
+    const listen = Server.prototype.listen;
+    const failure = new Error('listener startup failed');
+    Server.prototype.listen = function () { queueMicrotask(() => this.emit('error', failure)); return this; };
+    await assert.rejects(standIn(() => {}), error => error === failure);
+    await assert.rejects(new IntakeProvider().start(), error => error === failure);
+    assert.equal(roots.length, 1);
+    assert.equal(fs.existsSync(roots[0]), false);
+    Server.prototype.listen = listen;
+    const provider = await new IntakeProvider().start();
+    await provider.close();
+    const server = await standIn(() => {});
+    await server.close();
+    console.log('expected failure');
+  `);
+});
+
+test("HTTP fixture releases its database when Tableau listener startup rejects", async () => {
+  await fixtureProcess(`${imports}
+    const { Server } = await import('node:net');
+    const failure = new Error('listener startup failed');
+    Server.prototype.listen = function () { queueMicrotask(() => this.emit('error', failure)); return this; };
+    await assert.rejects(intakeFixture(), error => error === failure);
+    console.log('expected failure');
+  `);
+});
