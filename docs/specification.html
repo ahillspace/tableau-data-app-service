@@ -2174,8 +2174,8 @@ function openDocument(id, anchor) {
 }
 function scrollToDocument(source, anchor) {
   const target = anchor ? document.getElementById(`doc-${source.id}-${anchor}`) : null;
+  (target || $(".document-reader")).scrollIntoView({ block: "start", behavior: "instant" });
   if (!target) return;
-  target.scrollIntoView({ block: "start" });
   target.classList.add("flash");
   setTimeout(() => target.classList.remove("flash"), 1400);
 }
