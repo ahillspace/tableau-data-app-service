@@ -388,7 +388,9 @@ export class Service {
     return this.#background.signal;
   }
 
-  #stopBackground(): void {
+  #replaceAuthentication(): void {
+    this.#authenticationRevision++;
+    this.#restoring = undefined;
     const previous = this.#background;
     this.#background = new AbortController();
     previous.abort(this.#signInRequired());
@@ -403,10 +405,8 @@ export class Service {
   signOut(): void {
     this.#resetSignIn();
     this.#signOutRevision++;
-    this.#authenticationRevision++;
-    this.#restoring = undefined;
     this.#clearBearer();
-    this.#stopBackground();
+    this.#replaceAuthentication();
   }
 
   /**
@@ -464,27 +464,25 @@ export class Service {
   signIn(): Promise<Session> {
     const popup = this.#openPopup();
     const signal = this.#resetSignIn();
-    this.#authenticationRevision++;
-    this.#restoring = undefined;
-    this.#stopBackground();
+    this.#replaceAuthentication();
     const pending = (async () => {
       let proof!: string;
       const message = await this.#awaitPopup(
         popup,
-        "tableau-service:sign-in",
-        (async () => {
+        "sign-in",
+        async (startup) => {
           proof = base64url(crypto.getRandomValues(new Uint8Array(32)));
           const proofHash = base64url(
             new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(proof))),
           );
-          signal.throwIfAborted();
+          startup.throwIfAborted();
           const start = await this.#anonymous("/v1/app-sign-ins", {
             proofHash,
             ...this.#declaration(),
           });
           if (!start.ok) throw await errorFrom(start);
           return start.json();
-        })(),
+        },
         signal,
       );
       signal.throwIfAborted();
@@ -500,9 +498,7 @@ export class Service {
       signal.throwIfAborted();
       const session = this.#accept(body, true);
       // Successful interactive consent supersedes restores that started while the popup was open.
-      this.#authenticationRevision++;
-      this.#restoring = undefined;
-      this.#stopBackground();
+      this.#replaceAuthentication();
       await this.#reload.exchange(
         () => !signal.aborted && !!this.#restoreToken,
         this.#restoreToken as string,
@@ -535,15 +531,17 @@ export class Service {
   #awaitPopup(
     popup: Window,
     type: string,
-    start: Promise<{ transactionId: string; url: string }>,
+    start: (signal: AbortSignal) => Promise<{ transactionId: string; url: string }>,
     signal?: AbortSignal,
   ): Promise<{ transactionId: string; code?: unknown }> {
     const w = this.#window as Window;
     return new Promise((resolve, reject) => {
+      const startup = new AbortController();
       let active = true;
       let transactionId = "";
       const done = () => {
         active = false;
+        startup.abort();
         if (!popup.closed) popup.close();
         w.removeEventListener("message", onMessage);
         signal?.removeEventListener("abort", aborted);
@@ -558,7 +556,7 @@ export class Service {
         const data = event.data as Record<string, unknown> | null;
         // A service page that failed before it knew the transaction reports a generic error.
         const failed = data?.type === "tableau-service:error";
-        if (!data || (data.type !== type && !failed)) return;
+        if (!data || (data.type !== `tableau-service:${type}` && !failed)) return;
         if (
           !failed &&
           (!transactionId || (data.transactionId !== transactionId && data.transactionId !== ""))
@@ -584,17 +582,16 @@ export class Service {
       w.addEventListener("message", onMessage);
       signal?.addEventListener("abort", aborted);
       if (signal?.aborted) aborted();
-      void start
-        .then((started) => {
-          if (!active || closed()) return;
-          transactionId = started.transactionId;
-          popup.location.href = started.url;
-        })
-        .catch((error: unknown) => {
-          if (!active || closed()) return;
-          done();
-          reject(error);
-        });
+      void (async () => {
+        const started = await start(startup.signal);
+        if (!active || closed()) return;
+        transactionId = started.transactionId;
+        popup.location.href = started.url;
+      })().catch((error: unknown) => {
+        if (!active || closed()) return;
+        done();
+        reject(error);
+      });
     });
   }
 
@@ -811,13 +808,14 @@ export class Service {
     const pending = (async () => {
       await this.#awaitPopup(
         popup,
-        "tableau-service:connect",
-        this.call<{ transactionId: string; url: string }>(
-          "POST",
-          `${definitionPath(definitionId)}/connect`,
-          undefined,
-          { signal: background },
-        ),
+        "connect",
+        (signal) =>
+          this.call<{ transactionId: string; url: string }>(
+            "POST",
+            `${definitionPath(definitionId)}/connect`,
+            undefined,
+            { signal },
+          ),
         background,
       );
       background.throwIfAborted();
