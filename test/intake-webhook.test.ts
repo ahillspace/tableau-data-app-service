@@ -5,6 +5,7 @@ import { templates } from "../src/catalog/index.ts";
 import type { Webhook } from "../src/contracts/operator.ts";
 import type { ServiceEvent } from "../src/events/types.ts";
 import { type IntakeHarness, IntakeProvider, intakeHarness } from "./support/intake-providers.ts";
+import { restorableService } from "./support/sdk.ts";
 
 const SECRET = "synthetic-inbound-verification-secret";
 
@@ -132,6 +133,102 @@ const verifiers: Record<"slack" | "github" | "stripe", Webhook["verification"]> 
     toleranceSeconds: 300,
   },
 };
+
+for (const format of ["json", "signed-form"] as const) {
+  test(`${format} webhook integers retain their identity in SDK callbacks across Redis replicas`, {
+    timeout: 20_000,
+  }, async (t) => {
+    const { h, other } = await fixture(t);
+    const webhook = eventConfig(verifiers.github);
+    webhook.event.payload = {
+      fields: { row: ["row"], safe: ["safe"], fraction: ["fraction"], label: ["label"] },
+    };
+    if (format === "signed-form") {
+      webhook.verification = {
+        kind: "hmac",
+        algorithm: "sha256",
+        header: "X-Hub-Signature-256",
+        prefix: "sha256=",
+        encoding: "hex",
+        parts: [{ rawBody: true }],
+        form: {
+          jsonParameter: "payload",
+          fields: {
+            id: ["id"],
+            type: ["type"],
+            account: ["account"],
+            row: ["row"],
+            safe: ["safe"],
+            fraction: ["fraction"],
+            label: ["label"],
+          },
+        },
+      };
+    }
+    await h.create(h.definition(format, { webhook, secrets: { signingSecret: SECRET } }));
+    const service = await restorableService(
+      { origin: other.origin, appId: "integer-events", attribution: {} },
+      h.signInCookie,
+    );
+    assert.equal(await service.restore(), true);
+    const events: ServiceEvent[] = [];
+    const failures: string[] = [];
+    let opened = false;
+    const subscription = service.events.subscribe([format], (event) => events.push(event), {
+      onLoss(reason) {
+        if (reason === "stream-start") opened = true;
+      },
+      onEnd(reason) {
+        failures.push(reason);
+      },
+    });
+    t.after(() => subscription.close());
+    await until(() => opened, "SDK event subscription");
+    const identifiers = [
+      "9007199254740992",
+      "9007199254740993",
+      "-9007199254740993",
+      "123456789012345678901234567890",
+      "9.007199254740993e15",
+      "9".repeat(400),
+      "1e400",
+    ];
+    for (const id of identifiers) {
+      const json = `{"id":${id},"type":"updated","account":${id},"row":{"id":${id},"values":[${id},7]},"safe":9007199254740991,"fraction":1.25,"label":"9007199254740993","unselected":"omit"}`;
+      const body = Buffer.from(
+        format === "json" ? json : new URLSearchParams({ payload: json }).toString(),
+      );
+      const accepted = await h.request(`/v1/events/ingest/${format}`, {
+        method: "POST",
+        headers: {
+          "content-type":
+            format === "json" ? "application/json" : "application/x-www-form-urlencoded",
+          ...signed("github", body),
+        },
+        body,
+      });
+      assert.equal(accepted.status, 200);
+    }
+    await until(() => events.length === identifiers.length, "all integer SDK callbacks");
+    assert.deepEqual(
+      events.map((event) => event.id),
+      identifiers,
+    );
+    assert.deepEqual(
+      events.map((event) => event.account),
+      identifiers,
+    );
+    for (const [index, event] of events.entries()) {
+      assert.deepEqual(event.payload, {
+        row: { id: identifiers[index], values: [identifiers[index], 7] },
+        safe: 9007199254740991,
+        fraction: 1.25,
+        label: "9007199254740993",
+      });
+    }
+    assert.deepEqual(failures, []);
+  });
+}
 
 for (const kind of ["slack", "github", "stripe"] as const) {
   test(`${kind} verifies original HTTP bytes and fans out one safe event across real Redis replicas`, {

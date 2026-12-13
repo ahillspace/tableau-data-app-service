@@ -49,7 +49,20 @@ function equalSecret(given: unknown, expected: string): boolean {
 }
 function parseJson(body: Buffer | string): unknown {
   try {
-    return JSON.parse(typeof body === "string" ? body : body.toString("utf8"));
+    return JSON.parse(
+      typeof body === "string" ? body : body.toString("utf8"),
+      (_key: string, value: unknown, context?: { source?: string }) => {
+        // Preserve identity before selectors and JSON fan-out can round provider integers.
+        if (
+          typeof value === "number" &&
+          (!Number.isFinite(value) || (Number.isInteger(value) && !Number.isSafeInteger(value)))
+        ) {
+          if (context?.source === undefined) throw new Error("JSON number source is unavailable");
+          return context.source;
+        }
+        return value;
+      },
+    );
   } catch {
     throw new ServiceError(400, "event-invalid", "The delivery is not valid JSON");
   }

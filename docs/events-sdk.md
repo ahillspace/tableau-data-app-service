@@ -19,6 +19,9 @@ The ingest route reads the body as raw bytes, because provider signatures cover 
 Signed-form definitions select fields for publication after verification and return their acknowledgment before fan-out.
 For Slack commands and Block Kit actions, configure one of the [signed form templates](slack-workflows.md#receive-a-slash-command-or-a-block-kit-action).
 An event carries an ID, its definition ID, an event type, the provider account it concerns, the provider's payload, and a receive time.
+Webhook JSON integers outside JavaScript's safe integer range are preserved as strings containing their original number text before event mapping.
+Safe integers remain numbers.
+This also applies to JSON embedded in signed forms.
 Verified webhook ingestion is independent of viewer access.
 For shared and personal definitions alike, delivery requires an admitted subscriber whose site is in the definition's audience.
 
