@@ -405,3 +405,87 @@ test("resolution preserves saved values with one parse while filling nested defa
   }
   assert.equal(seen.length, 1);
 });
+
+test("raw and helper-built selectors reject invalid descriptors at installation", () => {
+  const descriptor = {
+    name: "selector.read",
+    contractMajor: 1,
+    description: "Select a fixture destination.",
+    options: z.strictObject({ site: z.string() }),
+    input: z.strictObject({}),
+    output: z.strictObject({}),
+    example: {},
+    requiredApiHosts(options: { site: string }) {
+      return [`https://provider.example.test/${options.site}`];
+    },
+    async run() {
+      return {};
+    },
+  };
+  for (const requiredApiHosts of [false, [], "invalid", null]) {
+    const invalid = { ...descriptor, requiredApiHosts } as unknown as typeof descriptor;
+    for (const operation of [invalid, defineOperation(invalid)]) {
+      assert.throws(
+        () =>
+          new Extensions({
+            providerPackages: [
+              {
+                id: "selector",
+                version: "1.0.0",
+                apiMajor: 1,
+                operations: [operation],
+              },
+            ],
+          }),
+        /Invalid provider operation descriptor: selector.read/,
+      );
+    }
+  }
+});
+
+test("raw and helper-built selectors retain their descriptor receiver and parsed options", () => {
+  const descriptor = {
+    name: "selector.read",
+    contractMajor: 1,
+    description: "Select a fixture destination using its descriptor.",
+    requirements: { apiHosts: ["https://provider.example.test"] },
+    options: z.strictObject({ site: z.string().default("reports") }),
+    input: z.strictObject({}),
+    output: z.strictObject({}),
+    example: {},
+    requiredApiHosts(options: { site: string }) {
+      return [`${this.requirements.apiHosts[0]}/${options.site}`];
+    },
+    async run() {
+      return {};
+    },
+  };
+  for (const operation of [descriptor, defineOperation(descriptor)]) {
+    const registry = new Extensions({
+      providerPackages: [
+        {
+          id: "selector",
+          version: "1.0.0",
+          apiMajor: 1,
+          operations: [operation],
+        },
+      ],
+    });
+    const validated = validateDefinition(
+      {
+        ...definition("site-a", "selector", operation.name, {}),
+        apiHosts: ["https://provider.example.test"],
+      },
+      { siteIds: new Set(["site-a"]) },
+    );
+    assert.deepEqual(validated.errors, []);
+    const binding = { contractMajor: 1, enabled: true, options: {} };
+    assert.deepEqual(registry.validateBindings(validated.definition).errors, []);
+    const resolved = registry.resolve(operation.name, binding, validated.definition);
+    assert.equal(resolved.ready, true);
+    if (!resolved.ready) assert.fail("selector should receive parsed options and its descriptor");
+    assert.deepEqual(resolved.options, { site: "reports" });
+    const otherHost = { ...validated.definition, apiHosts: ["https://other.example.test"] };
+    assert.equal(registry.resolve(operation.name, binding, otherHost).ready, false);
+  }
+});

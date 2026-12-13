@@ -104,14 +104,8 @@ export function defineOperation<
     ): Promise<z.input<Output>>;
   },
 ): ProviderOperation {
-  const { requiredApiHosts, ...operation } = descriptor;
   return {
-    ...operation,
-    ...(requiredApiHosts
-      ? {
-          requiredApiHosts: (options: unknown) => requiredApiHosts(options as z.output<Options>),
-        }
-      : {}),
+    ...descriptor,
     run: ({ input, options, ...context }) =>
       descriptor.run({
         ...context,
