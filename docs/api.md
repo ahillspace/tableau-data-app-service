@@ -191,6 +191,7 @@ The CLI and console share this API with other operator tools.
 
 Create/PATCH/PUT accept write-only secrets and shared credential fields through the connections owner.
 PATCH, PUT, retire and dedicated secret writes require expectedVersion; a stale safe version returns 409 definition-conflict.
+A PATCH containing only `operations` leaves the definition version, installation revision and update audit unchanged when the normalized bindings already match the saved map.
 Secret-management routes reject query input and never echo submitted fields.
 Definitions use the definitions/definition wrappers and safe metadata in [contracts](contracts.md).
 Redefinition additionally returns generation and connectionsEnded; retirement returns connectionsEnded.

@@ -557,6 +557,15 @@ export class DefinitionStore {
       const { errors, operations } = this.extensions.validateBindings(d, current.operations);
       if (errors.length) throw invalid(errors);
       const updated = { ...d, operations };
+      // Compare effective binding state only after validating the caller's version and options.
+      if (
+        Object.keys(write.definition).length === 1 &&
+        Object.hasOwn(write.definition, "operations") &&
+        write.secrets === undefined &&
+        write.credential === undefined &&
+        isDeepStrictEqual(operations, current.operations)
+      )
+        return this.#viewById(tx, id);
       await this.#writeSecrets(tx, { ...current, ...updated }, write, actor);
       await tx
         .updateTable("definitions")

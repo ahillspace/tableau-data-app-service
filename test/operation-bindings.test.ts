@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import { z } from "zod";
+import { type CliDeps, tdas } from "../src/cli/tdas.ts";
 import { defineOperation, type ProviderPackage } from "../src/extensions/provider.ts";
+import { currentRevision } from "../src/persistence/revision.ts";
 import { intakeFixture } from "./support/intake.ts";
 
 const packageFixture: ProviderPackage = {
@@ -185,4 +190,123 @@ test("bindings reject options that cannot be parsed again without changing their
     assert.equal(detached.status, 200, await detached.clone().text());
     assert.deepEqual((await detached.json()).definition.operations[name].options, legacy.options);
   }
+});
+
+test("repeated CLI and API binds compare normalized options without version, revision or audit changes", async (t) => {
+  const f = await intakeFixture(false, [packageFixture]);
+  t.after(() => f.close());
+  const dir = await mkdtemp(join(tmpdir(), "tdas-binding-options-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const file = join(dir, "options.json");
+  await writeFile(file, JSON.stringify({ label: "first" }));
+  const name = "fixture.normalized";
+  const path = "/v1/admin/definitions/repeated";
+  const created = await f.call("/v1/admin/definitions", {
+    body: { ...definition(f.siteId, "repeated", name, {}), operations: {} },
+  });
+  assert.equal(created.status, 201);
+  const out: string[] = [],
+    err: string[] = [];
+  const deps: CliDeps = {
+    fetch,
+    store: {
+      get: async (key) =>
+        key === "current-service" ? f.origin : key === f.origin ? f.grant.bearer : undefined,
+      set: async () => {},
+      delete: async () => {},
+    },
+    env: {},
+    open: async () => assert.fail("bind must not open a browser"),
+    out: (value) => out.push(value),
+    err: (value) => err.push(value),
+  };
+  const bind = async () => {
+    out.length = 0;
+    err.length = 0;
+    assert.equal(
+      await tdas(["definitions", "bind", "repeated", name, file], deps),
+      0,
+      err.join("\n"),
+    );
+    return JSON.parse(out.join("\n")).definition;
+  };
+  const state = async () => ({
+    revision: await currentRevision(f.db),
+    updates: (
+      await f.db
+        .selectFrom("audit")
+        .select("id")
+        .where("action", "=", "definition.update")
+        .where("target", "=", "repeated")
+        .execute()
+    ).length,
+  });
+  const first = await bind();
+  assert.deepEqual(first.operations[name].options, { label: "first", count: 2 });
+  const before = await state();
+  assert.equal((await bind()).version, first.version);
+  assert.deepEqual(await state(), before);
+  const equivalent = await f.call(path, {
+    method: "PATCH",
+    body: {
+      expectedVersion: first.version,
+      operations: {
+        [name]: { contractMajor: 1, enabled: true, options: { label: " first ", count: 2 } },
+      },
+    },
+  });
+  assert.equal(equivalent.status, 200);
+  assert.equal((await equivalent.json()).definition.version, first.version);
+  assert.deepEqual(await state(), before);
+  await writeFile(file, JSON.stringify({ label: "second" }));
+  const second = await bind();
+  assert.equal(second.version, first.version + 1);
+  const changed = await state();
+  assert.equal(changed.revision, before.revision + 1n);
+  assert.equal(changed.updates, before.updates + 1);
+  const stale = await f.call(path, {
+    method: "PATCH",
+    body: { expectedVersion: first.version, operations: second.operations },
+  });
+  assert.equal(stale.status, 409);
+  assert.equal((await stale.json()).error.code, "definition-conflict");
+  assert.deepEqual(await state(), changed);
+  assert.equal((await bind()).version, second.version);
+  const mixed = await f.call(path, {
+    method: "PATCH",
+    body: {
+      expectedVersion: second.version,
+      operations: second.operations,
+      displayName: "Renamed",
+    },
+  });
+  assert.equal(mixed.status, 200, await mixed.clone().text());
+  const renamed = (await mixed.json()).definition;
+  assert.equal(renamed.version, second.version + 1);
+  assert.equal(renamed.displayName, "Renamed");
+  assert.deepEqual(renamed.operations, second.operations);
+  const final = await state();
+  assert.equal(final.revision, changed.revision + 1n);
+  assert.equal(final.updates, changed.updates + 1);
+
+  const staticDefinition = await f.call("/v1/admin/definitions", {
+    body: {
+      ...definition(f.siteId, "credential-write", name, { label: "first" }),
+      authentication: { method: "static" },
+    },
+  });
+  assert.equal(staticDefinition.status, 201);
+  const staticView = (await staticDefinition.json()).definition;
+  const credential = await f.call("/v1/admin/definitions/credential-write", {
+    method: "PATCH",
+    body: {
+      expectedVersion: staticView.version,
+      operations: staticView.operations,
+      credential: { kind: "token", value: "synthetic-token" },
+    },
+  });
+  assert.equal(credential.status, 200, await credential.clone().text());
+  const credentialView = (await credential.json()).definition;
+  assert.equal(credentialView.version, staticView.version + 1);
+  assert.equal(credentialView.credential.set, true);
 });
