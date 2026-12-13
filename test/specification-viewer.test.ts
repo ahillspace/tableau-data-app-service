@@ -198,3 +198,23 @@ test("direct external owner links show details without an unrelated dependency g
     assert.equal(page.get("#module-dependencies").innerHTML, "");
   }
 });
+
+test("package discovery ends at installed packages and retains both API links", () => {
+  const page = viewer("#flows/14/1");
+  assert.equal(
+    page.get("#flow-current").textContent,
+    "Step 1 / Provider packages / Operator tools → HTTP surface → Provider packages",
+  );
+  const detail = page.get("#step-detail").innerHTML;
+  assert.match(detail, /GET \/v1\/admin\/provider-operations/);
+  assert.match(detail, /GET \/v1\/admin\/packages\/\{id\}\/operations\/\{name\}/);
+  assert.equal((detail.match(/href="#api\//g) || []).length, 2);
+  assert.doesNotMatch(detail, /Provider packages → Provider APIs/);
+});
+
+test("native forwarding still shows its real external provider hop", () => {
+  const page = viewer("#flows/4/4");
+  assert.equal(page.get("#flow-name").textContent, "Shared provider call");
+  assert.equal(page.get("#flow-current").textContent, "Step 4 / Router / Router → Provider APIs");
+  assert.match(page.get("#step-detail").innerHTML, /Router → Provider APIs/);
+});
