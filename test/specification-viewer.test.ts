@@ -73,7 +73,10 @@ test("selecting a guide without a section brings its reader into view", () => {
   const button = { dataset: { document: "running" } };
   page.listeners.get("click")!({
     target: {
-      closest: (selector: string) => (selector === "[data-document]" ? button : null),
+      closest: (selector: string) =>
+        ["[data-document]", "#document-nav button[data-document]"].includes(selector)
+          ? button
+          : null,
     },
   });
   assert.equal(page.location.hash, "#documents/running");
@@ -122,4 +125,41 @@ test("returning through the Documents tab keeps choices visible after reading a 
   }
   assert.equal(page.get("#document-body").dataset.document, "running");
   assert.equal(page.location.hash, "#documents");
+});
+
+test("ordinary reader content clicks preserve the section and reading position", () => {
+  const page = viewer("#documents/running/install");
+  const body = page.get("#document-body");
+  page.listeners.get("click")!({
+    target: { closest: (selector: string) => (selector === "[data-document]" ? body : null) },
+  });
+  assert.equal(page.location.hash, "#documents/running/install");
+  assert.deepEqual(page.scrolled, []);
+  assert.deepEqual(page.history, []);
+});
+
+test("an internal reader link prevents native navigation and adds one destination", () => {
+  const page = viewer("#documents/running/install");
+  const body = page.get("#document-body");
+  const link = {
+    classList: { contains: () => false },
+    getAttribute: () => "#documents/storage",
+  };
+  let prevented = false;
+  page.listeners.get("click")!({
+    target: {
+      closest: (selector: string) => {
+        if (selector === "[data-document]") return body;
+        if (selector === 'a[href^="#"]') return link;
+        return null;
+      },
+    },
+    preventDefault: () => {
+      prevented = true;
+    },
+  });
+  assert.equal(prevented, true);
+  assert.equal(page.location.hash, "#documents/storage");
+  assert.deepEqual(page.history, ["#documents/storage"]);
+  assert.equal(page.get("#document-body").dataset.document, "storage");
 });

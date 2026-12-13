@@ -2307,7 +2307,7 @@ document.addEventListener("click", (event) => {
     if (innerWidth < 1200) $("#api-detail").scrollIntoView({ block: "start", behavior: "smooth" });
     return;
   }
-  const doc = event.target.closest("[data-document]");
+  const doc = event.target.closest("#document-nav button[data-document]");
   if (doc) return route(docHref(doc.dataset.document), true);
   const a = event.target.closest('a[href^="#"]');
   if (a && !a.classList.contains("skip-link")) {
