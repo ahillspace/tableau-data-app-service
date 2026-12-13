@@ -345,6 +345,9 @@ export class EventService {
             await this.#bus.publish(event);
           } catch (error) {
             this.#log.warn("event not published", { definitionId, eventId: event.id, error });
+            if (this.#bus.ready)
+              for (const stream of this.#streams)
+                if (stream.definitions.has(definitionId)) stream.loss("fan-out-unavailable");
           }
         }
       },

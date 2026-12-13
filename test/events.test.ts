@@ -359,6 +359,70 @@ describe("events", () => {
     assert.equal(aliceBot.frames().length, 2);
   });
 
+  test("a rejected publication signals affected local streams while ready connections keep delivering", async (t) => {
+    const { RedisClient } = await import("redis");
+    const connect = RedisClient.prototype.connect;
+    const clients: InstanceType<typeof RedisClient>[] = [];
+    let rejectNext = false;
+    t.mock.method(
+      RedisClient.prototype,
+      "connect",
+      function (this: InstanceType<typeof RedisClient>) {
+        clients.push(this);
+        const client = this as unknown as import("redis").RedisClientType;
+        const publish = client.publish.bind(client);
+        t.mock.method(client, "publish", async (...args: Parameters<typeof publish>) => {
+          if (rejectNext) {
+            rejectNext = false;
+            throw new Error("synthetic publication rejection");
+          }
+          return await publish(...args);
+        });
+        return connect.call(this);
+      },
+    );
+    const r = await replica();
+    await until(() => r.service.ready, "redis");
+    const fast = new Sink();
+    const slow = new Sink();
+    const otherDefinition = new Sink();
+    await r.service.open(a, ["slack-bot"], fast);
+    await r.service.open(a, ["slack-bot"], slow);
+    await r.service.open(a, ["slack-user"], otherDefinition);
+    slow.full = true;
+    await (await r.service.ingest("slack-bot", signedDelivery(message("before")))).publish();
+    await until(() => slow.frames().some((f) => f.data.id === "before"), "initial delivery");
+    const missed = await r.service.ingest("slack-bot", signedDelivery(message("missed")));
+    assert.equal(missed.response.status, 200);
+    rejectNext = true;
+    await missed.publish();
+    assert.equal(r.service.ready, true);
+    assert.ok(clients.every((client) => client.isReady));
+    assert.deepEqual(fast.frames().at(-1), {
+      event: "possible-loss",
+      data: { reason: "fan-out-unavailable" },
+    });
+    assert.deepEqual(otherDefinition.frames(), [
+      { event: "possible-loss", data: { reason: "stream-start" } },
+    ]);
+    await (await r.service.ingest("slack-bot", signedDelivery(message("after")))).publish();
+    await until(() => fast.frames().some((f) => f.data.id === "after"), "continued delivery");
+    slow.drain();
+    for (const sink of [fast, slow]) {
+      assert.ok(!sink.frames().some((f) => f.data.id === "missed"));
+      assert.deepEqual(
+        sink
+          .frames()
+          .slice(-2)
+          .map((f) => [f.event, f.data.reason ?? f.data.id]),
+        [
+          ["possible-loss", "fan-out-unavailable"],
+          ["event", "after"],
+        ],
+      );
+    }
+  });
+
   test("a failed event authority lookup reports loss to affected subscribers before delivery recovers", async (t) => {
     const r = await replica();
     await until(() => r.service.ready, "redis");
@@ -604,11 +668,19 @@ describe("events", () => {
         sink.frames().map((f) => f.data.reason),
         ["stream-start", "fan-out-unavailable"],
       );
-      // Ingest still verifies and acknowledges; publishing fails quietly.
+      // Ingest still verifies and acknowledges during a known outage.
       const acked = await r.service.ingest("slack-bot", signedDelivery(message("Ev-down")));
       assert.equal(acked.response.status, 200);
       await acked.publish();
       assert.ok(r.lines.some((l) => l.includes("event not published")));
+      for (let i = 0; i < 3; i++)
+        await (
+          await r.service.ingest("slack-bot", signedDelivery(message(`Ev-down-${i}`)))
+        ).publish();
+      assert.deepEqual(
+        sink.frames().map((f) => f.data.reason),
+        ["stream-start", "fan-out-unavailable"],
+      );
 
       await startRedis();
       await until(() => r.service.ready, "redis up", 10_000);
