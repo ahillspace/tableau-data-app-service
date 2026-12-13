@@ -173,7 +173,7 @@ test("WooCommerce binding destinations use the router's host and base-path match
         `${operation.name}: ${host} -> ${apiBase}`,
       );
       assert.equal(registry.resolve(operation.name, binding, definition).ready, allowed);
-      if (allowed) assert.equal(selectApiHost([host], apiBase), apiBase);
+      if (allowed) assert.equal(selectApiHost([host], apiBase).url.href, apiBase);
       else assert.throws(() => selectApiHost([host], apiBase));
     }
   }
