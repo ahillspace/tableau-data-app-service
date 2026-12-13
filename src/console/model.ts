@@ -201,11 +201,11 @@ export function definitionChanges(
     "enabled",
   ]);
   for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
-    const a = before[key as keyof Definition];
-    const b = after[key as keyof Definition];
+    const a = key === "audience" ? [...before.audience].sort() : before[key as keyof Definition];
+    const b = key === "audience" ? [...after.audience].sort() : after[key as keyof Definition];
     if (canonical(a) === canonical(b)) continue;
     if (key === "id") throw new FormError("id", "A definition ID cannot change.");
-    patch[key] = b ?? null;
+    patch[key] = after[key as keyof Definition] ?? null;
     if (!inPlace.has(key)) redefine = true;
   }
   return { redefine, patch };
