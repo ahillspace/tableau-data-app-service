@@ -7,6 +7,7 @@ import { Extensions } from "../src/connections/extensions.ts";
 import { placeCredential } from "../src/connections/placement.ts";
 import type { ConnectionDefinition } from "../src/connections/types.ts";
 import { validateDefinition } from "../src/connections/validation.ts";
+import type { ProviderRequest } from "../src/extensions/provider.ts";
 import { snowflakeProvider } from "../src/extensions/snowflake/operations.ts";
 import { destination } from "../src/router/router.ts";
 
@@ -254,22 +255,26 @@ test("Snowflake uncertain submission preserves caller requestId without replay",
 
 test("Snowflake retry is an explicit same-request action, not an automatic response to pending", async () => {
   const op = operation("submit");
-  let calls = 0;
-  await op.run({
+  const requests: ProviderRequest[] = [];
+  const result = (await op.run({
     input: op.input.parse({ requestId, statement: "select 1", retry: true }),
     options,
     signal: AbortSignal.timeout(1000),
     upstream: {
       async request(req) {
-        calls++;
-        const params = new URL(req.path, options.accountOrigin).searchParams;
-        assert.equal(params.get("retry"), "true");
-        assert.equal(params.get("requestId"), requestId);
+        requests.push(req);
         return response({ statementHandle: handle }, 202);
       },
     },
-  });
-  assert.equal(calls, 1);
+  })) as Record<string, unknown>;
+  assert.equal(requests.length, 1);
+  const params = new URL(requests[0]!.path, options.accountOrigin).searchParams;
+  assert.equal(params.get("retry"), "true");
+  assert.equal(params.get("requestId"), requestId);
+  assert.equal(result.outcome, "pending");
+  assert.equal(result.httpStatus, 202);
+  assert.equal(result.requestId, requestId);
+  assert.equal(result.statementHandle, handle);
 });
 
 test("Snowflake body verification failure does not discard a confirmed handle", async () => {
