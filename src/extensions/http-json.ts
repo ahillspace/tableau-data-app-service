@@ -126,7 +126,7 @@ export async function readProviderJsonBody(
   );
 }
 
-function retryAfterSeconds(header: string | undefined): number | undefined {
+export function retryAfterSeconds(header: string | undefined): number | undefined {
   if (header === undefined) return undefined;
   const value = header.trim();
   if (/^\d+$/.test(value)) {

@@ -114,6 +114,7 @@ A successful transport response does not establish that an entire multi-page rea
 ## Errors and native access
 
 HTTP 429 raises `notion-rate-limited` with a valid `Retry-After` delay when present.
+HTTP 529 with `service_overload` raises `notion-service-overload` and retains a valid `Retry-After` delay so the app can wait before a later request.
 Documented provider error codes become stable safe codes such as `notion-object-not-found`, `notion-restricted-resource` and `notion-validation-error`; arbitrary upstream message text is not exposed in those errors.
 Other HTTP failures, invalid JSON/envelopes and responses above the shared 8 MiB named-response limit fail explicitly.
 Redirects are not followed.

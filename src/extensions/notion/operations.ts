@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { ServiceError } from "../../platform/errors.ts";
-import { readProviderJson, readProviderJsonBody } from "../http-json.ts";
+import { readProviderJson, readProviderJsonBody, retryAfterSeconds } from "../http-json.ts";
 import { API_MAJOR, defineOperation, type ProviderPackage } from "../provider.ts";
 
 export const notionApiVersion = "2026-03-11";
@@ -49,6 +49,7 @@ const errorCodes = new Set([
   "service_unavailable",
   "database_connection_unavailable",
   "gateway_timeout",
+  "service_overload",
 ]);
 const richText = z
   .array(
@@ -168,11 +169,20 @@ function operation<I extends z.ZodType, O extends z.ZodType>(
           parsed.success && errorCodes.has(parsed.data.code)
             ? parsed.data.code.replaceAll("_", "-")
             : "http-error";
+        const delay =
+          response.status === 529
+            ? retryAfterSeconds(
+                response.headers.find(([name]) => name.toLowerCase() === "retry-after")?.[1],
+              )
+            : undefined;
         throw new ServiceError(
           response.status >= 400 ? response.status : 502,
           `notion-${code}`,
           "Notion refused the request",
-          { upstream: "may-have-been-sent" },
+          {
+            upstream: "may-have-been-sent",
+            ...(delay !== undefined ? { retryAfterSeconds: delay } : {}),
+          },
         );
       }
       const result = await readProviderJson(response, "Notion");
