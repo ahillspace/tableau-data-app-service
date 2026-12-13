@@ -478,47 +478,42 @@ export class Service {
     this.#restoring = undefined;
     this.#stopBackground();
     return (async () => {
-      try {
-        const proof = base64url(crypto.getRandomValues(new Uint8Array(32)));
-        const proofHash = base64url(
-          new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(proof))),
-        );
-        const start = await this.#anonymous("/v1/app-sign-ins", {
-          proofHash,
-          ...this.#declaration(),
-        });
-        if (!start.ok) throw await errorFrom(start);
-        const started = (await start.json()) as { transactionId: string; url: string };
-        this.#checkSignIn(revision);
-        popup.location.href = started.url;
-        const message = await this.#awaitPopup(
-          popup,
-          "tableau-service:sign-in",
-          started.transactionId,
-        );
-        this.#checkSignIn(revision);
-        const response = await this.#anonymous(
-          `/v1/app-sign-ins/${segment(started.transactionId)}/redeem`,
-          { code: message.code, proof },
-        );
-        if (!response.ok) throw await errorFrom(response);
-        const body: unknown = await response.json().catch(() => undefined);
-        this.#checkSignIn(revision);
-        const session = this.#accept(body, true);
-        // Successful interactive consent supersedes restores that started while the popup was open.
-        revision = ++this.#authenticationRevision;
-        this.#restoring = undefined;
-        this.#stopBackground();
-        await this.#reload.exchange(
-          () => revision === this.#authenticationRevision && !!this.#restoreToken,
-          this.#restoreToken as string,
-        );
-        this.#checkSignIn(revision, !this.#bearer);
-        return session;
-      } finally {
-        if (this.#signInPopup === popup) this.#signInPopup = undefined;
-        if (!popup.closed) popup.close();
-      }
+      let proof!: string;
+      const message = await this.#awaitPopup(
+        popup,
+        "tableau-service:sign-in",
+        (async () => {
+          proof = base64url(crypto.getRandomValues(new Uint8Array(32)));
+          const proofHash = base64url(
+            new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(proof))),
+          );
+          const start = await this.#anonymous("/v1/app-sign-ins", {
+            proofHash,
+            ...this.#declaration(),
+          });
+          if (!start.ok) throw await errorFrom(start);
+          return start.json();
+        })(),
+      );
+      this.#checkSignIn(revision);
+      const response = await this.#anonymous(
+        `/v1/app-sign-ins/${segment(message.transactionId)}/redeem`,
+        { code: message.code, proof },
+      );
+      if (!response.ok) throw await errorFrom(response);
+      const body: unknown = await response.json().catch(() => undefined);
+      this.#checkSignIn(revision);
+      const session = this.#accept(body, true);
+      // Successful interactive consent supersedes restores that started while the popup was open.
+      revision = ++this.#authenticationRevision;
+      this.#restoring = undefined;
+      this.#stopBackground();
+      await this.#reload.exchange(
+        () => revision === this.#authenticationRevision && !!this.#restoreToken,
+        this.#restoreToken as string,
+      );
+      this.#checkSignIn(revision, !this.#bearer);
+      return session;
     })();
   }
 
@@ -537,16 +532,21 @@ export class Service {
     return popup;
   }
 
-  /** Waits for the service page in `popup` to post `type` for `transactionId`. */
+  /** Watches from popup startup until the service page posts its completion. */
   #awaitPopup(
     popup: Window,
     type: string,
-    transactionId: string,
+    start: Promise<{ transactionId: string; url: string }>,
     signal?: AbortSignal,
-  ): Promise<Record<string, unknown>> {
+  ): Promise<{ transactionId: string; code?: unknown }> {
     const w = this.#window as Window;
     return new Promise((resolve, reject) => {
+      let active = true;
+      let transactionId = "";
       const done = () => {
+        active = false;
+        if (this.#signInPopup === popup) this.#signInPopup = undefined;
+        if (!popup.closed) popup.close();
         w.removeEventListener("message", onMessage);
         signal?.removeEventListener("abort", aborted);
         clearInterval(watch);
@@ -561,7 +561,11 @@ export class Service {
         // A service page that failed before it knew the transaction reports a generic error.
         const failed = data?.type === "tableau-service:error";
         if (!data || (data.type !== type && !failed)) return;
-        if (!failed && data.transactionId !== transactionId && data.transactionId !== "") return;
+        if (
+          !failed &&
+          (!transactionId || (data.transactionId !== transactionId && data.transactionId !== ""))
+        )
+          return;
         done();
         if (failed || data.status === "failed")
           reject(
@@ -570,16 +574,29 @@ export class Service {
               "The service window reported a failure",
             ),
           );
-        else resolve(data);
+        else resolve({ ...data, transactionId });
       };
-      const watch = setInterval(() => {
+      const closed = () => {
         if (!popup.closed) return;
         done();
         reject(new ServiceError("popup-closed", "The window was closed before it finished"));
-      }, 500);
+        return true;
+      };
+      const watch = setInterval(closed, 500);
       w.addEventListener("message", onMessage);
       signal?.addEventListener("abort", aborted, { once: true });
       if (signal?.aborted) aborted();
+      void start
+        .then((started) => {
+          if (!active || closed()) return;
+          transactionId = started.transactionId;
+          popup.location.href = started.url;
+        })
+        .catch((error: unknown) => {
+          if (!active || closed()) return;
+          done();
+          reject(error);
+        });
     });
   }
 
@@ -794,15 +811,17 @@ export class Service {
     const popup = this.#openPopup();
     const background = this.#background.signal;
     const pending = (async () => {
-      const started = await this.call<{ transactionId: string; url: string }>(
-        "POST",
-        `${definitionPath(definitionId)}/connect`,
-        undefined,
-        { signal: background },
+      await this.#awaitPopup(
+        popup,
+        "tableau-service:connect",
+        this.call<{ transactionId: string; url: string }>(
+          "POST",
+          `${definitionPath(definitionId)}/connect`,
+          undefined,
+          { signal: background },
+        ),
+        background,
       );
-      background.throwIfAborted();
-      popup.location.href = started.url;
-      await this.#awaitPopup(popup, "tableau-service:connect", started.transactionId, background);
       background.throwIfAborted();
       const definition = (await this.#definitions(background)).find((d) => d.id === definitionId);
       background.throwIfAborted();
@@ -810,9 +829,7 @@ export class Service {
         throw new ServiceError("connect-incomplete", "The connection was not completed");
       return definition;
     })();
-    return abortable(pending, background).finally(() => {
-      if (!popup.closed) popup.close();
-    });
+    return abortable(pending, background);
   }
 
   /** Stores the signed-in user's write-only credential for a personal definition. */

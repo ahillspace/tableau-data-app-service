@@ -893,7 +893,11 @@ async function interactiveRestoreRace(restoreFirst: boolean, status: 200 | 401) 
   let message: ((event: MessageEvent) => void) | undefined;
   const popup = {
     closed: false,
-    location: { href: "" },
+    location: {
+      set href(_url: string) {
+        listening.resolve();
+      },
+    },
     close() {
       this.closed = true;
     },
@@ -906,7 +910,6 @@ async function interactiveRestoreRace(restoreFirst: boolean, status: 200 | 401) 
       open: () => popup,
       addEventListener: (_name: string, listener: (event: MessageEvent) => void) => {
         message = listener;
-        listening.resolve();
       },
       removeEventListener: () => {
         message = undefined;
@@ -1139,7 +1142,11 @@ test("a new interactive sign-in disposes an already open event reader", async ()
     origin: "https://service.test",
     appId: "a",
     attribution: {},
-    window: { open: () => ({ closed: false, close() {}, location: {} }) } as unknown as Window,
+    window: {
+      open: () => ({ closed: false, close() {}, location: {} }),
+      addEventListener() {},
+      removeEventListener() {},
+    } as unknown as Window,
     fetch: async (url) => {
       if (String(url).endsWith("/restore")) return sessionResponse({ bearer: "b", session: {} });
       if (String(url).endsWith("/v1/app-sign-ins")) throw new Error("popup setup failed");
