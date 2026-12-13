@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { loadCatalog } from "../src/catalog/index.ts";
 import template from "../src/catalog/templates/aws-cloudwatch-logs.json" with { type: "json" };
 import { Extensions } from "../src/connections/extensions.ts";
+import { validateDefinition } from "../src/connections/validation.ts";
 import { cloudWatchLogsProvider } from "../src/extensions/aws-cloudwatch-logs/operations.ts";
 import type { ProviderRequest } from "../src/extensions/provider.ts";
 
@@ -197,13 +198,6 @@ test("viewer cannot broaden source, bypass fixed filter or request unmask/raw me
     code: "invalid-input",
     upstream: "not-sent",
   });
-  await assert.rejects(
-    run("get", { ...window, logStreamName: "reporting" }, {}, captures, {
-      ...options,
-      filterPattern: "ERROR",
-    }),
-    { code: "invalid-input", upstream: "not-sent" },
-  );
   assert.equal(captures.length, 0);
   for (const extra of [
     { logGroupName: "other" },
@@ -272,4 +266,69 @@ test("CloudWatch rejects unsafe selected integers including nested values while 
   }
   assert.equal(result.events[2]!.projectionStatus, "projected");
   assert.deepEqual(result.events[2]!.fields, { duration: 12.5 });
+});
+
+test("CloudWatch binding contracts reserve filterPattern for filter and keep get available without it", async () => {
+  const registry = new Extensions({ providerPackages: [cloudWatchLogsProvider] });
+  const checked = validateDefinition(
+    { ...template.definition, id: template.id },
+    { siteIds: new Set() },
+  );
+  assert.deepEqual(checked.errors, []);
+  const definition = checked.definition;
+  const get = registry.operationContract(cloudWatchLogsProvider.id, op("get").name)!;
+  const filter = registry.operationContract(cloudWatchLogsProvider.id, op("filter").name)!;
+  assert.equal(Object.hasOwn(get.options.properties as object, "filterPattern"), false);
+  assert.equal(get.options.additionalProperties, false);
+  assert.equal(Object.hasOwn(filter.options.properties as object, "filterPattern"), true);
+  for (const filterPattern of ["ERROR", ""]) {
+    const binding = { enabled: true, contractMajor: 1, options: { ...options, filterPattern } };
+    assert.ok(
+      registry.validateBindings({
+        ...definition,
+        operations: { [op("get").name]: binding },
+      }).errors.length > 0,
+    );
+    const resolved = registry.resolve(op("get").name, binding, definition);
+    assert.equal(resolved.ready, false);
+    assert.equal(resolved.ready ? undefined : resolved.reason, "operation-options-invalid");
+  }
+  for (const name of ["get", "filter"]) {
+    const operation = op(name);
+    const config = name === "filter" ? { ...options, filterPattern: "ERROR" } : options;
+    const binding = { enabled: true, contractMajor: 1, options: config };
+    assert.deepEqual(
+      registry.validateBindings({
+        ...definition,
+        operations: { [operation.name]: binding },
+      }).errors,
+      [],
+    );
+    const resolved = registry.resolve(operation.name, binding, definition);
+    assert.ok(resolved.ready);
+    let sent: Record<string, unknown> | undefined;
+    operation.output.parse(
+      await operation.run({
+        input: operation.input.parse({
+          ...window,
+          ...(name === "get" ? { logStreamName: "reporting" } : {}),
+        }),
+        options: resolved.options,
+        signal: AbortSignal.timeout(1000),
+        upstream: {
+          async request(request) {
+            sent = JSON.parse(request.body as string);
+            const body =
+              name === "get"
+                ? { events: [], nextForwardToken: "forward", nextBackwardToken: "back" }
+                : { events: [] };
+            return { status: 200, headers: [], body: Readable.from([JSON.stringify(body)]) };
+          },
+        },
+      }),
+    );
+    assert.ok(sent);
+    assert.equal(sent.filterPattern, name === "filter" ? "ERROR" : undefined);
+    assert.equal(sent.unmask, false);
+  }
 });

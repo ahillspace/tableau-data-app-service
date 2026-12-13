@@ -44,8 +44,9 @@ The router and shared signer enforce the exact bound destination/service/region.
 
 An optional operator `filterPattern` applies to every `events.filter` read.
 Callers cannot replace it or request a different pattern.
-`events.get` rejects definitions with a configured pattern because GetLogEvents cannot enforce that pattern; it never silently bypasses the filter.
-Use separate explicitly configured definitions if both views are required.
+`events.get` binding options exclude `filterPattern` because GetLogEvents cannot enforce that pattern.
+Saving a get binding with a pattern is rejected, and existing affected bindings are unavailable until corrected.
+Configure separate binding options for each operation when both views are required.
 
 ## Event data and privacy behavior
 

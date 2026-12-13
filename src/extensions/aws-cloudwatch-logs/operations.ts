@@ -228,7 +228,7 @@ export const cloudWatchLogsProvider: ProviderPackage = {
         "Read selected JSON fields from one approved log stream; forward pagination stops on the documented repeated token",
       requirements,
       requiredApiHosts: (options) => [apiHost(options.region)],
-      options,
+      options: options.omit({ filterPattern: true }),
       input: z
         .strictObject({ ...window, logStreamName: stream })
         .refine(ordered, "Require an ordered window no greater than 24 hours"),
@@ -241,13 +241,6 @@ export const cloudWatchLogsProvider: ProviderPackage = {
             400,
             "invalid-input",
             "Log stream is not configured for this operation",
-            { upstream: "not-sent" },
-          );
-        if (c.options.filterPattern !== undefined)
-          throw new ServiceError(
-            400,
-            "invalid-input",
-            "GetLogEvents does not support the configured filter pattern; use events.filter",
             { upstream: "not-sent" },
           );
         const parsed = z
