@@ -389,3 +389,74 @@ test("activation requires a distinct known member and nonmember for every config
     { code: "invalid-admission-policy" },
   );
 });
+
+test("group diagnostics retain query and cleanup failures with their own HTTP statuses", async (t) => {
+  for (const [queryStatus, signoutStatus] of [
+    [403, 503],
+    [403, 204],
+    [200, 503],
+    [200, 204],
+  ]) {
+    const lines: string[] = [];
+    const log = new Log((line) => lines.push(line));
+    const paths: string[] = [];
+    const token = "synthetic-delegated-session";
+    const privateBody = "synthetic-private-response";
+    const pod = await standIn((req, res) => {
+      paths.push(req.url!);
+      if (req.url === signIn)
+        return json(res, 200, { credentials: credentials(member.userId, token) });
+      if (req.url === functions) return json(res, 200, ["USERNAME", "ISMEMBEROF"]);
+      if (req.url === query)
+        return json(
+          res,
+          queryStatus!,
+          queryStatus === 200
+            ? { data: [[member.username, true, false]] }
+            : { detail: privateBody },
+        );
+      return json(res, signoutStatus!, signoutStatus === 204 ? undefined : { detail: privateBody });
+    });
+    t.after(() => pod.close());
+    const out = testOutbound();
+    t.after(() => out.close());
+    const settings = loadMembership(env, [{ ...cloud, podOrigin: pod.origin }], [rule], log);
+    const check = tableauMembership(settings, out.fetcher(true), log);
+    if (queryStatus === 200 && signoutStatus === 204)
+      assert.equal(await check(account, rule.groups), true);
+    else
+      await assert.rejects(check(account, rule.groups), (error) => {
+        assert.ok(error instanceof ServiceError);
+        assert.equal(error.status, 503);
+        assert.deepEqual(error.toBody(), {
+          error: { code: "admission-unavailable", message: "Service access could not be verified" },
+        });
+        return true;
+      });
+    const expected = [
+      ...(queryStatus === 403 ? [{ stage: "query", status: 403 }] : []),
+      ...(signoutStatus === 503 ? [{ stage: "sign-out", status: 503 }] : []),
+    ].sort((a, b) => a.stage.localeCompare(b.stage));
+    assert.deepEqual(
+      lines
+        .map((line) => {
+          const { stage, status, deploymentId, siteId } = JSON.parse(line);
+          assert.equal(deploymentId, site.deploymentId);
+          assert.equal(siteId, site.siteId);
+          return { stage, status };
+        })
+        .sort((a, b) => a.stage.localeCompare(b.stage)),
+      expected,
+    );
+    assert.deepEqual(paths, [signIn, functions, query, signOut]);
+    for (const privateValue of [
+      member.username,
+      member.userId,
+      connection.secret,
+      token,
+      privateBody,
+      ...rule.groups,
+    ])
+      assert.equal(lines.join("").includes(privateValue), false);
+  }
+});

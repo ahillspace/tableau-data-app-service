@@ -151,6 +151,15 @@ export function tableauMembership(
     const target = config.find((entry) => sameSite(entry, identity));
     let stage = "configuration";
     let status: number | undefined;
+    function reportFailure(stage: string, status: number | undefined) {
+      // Transport and validation errors can contain delegated credentials or user data.
+      log.warn("Tableau group check unavailable", {
+        stage,
+        status,
+        deploymentId: identity.deploymentId,
+        siteId: identity.siteId,
+      });
+    }
     try {
       if (!target || !groups.length) throw new Error();
       const { podOrigin } = target;
@@ -179,6 +188,7 @@ export function tableauMembership(
         credentials: { jwt: viewerJwt(target, userName), site: { contentUrl: siteContentUrl } },
       });
       const { token } = tokenReply.parse(session).credentials;
+      let checkComplete = false;
       try {
         stage = "identity";
         const { site, user } = viewerReply.parse(session).credentials;
@@ -213,6 +223,7 @@ export function tableauMembership(
         );
         const [name, ...memberships] = queryReply.parse(result).data[0];
         if (name !== userName || memberships.length !== groups.length) throw new Error();
+        checkComplete = true;
         return memberships.some(Boolean);
       } finally {
         const response = await fetch(new URL(sessionPath + "signout", podOrigin), {
@@ -222,19 +233,16 @@ export function tableauMembership(
           signal: AbortSignal.timeout(1_500),
         }).catch(() => undefined);
         if (response?.status !== 204) {
-          stage = "sign-out";
-          status = response?.status;
-          throw new Error();
+          if (!checkComplete) reportFailure("sign-out", response?.status);
+          else {
+            stage = "sign-out";
+            status = response?.status;
+            throw new Error();
+          }
         }
       }
     } catch {
-      // Transport errors and validation diagnostics can contain delegated credentials or user data.
-      log.warn("Tableau group check unavailable", {
-        stage,
-        status,
-        deploymentId: identity.deploymentId,
-        siteId: identity.siteId,
-      });
+      reportFailure(stage, status);
       throw new ServiceError(503, "admission-unavailable", "Service access could not be verified");
     }
   };
