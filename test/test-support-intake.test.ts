@@ -76,3 +76,48 @@ test("failed extra HTTP replica releases its independent pool", async () => {
     console.log('expected failure');
   `);
 });
+
+const providerImports = `
+  import assert from 'node:assert/strict';
+  import { Server } from 'node:http';
+  import { intakeHarness, IntakeProvider } from './test/support/intake-providers.ts';
+  import { TableauStandIn } from './test/support/tableau.ts';
+  const provider = await new IntakeProvider().start();
+`;
+
+test("provider harness releases partial setup when initial sign-in fails", async () => {
+  await fixtureProcess(`${providerImports}
+    try {
+      TableauStandIn.prototype.authorize = () => { throw new Error('sign-in failed'); };
+      await assert.rejects(intakeHarness(provider), /sign-in failed/);
+    } finally { await provider.close(); }
+    console.log('expected failure');
+  `);
+});
+
+test("failed extra provider replica releases its event service and pool", async () => {
+  await fixtureProcess(`${providerImports}
+    try {
+      const fixture = await intakeHarness(provider, true);
+      try {
+        Server.prototype.listen = () => { throw new Error('replica failed'); };
+        await assert.rejects(fixture.replica(), /replica failed/);
+      } finally { await fixture.close(); }
+    } finally { await provider.close(); }
+    console.log('expected failure');
+  `);
+});
+
+test("provider harness completes teardown after an API close failure", async () => {
+  await fixtureProcess(`${providerImports}
+    try {
+      const fixture = await intakeHarness(provider, true);
+      await fixture.replica();
+      const close = fixture.api.close.bind(fixture.api);
+      fixture.api.close = async () => { await close(); throw new Error('teardown failed'); };
+      await assert.rejects(fixture.close(), /teardown failed/);
+      await fixture.close();
+    } finally { await provider.close(); }
+    console.log('expected failure');
+  `);
+});

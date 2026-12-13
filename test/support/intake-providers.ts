@@ -6,10 +6,8 @@ import { createServer, type Server } from "node:https";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { FastifyInstance } from "fastify";
 import type { DefinitionView, DefinitionWrite } from "../../src/contracts/operator.ts";
 import { createEvents } from "../../src/events/index.ts";
-import type { EventService } from "../../src/events/service.ts";
 import { createApi } from "../../src/http/app.ts";
 import { JobService } from "../../src/jobs/service.ts";
 import { openDatabase } from "../../src/persistence/database.ts";
@@ -21,6 +19,7 @@ import { caCert, freshDatabase, testKeys } from "./db.ts";
 import { loopback, readBody } from "./https.ts";
 import { appSignIn, identityHarness, operatorSignIn, tableauSignIn } from "./identity.ts";
 import { makeCertificates } from "./postgres.ts";
+import { fixtureSetup } from "./resources.ts";
 import { TableauStandIn } from "./tableau.ts";
 
 export function deferred() {
@@ -225,171 +224,166 @@ export function verifyJwt(
 }
 
 export async function intakeHarness(provider: IntakeProvider, eventsEnabled = false) {
-  const database = await freshDatabase();
-  const tableau = await new TableauStandIn().start();
-  const identity = await identityHarness(database.db, tableau);
-  const signed = await tableauSignIn(identity, tableau, {
-    siteId: "site-a",
-    siteContentUrl: "alpha",
-    userId: "user-op",
-    userName: "op@example.com",
-  });
-  const operator = await operatorSignIn(identity, signed.cookie);
-  const app = await appSignIn(identity, signed.cookie);
-  const site = await database.db.selectFrom("trusted_sites").select("id").executeTakeFirstOrThrow();
-  const keys = testKeys();
-  const outbound = provider.outbound();
-  const lines: string[] = [];
-  const log = new Log((line) => lines.push(line));
-  const replicas: {
-    api: FastifyInstance;
-    events: EventService | undefined;
-    closeDb: () => Promise<void>;
-    lines: string[];
-  }[] = [];
+  return fixtureSetup(async (resources) => {
+    const database = await freshDatabase();
+    resources.defer(() => database.close());
+    const tableau = await new TableauStandIn().start();
+    resources.defer(() => tableau.close());
+    const identity = await identityHarness(database.db, tableau);
+    resources.defer(() => identity.close());
+    const signed = await tableauSignIn(identity, tableau, {
+      siteId: "site-a",
+      siteContentUrl: "alpha",
+      userId: "user-op",
+      userName: "op@example.com",
+    });
+    const operator = await operatorSignIn(identity, signed.cookie);
+    const app = await appSignIn(identity, signed.cookie);
+    const site = await database.db
+      .selectFrom("trusted_sites")
+      .select("id")
+      .executeTakeFirstOrThrow();
+    const keys = testKeys();
+    const outbound = provider.outbound();
+    resources.defer(() => outbound.close());
+    const lines: string[] = [];
+    const log = new Log((line) => lines.push(line));
+    const replicas: { lines: string[] }[] = [];
 
-  async function replica(independentPool = false) {
-    const db = independentPool
-      ? openDatabase({
-          url: database.url,
-          tls: { ca: caCert() },
-          applicationName: "intake-replica-b",
-        }).db
-      : database.db;
-    const c = connectionsHarness(db, { keys, outbound, clock: identity.clock });
-    const jobs = new JobService({
-      db,
-      connections: c.connections,
-      publicOrigin: "https://service.test",
-      clock: identity.clock,
-      log,
-      limits: {
-        inputBytes: 4096,
-        resultBytes: 4096,
-        runtimeSeconds: 3600,
-        resultRetentionSeconds: 86400,
-        recordRetentionSeconds: 86400,
+    async function replica(independentPool = false) {
+      return fixtureSetup(async (replicaResources) => {
+        const db = independentPool
+          ? openDatabase({
+              url: database.url,
+              tls: { ca: caCert() },
+              applicationName: "intake-replica-b",
+            }).db
+          : database.db;
+        if (independentPool) replicaResources.defer(() => db.destroy());
+        const c = connectionsHarness(db, { keys, outbound, clock: identity.clock });
+        const jobs = new JobService({
+          db,
+          connections: c.connections,
+          publicOrigin: "https://service.test",
+          clock: identity.clock,
+          log,
+          limits: {
+            inputBytes: 4096,
+            resultBytes: 4096,
+            runtimeSeconds: 3600,
+            resultRetentionSeconds: 86400,
+            recordRetentionSeconds: 86400,
+          },
+        });
+        const events = await createEvents({
+          publicOrigin: "https://service.test",
+          redisUrl: eventsEnabled ? process.env.TDAS_TEST_REDIS : undefined,
+          connections: c.connections,
+          clock: identity.clock,
+          log,
+          sessionUntil: (p) => identity.identity.sessionUntil(p.sessionId),
+        });
+        if (events) replicaResources.defer(() => events.close());
+        await events?.start();
+        const api = await createApi({
+          db,
+          publicOrigin: "https://service.test",
+          identity: identity.identity,
+          connections: c.connections,
+          router: new NativeRouter({ connections: c.connections, outbound, log }),
+          jobs,
+          events,
+          log,
+        });
+        replicaResources.defer(() => api.close());
+        await api.listen({ port: 0, host: "127.0.0.1" });
+        const origin = `http://127.0.0.1:${(api.server.address() as AddressInfo).port}`;
+        resources.defer(() => replicaResources.disposeAsync());
+        replicas.push({ lines: c.lines });
+        const request = (
+          path: string,
+          options: RequestInit & { json?: unknown; bearer?: string } = {},
+        ) => {
+          const { json, bearer = operator.bearer, ...init } = options;
+          const headers = new Headers(init.headers);
+          headers.set("Tableau-Service-Authorization", `Bearer ${bearer}`);
+          if (json !== undefined) headers.set("content-type", "application/json");
+          return fetch(`${origin}${path}`, {
+            ...init,
+            headers,
+            redirect: "manual",
+            signal: init.signal ?? AbortSignal.timeout(15_000),
+            ...(json === undefined ? {} : { body: JSON.stringify(json) }),
+          });
+        };
+        const native = (id: string, path = "/native", host?: string) =>
+          request(`/v1/native/${id}${path}`, {
+            bearer: app.bearer,
+            ...(host ? { headers: { "Tableau-Service-Host": host } } : {}),
+          });
+        return { ...c, db, api, origin, events, request, native };
+      });
+    }
+    const first = await replica();
+    return {
+      ...first,
+      app,
+      operator,
+      identity,
+      lines,
+      siteId: site.id,
+      signInCookie: signed.cookie,
+      cookie: `__Host-tdas-sign-in=${signed.cookie}`,
+      replica: () => replica(true),
+      definition(id: string, override: Partial<DefinitionWrite> = {}): DefinitionWrite {
+        return {
+          id,
+          displayName: id,
+          ownership: "shared",
+          apiHosts: [provider.origin],
+          authentication: { method: "none" },
+          credentialPlacement: { kind: "bearer" },
+          scopes: [],
+          audience: [site.id],
+          privateHosts: true,
+          enabled: true,
+          ...override,
+        };
       },
-    });
-    const events = await createEvents({
-      publicOrigin: "https://service.test",
-      redisUrl: eventsEnabled ? process.env.TDAS_TEST_REDIS : undefined,
-      connections: c.connections,
-      clock: identity.clock,
-      log,
-      sessionUntil: (p) => identity.identity.sessionUntil(p.sessionId),
-    });
-    await events?.start();
-    const api = await createApi({
-      db,
-      publicOrigin: "https://service.test",
-      identity: identity.identity,
-      connections: c.connections,
-      router: new NativeRouter({ connections: c.connections, outbound, log }),
-      jobs,
-      events,
-      log,
-    });
-    await api.listen({ port: 0, host: "127.0.0.1" });
-    const origin = `http://127.0.0.1:${(api.server.address() as AddressInfo).port}`;
-    replicas.push({
-      api,
-      events,
-      closeDb: independentPool ? () => db.destroy() : async () => {},
-      lines: c.lines,
-    });
-    const request = (
-      path: string,
-      options: RequestInit & { json?: unknown; bearer?: string } = {},
-    ) => {
-      const { json, bearer = operator.bearer, ...init } = options;
-      const headers = new Headers(init.headers);
-      headers.set("Tableau-Service-Authorization", `Bearer ${bearer}`);
-      if (json !== undefined) headers.set("content-type", "application/json");
-      return fetch(`${origin}${path}`, {
-        ...init,
-        headers,
-        redirect: "manual",
-        signal: init.signal ?? AbortSignal.timeout(15_000),
-        ...(json === undefined ? {} : { body: JSON.stringify(json) }),
-      });
+      async create(definition: DefinitionWrite): Promise<DefinitionView> {
+        const response = await first.request("/v1/admin/definitions", {
+          method: "POST",
+          json: definition,
+        });
+        assert.equal(response.status, 201, await response.clone().text());
+        return (await response.json()).definition;
+      },
+      async view(id: string): Promise<DefinitionView> {
+        const response = await first.request(`/v1/admin/definitions/${id}`);
+        assert.equal(response.status, 200);
+        return (await response.json()).definition;
+      },
+      async assertSafe(secrets: string[], responses: string[] = []): Promise<void> {
+        const audit = await first.request("/v1/admin/audit?limit=200");
+        assert.equal(audit.status, 200);
+        const observed = [
+          ...lines,
+          ...identity.lines,
+          ...replicas.flatMap((r) => r.lines),
+          ...responses,
+          await audit.text(),
+        ].join("\n");
+        assert.ok(observed.length > 0);
+        for (const secret of secrets)
+          assert.equal(
+            observed.includes(secret),
+            false,
+            "exercised responses/logs/audit exclude fixture secrets",
+          );
+      },
+      close: () => resources.disposeAsync(),
     };
-    const native = (id: string, path = "/native", host?: string) =>
-      request(`/v1/native/${id}${path}`, {
-        bearer: app.bearer,
-        ...(host ? { headers: { "Tableau-Service-Host": host } } : {}),
-      });
-    return { ...c, db, api, origin, events, request, native };
-  }
-  const first = await replica();
-  return {
-    ...first,
-    app,
-    operator,
-    identity,
-    lines,
-    siteId: site.id,
-    signInCookie: signed.cookie,
-    cookie: `__Host-tdas-sign-in=${signed.cookie}`,
-    replica: () => replica(true),
-    definition(id: string, override: Partial<DefinitionWrite> = {}): DefinitionWrite {
-      return {
-        id,
-        displayName: id,
-        ownership: "shared",
-        apiHosts: [provider.origin],
-        authentication: { method: "none" },
-        credentialPlacement: { kind: "bearer" },
-        scopes: [],
-        audience: [site.id],
-        privateHosts: true,
-        enabled: true,
-        ...override,
-      };
-    },
-    async create(definition: DefinitionWrite): Promise<DefinitionView> {
-      const response = await first.request("/v1/admin/definitions", {
-        method: "POST",
-        json: definition,
-      });
-      assert.equal(response.status, 201, await response.clone().text());
-      return (await response.json()).definition;
-    },
-    async view(id: string): Promise<DefinitionView> {
-      const response = await first.request(`/v1/admin/definitions/${id}`);
-      assert.equal(response.status, 200);
-      return (await response.json()).definition;
-    },
-    async assertSafe(secrets: string[], responses: string[] = []): Promise<void> {
-      const audit = await first.request("/v1/admin/audit?limit=200");
-      assert.equal(audit.status, 200);
-      const observed = [
-        ...lines,
-        ...identity.lines,
-        ...replicas.flatMap((r) => r.lines),
-        ...responses,
-        await audit.text(),
-      ].join("\n");
-      assert.ok(observed.length > 0);
-      for (const secret of secrets)
-        assert.equal(
-          observed.includes(secret),
-          false,
-          "exercised responses/logs/audit exclude fixture secrets",
-        );
-    },
-    async close(): Promise<void> {
-      for (const r of replicas.reverse()) {
-        await r.api.close();
-        await r.events?.close();
-        await r.closeDb();
-      }
-      await outbound.close();
-      await identity.close();
-      await tableau.close();
-      await database.close();
-    },
-  };
+  });
 }
 
 export type IntakeHarness = Awaited<ReturnType<typeof intakeHarness>>;
