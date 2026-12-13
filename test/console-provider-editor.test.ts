@@ -29,6 +29,9 @@ function editorHarness() {
     append(node: Node): void {
       this.children.push(node);
     }
+    prepend(node: Node): void {
+      this.children.unshift(node);
+    }
     replaceChildren(): void {
       this.innerHTML = "";
     }
@@ -74,6 +77,7 @@ function editorHarness() {
     }
     for (const control of controls.values()) control.isConnected = false;
     controls.clear();
+    node("modalFoot").children = [];
     node("submit").isConnected = false;
     const submit = new Node();
     const error = new Node();
@@ -154,6 +158,7 @@ function editorHarness() {
       );
     }
     if (path.endsWith("/sites")) return Response.json({ sites: [] });
+    if (path.endsWith("/catalog")) return Response.json({ templates: [] });
     if (path.endsWith("/definitions")) {
       listReads++;
       return Response.json({ definitions: [definition] });
@@ -202,9 +207,16 @@ function editorHarness() {
       };
       return resume;
     },
-    async begin() {
+    async begin(create = false) {
       providers.mount();
       await providers.load();
+      if (create) {
+        node("add").onclick!();
+        await settle();
+        node("modalFoot").children[0]!.onclick!();
+        await settle();
+        return;
+      }
       node("providerContent").onclick!({
         target: {
           closest: () => ({ dataset: { peek: definition.id }, hasAttribute: () => false }),
@@ -357,6 +369,54 @@ test("conflict recovery reads cannot replace a dismissed editor or a later workf
       } finally {
         h.restore();
       }
+    }
+  }
+});
+
+test("dismissed provider creates identify the submitted provider after later dialogs close", async () => {
+  for (const outcome of ["saved", "failed", "signed-out"] as const) {
+    const h = editorHarness();
+    try {
+      await h.begin(true);
+      h.control("id").value = "entered-provider-id";
+      h.control("displayName").value = "Entered provider name";
+      h.control("apiHosts").value = "https://created.test";
+      let complete!: (response: Response) => void;
+      h.write = () =>
+        new Promise<Response>((resolve) => {
+          complete = resolve;
+        });
+      const pending = h.submit();
+      assert.equal(h.writes[0]!.method, "POST");
+      assert.equal(h.writes[0]!.body.id, "entered-provider-id");
+      h.control("id").value = "later-unsaved-id";
+      h.modal.close();
+      await h.begin();
+      if (outcome === "signed-out") h.providers.clear();
+      complete(
+        outcome === "saved"
+          ? Response.json({ definition: h.definition })
+          : Response.json(
+              { error: { code: "request-failed", message: "Try again later." } },
+              { status: 503 },
+            ),
+      );
+      await pending;
+      assert.equal(h.modal.open, true, "completion does not close the later editor");
+      assert.deepEqual(h.notices, [], "notice waits until the later editor closes");
+      h.modal.close();
+      if (outcome === "signed-out") assert.deepEqual(h.notices, []);
+      else {
+        assert.equal(h.notices.length, 1);
+        assert.match(h.notices[0]!, /Entered provider name \(entered-provider-id\)/);
+        assert.match(
+          h.notices[0]!,
+          outcome === "saved" ? /saved/ : /did not complete.*Try again later/,
+        );
+        assert.doesNotMatch(h.notices[0]!, /new provider|later-unsaved-id/);
+      }
+    } finally {
+      h.restore();
     }
   }
 });

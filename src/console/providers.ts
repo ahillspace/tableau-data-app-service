@@ -548,6 +548,7 @@ export class Providers {
       e.preventDefault();
       if (locked) return;
       const submit = form.querySelector<HTMLButtonElement>('[type="submit"]')!;
+      let submittedProvider = "";
       try {
         const definition = read();
         if (!definition.displayName) throw new FormError("displayName", "Enter a readable name.");
@@ -560,6 +561,7 @@ export class Providers {
             "confirmGeneration",
             "Confirm the connection and operation consequences before saving.",
           );
+        submittedProvider = `${definition.displayName} (${definition.id})`;
         submit.disabled = true;
         await this.#api.request(
           original ? (changes?.redefine ? "PUT" : "PATCH") : "POST",
@@ -575,12 +577,12 @@ export class Providers {
         if (workflow === this.#workflow) this.#dialogs.modal.close();
         await this.load();
         if (sessionEpoch === this.#sessionEpoch)
-          this.#reportOutcome(`Provider ${definition.displayName} (${definition.id}) saved.`);
+          this.#reportOutcome(`Provider ${submittedProvider} saved.`);
       } catch (error) {
         if (sessionEpoch !== this.#sessionEpoch) return;
         if (workflow !== this.#workflow || !this.#dialogs.modal.open) {
           this.#reportOutcome(
-            `Saving provider ${draft.id || draft.displayName || "new provider"} did not complete. ${errorText(error)}`,
+            `Saving provider ${submittedProvider} did not complete. ${errorText(error)}`,
           );
           return;
         }
