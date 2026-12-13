@@ -333,6 +333,7 @@ A binding must use a matching regional signing definition.
 A binding records the operation's contract major, `enabled` flag and typed nonsecret options.
 Options are normalized before saving and must remain valid and unchanged when parsed again after a JSON round trip.
 Defaults, trimming and removal of extra properties are supported when their normalized result is stable.
+On reload, schema defaults may fill missing fields, but validation cannot change or remove saved values before selecting hosts or invoking the handler.
 An unstable transformation is rejected with `stable-json-options` before saving; a previously saved unstable binding is unavailable until its options or package schema are corrected.
 Use `tdas definitions bind <id> <operation> [<options.json>]` to enable one operation at its installed contract major or change its nonsecret options.
 Omitting the options file preserves existing options and uses an empty object for a first binding.

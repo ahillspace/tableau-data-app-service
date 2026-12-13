@@ -92,8 +92,8 @@ const requirementsSchema = z.strictObject({
 
 const jsonOptions = z.record(z.string(), z.json());
 
-/** Saved options must keep the same meaning after persistence and every later checkout. */
-function parseOptions(operation: ProviderOperation, raw: unknown, path = "") {
+/** Normalize changed options and verify that persistence will retain their meaning. */
+function normalizeOptions(operation: ProviderOperation, raw: unknown, path = "") {
   const parsed = operation.options.safeParse(raw, fieldErrorOptions);
   if (!parsed.success) return { errors: fieldErrors(parsed.error, path) };
   const json = jsonOptions.safeParse(parsed.data, fieldErrorOptions);
@@ -103,6 +103,23 @@ function parseOptions(operation: ProviderOperation, raw: unknown, path = "") {
   if (!reloaded.success || !isDeepStrictEqual(options, reloaded.data))
     return { errors: [{ path, rule: "stable-json-options" }] };
   return { errors: [], options };
+}
+
+/** Schema defaults may add fields, but resolution must not change or remove saved values. */
+function preservesSavedOptions(saved: z.JSONType, parsed: unknown): boolean {
+  if (saved === null || typeof saved !== "object") return Object.is(saved, parsed);
+  if (Array.isArray(saved))
+    return (
+      Array.isArray(parsed) &&
+      saved.length === parsed.length &&
+      saved.every((value, index) => preservesSavedOptions(value, parsed[index]))
+    );
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return false;
+  return Object.entries(saved).every(
+    ([key, value]) =>
+      Object.hasOwn(parsed, key) &&
+      preservesSavedOptions(value, (parsed as Record<string, unknown>)[key]),
+  );
 }
 
 type InstalledOperation = {
@@ -281,12 +298,12 @@ export class Extensions {
       return { ready: false, reason: "contract-major-mismatch" } as const;
     if (!supportsDefinition(installed.operation, definition))
       return { ready: false, installed, reason: "definition-requirements" } as const;
-    const parsed = parseOptions(installed.operation, binding.options);
-    if (!parsed.options)
+    const parsed = installed.operation.options.safeParse(binding.options);
+    if (!parsed.success || !preservesSavedOptions(binding.options, parsed.data))
       return { ready: false, installed, reason: "operation-options-invalid" } as const;
-    if (!supportsOptionHosts(installed.operation, parsed.options, definition))
+    if (!supportsOptionHosts(installed.operation, parsed.data, definition))
       return { ready: false, installed, reason: "definition-requirements" } as const;
-    return { ready: true as const, installed, options: parsed.options };
+    return { ready: true as const, installed, options: parsed.data };
   }
   packages(): { id: string; version: string }[] {
     return [...this.#packages].map(([id, version]) => ({ id, version }));
@@ -337,7 +354,7 @@ export class Extensions {
         continue;
       }
       const { operation } = installed;
-      const parsed = parseOptions(operation, binding.options, `${path}.options`);
+      const parsed = normalizeOptions(operation, binding.options, `${path}.options`);
       if (
         !supportsDefinition(operation, definition) ||
         (parsed.options && !supportsOptionHosts(operation, parsed.options, definition))

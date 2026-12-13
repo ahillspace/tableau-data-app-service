@@ -5,9 +5,14 @@ import { join } from "node:path";
 import test from "node:test";
 import { z } from "zod";
 import { type CliDeps, tdas } from "../src/cli/tdas.ts";
+import { Extensions } from "../src/connections/extensions.ts";
+import { validateDefinition } from "../src/connections/validation.ts";
 import { defineOperation, type ProviderPackage } from "../src/extensions/provider.ts";
 import { currentRevision } from "../src/persistence/revision.ts";
 import { intakeFixture } from "./support/intake.ts";
+
+const selectedOptions: unknown[] = [];
+const dispatchedOptions: unknown[] = [];
 
 const packageFixture: ProviderPackage = {
   id: "fixture",
@@ -41,6 +46,13 @@ const packageFixture: ProviderPackage = {
           .transform((value) => value * 3600)
           .pipe(z.number()),
       },
+      {
+        name: "capped-seconds",
+        schema: z
+          .number()
+          .transform((value) => Math.min(value * 3600, 86400))
+          .pipe(z.number()),
+      },
     ].map(({ name, schema }) =>
       defineOperation({
         name: `fixture.${name}`,
@@ -50,7 +62,12 @@ const packageFixture: ProviderPackage = {
         input: z.strictObject({}),
         output: z.unknown(),
         example: {},
+        requiredApiHosts(options) {
+          selectedOptions.push(options);
+          return ["https://provider.example.test"];
+        },
         async run({ options }) {
+          dispatchedOptions.push(options);
           return options;
         },
       }),
@@ -132,6 +149,7 @@ test("bindings reject options that cannot be parsed again without changing their
   for (const [suffix, value] of [
     ["list", "name,id"],
     ["seconds", 2],
+    ["capped-seconds", 12],
   ] as const) {
     const name = `fixture.${suffix}`;
     const body = definition(f.siteId, suffix, name, { value });
@@ -155,7 +173,7 @@ test("bindings reject options that cannot be parsed again without changing their
     const legacy = {
       contractMajor: 1,
       enabled: true,
-      options: { value: suffix === "list" ? ["name", "id"] : 7200 },
+      options: { value: suffix === "list" ? ["name", "id"] : suffix === "seconds" ? 7200 : 43200 },
     };
     const row = await f.db
       .selectFrom("definitions")
@@ -169,6 +187,8 @@ test("bindings reject options that cannot be parsed again without changing their
       })
       .where("id", "=", suffix)
       .execute();
+    const selectedBefore = selectedOptions.length;
+    const dispatchedBefore = dispatchedOptions.length;
     await f.c.definitions.current({ force: true });
     const discovery = await f.call("/v1/discovery", { bearer: f.app.bearer });
     const provider = (await discovery.json()).providers.find(
@@ -180,6 +200,8 @@ test("bindings reject options that cannot be parsed again without changing their
       body: { input: {} },
     });
     assert.equal(invocation.status, 503);
+    assert.equal(selectedOptions.length, selectedBefore);
+    assert.equal(dispatchedOptions.length, dispatchedBefore);
     const detached = await f.call(`/v1/admin/definitions/${suffix}`, {
       method: "PATCH",
       body: {
@@ -309,4 +331,77 @@ test("repeated CLI and API binds compare normalized options without version, rev
   const credentialView = (await credential.json()).definition;
   assert.equal(credentialView.version, staticView.version + 1);
   assert.equal(credentialView.credential.set, true);
+});
+
+test("resolution preserves saved values with one parse while filling nested defaults", () => {
+  let parses = 0;
+  const seen: unknown[] = [];
+  const operation = defineOperation({
+    name: "defaults.read",
+    contractMajor: 1,
+    description: "Preserve saved options while adding defaults.",
+    options: z
+      .object({
+        label: z.string().trim(),
+        nested: z.object({ count: z.number().default(2) }),
+        rows: z.array(z.object({ value: z.number(), enabled: z.boolean().default(true) })),
+      })
+      .superRefine(() => {
+        parses++;
+      }),
+    input: z.strictObject({}),
+    output: z.unknown(),
+    example: {},
+    requiredApiHosts(options) {
+      seen.push(options);
+      return [];
+    },
+    async run({ options }) {
+      return options;
+    },
+  });
+  const extensions = new Extensions({
+    providerPackages: [
+      {
+        id: "defaults",
+        version: "1.0.0",
+        apiMajor: 1,
+        operations: [operation],
+      },
+    ],
+  });
+  const name = operation.name;
+  const binding = {
+    contractMajor: 1,
+    enabled: true,
+    options: {
+      label: "saved",
+      nested: {},
+      rows: [{ value: 3 }],
+    },
+  };
+  const validated = validateDefinition(definition("site-a", "defaults", name, binding.options), {
+    siteIds: new Set(["site-a"]),
+  });
+  assert.deepEqual(validated.errors, []);
+  const resolved = extensions.resolve(name, binding, validated.definition);
+  assert.equal(parses, 1);
+  assert.equal(resolved.ready, true);
+  if (!resolved.ready) assert.fail("defaulted options should resolve");
+  assert.deepEqual(resolved.options, {
+    label: "saved",
+    nested: { count: 2 },
+    rows: [{ value: 3, enabled: true }],
+  });
+  assert.deepEqual(seen, [resolved.options]);
+  for (const options of [
+    { ...binding.options, label: " saved " },
+    { ...binding.options, rows: [{ value: 3 }], extra: "obsolete" },
+  ]) {
+    const before: number = parses;
+    const invalid = extensions.resolve(name, { ...binding, options }, validated.definition);
+    assert.equal(parses, before + 1);
+    assert.equal(invalid.ready, false);
+  }
+  assert.equal(seen.length, 1);
 });
