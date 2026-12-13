@@ -502,6 +502,8 @@ export class LocalStore implements FilesBackend {
         } else {
           // A known reference must be removed before its payload can be reclaimed.
           await unlink(path).catch((error: unknown) => {
+            // The reference may already be gone despite the reported failure.
+            this.#pendingReclaims.add(dir);
             throw backendError(error, "remove");
           });
         }

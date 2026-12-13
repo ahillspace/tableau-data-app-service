@@ -182,6 +182,7 @@ A reference that reappears during removal's absence check returns a backend erro
 A read-only listing can omit a concurrently created reference.
 A bucket lookup can report not-found if creation completes after its read.
 If a known reference cannot be removed, the operation fails without deleting its payload.
+A reference unlink error can follow a completed unlink, so later writes retry reference-aware cleanup while preserving any live reference and active uploads.
 A batch failure may leave earlier objects removed.
 After restoring the volume, retrying the same removal is safe.
 
