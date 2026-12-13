@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { Readable } from "node:stream";
 import test from "node:test";
 import { Extensions } from "../src/connections/extensions.ts";
+import type { ConnectionDefinition } from "../src/connections/types.ts";
 import { definitionTemplateSchema } from "../src/connections/validation.ts";
 import { collibraProvider as provider } from "../src/extensions/collibra/operations.ts";
 import type { ProviderRequest } from "../src/extensions/provider.ts";
@@ -131,4 +132,56 @@ test("Collibra wrong domain/type/community/page/edge and HTTP errors fail explic
   await assert.rejects(call(3, [], { assetTypeId: ids.asset }), { code: "invalid-input" });
   await assert.rejects(call(0, [{}], undefined, 429), { code: "provider-rate-limited" });
   await assert.rejects(call(0, [{}], undefined, 401), { code: "provider-http-error" });
+});
+
+test("Collibra relation bindings require their relation type before advertising readiness", () => {
+  const registry = new Extensions({ providerPackages: [provider] });
+  const template = JSON.parse(
+    readFileSync(new URL("../src/catalog/templates/collibra.json", import.meta.url), "utf8"),
+  );
+  const definition = {
+    ...definitionTemplateSchema.parse(template.definition),
+    id: "catalog",
+    version: 1,
+    generation: 1,
+  } as ConnectionDefinition;
+  const { relationTypeId, ...incomplete } = options;
+  assert.ok(relationTypeId);
+  for (const operation of provider.operations) {
+    const binding = { contractMajor: 1, enabled: true, options: incomplete };
+    const candidate = { ...definition, operations: { [operation.name]: binding } };
+    const validation = registry.validateBindings(candidate);
+    const resolved = registry.resolve(operation.name, binding, candidate);
+    if (operation.name === "collibra.relations.list") {
+      assert.ok(
+        validation.errors.some(
+          (error) => error.path === `operations.${operation.name}.options.relationTypeId`,
+        ),
+      );
+      assert.equal(resolved.ready, false);
+      if (!resolved.ready) assert.equal(resolved.reason, "operation-options-invalid");
+      assert.deepEqual(registry.validateBindings(candidate, candidate.operations).errors, []);
+      assert.deepEqual(
+        registry.validateBindings(
+          { ...candidate, operations: { [operation.name]: { ...binding, enabled: false } } },
+          candidate.operations,
+        ).errors,
+        [],
+      );
+    } else {
+      assert.deepEqual(validation.errors, []);
+      assert.equal(resolved.ready, true);
+    }
+    const repaired = { ...binding, options };
+    assert.deepEqual(
+      registry.validateBindings(
+        { ...definition, operations: { [operation.name]: repaired } },
+        candidate.operations,
+      ).errors,
+      [],
+    );
+    assert.equal(registry.resolve(operation.name, repaired, definition).ready, true);
+  }
+  const contract = registry.operationContract("collibra", "collibra.relations.list")!;
+  assert.ok((contract.options.required as string[]).includes("relationTypeId"));
 });

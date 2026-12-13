@@ -240,7 +240,7 @@ export const collibraProvider: ProviderPackage = {
       description:
         "Preflight one fixed-domain asset then one page of configured relation-type ID edges; governance relations are not automatically technical lineage.",
       requirements,
-      options,
+      options: options.extend({ relationTypeId: uuid }),
       input: z.strictObject({
         ...paging,
         assetId: uuid,
@@ -257,10 +257,6 @@ export const collibraProvider: ProviderPackage = {
       async run(c) {
         const i = c.input,
           o = c.options;
-        if (!o.relationTypeId)
-          throw new ServiceError(400, "invalid-input", "Configure one reviewed relationTypeId", {
-            upstream: "not-sent",
-          });
         await getAsset(c, o, i.assetId);
         const q = new URLSearchParams({
           relationTypeId: o.relationTypeId,
