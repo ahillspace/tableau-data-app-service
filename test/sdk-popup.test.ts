@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
-import { sessionResponse } from "./support/sdk.ts";
+import { restorableService, sessionResponse } from "./support/sdk.ts";
 
 const sdkModule = "../dist/sdk/index.js";
 const { createService } = (await import(sdkModule)) as typeof import("../src/sdk/index.ts");
@@ -401,3 +401,133 @@ test("closing Connect while restoring preserves a sibling's shared restore and r
   assert.equal((await service.connect("personal")).status, "connected");
   assert.equal(connects, 1);
 });
+
+for (const stage of ["request", "session-body", "error-body"] as const) {
+  for (const recovery of [false, true]) {
+    for (const replacement of ["restore", "sign-in"] as const) {
+      for (const lateFailure of [false, true]) {
+        test(`installed SDK sign-out releases shared ${recovery ? "recovery" : "initial"} restore at ${stage} before replacement ${replacement} and late ${lateFailure ? "failure" : "response"}`, async () => {
+          const host = popupWindow();
+          const arrived = Promise.withResolvers<void>();
+          const release = Promise.withResolvers<void>();
+          const oldBody = await sessionResponse({ session: { userName: "Older" } }).text();
+          let hold = false;
+          let sends = 0;
+          let restores = 0;
+          const service = await restorableService(
+            {
+              origin: "https://service.test",
+              appId: "a",
+              attribution: {},
+              window: host.window,
+              fetch: async (url) => {
+                const path = new URL(String(url)).pathname;
+                if (path === "/v1/app-sign-ins")
+                  return Response.json({
+                    transactionId: "tx",
+                    url: "https://service.test/sign-in/tx",
+                  });
+                if (path.endsWith("/redeem"))
+                  return sessionResponse({
+                    restoreToken: "new-token",
+                    session: { userName: "Current" },
+                  });
+                if (path.endsWith("/restore")) {
+                  restores++;
+                  if (!hold) return sessionResponse({ session: { userName: "Current" } });
+                  if (stage === "request") {
+                    arrived.resolve();
+                    await release.promise;
+                    if (lateFailure) throw new TypeError("obsolete network failure");
+                    return sessionResponse({ session: { userName: "Older" } });
+                  }
+                  return new Response(
+                    new ReadableStream<Uint8Array>(
+                      {
+                        async pull(controller) {
+                          arrived.resolve();
+                          await release.promise;
+                          if (lateFailure) controller.error(new TypeError("obsolete body failure"));
+                          else {
+                            controller.enqueue(
+                              new TextEncoder().encode(
+                                stage === "session-body"
+                                  ? oldBody
+                                  : '{"error":{"code":"obsolete-outage"}}',
+                              ),
+                            );
+                            controller.close();
+                          }
+                        },
+                      },
+                      { highWaterMark: 0 },
+                    ),
+                    { status: stage === "error-body" ? 503 : 200 },
+                  );
+                }
+                sends++;
+                assert.equal(
+                  recovery,
+                  true,
+                  "an initial request must not be sent before restoration",
+                );
+                return Response.json(
+                  { error: { code: "sign-in-required" } },
+                  {
+                    status: 401,
+                    headers: { "tableau-service-error": "1" },
+                  },
+                );
+              },
+            },
+            undefined,
+            createService,
+          );
+          if (recovery) assert.equal(await service.restore(), true);
+          hold = true;
+          const outcomes: unknown[] = [];
+          const observe = <T>(pending: Promise<T>) =>
+            pending.then(
+              (value) => {
+                outcomes.push(value);
+                return value;
+              },
+              (error: unknown) => {
+                outcomes.push(error);
+                return error;
+              },
+            );
+          const requests = [
+            observe(service.request("/v1/example")),
+            observe(service.request("/v1/example")),
+          ];
+          await arrived.promise;
+          const pending = service.restore();
+          assert.equal(service.restore(), pending, "direct callers share the same attempt");
+          const restored = observe(pending);
+          service.signOut();
+          await new Promise<void>((resolve) => setImmediate(resolve));
+          const settledBeforeRelease = outcomes.length;
+          assert.equal(service.signedIn, false);
+          hold = false;
+          if (replacement === "restore") assert.equal(await service.restore(), true);
+          else await service.signIn();
+          release.resolve();
+          assert.equal(await restored, false);
+          for (const outcome of await Promise.all(requests))
+            assert.equal((outcome as { code: string }).code, "sign-in-required");
+          await new Promise<void>((resolve) => setImmediate(resolve));
+          assert.equal(
+            settledBeforeRelease,
+            3,
+            "all callers settle before old network work finishes",
+          );
+          assert.equal(service.signedIn, true);
+          assert.equal(service.session?.userName, "Current");
+          assert.equal(sends, recovery ? 2 : 0, "cancelled requests never send or replay");
+          assert.equal(restores, 1 + Number(recovery) + Number(replacement === "restore"));
+        });
+      }
+    }
+  }
+}

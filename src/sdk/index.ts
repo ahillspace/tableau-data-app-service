@@ -320,7 +320,6 @@ export class Service {
   readonly #reload: ReloadProof;
   #session: Session | undefined;
   #restoring: Promise<boolean> | undefined;
-  #authenticationRevision = 0;
   #signOutRevision = 0;
   #signIn = new AbortController();
 
@@ -389,7 +388,6 @@ export class Service {
   }
 
   #replaceAuthentication(): void {
-    this.#authenticationRevision++;
     this.#restoring = undefined;
     const previous = this.#background;
     this.#background = new AbortController();
@@ -414,41 +412,42 @@ export class Service {
    * user needs to sign in. Concurrent callers share one attempt.
    */
   restore(): Promise<boolean> {
-    if (this.#restoring) return this.#restoring;
-    const revision = this.#authenticationRevision;
-    const attempt = Promise.resolve().then(async () => {
-      try {
-        if (this.#restoreToken === undefined) {
-          const saved = await this.#reload.exchange(
-            () => revision === this.#authenticationRevision,
-          );
-          if (revision === this.#authenticationRevision && saved) this.#restoreToken = saved;
-        }
-        if (revision !== this.#authenticationRevision || !this.#restoreToken) return false;
-        const response = await this.#anonymous("/v1/session/restore", {
-          ...this.#declaration(),
-          restoreToken: this.#restoreToken,
-        });
-        if (revision !== this.#authenticationRevision) return false;
-        if (response.status === 401 || response.status === 403) {
-          this.#clearBearer();
-          if (response.status === 401) {
-            this.#restoreToken = null;
-            this.#reload.remove();
+    const signal = this.#background.signal;
+    return (this.#restoring ??= abortable(
+      Promise.resolve().then(async () => {
+        try {
+          if (this.#restoreToken === undefined) {
+            const saved = await this.#reload.exchange(() => !signal.aborted);
+            if (!signal.aborted) this.#restoreToken = saved;
           }
-          return false;
+          if (signal.aborted || !this.#restoreToken) return false;
+          const response = await this.#anonymous("/v1/session/restore", {
+            ...this.#declaration(),
+            restoreToken: this.#restoreToken,
+          });
+          if (signal.aborted) return false;
+          if (response.status === 401 || response.status === 403) {
+            this.#clearBearer();
+            if (response.status === 401) {
+              this.#restoreToken = null;
+              this.#reload.remove();
+            }
+            return false;
+          }
+          if (!response.ok) throw await errorFrom(response);
+          const body: unknown = await response.json().catch(() => undefined);
+          if (signal.aborted) return false;
+          this.#accept(body);
+          return true;
+        } finally {
+          if (!signal.aborted) this.#restoring = undefined;
         }
-        if (!response.ok) throw await errorFrom(response);
-        const body: unknown = await response.json().catch(() => undefined);
-        if (revision !== this.#authenticationRevision) return false;
-        this.#accept(body);
-        return true;
-      } finally {
-        if (this.#restoring === attempt) this.#restoring = undefined;
-      }
-    });
-    this.#restoring = attempt;
-    return attempt;
+      }),
+      signal,
+    ).catch((error: unknown) => {
+      if (signal.aborted) return false;
+      throw error;
+    }));
   }
 
   /** Stops only this request's wait; shared authentication state is owned by restore/signOut. */

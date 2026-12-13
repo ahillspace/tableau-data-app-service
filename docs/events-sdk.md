@@ -218,6 +218,8 @@ requestButton.addEventListener("click", async () => {
   Expired or revoked tokens and sessions, lost site trust and the sign-in limit still prevent restore.
   A 503, transport failure or malformed session response rejects and permits a later restore attempt with the retained token.
   Concurrent restores share one attempt.
+  Sign-out or a replacement interactive sign-in resolves a pending shared restore as `false` without waiting for its network request or response body.
+  Protected calls waiting on that attempt reject with `sign-in-required`.
 - `fetch` returns the provider’s status, headers and streamed body as a `Response`; a versioned browser carrier makes redirects inspectable and permits GET/HEAD bodies without replay.
 - All SDK API calls use `credentials: "omit"`, including redemption and restore.
   Calls that carry the bearer use `redirect: "error"`, so an unexpected front-door redirect fails without forwarding the bearer.
