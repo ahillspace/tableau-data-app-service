@@ -8,6 +8,8 @@ import {
   type ProviderPackage,
 } from "../provider.ts";
 
+const apiHost = (region: string) => `https://logs.${region}.amazonaws.com`;
+
 const region = z.enum([
   "us-east-1",
   "us-east-2",
@@ -86,7 +88,7 @@ function invalid() {
 }
 async function request(context: ProviderContext, region: string, action: string, body: unknown) {
   const response = await context.upstream.request({
-    host: `https://logs.${region}.amazonaws.com`,
+    host: apiHost(region),
     path: "/",
     method: "POST",
     headers: [
@@ -182,6 +184,7 @@ export const cloudWatchLogsProvider: ProviderPackage = {
       description:
         "Read selected JSON fields from explicitly configured same-account log group/streams in a bounded window",
       requirements,
+      requiredApiHosts: (options) => [apiHost(options.region)],
       options,
       input: z
         .strictObject(window)
@@ -224,6 +227,7 @@ export const cloudWatchLogsProvider: ProviderPackage = {
       description:
         "Read selected JSON fields from one approved log stream; forward pagination stops on the documented repeated token",
       requirements,
+      requiredApiHosts: (options) => [apiHost(options.region)],
       options,
       input: z
         .strictObject({ ...window, logStreamName: stream })

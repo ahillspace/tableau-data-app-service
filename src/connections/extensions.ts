@@ -155,6 +155,23 @@ function supportsDefinition(operation: ProviderOperation, definition: Definition
   );
 }
 
+function supportsOptionHosts(
+  operation: ProviderOperation,
+  options: unknown,
+  definition: Definition,
+): boolean {
+  const hosts = operation.requiredApiHosts?.(options) ?? [];
+  const placement = definition.credentialPlacement;
+  return hosts.every(
+    (host) =>
+      definition.apiHosts.some((base) => matchesApiHost(base, host)) &&
+      (!operation.requirements?.awsJsonService ||
+        (placement.kind === "aws-sigv4" &&
+          normalizeApiHost(host, false) ===
+            `https://${placement.service}.${placement.region}.amazonaws.com`)),
+  );
+}
+
 function installOperation(operation: ProviderOperation): InstalledOperation {
   try {
     const {
@@ -174,6 +191,8 @@ function installOperation(operation: ProviderOperation): InstalledOperation {
       typeof description !== "string" ||
       !description.trim() ||
       typeof run !== "function" ||
+      (operation.requiredApiHosts !== undefined &&
+        typeof operation.requiredApiHosts !== "function") ||
       (operation.exactInputIntegers !== undefined &&
         typeof operation.exactInputIntegers !== "boolean") ||
       (requirements !== undefined && !requirementsSchema.safeParse(requirements).success) ||
@@ -262,10 +281,12 @@ export class Extensions {
       return { ready: false, reason: "contract-major-mismatch" } as const;
     if (!supportsDefinition(installed.operation, definition))
       return { ready: false, installed, reason: "definition-requirements" } as const;
-    const options = parseOptions(installed.operation, binding.options);
-    if (!options.options)
+    const parsed = parseOptions(installed.operation, binding.options);
+    if (!parsed.options)
       return { ready: false, installed, reason: "operation-options-invalid" } as const;
-    return { ready: true as const, installed, options: options.options };
+    if (!supportsOptionHosts(installed.operation, parsed.options, definition))
+      return { ready: false, installed, reason: "definition-requirements" } as const;
+    return { ready: true as const, installed, options: parsed.options };
   }
   packages(): { id: string; version: string }[] {
     return [...this.#packages].map(([id, version]) => ({ id, version }));
@@ -316,9 +337,12 @@ export class Extensions {
         continue;
       }
       const { operation } = installed;
-      if (!supportsDefinition(operation, definition))
-        errors.push({ path, rule: "operation-definition-requirements" });
       const parsed = parseOptions(operation, binding.options, `${path}.options`);
+      if (
+        !supportsDefinition(operation, definition) ||
+        (parsed.options && !supportsOptionHosts(operation, parsed.options, definition))
+      )
+        errors.push({ path, rule: "operation-definition-requirements" });
       if (!parsed.options) errors.push(...parsed.errors);
       else operations[name] = { ...binding, options: parsed.options };
     }

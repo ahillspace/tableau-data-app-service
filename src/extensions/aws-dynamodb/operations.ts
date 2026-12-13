@@ -8,6 +8,8 @@ import {
   type ProviderPackage,
 } from "../provider.ts";
 
+const apiHost = (region: string) => `https://dynamodb.${region}.amazonaws.com`;
+
 const region = z.enum([
   "us-east-1",
   "us-east-2",
@@ -140,7 +142,7 @@ function bad(message: string) {
 }
 async function request(context: ProviderContext, region: string, action: string, body: unknown) {
   const response = await context.upstream.request({
-    host: `https://dynamodb.${region}.amazonaws.com`,
+    host: apiHost(region),
     path: "/",
     method: "POST",
     headers: [
@@ -248,6 +250,7 @@ export const dynamodbProvider: ProviderPackage = {
       contractMajor: 1,
       description: "Read selected metadata for the fixed DynamoDB table",
       requirements,
+      requiredApiHosts: (options) => [apiHost(options.region)],
       options,
       input: z.strictObject({}),
       output: z.object({ Table: table }),
@@ -269,6 +272,7 @@ export const dynamodbProvider: ProviderPackage = {
       description:
         "Read one projected item in the fixed table partition, with an explicit string sort key when configured",
       requirements,
+      requiredApiHosts: (options) => [apiHost(options.region)],
       options,
       input: z.strictObject({
         sortKey: z.string().min(1).max(1024).optional(),
@@ -317,6 +321,7 @@ export const dynamodbProvider: ProviderPackage = {
       description:
         "Read one projected page from a fixed table/index partition with a typed optional string sort condition",
       requirements,
+      requiredApiHosts: (options) => [apiHost(options.region)],
       options,
       input: z.strictObject({
         limit: z.number().int().min(1).max(1000).default(100),

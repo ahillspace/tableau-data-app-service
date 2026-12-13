@@ -3,6 +3,8 @@ import { ServiceError } from "../../platform/errors.ts";
 import { readProviderJson, readProviderJsonBody } from "../http-json.ts";
 import { defineOperation, type ProviderContext, type ProviderPackage } from "../provider.ts";
 
+const apiHost = (region: string) => `https://glue.${region}.amazonaws.com`;
+
 const region = z.enum([
   "us-east-1",
   "us-east-2",
@@ -70,7 +72,7 @@ async function request(
   body: unknown,
 ) {
   const r = await c.upstream.request({
-    host: `https://glue.${o.region}.amazonaws.com`,
+    host: apiHost(o.region),
     path: "/",
     method: "POST",
     headers: [
@@ -175,6 +177,7 @@ export const awsglueProvider: ProviderPackage = {
       description:
         "One catalog metadata page below the fixed account root; no connection parameters, policies or storage locations.",
       requirements,
+      requiredApiHosts: (options) => [apiHost(options.region)],
       options,
       input: page,
       output: z.object({
@@ -222,6 +225,7 @@ export const awsglueProvider: ProviderPackage = {
       description:
         "One names-only database page within the fixed catalog; no database locations, parameters or permissions.",
       requirements,
+      requiredApiHosts: (options) => [apiHost(options.region)],
       options,
       input: page,
       output: z.object({
@@ -251,6 +255,7 @@ export const awsglueProvider: ProviderPackage = {
       description:
         "One names/type-only table page in the fixed catalog/database; opaque native continuation only.",
       requirements,
+      requiredApiHosts: (options) => [apiHost(options.region)],
       options,
       input: page,
       output: z.object({
@@ -285,6 +290,7 @@ export const awsglueProvider: ProviderPackage = {
       description:
         "One table columns/partition-key/type/version projection; no S3 location, SQL view text, parameters or SerDe configuration.",
       requirements,
+      requiredApiHosts: (options) => [apiHost(options.region)],
       options,
       input: z.strictObject({ table: name }),
       output: z.object({ Table: table }),
@@ -310,6 +316,7 @@ export const awsglueProvider: ProviderPackage = {
       description:
         "One fixed job run-state/timing/capacity page; no arguments, error text, IAM policies or log locations.",
       requirements,
+      requiredApiHosts: (options) => [apiHost(options.region)],
       options,
       input: page,
       output: z.object({
@@ -379,6 +386,7 @@ export const awsglueProvider: ProviderPackage = {
       description:
         "One fixed table data-quality evaluation metadata page; does not evaluate rules or start paid jobs.",
       requirements,
+      requiredApiHosts: (options) => [apiHost(options.region)],
       options,
       input: page,
       output: z.object({ Results: z.array(quality).max(100), NextToken: token.optional() }),
@@ -403,6 +411,7 @@ export const awsglueProvider: ProviderPackage = {
       description:
         "One existing data-quality score/rule-status projection verified against the fixed Glue table, excluding rule SQL and evaluation messages.",
       requirements,
+      requiredApiHosts: (options) => [apiHost(options.region)],
       options,
       input: z.strictObject({ resultId: z.string().min(1).max(255) }),
       output: z.object({

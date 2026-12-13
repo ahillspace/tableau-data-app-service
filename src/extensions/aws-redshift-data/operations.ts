@@ -3,6 +3,8 @@ import { ServiceError } from "../../platform/errors.ts";
 import { readProviderJson, readProviderJsonBody } from "../http-json.ts";
 import { defineOperation, type ProviderContext, type ProviderPackage } from "../provider.ts";
 
+const apiHost = (region: string) => `https://redshift-data.${region}.amazonaws.com`;
+
 const region = z.enum([
   "us-east-1",
   "us-east-2",
@@ -156,7 +158,7 @@ async function request(
   body: unknown,
 ) {
   const r = await c.upstream.request({
-    host: `https://redshift-data.${o.region}.amazonaws.com`,
+    host: apiHost(o.region),
     path: "/",
     method: "POST",
     headers: [
@@ -223,6 +225,7 @@ export const awsredshiftdataProvider: ProviderPackage = {
       description:
         "One metadata page in the fixed database/schema with IAM-derived temporary database authority, no SQL execution.",
       requirements,
+      requiredApiHosts: (options) => [apiHost(options.region)],
       options,
       input: z.strictObject({
         nextToken: token.optional(),
@@ -268,6 +271,7 @@ export const awsredshiftdataProvider: ProviderPackage = {
       description:
         "One column metadata page for a literal fixed-schema table, excluding column defaults.",
       requirements,
+      requiredApiHosts: (options) => [apiHost(options.region)],
       options,
       input: z.strictObject({
         table: identifier,
@@ -317,6 +321,7 @@ export const awsredshiftdataProvider: ProviderPackage = {
       description:
         "Status/identity of an allowlisted existing statement, verifying fixed target/database and omitting SQL, parameters, secrets and raw errors.",
       requirements,
+      requiredApiHosts: (options) => [apiHost(options.region)],
       options,
       input: z.strictObject({ statementId }),
       output: statement,
@@ -330,6 +335,7 @@ export const awsredshiftdataProvider: ProviderPackage = {
       description:
         "Reverify an allowlisted statement before one cached JSON result page, preserving typed cells and explicit schema-provenance limits; never execute SQL.",
       requirements,
+      requiredApiHosts: (options) => [apiHost(options.region)],
       options,
       input: z.strictObject({ statementId, nextToken: token.optional() }),
       output: z.object({

@@ -8,6 +8,8 @@ import {
   type ProviderPackage,
 } from "../provider.ts";
 
+const apiHost = (region: string) => `https://athena.${region}.amazonaws.com`;
+
 const region = z.enum([
   "us-east-1",
   "us-east-2",
@@ -128,7 +130,7 @@ function bound(value: z.output<typeof execution>, o: z.output<typeof options>) {
 }
 async function request(context: ProviderContext, region: string, action: string, body: unknown) {
   const response = await context.upstream.request({
-    host: `https://athena.${region}.amazonaws.com`,
+    host: apiHost(region),
     path: "/",
     method: "POST",
     headers: [
@@ -193,6 +195,7 @@ export const athenaProvider: ProviderPackage = {
       contractMajor: 1,
       description: "Read metadata/status for one preapproved Athena execution in a fixed namespace",
       requirements,
+      requiredApiHosts: (options) => [apiHost(options.region)],
       options,
       input: z.strictObject({ queryExecutionId: queryId }),
       output: z.object({ QueryExecution: execution }),
@@ -206,6 +209,7 @@ export const athenaProvider: ProviderPackage = {
       description:
         "Read metadata for the operator's preapproved Athena executions, with explicit partial failures",
       requirements,
+      requiredApiHosts: (options) => [apiHost(options.region)],
       options,
       input: z.strictObject({}),
       output: z.object({
@@ -247,6 +251,7 @@ export const athenaProvider: ProviderPackage = {
       description:
         "Read one page of existing successful Athena DATA_ROWS after verifying execution scope",
       requirements,
+      requiredApiHosts: (options) => [apiHost(options.region)],
       options,
       input: z.strictObject({
         queryExecutionId: queryId,
