@@ -3,11 +3,26 @@ import { once } from "node:events";
 import fs from "node:fs/promises";
 import { createServer, get, type ServerResponse } from "node:http";
 import { syncBuiltinESMExports } from "node:module";
+import type { Readable } from "node:stream";
 import { test } from "node:test";
 import { S3Store } from "../src/files/s3.ts";
 import { filesHttp } from "./support/files-http.ts";
 
 const { open } = fs;
+
+async function within<T>(pending: Promise<T>): Promise<T> {
+  let timeout: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      pending,
+      new Promise<never>((_resolve, reject) => {
+        timeout = setTimeout(() => reject(new Error("download lifecycle event timed out")), 1000);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timeout);
+  }
+}
 
 test("first-byte local download failures return service errors without attachment metadata", async (t) => {
   const { app, store, id, bucket } = await filesHttp(t);
@@ -170,4 +185,91 @@ for (const route of ["workspace", "signed", "browser transfer"] as const) {
       assert.equal(await response.text(), normal === "empty" ? "" : "preserved");
     }
   });
+}
+
+for (const route of ["workspace", "signed"] as const) {
+  for (const outcome of ["success", "EIO"] as const) {
+    test(`a cancelled local ${route} download closes safely after a delayed ${outcome} read`, async (t) => {
+      const { app, store, id, bucket } = await filesHttp(t);
+      await store.putObject({
+        key: `${id}/files/buckets/assets/file`,
+        body: Buffer.from("preserved"),
+      });
+      const signed = await app.inject({
+        method: "POST",
+        url: `${bucket}/sign`,
+        payload: { path: "file", expiresIn: 60 },
+      });
+      assert.equal(signed.statusCode, 200, signed.body);
+      const link = new URL(signed.json().data.signedUrl);
+      const origin = await app.listen({ host: "127.0.0.1", port: 0 });
+      const entered = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      const streamClosed = Promise.withResolvers<void>();
+      let failedReads = 0;
+      let readStream: Readable | undefined;
+      let fileHandle: Awaited<ReturnType<typeof open>> | undefined;
+      fs.open = (async (path, ...options) => {
+        const handle = await Reflect.apply(open, fs, [path, ...options]);
+        if (String(path).endsWith(".bin")) {
+          fileHandle = handle;
+          const read = handle.read.bind(handle);
+          t.mock.method(handle, "read", async (...args: Parameters<typeof read>) => {
+            entered.resolve();
+            await release.promise;
+            if (outcome === "EIO") {
+              failedReads++;
+              throw Object.assign(new Error("fixture delayed read fault"), { code: "EIO" });
+            }
+            return read(...args);
+          });
+          const createReadStream = handle.createReadStream.bind(handle);
+          t.mock.method(
+            handle,
+            "createReadStream",
+            (...args: Parameters<typeof createReadStream>) => {
+              const stream = createReadStream(...args);
+              readStream = stream;
+              stream.once("close", () => streamClosed.resolve());
+              return stream;
+            },
+          );
+        }
+        return handle;
+      }) as typeof open;
+      syncBuiltinESMExports();
+      const path =
+        route === "workspace" ? `${bucket}/objects?path=file` : `${link.pathname}${link.search}`;
+      const responseClosed = Promise.withResolvers<void>();
+      app.server.once("request", (_request, response) => {
+        response.once("close", () => responseClosed.resolve());
+      });
+      const client = get(`${origin}${path}`);
+      client.on("error", () => {});
+      try {
+        await within(entered.promise);
+        client.destroy();
+        await within(responseClosed.promise);
+        assert.equal(readStream?.destroyed, true, "cancellation precedes read completion");
+        release.resolve();
+        await within(streamClosed.promise);
+        assert.equal(fileHandle?.fd, -1, "the cancelled download releases its file handle");
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        assert.equal(failedReads, outcome === "EIO" ? 1 : 0);
+      } finally {
+        release.resolve();
+        client.destroy();
+        try {
+          if (readStream) await within(streamClosed.promise);
+        } finally {
+          fs.open = open;
+          syncBuiltinESMExports();
+          t.mock.restoreAll();
+        }
+      }
+      const restored = await fetch(`${origin}${path}`);
+      assert.equal(restored.status, 200);
+      assert.equal(await restored.text(), "preserved");
+    });
+  }
 }

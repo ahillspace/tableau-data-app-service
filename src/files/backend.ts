@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { Readable } from "node:stream";
+import { finished, type Readable } from "node:stream";
 
 export type ListedObject = {
   name: string;
@@ -43,52 +43,30 @@ export interface FilesBackend {
 
 /** Read the first bytes before callers commit successful download headers. */
 export async function prepareDownload(body: Readable, signal?: AbortSignal): Promise<void> {
-  if (signal?.aborted) {
-    body.destroy();
-    signal.throwIfAborted();
-  }
-  if (body.errored) throw body.errored;
-  if (body.readableLength || body.readableEnded) return;
   await new Promise<void>((resolve, reject) => {
     const cleanup = () => {
       body.off("readable", ready);
-      body.off("end", ready);
-      body.off("error", failed);
-      body.off("close", closed);
       signal?.removeEventListener("abort", aborted);
+      stopWatching();
     };
     const ready = () => {
+      if (body.destroyed || signal?.aborted) return;
       cleanup();
       resolve();
     };
-    const failed = (error: unknown) => {
+    // Destruction can wait for pending file I/O, which may still fail before close.
+    const aborted = () => body.destroy();
+    const stopWatching = finished(body, { readable: true, writable: false }, (error) => {
       cleanup();
-      reject(error);
-    };
-    const closed = () =>
-      failed(
-        Object.assign(new Error("Files download stream closed"), {
-          code: "ERR_STREAM_PREMATURE_CLOSE",
-        }),
-      );
-    const aborted = () => {
-      body.destroy();
-      failed(signal?.reason);
-    };
+      if (error) reject(error);
+      else if (signal?.aborted) reject(signal.reason);
+      else resolve();
+    });
     body.once("readable", ready);
-    body.once("end", ready);
-    body.once("error", failed);
-    body.once("close", closed);
     signal?.addEventListener("abort", aborted, { once: true });
     if (signal?.aborted) aborted();
-    else if (body.destroyed) closed();
-    else {
-      try {
-        body.read(0);
-      } catch (error) {
-        failed(error);
-      }
-    }
+    else if (body.readableLength) ready();
+    else if (!body.destroyed) body.read(0);
   });
 }
 
