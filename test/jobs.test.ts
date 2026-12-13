@@ -507,6 +507,7 @@ describe("jobs", () => {
   for (const handlerName of ["echo", "safe"])
     test(`shutdown preserves a completed ${handlerName} result while draining renewal`, async () => {
       const renewed = Promise.withResolvers<void>();
+      const completed = Promise.withResolvers<void>();
       const release = Promise.withResolvers<void>();
       // Hold delivery of the renewal after Postgres has returned the cancellation flag.
       db = db.withPlugin({
@@ -522,6 +523,7 @@ describe("jobs", () => {
       });
       behaviors.set(handlerName, async () => {
         await renewed.promise;
+        completed.resolve();
         return { kind: "succeeded", result: `completed-${handlerName}` };
       });
       const { job } = await submit(a, handlerName, null, `drain-renewal-${handlerName}`);
@@ -529,7 +531,7 @@ describe("jobs", () => {
       w.start();
       let shutdown: Promise<void> | undefined;
       try {
-        await within(renewed.promise, 2000);
+        await within(completed.promise, 2000);
         shutdown = w.stop(0);
         await assert.rejects(within(shutdown, 100), /Did not settle/);
       } finally {
