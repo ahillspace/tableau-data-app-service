@@ -406,6 +406,34 @@
       "source": "https://docs.slack.dev/reference/interaction-payloads/view-interactions-payload/"
     },
     {
+      "type": "block_actions",
+      "template": "slack-interactive-reports",
+      "transport": "signed-form-json-parameter",
+      "acknowledgment": "empty-200",
+      "source": "https://docs.slack.dev/reference/interaction-payloads/block_actions-payload/"
+    },
+    {
+      "type": "shortcut",
+      "template": "slack-interactive-reports",
+      "transport": "signed-form-json-parameter",
+      "acknowledgment": "empty-200",
+      "source": "https://docs.slack.dev/reference/interaction-payloads/shortcuts-interaction-payload/"
+    },
+    {
+      "type": "message_action",
+      "template": "slack-interactive-reports",
+      "transport": "signed-form-json-parameter",
+      "acknowledgment": "empty-200",
+      "source": "https://docs.slack.dev/reference/interaction-payloads/shortcuts-interaction-payload/"
+    },
+    {
+      "type": "view_closed",
+      "template": "slack-interactive-reports",
+      "transport": "signed-form-json-parameter",
+      "acknowledgment": "empty-200",
+      "source": "https://docs.slack.dev/reference/interaction-payloads/view-interactions-payload/"
+    },
+    {
       "type": "block_suggestion",
       "template": "slack-interactive-reports",
       "transport": "signed-form-json-parameter",

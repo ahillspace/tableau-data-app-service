@@ -709,6 +709,20 @@ test("direct service composition allocates enabled resources, isolates outages, 
     view.assetSha256[view.links.slackCapabilities],
   );
   const slack = JSON.parse(indexBody);
+  assert.deepEqual(
+    slack.supplemental.inbound
+      .filter((entry: { template: string }) => entry.template === "slack-interactive-reports")
+      .map((entry: { type: string }) => entry.type)
+      .sort(),
+    [
+      "block_actions",
+      "block_suggestion",
+      "message_action",
+      "shortcut",
+      "view_closed",
+      "view_submission",
+    ],
+  );
   const post = slack.methods.find((method: { name: string }) => method.name === "chat.postMessage");
   assert.equal(post.operation, null);
   assert.equal(post.supportReason, "reference-only");

@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { templates } from "../src/catalog/index.ts";
+import { validateDefinition } from "../src/connections/validation.ts";
 import { blockKitResponse, blockKitResponsesSchema } from "../src/events/block-kit.ts";
+import { verifyDelivery } from "../src/events/verification.ts";
+import surfaces from "../src/extensions/slack/surfaces.json" with { type: "json" };
 import { ServiceError } from "../src/platform/errors.ts";
 
 const config = blockKitResponsesSchema.parse({
@@ -265,4 +270,99 @@ test("100 suggestions remain bounded and prototype-shaped block IDs are validate
     JSON.parse(blockKitResponse(proto, inherited)?.body ?? ""),
     JSON.parse('{"response_action":"errors","errors":{"__proto__":"Required."}}'),
   );
+});
+
+test("interactive report inventory covers every signed callback and its distinct acknowledgment", () => {
+  const template = templates.find((entry) => entry.id === "slack-interactive-reports")!;
+  const parsed = validateDefinition(
+    { ...structuredClone(template.definition), id: template.id, audience: [] },
+    { siteIds: new Set() },
+  );
+  assert.deepEqual(parsed.errors, []);
+  const webhook = parsed.definition.webhook!;
+  assert.equal(webhook.verification.kind, "hmac");
+  if (webhook.verification.kind !== "hmac") throw new Error("Expected Slack HMAC");
+  const responses = webhook.verification.form!.blockKit!;
+  const now = new Date();
+  const timestamp = String(Math.floor(now.getTime() / 1000));
+  const secret = "synthetic-report-signing-secret";
+  const deliver = (payload: Record<string, unknown>) => {
+    const body = Buffer.from(
+      new URLSearchParams({
+        payload: JSON.stringify({
+          api_app_id: responses.appId,
+          team: { id: responses.teamIds[0] },
+          user: { id: "U123EXAMPLE" },
+          ...payload,
+        }),
+      }).toString(),
+    );
+    return verifyDelivery(
+      webhook,
+      {
+        body,
+        now,
+        headers: {
+          "content-type": "application/x-www-form-urlencoded",
+          "x-slack-request-timestamp": timestamp,
+          "x-slack-signature": `v0=${createHmac("sha256", secret).update(`v0:${timestamp}:`).update(body).digest("hex")}`,
+        },
+      },
+      secret,
+    );
+  };
+  const ordinary = ["block_actions", "shortcut", "message_action", "view_closed"];
+  for (const type of ordinary) {
+    const outcome = deliver({ type });
+    assert.deepEqual(outcome.response, { status: 200 });
+    assert.equal(outcome.events.length, 1);
+    assert.equal(outcome.events[0]?.type, type);
+    assert.equal(outcome.events[0]?.account, responses.teamIds[0]);
+  }
+  const menu = deliver({ type: "block_suggestion", action_id: "report_kind", value: "Weekly" });
+  assert.deepEqual(menu.events, []);
+  assert.deepEqual(JSON.parse(menu.response.body!), {
+    options: [{ text: { type: "plain_text", text: "Weekly pipeline" }, value: "weekly_pipeline" }],
+  });
+  const submit = (title: string) =>
+    deliver({
+      type: "view_submission",
+      view: {
+        callback_id: "report_request",
+        state: {
+          values: {
+            report_title: { title: { type: "plain_text_input", value: title } },
+            report_category: {
+              category: { type: "external_select", selected_option: { value: "weekly_pipeline" } },
+            },
+          },
+        },
+      },
+    });
+  const accepted = submit("Weekly report");
+  assert.deepEqual(accepted.response, { status: 200 });
+  assert.equal(accepted.events.length, 1);
+  assert.equal(accepted.events[0]?.type, "view_submission");
+  const rejected = submit("");
+  assert.deepEqual(rejected.events, []);
+  assert.deepEqual(JSON.parse(rejected.response.body!), {
+    response_action: "errors",
+    errors: { report_title: "Enter a report title between 1 and 100 characters." },
+  });
+  const advertised = surfaces.inbound.filter((entry) => entry.template === template.id);
+  assert.deepEqual(
+    advertised.map(({ type }) => type).sort(),
+    [...ordinary, "block_suggestion", "view_submission"].sort(),
+  );
+  for (const entry of advertised) {
+    assert.equal(entry.transport, "signed-form-json-parameter");
+    assert.equal(
+      entry.acknowledgment,
+      entry.type === "block_suggestion"
+        ? "fixed-filtered-options-200-no-event"
+        : entry.type === "view_submission"
+          ? "fixed-validation-errors-200-no-event-or-empty-200-projected-event"
+          : "empty-200",
+    );
+  }
 });
