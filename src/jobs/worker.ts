@@ -334,8 +334,6 @@ export class JobWorker {
         process.exit(1);
       }, this.#abortGraceMs);
     };
-    controller.signal.addEventListener("abort", aborting, { once: true });
-    if (controller.signal.aborted) aborting();
     let deadline: NodeJS.Timeout;
     const scheduleDeadline = () => {
       const remaining = job.deadline_at.getTime() - this.#clock.now().getTime();
@@ -408,6 +406,8 @@ export class JobWorker {
       const fetch = this.#connections.extensionContext(definition, controller.signal, caller).fetch;
       controller.signal.throwIfAborted();
       enteredHandler = true;
+      // Only running handler code can outlive its abort and cause concurrent effects.
+      controller.signal.addEventListener("abort", aborting, { once: true });
       step = await handler.run({
         externalTaskId: job.external_task_id ?? undefined,
         input: job.input,

@@ -1,4 +1,5 @@
-/** A bounded child-only lifecycle fixture; its parent expects a nonzero fail-stop exit. */
+/** A bounded child-only lifecycle fixture for worker disposal and checkout. */
+import assert from "node:assert/strict";
 import { sql } from "kysely";
 import { listSites } from "../../src/identity/directory.ts";
 import { JobService } from "../../src/jobs/service.ts";
@@ -9,12 +10,14 @@ import { freshDatabase, testKeys } from "../support/db.ts";
 import { appSignIn, identityHarness, tableauSignIn } from "../support/identity.ts";
 import { TableauStandIn } from "../support/tableau.ts";
 
+const slowCheckout = process.env.TDAS_JOB_FIXTURE_MODE === "slow-checkout";
+const releaseSibling = Promise.withResolvers<void>();
 const renewalFailure = process.env.TDAS_JOB_FIXTURE_MODE === "renewal-failure";
 const handlerStarted = Promise.withResolvers<void>();
 const siblingStarted = Promise.withResolvers<void>();
 
 const tableau = await new TableauStandIn().start();
-const { db } = await freshDatabase();
+const { db, close } = await freshDatabase();
 const h = await identityHarness(db, tableau);
 const log = new Log((line) => process.stdout.write(`${line}\n`));
 const c = connectionsHarness(db, {
@@ -42,6 +45,10 @@ const c = connectionsHarness(db, {
       run: async () => {
         process.stdout.write("sibling-started\n");
         siblingStarted.resolve();
+        if (slowCheckout) {
+          await releaseSibling.promise;
+          return { kind: "succeeded", result: "sibling-result" };
+        }
         return await new Promise(() => {});
       },
     },
@@ -82,13 +89,25 @@ const jobs = new JobService({
   clock: h.clock,
   log,
 });
-for (const handler of ["unresponsive", "sibling"])
-  await jobs.submit(principal, {
+if (slowCheckout)
+  await c.definitions.create("fixture", {
+    id: "sibling-work",
+    displayName: "Sibling work",
+    authentication: { method: "none" },
+    ownership: "shared",
+    apiHosts: ["https://work.example"],
+    audience: [site.id],
+  });
+const submitted = new Map<string, string>();
+for (const handler of ["unresponsive", "sibling"]) {
+  const { job } = await jobs.submit(principal, {
     handler,
-    definitionId: "work",
+    definitionId: slowCheckout && handler === "sibling" ? "sibling-work" : "work",
     input: null,
     submissionKey: handler,
   });
+  submitted.set(handler, job.id);
+}
 const worker = new JobWorker({
   db,
   connections: c.connections,
@@ -100,7 +119,36 @@ const worker = new JobWorker({
   pollMs: 10,
   renewMs: 50,
 });
-worker.start();
+if (slowCheckout) {
+  await db.transaction().execute(async (holder) => {
+    await holder.selectFrom("connections").select("id").forUpdate().execute();
+    worker.start();
+    await siblingStarted.promise;
+    const timeout = Date.now() + 2000;
+    while (
+      !(
+        await sql`select from pg_locks where not granted
+      and pg_backend_pid() = any(pg_blocking_pids(pid))`.execute(holder)
+      ).rows.length
+    ) {
+      assert.ok(Date.now() < timeout, "checkout did not reach the connection lock");
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    // Keep checkout occupied beyond both its one-second runtime and disposal grace.
+    await new Promise((resolve) => setTimeout(resolve, 1300));
+    releaseSibling.resolve();
+  });
+  await worker.stop();
+  const target = await jobs.get(principal, submitted.get("unresponsive")!);
+  assert.equal(target.state, "failed");
+  assert.equal(target.error?.code, "runtime-exceeded");
+  assert.equal(target.remoteEffectsUnknown, false);
+  assert.equal((await jobs.get(principal, submitted.get("sibling")!)).state, "succeeded");
+  process.stdout.write("checkout-runtime-exceeded\nsibling-finished\n");
+  await h.close();
+  await close();
+  await tableau.close();
+} else worker.start();
 if (renewalFailure) {
   // Renewals run during admission and checkout. Fail only the live target, with its sibling alive.
   await Promise.all([handlerStarted.promise, siblingStarted.promise]);

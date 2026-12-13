@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { test } from "node:test";
 
-async function assertProcessExit(mode: string): Promise<void> {
+async function runFixture(mode: string) {
   const child = spawn(
     process.execPath,
     [new URL("./fixtures/unresponsive-job.ts", import.meta.url).pathname],
@@ -23,21 +23,26 @@ async function assertProcessExit(mode: string): Promise<void> {
         child.once("close", (code, signal) => resolve({ code, signal }));
       },
     );
-    assert.deepEqual(result, { code: 1, signal: null }, output);
-    assert.match(output, /handler-started/);
-    assert.match(output, /sibling-started/);
-    assert.match(output, /handler-aborted/);
-    assert.match(
-      output,
-      mode === "renewal-failure"
-        ? /lease renewal failed; worker terminating/
-        : /job handler did not settle after abort; worker terminating/,
-    );
-    assert.doesNotMatch(output, /job finished/);
+    return { result, output };
   } finally {
     clearTimeout(timeout);
     child.kill("SIGKILL");
   }
+}
+
+async function assertProcessExit(mode: string): Promise<void> {
+  const { result, output } = await runFixture(mode);
+  assert.deepEqual(result, { code: 1, signal: null }, output);
+  assert.match(output, /handler-started/);
+  assert.match(output, /sibling-started/);
+  assert.match(output, /handler-aborted/);
+  assert.match(
+    output,
+    mode === "renewal-failure"
+      ? /lease renewal failed; worker terminating/
+      : /job handler did not settle after abort; worker terminating/,
+  );
+  assert.doesNotMatch(output, /job finished/);
 }
 
 test("an unresponsive aborted handler fail-stops its process and live siblings", async () => {
@@ -45,4 +50,12 @@ test("an unresponsive aborted handler fail-stops its process and live siblings",
 });
 test("unconfirmed lease renewal fail-stops the worker before further dispatch", async () => {
   await assertProcessExit("renewal-failure");
+});
+
+test("a blocked checkout past its deadline preserves the worker and its sibling", async () => {
+  const { result, output } = await runFixture("slow-checkout");
+  assert.deepEqual(result, { code: 0, signal: null }, output);
+  assert.match(output, /sibling-finished/);
+  assert.match(output, /checkout-runtime-exceeded/);
+  assert.doesNotMatch(output, /handler-started|worker terminating/);
 });
