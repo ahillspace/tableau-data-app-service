@@ -10,7 +10,7 @@ import {
   placementKinds,
 } from "../extensions/provider.ts";
 import type { FieldError } from "../platform/errors.ts";
-import { fieldErrors } from "../platform/validation.ts";
+import { fieldErrorOptions, fieldErrors } from "../platform/validation.ts";
 import { matchesApiHost, normalizeApiHost } from "./hosts.ts";
 import type {
   CredentialLease,
@@ -94,9 +94,9 @@ const jsonOptions = z.record(z.string(), z.json());
 
 /** Saved options must keep the same meaning after persistence and every later checkout. */
 function parseOptions(operation: ProviderOperation, raw: unknown, path = "") {
-  const parsed = operation.options.safeParse(raw);
+  const parsed = operation.options.safeParse(raw, fieldErrorOptions);
   if (!parsed.success) return { errors: fieldErrors(parsed.error, path) };
-  const json = jsonOptions.safeParse(parsed.data);
+  const json = jsonOptions.safeParse(parsed.data, fieldErrorOptions);
   if (!json.success) return { errors: fieldErrors(json.error, path) };
   const options = JSON.parse(JSON.stringify(json.data)) as typeof json.data;
   const reloaded = operation.options.safeParse(options);

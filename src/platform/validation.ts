@@ -1,6 +1,16 @@
 import type { z } from "zod";
 import type { FieldError } from "./errors.ts";
 
+/** Name missing and mistyped fields before Zod omits inputs from its error issues. */
+export const fieldErrorOptions: z.core.ParseContext<z.core.$ZodIssue> = {
+  error: (issue) =>
+    issue.code === "invalid_type"
+      ? issue.input === undefined
+        ? "required"
+        : `type:${issue.expected}`
+      : undefined,
+};
+
 /** Converts every zod issue into a field path and rule, never including the input value. */
 export function fieldErrors(error: z.ZodError, prefix = ""): FieldError[] {
   return error.issues.map((issue) => ({

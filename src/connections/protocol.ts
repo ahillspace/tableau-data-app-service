@@ -5,7 +5,7 @@ import { z } from "zod";
 import { requiresCredentialPair, usesAwsCredentials } from "../contracts/operator.ts";
 import { invalid, ServiceError } from "../platform/errors.ts";
 import type { Outbound } from "../platform/outbound.ts";
-import { fieldErrors } from "../platform/validation.ts";
+import { fieldErrorOptions, fieldErrors } from "../platform/validation.ts";
 import type { Account } from "./extensions.ts";
 import { webhookPath } from "./placement.ts";
 import {
@@ -52,7 +52,7 @@ export function normalizeCredential(
   raw: unknown,
   now = new Date(),
 ): Exclude<CredentialInput, { kind: "import" }> {
-  const parsed = credentialSchema.safeParse(raw);
+  const parsed = credentialSchema.safeParse(raw, fieldErrorOptions);
   if (!parsed.success) throw invalid(fieldErrors(parsed.error, "credential"));
   let input = parsed.data;
   if (input.kind === "import") {

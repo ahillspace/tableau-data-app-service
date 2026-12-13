@@ -236,7 +236,7 @@ test("V1: certificate diagnostics accompany independent invalid settings", (t) =
   for (const [value, rule] of [
     [missing, "readable-file-or-pem"],
     [invalid, "pem-certificate"],
-  ]) {
+  ] as const) {
     const error = failure(() => loadSettings({ ...goodEnv, PORT: "bad", DATABASE_CA_CERT: value }));
     assert.deepEqual(error.fields, [
       { path: "PORT", rule: "port" },
@@ -300,6 +300,32 @@ const minimalBootstrap = {
     username: "operator@example.com",
   },
 };
+
+test("V1: bootstrap distinguishes missing fields from supplied wrong types", () => {
+  const error = failure(() =>
+    parseBootstrap({
+      ...minimalBootstrap,
+      deployments: [{ ...minimalBootstrap.deployments[0], podOrigin: 123456789 }],
+      signInLimit: "private-limit",
+    }),
+  );
+  assert.deepEqual(error.fields, [
+    { path: "bootstrap.deployments.0.podOrigin", rule: "type:string" },
+    { path: "bootstrap.signInLimit", rule: "type:number" },
+  ]);
+  assert.ok(!JSON.stringify(error.toBody()).includes("123456789"));
+  assert.ok(!JSON.stringify(error.toBody()).includes("private-limit"));
+  const { podOrigin: _origin, ...deployment } = minimalBootstrap.deployments[0]!;
+  assert.deepEqual(
+    failure(() => parseBootstrap({ ...minimalBootstrap, deployments: [deployment] })).fields,
+    [{ path: "bootstrap.deployments.0.podOrigin", rule: "required" }],
+  );
+  assert.deepEqual(
+    failure(() => parseBootstrap({ ...minimalBootstrap, deployments: null })).fields,
+    [{ path: "bootstrap.deployments", rule: "type:array" }],
+  );
+  assert.equal(parseBootstrap({ ...minimalBootstrap, signInLimit: 600 }).signInLimit, 600);
+});
 
 test("BOOTSTRAP is read from a file path or given inline as JSON", () => {
   const path = join(mkdtempSync(join(tmpdir(), "tdas-bootstrap-")), "bootstrap.json");

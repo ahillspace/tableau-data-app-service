@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { z } from "zod";
 import { ServiceError } from "./errors.ts";
 import { canonicalOrigin } from "./settings.ts";
-import { fieldErrors } from "./validation.ts";
+import { fieldErrorOptions, fieldErrors } from "./validation.ts";
 
 const slug = z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/, "slug");
 const contentUrl = z.string().regex(/^[A-Za-z0-9_-]{0,255}$/, "site-content-url");
@@ -55,7 +55,7 @@ export type Bootstrap = z.infer<typeof schema>;
 export type DeploymentConfig = Bootstrap["deployments"][number];
 
 export function parseBootstrap(value: unknown): Bootstrap {
-  const parsed = schema.safeParse(value);
+  const parsed = schema.safeParse(value, fieldErrorOptions);
   if (!parsed.success)
     throw new ServiceError(500, "invalid-bootstrap", "Bootstrap configuration is invalid", {
       fields: fieldErrors(parsed.error, "bootstrap"),

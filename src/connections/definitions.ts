@@ -15,7 +15,7 @@ import { bumpRevision, currentRevision } from "../persistence/revision.ts";
 import type { Database } from "../persistence/schema.ts";
 import type { Clock } from "../platform/clock.ts";
 import { invalid, notFound, ServiceError } from "../platform/errors.ts";
-import { fieldErrors } from "../platform/validation.ts";
+import { fieldErrorOptions, fieldErrors } from "../platform/validation.ts";
 import { definitionSecretRecordId } from "../sealing/reseal.ts";
 import type { Sealer } from "../sealing/sealer.ts";
 import type { Extensions } from "./extensions.ts";
@@ -325,7 +325,10 @@ export class DefinitionStore {
     write: ReturnType<typeof splitWrite>,
     actor: string,
   ): Promise<void> {
-    const parsed = secretWritesSchema.safeParse(write.secrets === undefined ? {} : write.secrets);
+    const parsed = secretWritesSchema.safeParse(
+      write.secrets === undefined ? {} : write.secrets,
+      fieldErrorOptions,
+    );
     if (!parsed.success) throw invalid(fieldErrors(parsed.error, "secrets"));
     const auth = d.authentication;
     const credential =

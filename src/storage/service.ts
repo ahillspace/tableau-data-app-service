@@ -8,7 +8,7 @@ import type { Principal } from "../identity/types.ts";
 import { type Db, LOCK_TIMEOUT_MS, STATEMENT_TIMEOUT_MS } from "../persistence/database.ts";
 import { invalid, ServiceError } from "../platform/errors.ts";
 import { inexactJsonIntegers } from "../platform/json-integers.ts";
-import { fieldErrors } from "../platform/validation.ts";
+import { fieldErrorOptions, fieldErrors } from "../platform/validation.ts";
 import type { Sealer } from "../sealing/sealer.ts";
 import type { StorageConfiguration } from "./config.ts";
 import { assertStorageReady } from "./install.ts";
@@ -91,7 +91,7 @@ const operation = z
   .refine((value) => value.state !== undefined || value.ownerId !== undefined);
 
 function parse<T>(schema: z.ZodType<T>, value: unknown): T {
-  const result = schema.safeParse(value);
+  const result = schema.safeParse(value, fieldErrorOptions);
   if (!result.success) throw invalid(fieldErrors(result.error));
   return result.data;
 }

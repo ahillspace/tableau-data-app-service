@@ -5,7 +5,7 @@ import { type Db, transaction } from "../persistence/database.ts";
 import type { Bootstrap } from "../platform/bootstrap.ts";
 import { ServiceError } from "../platform/errors.ts";
 import type { Log } from "../platform/log.ts";
-import { fieldErrors } from "../platform/validation.ts";
+import { fieldErrorOptions, fieldErrors } from "../platform/validation.ts";
 import { loadMembership, type MembershipConfig, membershipRevision } from "./tableau-membership.ts";
 
 const name = z
@@ -68,7 +68,7 @@ function readSites(raw: string, bootstrap: Bootstrap): AdmissionSite[] {
       seen.add(key);
     });
   });
-  const parsed = schema.safeParse(input);
+  const parsed = schema.safeParse(input, fieldErrorOptions);
   if (!parsed.success)
     throw new ServiceError(500, "invalid-admission-policy", "Admission configuration is invalid", {
       fields: fieldErrors(parsed.error, "TDAS_ADMISSION_POLICY"),

@@ -7,7 +7,7 @@ import { s3Bucket, s3Region } from "../contracts/s3.ts";
 import { blockKitResponsesSchema } from "../events/block-kit.ts";
 import { operationName } from "../extensions/provider.ts";
 import type { FieldError } from "../platform/errors.ts";
-import { fieldErrors } from "../platform/validation.ts";
+import { fieldErrorOptions, fieldErrors } from "../platform/validation.ts";
 import { normalizeApiHost } from "./hosts.ts";
 import { validateSalesforceIdentity } from "./salesforce-identity.ts";
 import type { ConnectionDefinition, Definition, DefinitionWrite } from "./types.ts";
@@ -609,7 +609,7 @@ export function validateDefinition(
   raw: unknown,
   context: { siteIds: ReadonlySet<string> },
 ): { definition: DefinitionInput; errors: FieldError[] } {
-  const parsed = definitionSchema.safeParse(raw);
+  const parsed = definitionSchema.safeParse(raw, fieldErrorOptions);
   const errors = parsed.success ? [] : fieldErrors(parsed.error);
   if (parsed.success) {
     parsed.data.audience.forEach((id, i) => {

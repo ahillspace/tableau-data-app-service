@@ -16,7 +16,7 @@ import { invalid, notFound, ServiceError } from "../platform/errors.ts";
 import { inexactJsonIntegers } from "../platform/json-integers.ts";
 import type { Log } from "../platform/log.ts";
 import type { Outbound } from "../platform/outbound.ts";
-import { fieldErrors } from "../platform/validation.ts";
+import { fieldErrorOptions, fieldErrors } from "../platform/validation.ts";
 
 /**
  * Headers that describe one connection, not the exchange. Removed in both directions.
@@ -359,7 +359,7 @@ export class NativeRouter {
         upstream: "not-sent",
       });
     const { operation } = resolved.installed;
-    const args = operation.input.safeParse(input);
+    const args = operation.input.safeParse(input, fieldErrorOptions);
     if (!args.success) throw invalid(fieldErrors(args.error, "input"));
     if (operation.exactInputIntegers && jsonBody !== undefined) {
       const errors = inexactJsonIntegers(jsonBody, "input");

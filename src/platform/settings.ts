@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { z } from "zod";
 import { type FieldError, ServiceError } from "./errors.ts";
-import { fieldErrors } from "./validation.ts";
+import { fieldErrorOptions, fieldErrors } from "./validation.ts";
 
 export type SealingKeys = { current: string; keys: Map<string, Buffer> };
 
@@ -180,7 +180,7 @@ export function loadSettings(env: Record<string, string | undefined> = process.e
   const input = Object.fromEntries(
     Object.entries(env).filter(([, value]) => value !== undefined && value !== ""),
   );
-  const parsed = schema.safeParse(input);
+  const parsed = schema.safeParse(input, fieldErrorOptions);
   const fields: FieldError[] = parsed.success ? [] : fieldErrors(parsed.error);
   const resultRetention = schema.shape.JOB_RESULT_RETENTION.safeParse(input.JOB_RESULT_RETENTION);
   const recordRetention = schema.shape.JOB_RECORD_RETENTION.safeParse(input.JOB_RECORD_RETENTION);

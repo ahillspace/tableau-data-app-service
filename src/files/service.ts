@@ -8,7 +8,7 @@ import type { ServiceDeployment, ServiceDiscovery, ServiceGuards } from "../http
 import type { IdentityService } from "../identity/sessions.ts";
 import type { Principal } from "../identity/types.ts";
 import { invalid, ServiceError } from "../platform/errors.ts";
-import { fieldErrors } from "../platform/validation.ts";
+import { fieldErrorOptions, fieldErrors } from "../platform/validation.ts";
 import type { Sealer } from "../sealing/sealer.ts";
 import {
   requireActive,
@@ -91,7 +91,7 @@ const uploadOptions = z
   .partial();
 
 function parse<T>(schema: z.ZodType<T>, value: unknown): T {
-  const result = schema.safeParse(value);
+  const result = schema.safeParse(value, fieldErrorOptions);
   if (!result.success) throw invalid(fieldErrors(result.error));
   return result.data;
 }
