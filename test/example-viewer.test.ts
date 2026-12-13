@@ -34,9 +34,10 @@ class Element {
   addEventListener(name: string, callback: () => void) {
     this.listeners.set(name, callback);
   }
-  keyDown(key: string, isComposing = false) {
+  keyDown(key: string, isComposing = false, repeat = false) {
     const listener = this.listeners.get("keydown");
-    if (listener) Reflect.apply(listener, this, [{ key, isComposing, preventDefault() {} }]);
+    if (listener)
+      Reflect.apply(listener, this, [{ key, isComposing, repeat, preventDefault() {} }]);
   }
   reportValidity() {
     return true;
@@ -797,17 +798,26 @@ for (const action of ["click", "Enter"] as const) {
   });
 }
 
-test("Slack path Enter sends once, ignores composition and respects a disabled request", async () => {
+test("Slack path Enter sends one POST per press, ignores composition and respects a disabled request", async () => {
   const h = await mount("slack", "idle");
+  h.node("method").value = "POST";
+  h.node("path").value = "/chat.postMessage";
+  h.node("body").value = '{"channel":"C1","text":"Synthetic"}';
+  const sent = () => h.calls.filter((path) => path.endsWith("/chat.postMessage")).length;
   h.node("path").keyDown("Enter", true);
-  assert.equal(h.calls.filter((path) => path.endsWith("/auth.test")).length, 0);
+  assert.equal(sent(), 0);
+  h.node("path").keyDown("Enter");
+  h.node("path").keyDown("Enter", false, true);
+  h.node("path").keyDown("Enter", false, true);
+  await h.settle();
+  assert.equal(sent(), 1);
   h.node("path").keyDown("Enter");
   await h.settle();
-  assert.equal(h.calls.filter((path) => path.endsWith("/auth.test")).length, 1);
+  assert.equal(sent(), 2);
   h.node("send").disabled = true;
   h.node("path").keyDown("Enter");
   await h.settle();
-  assert.equal(h.calls.filter((path) => path.endsWith("/auth.test")).length, 1);
+  assert.equal(sent(), 2);
 });
 
 for (const result of [
