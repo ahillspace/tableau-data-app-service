@@ -116,7 +116,7 @@ Use stable ordering appropriate to the instance and your extraction requirement.
 
 Results contain `outcome`, `httpStatus`, selected `result` data when verified and a known `sys_id` where available.
 Provider HTTP statuses are retained inside the named result; the service's capability transport returns that structured result.
-HTTP failures, including 401/403/404/429, have `outcome: "failed"` and a generic message; a valid `Retry-After` hint is retained without retrying.
+HTTP failures, including 401/403/404/429, have `outcome: "failed"` and a generic message; a valid `Retry-After` delay in seconds or HTTP-date form is retained without retrying.
 Provider free-form error bodies are not reflected into named errors.
 A connection may be valid while the user lacks a specific table/field permission.
 

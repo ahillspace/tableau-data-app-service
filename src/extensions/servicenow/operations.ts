@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { ServiceError } from "../../platform/errors.ts";
-import { readProviderJsonBody } from "../http-json.ts";
+import { readProviderJsonBody, retryAfterSeconds } from "../http-json.ts";
 import {
   API_MAJOR,
   defineOperation,
@@ -151,7 +151,7 @@ async function run(
     });
     httpStatus = response.status;
     const rawRetry = response.headers.find(([name]) => name.toLowerCase() === "retry-after")?.[1];
-    const retry = rawRetry && /^\d+$/.test(rawRetry) ? Number(rawRetry) : undefined;
+    const retry = retryAfterSeconds(rawRetry);
     const hints =
       retry !== undefined && Number.isSafeInteger(retry) ? { retryAfterSeconds: retry } : {};
     if (httpStatus < 200 || httpStatus >= 300) {

@@ -490,3 +490,47 @@ test("ServiceNow insert does not confirm a display-only identity", async () => {
   assert.deepEqual(result.result, { sys_id });
   assert.equal(calls, 1);
 });
+
+test("ServiceNow failed reads and updates retain HTTP-date Retry-After advice without replay", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-01-01T00:00:00Z") });
+  for (const name of ["get", "update"]) {
+    const op = operation(name);
+    for (const [header, seconds] of [
+      ["Thu, 01 Jan 2026 00:01:30 GMT", 90],
+      ["Wed, 31 Dec 2025 23:59:59 GMT", 0],
+      ["90", 90],
+      ["not a date", undefined],
+      ["99999999999999999999", undefined],
+      [undefined, undefined],
+    ] as const) {
+      let calls = 0;
+      const result = op.output.parse(
+        await op.run({
+          input: op.input.parse({
+            sys_id,
+            ...(name === "update" ? { values: { state: "2" } } : {}),
+          }),
+          options: op.options.parse(options),
+          signal: AbortSignal.timeout(1000),
+          upstream: {
+            async request() {
+              calls++;
+              return {
+                ...response({ error: { message: "sensitive provider text" } }, 429),
+                headers: header === undefined ? [] : [["Retry-After", header]],
+              };
+            },
+          },
+        }),
+      ) as Record<string, unknown>;
+      assert.equal(result.outcome, "failed");
+      assert.equal(result.httpStatus, 429);
+      assert.equal(result.sys_id, sys_id);
+      assert.equal(result.retryAfterSeconds, seconds);
+      assert.equal("retryAfterSeconds" in result, seconds !== undefined);
+      assert.equal("result" in result, false);
+      assert.ok(!JSON.stringify(result).includes("sensitive"));
+      assert.equal(calls, 1);
+    }
+  }
+});
