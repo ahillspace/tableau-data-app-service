@@ -29,6 +29,14 @@ const code = z.enum([
   "IDV_D",
   "IDV_E",
 ]);
+const awardGroups: readonly (readonly string[])[] = [
+  ["A", "B", "C", "D"],
+  ["IDV_A", "IDV_B", "IDV_B_A", "IDV_B_B", "IDV_B_C", "IDV_C", "IDV_D", "IDV_E"],
+  ["02", "03", "04", "05"],
+  ["06", "10"],
+  ["07", "08"],
+  ["09", "11"],
+];
 const bounds = {
   startDate: date,
   endDate: date,
@@ -60,22 +68,27 @@ const errors = [
 ];
 const requirements = { authentication: ["none"] as const, connection: false, apiHosts: [host] };
 const options = z.strictObject({});
-const fields = [
-  "Award ID",
-  "Start Date",
-  "End Date",
-  "Award Amount",
-  "Awarding Agency",
-  "Awarding Sub Agency",
-  "Award Type",
-  "generated_internal_id",
-];
+function awardFields(loans: boolean) {
+  return [
+    "Award ID",
+    ...(loans
+      ? ["Issued Date", "Loan Value", "Subsidy Cost"]
+      : ["Start Date", "End Date", "Award Amount"]),
+    "Awarding Agency",
+    "Awarding Sub Agency",
+    "Award Type",
+    "generated_internal_id",
+  ];
+}
 const award = z.object({
   internal_id: z.number(),
   "Award ID": z.string().nullable().optional(),
   "Start Date": z.string().nullable().optional(),
   "End Date": z.string().nullable().optional(),
   "Award Amount": z.number().nullable().optional(),
+  "Issued Date": z.string().nullable().optional(),
+  "Loan Value": z.number().nullable().optional(),
+  "Subsidy Cost": z.number().nullable().optional(),
   "Awarding Agency": z.string().nullable().optional(),
   "Awarding Sub Agency": z.string().nullable().optional(),
   "Award Type": z.string().nullable().optional(),
@@ -133,7 +146,15 @@ export const usaspendingProvider: ProviderPackage = {
           page: z.int().min(1).max(1000).default(1),
           limit: z.int().min(1).max(100).default(25),
         })
-        .refine(validWindow),
+        .refine(validWindow)
+        .refine(
+          (i) => awardGroups.some((group) => i.awardTypeCodes.every((c) => group.includes(c))),
+          {
+            path: ["awardTypeCodes"],
+            message:
+              "Award types must belong to one group: contracts, IDVs, grants, direct payments, loans or other assistance",
+          },
+        ),
       output: z.object({
         spending_level: z.literal("awards"),
         limit: z.int(),
@@ -153,6 +174,7 @@ export const usaspendingProvider: ProviderPackage = {
       errors,
       async run(ctx) {
         const i = ctx.input;
+        const loans = i.awardTypeCodes.every((c) => c === "07" || c === "08");
         const p = parse(
           z.object({
             spending_level: z.literal("awards"),
@@ -172,11 +194,11 @@ export const usaspendingProvider: ProviderPackage = {
               ],
               body: JSON.stringify({
                 filters: filters(i),
-                fields,
+                fields: awardFields(loans),
                 spending_level: "awards",
                 page: i.page,
                 limit: i.limit,
-                sort: "Award Amount",
+                sort: loans ? "Loan Value" : "Award Amount",
                 order: "desc",
               }),
             }),

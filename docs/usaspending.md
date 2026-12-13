@@ -28,18 +28,21 @@ const trend = await service.capability("usaspending", "usaspending.spending.over
 ```
 
 Searches require an explicit inclusive interval of at most 366 days, starting no earlier than 2007-10-01, and unique official award-type codes.
-A-D are contract types; the [award search contract](https://github.com/fedspendingtransparency/usaspending-api/blob/master/usaspending_api/api_contracts/contracts/v2/search/spending_by_award.md) also defines assistance and IDV codes accepted by the schema.
+Award search requires codes from exactly one provider group: contracts (A-D), IDVs (`IDV_A`, `IDV_B`, `IDV_B_A`, `IDV_B_B`, `IDV_B_C`, `IDV_C`, `IDV_D`, `IDV_E`), grants (02-05), direct payments (06, 10), loans (07, 08), or other assistance (09, 11).
+The [award search contract](https://github.com/fedspendingtransparency/usaspending-api/blob/master/usaspending_api/api_contracts/contracts/v2/search/spending_by_award.md) describes the group-specific fields; the provider's [validation rules](https://github.com/fedspendingtransparency/usaspending-api/blob/master/usaspending_api/common/helpers/api_helper.py) reject searches that combine groups.
 Use the exact official top-tier agency name when filtering; a code alone is not substituted into that name filter.
-The award projection includes IDs, dates, award amount/type and awarding agency/subagency, without recipient names or addresses.
+The award projection includes IDs, group-specific dates and amounts, type and awarding agency/subagency, without recipient names or addresses.
+Loan pages retain `Issued Date`, `Loan Value` and `Subsidy Cost` with their native labels, including nulls and zero values.
 Date filtering selects awards associated with the interval; `Award Amount` is the award-level total and can include activity outside that interval.
 For obligations over time use the transaction-level operation instead of summing award totals.
-Award search sorts descending by Award Amount and exposes the original `page_metadata` plus `nextPage`.
+Award search sorts descending by `Loan Value` for loans and by `Award Amount` for other groups, and exposes the original `page_metadata` plus `nextPage`.
 Keep every date/type/agency filter fixed while changing only page.
 `nextPage:null` with `pageLimitReached:true` means the local 1,000-page ceiling was reached despite upstream `hasNext`; split the reporting scope rather than claiming completeness.
 Numbered pages are not immutable snapshots and updates or equal sort values can cause page shifts; reconcile by stable `generated_internal_id` and record the extraction time.
 No endpoint-returned URL or experimental last-record cursor is followed.
 
 The [time aggregation contract](https://github.com/fedspendingtransparency/usaspending-api/blob/master/usaspending_api/api_contracts/contracts/v2/search/spending_over_time.md) distinguishes transaction obligations from award totals and subawards.
+Transaction aggregation can combine award groups in one request.
 This operation fixes `spending_level: "transactions"`, retains aggregate obligations, available category obligation breakdowns and nullable total outlays, and returns at most 14 groups.
 A federal fiscal year starts October 1; month values are fiscal month ordinals, so calendar January can be fiscal month 4.
 Preserve the returned `time_period` keys rather than parsing month as a calendar-month number.
